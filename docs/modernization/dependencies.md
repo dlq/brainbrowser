@@ -10,6 +10,8 @@ The [geometry branch](https://github.com/dlq/brainbrowser/tree/b18dc5d/src/geome
 
 Use TypeScript source for new core modules. Keep the core free of DOM types and check browser adapters separately. Require generated types to work in a clean consumer before publishing. Adopt a bundler only for needs such as distributing classic scripts and worker assets. Decide the dependency and TypeScript upgrade cadence after a repeatable release build exists.
 
+The [first package build](https://github.com/dlq/brainbrowser/tree/02f3b5b/src/geometry) uses the same compiler with a separate lockfile. CI installs a private tarball offline and exercises its public exports without loading the viewer. The DICOM browser tests pin Daikon 1.2.45 separately. Audit that browser distribution and its embedded codecs before considering redistribution.
+
 ## 1. Test and build infrastructure
 
 [Upstream PR #374](https://github.com/aces/brainbrowser/pull/374/files) at `85859bb` proposes an HTTP test server, Chrome, updated plugins and npm QUnit. Compare its selected ranges with the existing manifest and registry candidates.

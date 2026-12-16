@@ -1,6 +1,6 @@
 # Delivery plan and acceptance tests
 
-[Assessment](README.md) · [Proposed contracts](architecture.md)
+[Project direction](positioning.md) · [Assessment](README.md) · [Proposed contracts](architecture.md)
 
 **First review request:** agree with upstream on coordinate vocabulary, the compatibility period, supported browser floor and test-runner ownership. Start with a small imaging test against existing code. Keep the fork usable if consensus takes time. No external release, migration of a host or new third-party runtime is assumed.
 
@@ -10,8 +10,17 @@
 | --- | --- | --- |
 | P0.1–3 | Fork browser regression suite and locked [CI](https://github.com/dlq/brainbrowser/actions/runs/49902095939) pass in Chromium, Firefox and WebKit. [PR #378](https://github.com/aces/brainbrowser/pull/378) isolates the inverse fix for upstream | Coordinate the classic runner with #374. Test migration independently |
 | P0.4 | [143-path inventory](inventory.md) and [upgrade plan](dependencies.md) | Resolve provenance and distribution notices before release |
-| P0.5–7 | [Strict TypeScript geometry](https://github.com/dlq/brainbrowser/tree/b18dc5d/src/geometry) handles decoded transforms and explicit positions. All 5,760 voxel centres across 48 signed permutations and the three reference landmarks pass | Extract both forms and units from real headers without losing raw matrices. Verify qfac, oblique landmarks, clicks, orientation labels and legacy compatibility before viewer adoption |
-| D1 | [Nine synthetic cases](https://github.com/dlq/brainbrowser/tree/226c769/test/dicom) characterize the two candidates | Keep experimental until sample order, patient coordinates, scaling and series selection pass independently |
+| P0.5–7 | The [NIfTI-1 bridge](https://github.com/dlq/brainbrowser/blob/02f3b5b/docs/nifti-volume.md) exposes both forms and samples decoded frames. Tests cover 5,760 voxel centres, qfac, conflicting forms, oblique ambiguity and reflected cursor edges | Verify clicks, orientation labels and legacy compatibility before changing the default viewer controls |
+| P1.1 started | The [private geometry package](https://github.com/dlq/brainbrowser/tree/02f3b5b/src/geometry) installs offline and runs JS and strict TS consumers | Isolate the volume viewer entry, worker URLs and lifecycle. Keep release naming provisional |
+| D1–4 pilot | The [experimental loader](https://github.com/dlq/brainbrowser/blob/02f3b5b/docs/dicom.md) checks 875 synthetic samples per browser page, including 315 cross-format landmarks. It rejects mixed series | Add independent reference files, selection among series, further pixel representations, parser limits and a review of embedded codecs |
+
+## BrainBrowser milestones
+
+1. **Inspect a measurement.** Demonstrate the same point in two differently stored images. Show the coordinate systems, transform choice, sample and time trace. The [cross-format tests](https://github.com/dlq/brainbrowser/blob/02f3b5b/test/dicom/verify.cjs) establish the numerical part. Verify user picks separately.
+2. **Connect volumes and surfaces.** Build a registered mesh fixture with a labelled vertex. Verify selection in both directions and independent navigation when the registration is removed. Preserve MINC and surface format coverage during renderer changes.
+3. **Embed only what the host needs.** Use the same measurement code from a standalone module, a slice viewer and a portal. Test an offline installation with no renderer dependency for numerical work and no residual handlers after closing a viewer.
+
+Evaluate BIDS Explorer migration separately against the [host acceptance matrix](README.md#bids-explorer-adoption-criteria).
 
 ## Independently reviewable work
 
@@ -56,7 +65,7 @@ Each row is a candidate PR with a concrete check. Split by format or browser whe
 
 **Proposed scope.** Support local single images and coherent scalar series through an optional decoder that produces the same geometry and sampling API as other volumes. Keep folder selection, archive handling, PACS/DICOMweb credentials and access policy in the host. The first slice pilot can proceed independently.
 
-Start with [upstream dev](https://github.com/aces/brainbrowser/tree/a2c5e9e) and [PR #376](https://github.com/aces/brainbrowser/pull/376) at 46dfaeb. The loader files share Git blob 1948d05. The vendored Daikon blobs differ (1bf4728 on dev and 343b4de on the PR). The bundled Daikon implementations match after excluding the added 36-line notice and trailing whitespace. The exact release remains unidentified. The existing loader uses the first series ID to filter inputs in some paths. Test mixed folders explicitly. Neither upstream change is integrated into the fork's main branch.
+The original [upstream dev](https://github.com/aces/brainbrowser/tree/a2c5e9e) and [PR #376](https://github.com/aces/brainbrowser/pull/376) at 46dfaeb share loader blob 1948d05. The bundled Daikon implementations match after excluding the PR's 36-line notice and trailing whitespace. The dev file [matches Daikon 1.2.45](https://github.com/dlq/brainbrowser/blob/02f3b5b/test/dicom/README.md) byte for byte. The fork's pilot uses a separate optional script and requires the host to choose one series.
 
 **D1 finding.** Both candidates dropped 52 of 105 distinct samples on an unequal-sized sagittal phantom. The shared inverse correction removed all 102 round-trip failures but did not restore data. Changing only the target strides recovered all 105 samples while leaving 100 in the wrong anatomical location. Require correct voxel identity at each physical landmark. A successful inverse or complete value histogram alone cannot show that.
 

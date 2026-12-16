@@ -2,6 +2,8 @@
 
 16 December 2026 · Proposal for review · [2.5.6 baseline](https://github.com/aces/brainbrowser/tree/671e08bf3581ed72bcf68114ee867dde4fe713c4)
 
+[BrainBrowser's product direction](positioning.md) starts with traceable measurements across slices, time and registered surfaces. The host comparison below is one way to test adoption. The library has its own milestones for coordinate handling, format support and embedding.
+
 **Keep the working slice and mesh paths. Start with coordinate correctness and lifetime management.** The current volume loader can already serve a useful 4D slice viewer. The largest risk in using it across applications is selecting different tissue after a viewer switch. The largest missing renderer is 3D scalar volume sampling. Treat these as separate projects.
 
 Read the [experimental record](evidence.md), [proposed API and architecture](architecture.md) and [delivery plan and acceptance tests](roadmap.md). Open [the independent phantom](coordinates.html) locally in a browser to check the current coordinate behaviour. No package installation or external dataset is required.
@@ -10,7 +12,7 @@ Read the [experimental record](evidence.md), [proposed API and architecture](arc
 
 The audit below describes the pinned baseline. See [P0 verification](evidence.md#p0-verification-on-the-fork) for the inverse coordinate fix and Grunt investigation, the [asset and license inventory](inventory.md) for distribution gaps and the [DICOM plan](roadmap.md#dicom-support) for file and series support.
 
-The [upstream correction](https://github.com/aces/brainbrowser/pull/378) changes the shared inverse transform and adds a regression test. The [typed geometry prototype](https://github.com/dlq/brainbrowser/blob/b18dc5d/docs/nifti-affine.md) and [DICOM experiments](https://github.com/dlq/brainbrowser/blob/226c769/test/dicom/README.md) are separate fork work. See the [dependency plan](dependencies.md) for the build transition, shipped components and compatibility checks.
+The [upstream correction](https://github.com/aces/brainbrowser/pull/378) changes the shared inverse transform and adds a regression test. The [fork integration](https://github.com/dlq/brainbrowser/tree/02f3b5b) combines the typed NIfTI-1 bridge, the private geometry package and an optional DICOM loader. See the [dependency plan](dependencies.md) for the build transition, shipped components and compatibility checks.
 
 ## Age and scope of work
 
@@ -66,9 +68,9 @@ The [38 open issues](https://github.com/aces/brainbrowser/issues?q=is%3Aissue%20
 - **Meshes.** [SurfaceViewer](../../src/brainbrowser/surface-viewer.js) configures [workers](../../src/brainbrowser/workers) for MNI OBJ, Wavefront OBJ, FreeSurfer ASCII/binary, GIFTI, JSON, intensity, deindexing and wireframe work. XHR/blob worker setup needs a strict-CSP path. [Modified three.js r69](../../src/brainbrowser/surface-viewer/lib/three.js#L26) requires a patch inventory. Issue 372 reports 19 deprecated call sites. Preserve picks, vertex IDs, transparency, colour updates and annotations through migration. The rendering path draws geometry. No voxel ray marcher was found.
 - **Toolchain.** [Manifest](../../package.json) declares Grunt, Bower, JSHint, Uglify, concat, clean, compress, Docular and QUnit plugins as dev dependencies. Vendored code including pako 1.0.1, three.js and bundled GIFTI dependencies sits outside normal npm auditing. [Grunt](../../Gruntfile.js) tests via lint and HTML suites, concatenates and minifies two bundles, packages workers and archives, and builds docs separately. [Travis](../../.travis.yml) names Node 0.10 and global grunt-cli. No tracked GitHub Actions workflow or lockfile. The [two QUnit pages](../../test) passed directly in Chromium. Grunt, release reproducibility and hosted CI status remain unverified.
 
-## Feature parity against the shipped imaging workflow
+## BIDS Explorer adoption criteria
 
-Target the end-user workflow described in the [native imaging reference](https://github.com/dlq/bids-explorer/blob/6f050996f27edf9092c93c5e128dd1a4db0244a9/docs/EXPLORER_REFERENCE.md#native-imaging-view). “Observed” refers to this assessment's synthetic runs. “Source” indicates code inspection only. Host decisions stay outside the library.
+This feature parity matrix covers the end-user workflow in the [native imaging reference](https://github.com/dlq/bids-explorer/blob/6f050996f27edf9092c93c5e128dd1a4db0244a9/docs/EXPLORER_REFERENCE.md#native-imaging-view). “Observed” refers to this assessment's synthetic runs. “Source” indicates code inspection only. Host decisions stay outside the library.
 
 | Capability | BrainBrowser 2.5.6 evidence | Remaining work or owner |
 | --- | --- | --- |

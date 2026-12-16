@@ -6,6 +6,8 @@ Adopt a small typed façade around working engines. Extract only the parts that 
 
 ## Ownership and dependencies
 
+The [measurement workflow](positioning.md) guides these boundaries. A host should be able to reproduce a displayed value from the source identifier, frame, coordinate space, selected transform, sampling rule and stored indices. Keep that record independent of camera position, panel layout and renderer. Surface picks also need a mesh identifier, vertex or face reference and the explicit registration used for linking.
+
 | Boundary | Owns | Constraints |
 | --- | --- | --- |
 | core | Immutable geometry, units, transforms, frame metadata, typed errors, sampling contracts | No DOM, network, GPU or application state |

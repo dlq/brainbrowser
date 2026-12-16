@@ -3,7 +3,9 @@
 [![Build Status](https://travis-ci.org/aces/brainbrowser.svg?branch=master)](https://travis-ci.org/aces/brainbrowser)
 
 
-BrainBrowser is a JavaScript library allowing for web-based, 2D and 3D visualization of neurological data. It consists of the **Surface Viewer**, a real-time 3D rendering tool for visualizing surface data, and the **Volume Viewer**, a slice-by-slice volumetric data analysis tool.
+BrainBrowser is a JavaScript library for exploring brain images and cortical surfaces on the web. Use the **Volume Viewer** to inspect slices and voxel values in MINC, NIfTI-1 and MGH images, or the **Surface Viewer** to pick points and display measurements on 3D meshes.
+
+This fork is working toward a simple goal. **Follow a point through the brain and see where each measurement comes from.** The [project direction](docs/modernization/positioning.md) explains how we plan to connect slices, time series and registered surfaces. The [roadmap](docs/modernization/roadmap.md) separates working prototypes from planned features.
 
 BrainBrowser uses open web-standard technologies such as HTML5, CSS, JavaScript and WebGL. The Surface Viewer uses [three.js](http://threejs.org/) for 3D rendering.
 
