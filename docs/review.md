@@ -38,6 +38,10 @@ npm run review --prefix test
    captures the active scan alone. Imported single-source records also open
    independently. Relinking synchronizes the two cursors and frames.
 
+Choose **Nonlinear shift** to apply a [supplied displacement field](deformation.md).
+The landmark at (34, 0, 0) mm in A maps to (40, 0, 0) mm in B. Unlink the
+views to see the native grid. Reopen a saved pair with the same field revision.
+
 Focus a scan to use its arrow keys. Shift with left or right changes slice.
 Shift with up or down changes frame. L toggles linking and C changes the
 comparison mode. Use [ and ] to cycle through candidates with A pinned.
@@ -54,9 +58,12 @@ the selection. These shortcuts apply only while a scan has focus.
 - Pick vertex 4 in **Synthetic surface**. It links to (34, 0, 0) mm in A.
   Move the cursor more than 5 mm from any vertex to clear the selection.
   Uncheck linking to browse the [surface](surface-link.md) independently.
+  Switch to **Folded** and enter vertex 81409 to inspect the same landmark
+  on a dense synthetic mesh.
 - **Load sample** starts a separate [progressive NIfTI read](progressive.md).
-  Move the column during the preview or cancel and restart. The last three
-  frames arrive after a delay. Open the report to see the measurement
+  **On demand** keeps one frame in the cache. Jump to the last frame.
+  Choose **Preview and load all** to move the column during the preview
+  or cancel and restart. The last three frames arrive after a delay. Open the report to see the measurement
   without any display settings or notes. Run `npm run report --prefix test --silent`
   from the repository root to generate the same report in Node at column 1.
   Expect 321 and 3321 at (12, 26, 42) mm, using the sform on frames 0 and 3.
@@ -187,7 +194,9 @@ const reopened = verifyPairedFinding(reference, candidate, {
 Use `parsePairedFinding` on decoded input for structure and point consistency.
 Resolve both sources and any segmentation independently. Obtain the expected
 registration and units policy from the host. Verification checks exact
-registration coefficients after normalizing three rows to four. An explicit
+affine coefficients after normalizing three rows to four. For nonlinear
+maps it checks the host field ID, revision and mapped partner using the
+live field. Parsing JSON alone cannot verify the mapping. An explicit
 identity matrix and a shared-world declaration are distinct. Check support
 for the saved display settings before committing any UI changes. A label
 revision must change whenever its data or spatial relationship changes.
@@ -215,7 +224,8 @@ step vectors may be oblique. For different world frames pass
 image's world. Any scalar adapter implementing `ResliceVolume` can supply
 dimensions, a frame count, `transform.affineMM` and a stored-voxel sampler.
 The operation accepts up to 4,194,304 pixels (36 MiB for one result).
-Nonlinear deformation fields and automatic registration are outside this API.
+For nonlinear reslicing use a [directed displacement field](deformation.md).
+The library applies an existing registration. The host estimates it.
 
 Results are row-major Float64 values with a byte validity mask. A missing
 pixel has mask 0 and value NaN. Zero intensity is valid. Trilinear sampling

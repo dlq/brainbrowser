@@ -98,6 +98,11 @@ p { margin: 0; font-size: .93rem; }
 .inspections output { white-space: normal; }
 .inspections input[type=range] { width: 100%; margin: .6rem 0; height: auto; appearance: auto; background: none; }
 #surface-mesh { display: block; width: 100%; max-width: 28rem; }
+#dense-mesh { display: block; width: 100%; border-radius: .4rem; cursor: crosshair; touch-action: none; }
+#surface-mode { max-width: 100%; }
+#dense-controls { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; }
+#dense-controls button { padding: .3rem .6rem; }
+#dense-controls input { width: 7rem; }
 #surface-mesh [role=button]:focus-visible { stroke: white; stroke-width: 3px; }
 #trace { display: grid; grid-template-columns: repeat(5, 1fr); gap: .35rem; }
 #trace button { font-variant-numeric: tabular-nums; padding: .25rem 0; display: grid; gap: .24rem; justify-items: center; }

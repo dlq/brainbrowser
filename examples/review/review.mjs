@@ -19,7 +19,13 @@ const [reference, labels, ...cases] = await Promise.all([
   scan("phantom-a"), segmentation(), ...Array.from(candidate.options, o => scan(o.value))
 ]);
 const scans = { a: reference, b: cases[0] };
-const registration = "same-world";
+function registrationFor(scan) {
+  return scan.registration ?? "same-world";
+}
+
+function nativeSelection(side) {
+  return position(cursor[side], link.checked ? registrationFor(scans[side]) : "same-world");
+}
 const commonUnits = true;
 const cursor = { a: [130, 96, 4], b: [130, 96, 4] };
 const frames = { a: 0, b: 0 };
@@ -42,7 +48,10 @@ function message(text, error = false) {
 }
 
 function display() {
-  return { zoom: Number(zoom.value), mirrored: convention.value === "radiological" };
+  return {
+    zoom: Number(zoom.value), mirrored: convention.value === "radiological",
+    registration: link.checked ? registrationFor(scans.b) : "same-world"
+  };
 }
 
 function view() {
@@ -63,14 +72,16 @@ function swap() {
 
 function draw() {
   if (link.checked) frames.a = frames.b = frames[active];
-  const pair = createComparison(scans.a.image, scans.b.image, { registration, commonUnits });
-  const selection = position(cursor[active]);
+  const pair = createComparison(scans.a.image, scans.b.image, { registration: registrationFor(scans.b), commonUnits });
+  const selection = nativeSelection(active);
   const probe = link.checked ? pair.probe({
     from: active, position: selection, frameA: frames.a, frameB: frames.b
   }) : null;
   if (probe?.linked) {
     const other = active === "a" ? "b" : "a";
-    cursor[other] = cursorAt(probe[other].location.worldMM);
+    // Linked displays share A's plane. B's intensity and saved coordinates
+    // come from its own native grid via the same pullback as its pixels.
+    cursor[other] = cursorAt(probe.a.location.worldMM);
   } else {
     mode = "side-by-side";
     boundaries.checked = false;
@@ -90,6 +101,10 @@ function draw() {
     checkerboard: "The right panel alternates tiles from A and B.",
     flicker: "Switch the right panel manually or once per second."
   }[mode] + (boundaries.checked ? " Pink outlines the reference labels." : "");
+  if (scans.b.registration) {
+    byId("legend").textContent += link.checked ? " B is resliced into A. Unlink to see the original shift." :
+      " B shows its native geometry.";
+  }
   byId("save").textContent = probe?.linked ? "Save paired finding" : "Save finding";
   drawPanels(scans, cursor, frames, labels, { ...display(), ...view() });
   slice.value = cursor[active][2];
@@ -104,7 +119,7 @@ function draw() {
   byId("source").textContent = active.toUpperCase() + (probe?.linked ? " (linked)" : " (independent)");
   byId("delta").textContent = probe?.difference ?? "Unavailable";
   updateSurface(position(cursor.a), frames.a);
-  updateInspection(scans[active], active, selection, frames[active]);
+  updateInspection(scans[active], active, selection, frames[active], position(cursor[active]), link.checked);
   message("");
 }
 
@@ -117,7 +132,7 @@ function remember(finding) {
 
 function state(side) {
   return captureViewerState(scans[side].image, {
-    source: scans[side].source, position: position(cursor[side]), frame: frames[side],
+    source: scans[side].source, position: nativeSelection(side), frame: frames[side],
     display: { layout: "axial", convention: convention.value, window: [0, 1000], zoom: Number(zoom.value) }
   });
 }
@@ -142,7 +157,7 @@ function reopen(input) {
     const parsed = parsePairedFinding(input);
     target = caseFor(parsed.b.state.source.id);
     finding = verifyPairedFinding(reference.image, target.image, {
-      a: reference.source, b: target.source, registration, commonUnits,
+      a: reference.source, b: target.source, registration: registrationFor(target), commonUnits,
       ...(parsed.view.boundaries ? { segmentation: labels.source } : {})
     }, parsed);
     const { a, b, view } = finding;
@@ -164,6 +179,10 @@ function reopen(input) {
     supported(selected);
   }
 
+  const restored = cursorAt(paired ? finding.a.state.worldMM : selected.worldMM);
+  if (restored.slice(0, 2).some(index => index < 0 || index >= size)) {
+    throw new Error("Point is outside this example's display grid.");
+  }
   // Both sources, measurements, overlay and host capabilities passed.
   stop();
   active = side;
@@ -174,7 +193,7 @@ function reopen(input) {
   flickerSide = finding.view?.flickerSide ?? "b";
   tile.value = finding.view?.tileSize ?? 16;
   boundaries.checked = finding.view?.boundaries ?? false;
-  cursor[side] = cursorAt(selected.worldMM);
+  cursor[side] = restored;
   frames[side] = selected.frame;
   convention.value = selected.display.convention;
   zoom.value = selected.display.zoom;
@@ -188,7 +207,7 @@ byId("save").onclick = () => {
   try {
     if (link.checked) {
       remember(capturePairedFinding(reference.image, scans.b.image, {
-        a: state("a"), b: state("b"), from: active, registration, commonUnits, view: view(),
+        a: state("a"), b: state("b"), from: active, registration: registrationFor(scans.b), commonUnits, view: view(),
         ...(boundaries.checked ? { segmentation: labels.source } : {}), note: note.value
       }));
     } else {

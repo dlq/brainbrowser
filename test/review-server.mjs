@@ -15,6 +15,7 @@ const assets = new Map([
   ["/panels.mjs", "../examples/review/panels.mjs"],
   ["/inspection.mjs", "../examples/review/inspection.mjs"],
   ["/surface.mjs", "../examples/review/surface.mjs"],
+  ["/dense-mesh.mjs", "../examples/review/dense-mesh.mjs"],
   ["/remote.mjs", "../examples/review/remote.mjs"],
   ["/nifti1-fixture.js", "./nifti1-fixture.js"],
   ["/viewer.js", "../build/brainbrowser-2.5.6/brainbrowser.volume-viewer.min.js"]

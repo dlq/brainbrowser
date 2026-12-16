@@ -6,8 +6,9 @@ const half = (size - 1) / 2;
 const clamp = n => Math.min(size - 1, Math.max(0, n));
 
 // Both cursors live on the reference's 1 mm lattice, independent of file axes.
-export function position([x, y, z]) {
-  return { space: "worldMM", xyz: [x - half, y - half, z - 4] };
+export function position([x, y, z], registration = "same-world") {
+  const point = [x - half, y - half, z - 4];
+  return { space: "worldMM", xyz: registration === "same-world" ? point : registration.aToB.map(point) };
 }
 
 export function cursorAt([x, y, z]) {
@@ -41,13 +42,13 @@ export function pick(button, event, cursor, { zoom, mirrored }) {
 // Keep one plane per loaded image. Moving a crosshair or swapping a flicker
 // frame can reuse it. No cache survives the lifetime of its image.
 const cache = new WeakMap();
-function samplePlane(image, plane, frame, labels = false) {
+function samplePlane(image, plane, frame, labels = false, registration = "same-world") {
   const key = [frame, ...plane.origin, plane.column[0], labels].join(",");
-  if (cache.get(image)?.key !== key) {
+  if (cache.get(image)?.key !== key || cache.get(image).registration !== registration) {
     const samples = reslice(image, plane, {
-      registration: "same-world", frame, interpolation: labels ? "nearest" : "linear"
+      registration, frame, interpolation: labels ? "nearest" : "linear"
     });
-    cache.set(image, { key, result: labels ? segmentationBoundaries(samples) : samples });
+    cache.set(image, { key, registration, result: labels ? segmentationBoundaries(samples) : samples });
   }
   return cache.get(image).result;
 }
@@ -84,8 +85,10 @@ export function drawPanels(scans, cursor, frames, labels, view) {
     const panel = document.getElementById(side);
     const [x, y, z] = cursor[side];
     const { left, top, plane } = viewport(cursor[side], zoom);
-    const location = image.locate(position(cursor[side]));
-    const pixels = planes[side] = samplePlane(image, plane, t);
+    const registration = side === "b" ? view.registration : "same-world";
+    const native = position(cursor[side], registration);
+    const location = image.locate(native);
+    const pixels = planes[side] = samplePlane(image, plane, t, false, registration);
     const mask = boundaries ? samplePlane(labels.image, plane, 0, true) : null;
     let shown = pixels, delta;
     if (side === "b") {
@@ -110,7 +113,7 @@ export function drawPanels(scans, cursor, frames, labels, view) {
     panel.querySelector(".right").textContent = mirrored ? "L" : "R";
     panel.querySelector(".meta").textContent = "z = " + z + " / 8\nt = " + t + " / 4\n" + 1 / zoom + " mm/px";
     const [value, voxel] = panel.querySelector(".reading").children;
-    value.textContent = side.toUpperCase() + " = " + image.sample(position(cursor[side]), t);
+    value.textContent = side.toUpperCase() + " = " + image.sample(native, t);
     voxel.textContent = "i, j, k = (" + location.nearestStoredVoxel.join(", ") + ")";
   }
 }

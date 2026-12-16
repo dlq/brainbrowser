@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { denseMesh, densePlot, landmark } from "./dense-mesh.mjs";
 import { createSurfaceLink } from "./geometry/index.mjs";
 
 // A small synthetic patch in local coordinates. Vertex 4 is the reference landmark.
@@ -33,6 +34,11 @@ function project(i) {
 export function mountSurface(element, reference, select) {
   const heading = document.createElement("h2");
   heading.textContent = "Synthetic surface";
+  const mode = document.createElement("select");
+  mode.id = "surface-mode";
+  mode.setAttribute("aria-label", "Synthetic surface model");
+  mode.add(new Option("Patch · 9 vertices", "patch"));
+  mode.add(new Option("Folded · 163,330 vertices", "dense"));
   const label = document.createElement("label");
   const toggle = document.createElement("input");
   toggle.type = "checkbox";
@@ -92,11 +98,101 @@ export function mountSurface(element, reference, select) {
     plot.append(button, number);
     return button;
   });
-  element.replaceChildren(heading, label, plot, readout);
+  const dense = document.createElement("div");
+  dense.hidden = true;
+  const canvas = document.createElement("canvas");
+  canvas.id = "dense-mesh";
+  canvas.tabIndex = 0;
+  canvas.setAttribute("aria-label", "Folded surface. Drag or use arrow keys to rotate. Click to inspect.");
+  const controls = document.createElement("div");
+  controls.id = "dense-controls";
+  const id = document.createElement("input");
+  id.id = "dense-id";
+  id.type = "number";
+  id.min = 0;
+  id.required = true;
+  id.value = landmark;
+  id.setAttribute("aria-label", "Original vertex ID");
+  const pick = document.createElement("button");
+  pick.type = "button";
+  pick.id = "dense-pick";
+  pick.textContent = "Select ID";
+  const reset = document.createElement("button");
+  reset.type = "button";
+  reset.id = "dense-reset";
+  reset.textContent = "Reset view";
+  controls.append(id, pick, reset);
+  const hint = document.createElement("p");
+  hint.textContent = "Drag or use arrows to rotate. Click the mesh or enter a vertex ID. A dashed ring marks a hidden vertex.";
+  dense.append(canvas, controls, hint);
+  element.replaceChildren(heading, mode, label, plot, dense, readout);
+
+  let model, surface, renderer, pinned, independent = null;
+  function pickDense(vertex) {
+    independent = vertex;
+    if (!toggle.checked) {
+      update(cursor, frame);
+      return;
+    }
+    const hit = surface.probeVertex(vertex, frame);
+    if (!hit.linked) {
+      readout.textContent = "No matching reference voxel.";
+      return;
+    }
+    // The scanner controls use integer reference voxels. Preserve the exact
+    // picked ID when several dense vertices map to that same voxel centre.
+    const xyz = hit.location.nearestStoredVoxel;
+    const world = reference.locate({ space: "storedVoxel", xyz }).worldMM;
+    pinned = { vertex, world };
+    select(world);
+  }
+  pick.onclick = () => { if (id.reportValidity()) pickDense(id.valueAsNumber); };
+  id.onkeydown = event => {
+    if (event.key === "Enter") pick.click();
+  };
+  reset.onclick = () => renderer.reset();
+  mode.onchange = () => {
+    dense.hidden = mode.value !== "dense";
+    plot.toggleAttribute("hidden", !dense.hidden);
+    if (!dense.hidden && !model) {
+      model = denseMesh();
+      id.max = model.values.length - 1;
+      // Fit the synthetic hemisphere to the nine-slice demonstration. This
+      // affine is only for the phantom. Keep the full shape for rendering.
+      const z = model.vertices[3 * landmark + 2];
+      surface = createSurfaceLink(model, reference, {
+        registration: { surfaceToWorld: [[0.75, 0, 0, 34], [0, 1, 0, 0], [0, 0, 0.035, -0.035*z]] },
+        maxDistanceMM
+      });
+      renderer = densePlot(canvas, model, pickDense);
+    }
+    pinned = null;
+    update(cursor, frame);
+  };
+  function updateDense() {
+    let hit;
+    if (toggle.checked && cursor) {
+      if (!pinned?.world.every((v, i) => v === cursor.xyz[i])) pinned = null;
+      hit = pinned ? surface.probeVertex(pinned.vertex, frame) : surface.probeVolume(cursor, frame);
+      independent = hit.linked ? hit.vertex : null;
+    }
+    renderer.mark(independent, toggle.checked);
+    if (independent === null) {
+      readout.textContent = toggle.checked ? "No linked vertex within 5 mm." : "Registration off · Select a vertex";
+      return;
+    }
+    if (document.activeElement !== id) id.value = independent;
+    const description = model.labels[independent] + " · Vertex " + independent +
+      " · Scalar " + model.values[independent].toFixed(3);
+    readout.textContent = hit?.linked ?
+      description + " · A " + hit.value + " · " + hit.distanceMM.toFixed(2) + " mm" :
+      "Registration off · " + description;
+  }
 
   function update(position, currentFrame = 0) {
     cursor = position;
     frame = currentFrame;
+    if (!dense.hidden) return updateDense();
     const hit = toggle.checked && cursor ? link.probeVolume(cursor, frame) : null;
     if (toggle.checked) selectedVertex = hit?.linked ? hit.vertex : null;
     buttons.forEach((button, index) => {
@@ -117,7 +213,10 @@ export function mountSurface(element, reference, select) {
       description + " · A " + hit.value + " · " + hit.distanceMM.toFixed(1) + " mm" :
       "Registration off · " + description;
   }
-  toggle.addEventListener("change", () => update(cursor, frame));
+  toggle.addEventListener("change", () => {
+    pinned = null;
+    update(cursor, frame);
+  });
   update();
   return update;
 }

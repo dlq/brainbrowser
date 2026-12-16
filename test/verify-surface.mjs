@@ -43,4 +43,35 @@ export async function verifySurface(page) {
   await vertex(4).click();
   assert.equal(await world(), "(34, 0, 0)");
   assert.equal(await pressed(4), "true");
+
+  const mode = page.locator("#surface-mode");
+  await mode.selectOption("dense");
+  const canvas = page.locator("#dense-mesh");
+  await canvas.waitFor();
+  assert.match(await readout(), /Landmark · Vertex 81409 .*A 600/);
+  const box = await canvas.boundingBox();
+  await canvas.click({ position: { x: box.width * 0.58, y: box.height / 2 } });
+  assert.notEqual(await world(), "(34, 0, 0)");
+  assert.match(await readout(), /Vertex .* · A /);
+  const picked = await world();
+  await canvas.press("ArrowRight");
+  await page.waitForFunction(() => document.querySelector("#dense-mesh").dataset.angle !== "0,0");
+  assert.equal(await world(), picked);
+  await page.click("#dense-reset");
+  assert.equal(await canvas.getAttribute("data-angle"), "0,0");
+  const id = page.locator("#dense-id");
+  await toggle.uncheck();
+  await id.fill("81409");
+  await id.press("Enter");
+  assert.match(await readout(), /^Registration off · Landmark · Vertex 81409/);
+  assert.equal(await world(), picked);
+  await toggle.check();
+  await id.fill("81409");
+  await page.click("#dense-pick");
+  assert.equal(await world(), "(34, 0, 0)");
+  await scan.press("ArrowRight");
+  assert.doesNotMatch(await readout(), /Vertex 81409 /);
+  await mode.selectOption("patch");
+  await vertex(4).click();
+  assert.equal(await world(), "(34, 0, 0)");
 }

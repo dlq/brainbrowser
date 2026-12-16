@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { loadProgressiveNifti, measureVoxel } from "./geometry/index.mjs";
+import { loadProgressiveNifti, measureVoxel, openNiftiSeries } from "./geometry/index.mjs";
 
 // Only this host knows the URL and immutable length of the synthetic source.
 const size = 1472;
@@ -18,7 +18,7 @@ async function read(offset, length, signal) {
 
 export function mountRemote(section) {
   const byId = id => section.querySelector("#remote-" + id);
-  const column = byId("i"), frame = byId("frame");
+  const column = byId("i"), frame = byId("frame"), strategy = byId("strategy");
   const cancel = section.querySelector("#cancel-remote");
   const details = section.querySelector("details");
   const preview = section.querySelector(".preview");
@@ -29,6 +29,7 @@ export function mountRemote(section) {
   function update() {
     if (!image) return;
     const i = Number(column.value), t = Number(frame.value);
+    if (image.isResident && !image.isResident(t, 3)) return;
     const point = { space: "storedVoxel", xyz: [i, 2, 3] };
     const pixels = ctx.createImageData(5, 7);
     for (let n = 0; n < 35; n++) {
@@ -40,7 +41,8 @@ export function mountRemote(section) {
     preview.querySelector("i").style.left = i * 20 + "%";
     byId("value").textContent = image.sample(point, t);
     byId("point").textContent = "Voxel (" + point.xyz.join(", ") + ") · t = " + t;
-    byId("report").textContent = JSON.stringify(measureVoxel(image, point, image.frames > 1 ? [0, 3] : [0]), null, 2);
+    const frames = image.isResident || image.frames === 1 ? [t] : [0, 3];
+    byId("report").textContent = JSON.stringify(measureVoxel(image, point, frames), null, 2);
     details.hidden = preview.hidden = false;
     frame.disabled = image.frames === 1;
   }
@@ -48,9 +50,27 @@ export function mountRemote(section) {
   function reset(stage) {
     controller?.abort();
     controller = image = undefined;
+    byId("memory").textContent = "";
     cancel.disabled = preview.hidden = details.hidden = true;
     frame.value = 0;
     byId("stage").textContent = stage;
+  }
+
+  async function loadSelected() {
+    const series = image;
+    const selected = Number(frame.value);
+    frame.disabled = true;
+    byId("stage").textContent = "Reading";
+    preview.hidden = details.hidden = true;
+    try {
+      await series.loadFrame(selected);
+      if (series !== image) return;
+      update();
+      byId("memory").textContent = series.cachedBytes + " bytes cached · " + series.capacityBytes + " byte limit";
+      byId("stage").textContent = "Frame " + selected;
+    } catch (error) {
+      if (series === image) reset(error.message);
+    }
   }
 
   section.querySelector("#load-remote").onclick = async () => {
@@ -61,17 +81,25 @@ export function mountRemote(section) {
     cancel.disabled = false;
     byId("bytes").textContent = "0 / " + size + " bytes";
     try {
-      const full = await loadProgressiveNifti({
+      const paged = strategy.value === "paged";
+      const reader = {
         size,
         async read(offset, length, signal) {
           const bytes = await read(offset, length, signal);
           if (!signal.aborted) {
             received += bytes.byteLength;
-            byId("bytes").textContent = received + " / " + size + " bytes";
+            byId("bytes").textContent = paged ? received + " bytes read" : received + " / " + size + " bytes";
           }
           return bytes;
         }
-      }, {
+      };
+      if (paged) {
+        const series = await openNiftiSeries(reader, { signal, maxBytes: 704, chunkBytes: 352 });
+        if (signal.aborted) return;
+        image = series;
+        return loadSelected();
+      }
+      const full = await loadProgressiveNifti(reader, {
         signal, maxBytes: 4096, maxPreviewBytes: 1024, chunkBytes: 352,
         onHeader() { byId("stage").textContent = "Header"; },
         onPreview(first) {
@@ -89,7 +117,12 @@ export function mountRemote(section) {
       if (!signal.aborted) reset(error.message);
     }
   };
-  column.oninput = frame.oninput = update;
+  strategy.onchange = () => {
+    reset("Ready");
+    byId("bytes").textContent = "0 / " + size + " bytes";
+  };
+  column.oninput = update;
+  frame.oninput = () => image?.isResident ? loadSelected() : update();
   cancel.onclick = () => reset("Cancelled");
-  window.addEventListener("pagehide", () => { if (!cancel.disabled) reset("Cancelled"); });
+  window.addEventListener("pagehide", () => reset("Ready"));
 }

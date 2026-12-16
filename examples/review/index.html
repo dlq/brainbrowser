@@ -19,6 +19,7 @@
       <select id="case" aria-label="Candidate case">
         <option value="phantom-b">B · Intensity change</option>
         <option value="shifted">B · Shifted 6 mm</option>
+        <option value="warped">B · Nonlinear shift</option>
       </select>
       <label>Link views <input type="checkbox" id="link" role="switch" checked></label>
       <div class="modes" role="group" aria-label="Comparison mode">
@@ -125,12 +126,17 @@
       <section id="surface"></section>
       <section id="remote">
         <h2>Progressive loading</h2>
-        <p>Load a separate four-frame scan over local HTTP. Try moving the selection while the last three frames are delayed.</p>
+        <p>Read a four-frame scan over local HTTP. Choose one frame at a time or preview the first while the rest load.</p>
+        <select id="remote-strategy" aria-label="Loading strategy">
+          <option value="paged">On demand · one frame</option>
+          <option value="full">Preview and load all</option>
+        </select>
         <div class="files">
           <button id="load-remote">Load sample</button>
           <button id="cancel-remote" disabled>Cancel</button>
         </div>
         <div class="progress" role="status"><strong id="remote-stage">Ready</strong> <span id="remote-bytes">0 / 1472 bytes</span></div>
+        <p id="remote-memory"></p>
         <div class="preview" hidden>
           <div class="strip"><canvas id="remote-slice" width="5" height="7" aria-label="Axial slice at k = 3"></canvas><i></i></div>
           <div>

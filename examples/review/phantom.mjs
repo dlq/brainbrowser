@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { createNiftiGeometry } from "./geometry/index.mjs";
+import { createDisplacementField, createNiftiGeometry } from "./geometry/index.mjs";
 
 // All scans share a physical frame. File axes and sampling differ.
 export const size = 193;
@@ -45,6 +45,7 @@ async function load(bytes, id) {
 }
 
 export async function scan(id) {
+  if (id === "warped") return warpedScan();
   const candidate = id !== "phantom-a";
   const shifted = id === "shifted";
   const sign = candidate ? -1 : 1;
@@ -64,6 +65,34 @@ export async function scan(id) {
     ? window.niftiFixture([size, 2 * size - 1, slices], [1, .5, 1], frames,
       [[0, -.5, 0, center], [1, 0, 0, -center], [0, 0, 1, -4]], sample)
     : window.niftiFixture([size, size, slices], [1, 1, 1], frames, rows, sample), id);
+}
+
+// Synthetic lateral shear. Y is unchanged, so its inverse is known analytically.
+// Padding keeps the complete reference field of view inside the candidate.
+async function warpedScan() {
+  const shift = y => Math.round(6 * Math.cos(Math.PI * y / 48));
+  const half = center + 6;
+  const result = await load(window.niftiFixture([2 * half + 1, size, slices], [1, 1, 1], frames,
+    [[1, 0, 0, -half], [0, 1, 0, -center], [0, 0, 1, -4]], (i, j, k, t) => {
+      const y = j - center, x = i - half - shift(y), z = k - 4;
+      if (Math.abs(x) > center) return 0;
+      if ((x - 34) ** 2 + y ** 2 + 9 * z ** 2 <= 64) return 680 + 20 * t;
+      return base[x + center + size * (j + size * k)];
+    }), "warped");
+  function field(inverse) {
+    const vectorsMM = new Float32Array(3 * 2 * size * 2);
+    for (let node = 0; node < vectorsMM.length / 3; node++) {
+      const y = Math.floor(node / 2) % size - center;
+      vectorsMM[3 * node] = inverse ? -shift(y) : shift(y);
+    }
+    return createDisplacementField({
+      dimensions: [2, size, 2], vectorsMM,
+      affineMM: [[256, 0, 0, -128], [0, 1, 0, -center], [0, 0, 8, -4]]
+    });
+  }
+  return { ...result, registration: {
+    deformation: { id: "lateral-field", revision: "1" }, aToB: field(false), bToA: field(true)
+  } };
 }
 
 export function segmentation() {

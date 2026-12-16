@@ -69,7 +69,7 @@ export function mountInspection(section, reference, cases, selectFrame) {
   }
   get("rotate").onchange = direction;
 
-  return function update(scan, side, position, frame) {
+  return function update(scan, side, position, frame, referencePoint, linked) {
     const { samples } = measureVoxel(scan.image, position, indices);
     const signal = samples.map(s => s.value);
     const selected = inspectFrame({
@@ -89,12 +89,12 @@ export function mountInspection(section, reference, cases, selectFrame) {
     currentFrame = frame;
     direction();
 
-    const entries = [reference, ...cases].map(({ image, source }, index) => ({
-      id: source.id, label: ["Reference", "Intensity change", "Shifted 6 mm"][index],
-      volume: image, frame, registration: "same-world",
-      parameters: [{ name: "TE", value: [12, 24, 24][index], unit: "ms" }]
+    const entries = [reference, ...cases].map(({ image, source, registration }, index) => ({
+      id: source.id, label: ["Reference", "Intensity change", "Shifted 6 mm", "Nonlinear shift"][index],
+      volume: image, frame, registration: linked ? registration ?? "same-world" : "same-world",
+      parameters: [{ name: "TE", value: index === 0 ? 12 : 24, unit: "ms" }]
     }));
-    const rows = inspectContrasts(reference.image, position, entries);
+    const rows = inspectContrasts(reference.image, referencePoint, entries);
     get("contrasts").replaceChildren(...rows.map(row => {
       const line = document.createElement("p");
       const value = document.createElement("strong");

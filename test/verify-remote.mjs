@@ -10,6 +10,19 @@ export async function verifyRemote(page) {
   const frame = page.locator("#remote-frame");
 
   await page.click("#load-remote");
+  await stage("Frame 0");
+  assert.equal(await page.innerText("#remote-bytes"), "632 bytes read");
+  assert.match(await page.innerText("#remote-memory"), /^280 bytes cached/);
+  await frame.press("End");
+  await stage("Frame 3");
+  assert.equal(await page.innerText("#remote-value"), "3321");
+  assert.equal(await page.innerText("#remote-bytes"), "912 bytes read");
+  await frame.press("Home");
+  await stage("Frame 0");
+  assert.equal(await page.innerText("#remote-bytes"), "1192 bytes read");
+  assert.match(await page.innerText("#remote-memory"), /^280 bytes cached/);
+  await page.selectOption("#remote-strategy", "full");
+  await page.click("#load-remote");
   await stage("Preview");
   await page.click("#cancel-remote");
   await stage("Cancelled");

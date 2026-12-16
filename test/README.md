@@ -37,7 +37,7 @@ qfac, conflicting transforms, tied oblique axes and unavailable spatial units.
 The runner visits each local *-test.html page in a fresh browser context and
 exits nonzero on failed requests, uncaught page errors, missing results or
 failed assertions. Each volume loader callback has a three-second deadline.
-The two imaging pages each run 1,461 assertions. The legacy event and tree
+The two imaging pages each run 1,491 assertions. The legacy event and tree
 pages add 83 and 7 respectively.
 
 ## What is checked
@@ -112,5 +112,12 @@ The [HTTP test](verify-remote.mjs) compares it against the classic bundle
 and the progressive reader after cancellation and restart. It checks all
 35 preview pixels and retains a changed column after completion. A separate
 [gzip provider](progressive-stream.test.mjs) blocks the rest of its stream
-until the first frame can be sampled. The [memory benchmark](../docs/progressive.md#measure-transfer-and-memory)
+until the first frame can be sampled. The [memory benchmark](../docs/progressive.md#reproduce-the-measurements)
 runs separately to keep large allocations out of the default tests.
+
+[Codec checks](nifti-codec.test.mjs) exercise both NIfTI versions, byte
+orders, scaling, extensions and qform precision. [Paged reads](series.test.mjs)
+compare 108 samples against independent file offsets in the structural
+and functional examples. [Deformation tests](deformation.test.mjs) check
+analytic displacements and invalid support. Use the [surface benchmark](../docs/surface-link.md#index-cost-and-benchmark)
+to compare 256 indexed picks with exhaustive search on a folded mesh.
