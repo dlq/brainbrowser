@@ -55,6 +55,15 @@ function apply(matrix: Matrix, [x, y, z]: readonly number[], translate = true) {
   return triplet(matrix.slice(0, 3).map(([a, b, c, t]) => a * x + b * y + c * z + (translate ? t : 0)));
 }
 
+/** Inverse transforms can put an exact half tie a few ulps below the boundary.
+ * Only correct transformed samples. Never perturb an explicit stored index. */
+export function nearestTransformed(value: number): number {
+  const rounded = Math.round(value) + 0;
+  const gap = rounded + 0.5 - value;
+  const tolerance = Math.min(1e-10, 4 * Number.EPSILON * Math.max(1, Math.abs(value)));
+  return gap > 0 && gap <= tolerance ? rounded + 1 : rounded;
+}
+
 // Accept a RAS-positive stored-to-world affine, including the raw affine
 // and units returned by selectNiftiAffine. No volume data is reordered.
 export function createVoxelGeometry(
@@ -105,12 +114,12 @@ export function createVoxelGeometry(
     }
 
     // Only sampling rounds. Half ties go toward the higher stored index.
-    const nearest = stored.map(value => Math.round(value) + 0); // Avoid negative zero.
+    const nearest = space === "worldMM" ? stored.map(nearestTransformed) : stored.map(value => Math.round(value) + 0);
     const inside = nearest.every((value, i) => value >= 0 && value < size[i]);
     return Object.freeze({
       storedVoxel: stored,
       rasVoxel: mapping ? triplet(mapping.map(entry => orient(stored[entry.axis], entry))) : null,
-      worldMM: world?.valid ? apply(world.matrix, stored) : null,
+      worldMM: space === "worldMM" ? input : world?.valid ? apply(world.matrix, stored) : null,
       nearestStoredVoxel: inside ? triplet(nearest) : null
     });
   }

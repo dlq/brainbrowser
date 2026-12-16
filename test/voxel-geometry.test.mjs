@@ -94,6 +94,24 @@ test("half ties round up in stored space and outside points are not clamped", ()
   assert.deepEqual(tie.nearestStoredVoxel, [2, 0, 0]);
 });
 
+test("inversion roundoff preserves half ties at both image edges and the original world point", () => {
+  // Inverting these grids gives x coefficients just below and just above one.
+  for (const [dy, dz] of [[2.5, 1], [3.5, 1.5]]) {
+    const geometry = createVoxelGeometry(size, {
+      units: "mm", affine: [[1, 0, 0, 0], [0, dy, 0, 0], [0, 0, dz, 0]]
+    });
+    const locate = (x, space = "worldMM") => geometry.locate({ space, xyz: [x, 0, 0] });
+    assert.deepEqual(locate(-.5).nearestStoredVoxel, [0, 0, 0]);
+    assert.deepEqual(locate(.5).nearestStoredVoxel, [1, 0, 0]);
+    assert.deepEqual(locate(.5).worldMM, [.5, 0, 0]);
+    assert.equal(locate(3.5).nearestStoredVoxel, null);
+    assert.equal(locate(-.5 - 1e-12).nearestStoredVoxel, null);
+    assert.deepEqual(locate(3.5 - 1e-12).nearestStoredVoxel, [3, 0, 0]);
+    assert.deepEqual(locate(.5 - Number.EPSILON / 4, "storedVoxel").nearestStoredVoxel, [0, 0, 0]);
+    assert.equal(locate(-.5 - Number.EPSILON / 2, "storedVoxel").nearestStoredVoxel, null);
+  }
+});
+
 test("ambiguous oblique axes disable only the oriented readout", () => {
   const geometry = createVoxelGeometry(size, { units: "mm", affine: [
     [1, -1, 0, 0], [1, 1, 0, 0], [0, 0, 2, 0]
