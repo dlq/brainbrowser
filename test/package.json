@@ -3,10 +3,13 @@
   "private": true,
   "packageManager": "npm@11.21.3",
   "scripts": {
-    "test": "node run-qunit.cjs",
+    "build:geometry": "tsc -p ../src/geometry",
+    "check:types": "tsc --strict --module nodenext --noEmit geometry-types.mts",
+    "test": "npm run build:geometry && npm run check:types && node --test *.test.mjs && node run-qunit.cjs",
     "browsers": "playwright install"
   },
   "devDependencies": {
-    "playwright": "1.62.1"
+    "playwright": "1.62.1",
+    "typescript": "6.0.3"
   }
 }

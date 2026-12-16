@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createVoxelGeometry } from "../build/geometry/voxel-geometry.mjs";
+import { selectNiftiAffine } from "../build/geometry/nifti-affine.mjs";
+
+const size = [4, 5, 6];
+const base = [[2, 0, 0, -32], [0, 2.5, 0, -50], [0, 0, 3, -36]];
+function near(actual, expected) {
+  assert.equal(actual.length, 3);
+  expected.forEach((value, i) => assert.ok(Math.abs(actual[i] - value) < 1e-10,
+    `expected ${expected}, got ${actual}`));
+}
+
+test("every centre in all 48 signed permutations keeps the same sample", () => {
+  const steps = [1.3, 2.73, 3.12];
+  const origin = [-12, 55, 9.4];
+  // For each stored axis, specify the world axis it contributes to.
+  for (const order of ["xyz", "xzy", "yxz", "yzx", "zxy", "zyx"]) {
+    const target = [...order].map(axis => "xyz".indexOf(axis));
+    for (let mask = 0; mask < 8; mask++) {
+      const rows = origin.map(t => [0, 0, 0, t]);
+      const dimensions = [];
+      target.forEach((r, c) => {
+        rows[r][c] = (mask & (1 << c)) ? -steps[c] : steps[c];
+        dimensions[r] = size[c];
+      });
+      const geometry = createVoxelGeometry(size, { affine: rows, units: "mm" });
+      assert.deepEqual(geometry.rasDimensions, dimensions);
+      const visited = new Set();
+      for (let k = 0; k < size[2]; k++) {
+        for (let j = 0; j < size[1]; j++) {
+          for (let i = 0; i < size[0]; i++) {
+            const stored = [i, j, k];
+            const ras = [], world = [];
+            target.forEach((r, c) => {
+              ras[r] = rows[r][c] < 0 ? size[c] - 1 - stored[c] : stored[c];
+              world[r] = origin[r] + stored[c] * rows[r][c];
+            });
+            visited.add(ras.join());
+            const point = geometry.locate({ space: "storedVoxel", xyz: stored });
+            assert.deepEqual(point.rasVoxel, ras);
+            near(point.worldMM, world);
+            assert.deepEqual(geometry.locate({ space: "rasVoxel", xyz: ras }).storedVoxel, stored);
+            const fromWorld = geometry.locate({ space: "worldMM", xyz: world });
+            near(fromWorld.rasVoxel, ras);
+            assert.deepEqual(fromWorld.nearestStoredVoxel, stored);
+          }
+        }
+      }
+      assert.equal(visited.size, 120);
+    }
+  }
+});
+
+test("reflected and permuted inputs select the intended physical sample", () => {
+  for (const [matrix, stored, mm, value] of [
+    [base, [9, 17, 8], [-14, -7.5, -12], 99],
+    [[[-2, 0, 0, -32], base[1], base[2]], [22, 17, 8], [-76, -7.5, -12], 112],
+    [[[0, -2.5, 0, -32], [2, 0, 0, -50], base[2]], [17, 30, 8], [-107, -16, -12], 133]
+  ]) {
+    const selected = selectNiftiAffine({ sform: { code: 1, matrix }, xyztUnits: 10 });
+    const geometry = createVoxelGeometry([32, 40, 24], selected);
+    const location = geometry.locate({ space: "rasVoxel", xyz: [9, 17, 8] });
+    assert.deepEqual(location.storedVoxel, stored);
+    assert.deepEqual(location.worldMM, mm);
+    const [i, j, k] = location.nearestStoredVoxel;
+    assert.equal(20 + i + 2 * j + 3 * k + 4 * 3, value);
+    near(geometry.locate({ space: "worldMM", xyz: mm }).rasVoxel, [9, 17, 8]);
+  }
+});
+
+test("preserves fractional positions through shear and converts metres to mm", () => {
+  const geometry = createVoxelGeometry(size, { units: "m", affine: [
+    [-0.002, 0.001, 0, 0.1], [0, 0.003, 0, 0], [0, 0, 0.004, -0.02]
+  ] });
+  const location = geometry.locate({ space: "rasVoxel", xyz: [1.25, 2.5, 3] });
+  assert.deepEqual(location.storedVoxel, [1.75, 2.5, 3]);
+  assert.deepEqual(location.nearestStoredVoxel, [2, 3, 3]);
+  near(location.worldMM, [99, 7.5, -8]);
+  near(geometry.locate({ space: "worldMM", xyz: location.worldMM }).rasVoxel, [1.25, 2.5, 3]);
+});
+
+test("half ties round up in stored space and outside points are not clamped", () => {
+  const geometry = createVoxelGeometry(size, { units: "mm", affine: [
+    [3, 0, 0, -100], [0, 3, 0, 0], [0, 0, 3, 0]
+  ] });
+  const sample = x => geometry.locate({ space: "storedVoxel", xyz: [x, 0, 0] }).nearestStoredVoxel;
+  assert.deepEqual(sample(-0.5), [0, 0, 0]);
+  assert.equal(sample(-0.5001), null);
+  assert.deepEqual(sample(3.4999), [3, 0, 0]);
+  assert.equal(sample(3.5), null);
+  const tie = geometry.locate({ space: "worldMM", xyz: [-95.5, 0, 0] });
+  assert.deepEqual(tie.nearestStoredVoxel, [2, 0, 0]);
+});
+
+test("ambiguous oblique axes disable only the oriented readout", () => {
+  const geometry = createVoxelGeometry(size, { units: "mm", affine: [
+    [1, -1, 0, 0], [1, 1, 0, 0], [0, 0, 2, 0]
+  ] });
+  assert.deepEqual(geometry.diagnostics, ["ambiguous-orientation"]);
+  assert.equal(geometry.rasDimensions, null);
+  const location = geometry.locate({ space: "storedVoxel", xyz: [1, 2, 3] });
+  assert.equal(location.rasVoxel, null);
+  assert.deepEqual(location.worldMM, [-1, 3, 6]);
+  assert.throws(() => geometry.locate({ space: "rasVoxel", xyz: [0, 0, 0] }), RangeError);
+});
+
+test("missing transform or units do not invent geometry", () => {
+  const position = { space: "storedVoxel", xyz: [1, 2, 3] };
+  const unknown = createVoxelGeometry(size, { affine: base });
+  assert.deepEqual(unknown.diagnostics, ["unknown-units"]);
+  assert.deepEqual(unknown.locate(position).rasVoxel, position.xyz);
+  assert.equal(unknown.locate(position).worldMM, null);
+  for (const geometry of [
+    createVoxelGeometry(size),
+    createVoxelGeometry(size, { affine: [base[0], base[0], base[2]], units: "mm" })
+  ]) {
+    const location = geometry.locate(position);
+    assert.equal(location.rasVoxel, null);
+    assert.equal(location.worldMM, null);
+    assert.deepEqual(location.nearestStoredVoxel, position.xyz);
+    assert.throws(() => geometry.locate({ space: "worldMM", xyz: [1, 2, 3] }), RangeError);
+  }
+});
+
+test("rejects malformed positions, invalid dimensions and nonfinite results", () => {
+  for (const dimensions of [[1, 2], [1, 0, 2], [1, 2, 3.5], [1, Infinity, 2]]) {
+    assert.throws(() => createVoxelGeometry(dimensions));
+  }
+  const geometry = createVoxelGeometry(size, { affine: base, units: "mm" });
+  for (const xyz of [[1, 2], [NaN, 0, 0], [Number.MAX_VALUE, 1, 2]]) {
+    assert.throws(() => geometry.locate({ space: "storedVoxel", xyz }));
+  }
+  assert.throws(() => geometry.locate({ space: "screen", xyz: [1, 2, 3] }), RangeError);
+});

@@ -14,3 +14,5 @@ examples/models/*.header
 examples/models/*.headers
 examples/models/*.raw
 examples/models/*.json
+
+/build/geometry/
