@@ -1,0 +1,148 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createComparison } from "../build/geometry/comparison.mjs";
+import { createVoxelGeometry } from "../build/geometry/voxel-geometry.mjs";
+import { createNiftiGeometry } from "../build/geometry/nifti-volume.mjs";
+
+const identity = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]];
+const shared = { registration: "same-world", commonUnits: true };
+const cursor = {
+  from: "a", position: { space: "storedVoxel", xyz: [1, 2, 3] }, frameA: 0, frameB: 0
+};
+
+function image(affine = identity, frames = 1, units = "mm") {
+  return {
+    ...createVoxelGeometry([5, 7, 8], { affine, units }), frames,
+    sample({ space, xyz: [i, j, k] }, frame) {
+      assert.equal(space, "storedVoxel");
+      assert.ok([i, j, k].every(Number.isInteger));
+      return 1000 * frame + 100 * k + 10 * j + i;
+    }
+  };
+}
+
+test("matching dimensions do not imply registration, in either direction", () => {
+  const pair = createComparison(image(), image(), { commonUnits: true });
+  for (const from of ["a", "b"]) {
+    const result = pair.probe({ ...cursor, from });
+    assert.equal(result.linked, false);
+    assert.equal(result.reason, "missing-registration");
+    assert.equal(result[from].value, 321);
+    assert.equal(result[from === "a" ? "b" : "a"].location, null);
+    assert.equal(result.difference, null);
+  }
+});
+
+test("one physical point on anisotropic reflected and permuted grids", () => {
+  const a = image([[2, 0, 0, 10], [0, 3, 0, 20], [0, 0, 4, 30]], 4);
+  const b = image([[0, -2, 0, 20], [3, 0, 0, 20], [0, 0, 2, 30]], 2);
+  const pair = createComparison(a, b, shared);
+  const forward = pair.probe({ ...cursor, frameA: 2, frameB: 1 });
+  assert.equal(forward.linked, true);
+  assert.deepEqual(forward.a.location.worldMM, [12, 26, 42]);
+  assert.deepEqual(forward.b.location.nearestStoredVoxel, [2, 4, 6]);
+  assert.equal(forward.a.value, 2321);
+  assert.equal(forward.b.value, 1642);
+  assert.equal(forward.difference, -679);
+  assert.deepEqual(pair.probe({
+    from: "b", position: { space: "rasVoxel", xyz: [2, 2, 6] }, frameA: 2, frameB: 1
+  }), forward);
+});
+
+test("invert the supplied A-to-B registration when probing from B", () => {
+  const matrix = [[0, -1, 0, 5], [2, 0, 0, 1], [0, 0, 1, -1]];
+  const pair = createComparison(image(), image(), { registration: { aToB: matrix } });
+  matrix[0][3] = 100; // The accepted matrix is a snapshot.
+  const result = pair.probe(cursor);
+  assert.deepEqual(result.b.location.worldMM, [3, 3, 2]);
+  assert.equal(result.b.value, 233);
+  assert.equal(result.difference, null);
+  assert.equal(result.differenceReason, "units-unconfirmed");
+  const reverse = { ...cursor, from: "b", position: { space: "worldMM", xyz: [3, 3, 2] } };
+  assert.deepEqual(pair.probe(reverse), result);
+});
+
+test("map fractional cursor first, then sample each grid independently", () => {
+  const b = image([[0.5, 0, 0, 0], identity[1], identity[2]]);
+  const pair = createComparison(image(), b, shared);
+  const result = pair.probe({ ...cursor, position: { space: "worldMM", xyz: [0.25, 0, 0] } });
+  assert.equal(result.a.value, 0);
+  assert.equal(result.b.value, 1);
+  assert.equal(result.difference, 1);
+  assert.deepEqual(result.b.location.storedVoxel, [0.5, 0, 0]);
+});
+
+test("reject malformed, singular, nonfinite and ill-conditioned registrations", () => {
+  for (const scale of [0, NaN, Infinity, 1e-14]) {
+    const aToB = [[scale, 0, 0, 0], identity[1], identity[2]];
+    const result = createComparison(image(), image(), { registration: { aToB } }).probe(cursor);
+    assert.equal(result.reason, "invalid-registration");
+    assert.equal(result.b.value, null);
+  }
+  assert.equal(createComparison(image(), image(), { registration: {} }).probe(cursor).linked, false);
+});
+
+test("missing volumes or unknown geometry never silently use index alignment", () => {
+  const noWorld = image(null);
+  const result = createComparison(noWorld, image(), shared).probe(cursor);
+  assert.equal(result.reason, "missing-world");
+  assert.equal(result.a.value, 321);
+  assert.equal(result.b.location, null);
+  const target = createComparison(image(), image(identity, 1, null), shared).probe(cursor);
+  assert.equal(target.reason, "missing-world");
+  assert.equal(target.b.value, null);
+  assert.equal(createComparison(image(), null, shared).probe(cursor).reason, "missing-volume");
+});
+
+test("out-of-range cursors never clamp or sample the other image", () => {
+  const b = { ...image(), sample() { assert.fail("unexpected sample"); } };
+  const pair = createComparison(image(), b, {
+    registration: { aToB: [[1, 0, 0, 5], identity[1], identity[2]] }
+  });
+  const result = pair.probe(cursor);
+  assert.equal(result.reason, "out-of-bounds");
+  assert.equal(result.a.value, 321);
+  assert.equal(result.b.location.nearestStoredVoxel, null);
+  assert.equal(result.b.value, null);
+  const outside = x => pair.probe({ ...cursor, position: { space: "storedVoxel", xyz: [x, 0, 0] } });
+  assert.equal(outside(-1).a.reason, "out-of-bounds");
+  assert.equal(outside(-1).b.location, null);
+  assert.equal(outside(NaN).reason, "invalid-position");
+});
+
+test("invalid frames never inherit the other frame or disable a valid spatial link", () => {
+  const pair = createComparison(image(identity, 3), image(), shared);
+  for (const frameB of [undefined, -1, 0.5, 1, NaN]) {
+    const result = pair.probe({ ...cursor, frameA: 2, frameB });
+    assert.equal(result.linked, true);
+    assert.equal(result.a.value, 2321);
+    assert.equal(result.b.reason, "invalid-frame");
+    assert.equal(result.b.value, null);
+    assert.equal(result.difference, null);
+  }
+});
+
+test("missing or nonfinite intensities and overflow never produce a numeric difference", () => {
+  const constant = value => ({ ...image(), sample: () => value });
+  for (const v of [null, NaN, Infinity, -Infinity]) {
+    const result = createComparison(image(), constant(v), shared).probe(cursor);
+    assert.equal(result.b.reason, v === null ? "missing-value" : "nonfinite-value");
+    assert.equal(result.b.value, null);
+    assert.equal(result.difference, null);
+  }
+  const pair = createComparison(constant(-Number.MAX_VALUE), constant(Number.MAX_VALUE), shared);
+  assert.equal(pair.probe(cursor).differenceReason, "nonfinite-difference");
+});
+
+test("accept loaded NIfTI geometry with micrometre units and scaled scalar data", () => {
+  const data = new Float32Array(5 * 7 * 8);
+  data[1 + 5 * (2 + 7 * 3)] = 321.25;
+  const b = createNiftiGeometry({
+    type: "nifti", data,
+    header: { nifti: { dimensions: [5, 7, 8], xyztUnits: 3, qform: { code: 0, qfac: 1 },
+      sform: { code: 1, matrix: [[1000, 0, 0, 0], [0, 1000, 0, 0], [0, 0, 1000, 0]] } } }
+  });
+  const result = createComparison(image(), b, shared).probe(cursor);
+  assert.equal(result.difference, 0.25);
+});
