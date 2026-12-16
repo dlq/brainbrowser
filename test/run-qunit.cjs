@@ -1,5 +1,5 @@
 // Run the same self-contained QUnit pages as Grunt without building the library.
-const { chromium } = require("playwright");
+const playwright = require("playwright");
 const { readdirSync } = require("node:fs");
 const { join } = require("node:path");
 const { pathToFileURL } = require("node:url");
@@ -34,7 +34,12 @@ async function run(browser, file) {
 async function main() {
   const files = readdirSync(__dirname).filter(file => file.endsWith("-test.html"));
   if (!files.length) throw new Error("No QUnit pages found");
-  const browser = await chromium.launch();
+  const engine = process.env.BROWSER_ENGINE || "chromium";
+  if (!["chromium", "firefox", "webkit"].includes(engine)) {
+    throw new Error("Unknown browser engine: " + engine);
+  }
+  const browser = await playwright[engine].launch();
+  console.log(engine, browser.version());
   try {
     for (const file of files) await run(browser, file);
   } finally {

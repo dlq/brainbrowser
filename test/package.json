@@ -1,0 +1,12 @@
+{
+  "name": "brainbrowser-browser-tests",
+  "private": true,
+  "packageManager": "npm@11.21.3",
+  "scripts": {
+    "test": "node run-qunit.cjs",
+    "browsers": "playwright install"
+  },
+  "devDependencies": {
+    "playwright": "1.62.1"
+  }
+}

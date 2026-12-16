@@ -8,22 +8,22 @@ required for either page. Grunt also discovers both through test/*.html.
 
 ## Command line
 
-With Node and Playwright Chromium available, run from the repository root.
+The test directory has its own locked dependencies so the legacy Grunt
+plugins are not needed. From the repository root, use Node 24.24.0 and
+npm 11.21.3. The default engine is Chromium.
 
 ```sh
-node test/run-qunit.cjs
+cd test
+npm ci --ignore-scripts
+npm run browsers -- chromium
+npm test
 ```
 
-To install the runner dependencies separately from the legacy Grunt tree
-on macOS or Linux, use a temporary directory.
-
-```sh
-tools_dir=$(mktemp -d)
-npm install --prefix "$tools_dir" playwright@1.62.1
-"$tools_dir/node_modules/.bin/playwright" install chromium
-export NODE_PATH="$tools_dir/node_modules"
-node test/run-qunit.cjs
-```
+For the other engines, run `npm run browsers -- firefox webkit`, then
+`BROWSER_ENGINE=firefox npm test` or `BROWSER_ENGINE=webkit npm test`.
+The [CI workflow](../.github/workflows/browser-tests.yml) runs each engine
+in a separate job. Playwright WebKit provides engine coverage. It does
+not replace testing in Safari.
 
 The runner visits each local *-test.html page in a fresh browser context and
 exits nonzero on failed requests, uncaught page errors, missing results or
