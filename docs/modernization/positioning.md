@@ -1,0 +1,59 @@
+# BrainBrowser product direction
+
+**Follow a point through the brain and see where each measurement comes from.**
+
+BrainBrowser is a web library for research teams building neuroimaging tools.
+Every view should help a researcher answer two questions. **Which part
+of the scan am I looking at? How did the software get this value?**
+
+Our design goal is to let a researcher select a point on a slice, inspect its
+signal over time and find the corresponding location on a registered cortical
+surface. At each step the application should be able to show the source data,
+coordinate system, transformation and sampling choice behind the result.
+
+## What a developer can use today
+
+| Need | What BrainBrowser offers | Evidence and limits |
+| --- | --- | --- |
+| Check a measurement | Inspect stored indices, RAS-oriented indices and world millimetres separately. See both NIfTI transforms, which one was selected and whether they disagree. | The [NIfTI-1 prototype](https://github.com/dlq/brainbrowser/blob/02f3b5b/docs/nifti-volume.md) reads a loaded scalar image. It can report a missing coordinate or an ambiguous orientation while preserving available samples. |
+| Work with existing research data | The slice viewer reads MINC, NIfTI-1 and MGH. The separate mesh viewer supports MNI OBJ, FreeSurfer and GIFTI data, with picking and scalar overlays. | See the [format inventory](README.md#technical-audit). Linking a surface to a volume still needs an explicit spatial relationship and a tested interaction. |
+| Use the data without adopting a particular UI | A host can compute geometry and sample a decoded time series without mounting a viewer, moving a cursor or loading a renderer. | The [private geometry package](https://github.com/dlq/brainbrowser/tree/02f3b5b/src/geometry) runs in an ordinary JavaScript or TypeScript project. File decoding and the classic viewers remain separate. |
+
+## One landmark, two formats
+
+In our synthetic sagittal stack, column 1, row 2, slice 0 holds **1021**.
+Its position in RAS millimetres is **(−10, −22, 36)**. The same point in
+an independently encoded NIfTI image lives at stored index **(2, 2, 1)**.
+The sample there must also be 1021. A flip or change of storage order should
+change how we address the data while preserving what the researcher measures.
+
+The [cross-format test](https://github.com/dlq/brainbrowser/blob/02f3b5b/test/dicom/verify.cjs)
+checks 315 positions in axial, sagittal and oblique fixtures. This is a
+controlled experiment with a known common frame. The [DICOM plugin](https://github.com/dlq/brainbrowser/blob/02f3b5b/docs/dicom.md)
+is experimental and accepts a limited set of regular monochrome stacks.
+Matching coordinates alone cannot establish registration for unrelated scans.
+
+## The demonstration to build first
+
+1. Show a labelled landmark on three slices alongside its stored indices,
+   RAS position, millimetres, transform source and sampled value.
+2. Switch display convention and scrub the time axis. Keep the same physical
+   point selected and mark the current sample on the signal trace.
+3. Add a mesh with a supplied registration and a known vertex. Selecting
+   that vertex should recover the same landmark. Remove the registration
+   and show why linking is unavailable while keeping each view usable.
+4. Repeat the numerical checks without a canvas using the same public API.
+   Package the example with generated data so a new host can reproduce it locally.
+
+## How we choose features
+
+Prioritize changes that make a measurement easier to verify, preserve a
+research format or let another application reuse a capability independently.
+Each new renderer should demonstrate what it selects, how it handles missing
+geometry and whether the selection survives switching views.
+
+Use the [NiiVue comparison](evidence.md) to identify regressions and assess
+whether BIDS Explorer can switch libraries. Keep that host decision separate
+from BrainBrowser's [own milestones](roadmap.md). A plain web page, a CBRAIN
+portal and a webview should be able to share the same measurement code while
+choosing their own controls, storage and access policies.
