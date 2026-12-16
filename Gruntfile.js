@@ -126,6 +126,7 @@ module.exports = function(grunt) {
             alert: true,
             console: true,
             pako: true,
+            URL: false,
             TextDecoder: true
           }
         },
