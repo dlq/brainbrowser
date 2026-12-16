@@ -11,6 +11,10 @@ import { createSurfaceLink } from "@brainbrowser/geometry/surface-link";
 import { inspectFrame, temporalEnvelope } from "@brainbrowser/geometry/temporal";
 import { measureVoxel, type MeasurementReport } from "@brainbrowser/geometry/measurement";
 import { inspectContrasts } from "@brainbrowser/geometry/acquisition";
+import { createDisplacementField } from "@brainbrowser/geometry/deformation";
+import { createNiftiSampler, decodeNifti, niftiHeaderSize, parseNiftiHeader } from "@brainbrowser/geometry/nifti-codec";
+import { openNiftiSeries } from "@brainbrowser/geometry/progressive";
+import type { DeformationRegistration, NiftiHeader, NiftiSeries } from "@brainbrowser/geometry";
 
 const data = new Int16Array(32 * 40 * 24 * 4);
 // In the permuted image RAS (9,17,8) corresponds to stored (17,30,8).
@@ -77,4 +81,48 @@ if (peak?.frame !== 3 || contrast.value !== 133 ||
 const report: MeasurementReport = measureVoxel(image, ras, [3, 0]);
 if (report.form !== "sform" || report.samples[0].value !== 133 || report.samples[1].value !== 121) {
   throw new Error("Unexpected measurement provenance or sample order");
+}
+
+// Two 2×2×2 frames in a big-endian, uncompressed NIfTI-2 file.
+const bytes = new Uint8Array(544 + 16);
+const view = new DataView(bytes.buffer);
+view.setInt32(0, 540);
+bytes.set([110, 43, 50, 0, 13, 10, 26, 10], 4);
+view.setInt16(12, 2);
+view.setInt16(14, 8);
+[4n, 2n, 2n, 2n, 2n, 1n, 1n, 1n].forEach((n, i) => view.setBigInt64(16 + 8 * i, n));
+view.setBigInt64(168, 544n);
+view.setInt32(348, 1);
+for (const offset of [400, 440, 480]) view.setFloat64(offset, 1);
+view.setInt32(500, 2);
+bytes[559] = 47;
+const header: NiftiHeader = parseNiftiHeader(bytes.subarray(0, niftiHeaderSize(bytes)), bytes.length);
+const scalar = createNiftiSampler(header, bytes.subarray(header.info.offset));
+const decoded = decodeNifti(bytes);
+const series: NiftiSeries = await openNiftiSeries({
+  size: bytes.length, async read(offset, length) { return bytes.slice(offset, offset + length); }
+}, {
+  signal: { aborted: false, addEventListener() {}, removeEventListener() {} },
+  chunkBytes: 64, maxBytes: 1024
+});
+try {
+  const last: Position = { space: "storedVoxel", xyz: [1, 1, 1] };
+  if (series.sample(last, 1) !== null) throw new Error("Expected a nonresident frame");
+  await series.loadSlice(1, 1);
+  if (scalar(15) !== 47 || decoded.sample(last, 1) !== 47 || series.sample(last, 1) !== 47) {
+    throw new Error("Header, complete file and cached slice samples disagree");
+  }
+  const vectorsMM = new Float32Array(24);
+  vectorsMM[18] = vectorsMM[21] = 1; // x' = x + yz
+  const registration: DeformationRegistration = {
+    deformation: { id: "displacement", revision: "1" },
+    aToB: createDisplacementField({
+      dimensions: [2, 2, 2], affineMM: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]], vectorsMM
+    })
+  };
+  const target = { ...plane, origin: [0, 1, 1] as const };
+  const warped = reslice(series, target, { registration, frame: 1, interpolation: "nearest" });
+  if (!warped.valid[0] || warped.data[0] !== 47) throw new Error("Unexpected deformed slice");
+} finally {
+  series.dispose();
 }

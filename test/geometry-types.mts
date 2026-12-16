@@ -10,6 +10,9 @@ import { differencePlane } from "../build/geometry/qc.mjs";
 import { createSurfaceLink } from "../build/geometry/surface-link.mjs";
 import { temporalEnvelope } from "../build/geometry/temporal.mjs";
 import { diffusionTable } from "../build/geometry/acquisition.mjs";
+import { createDisplacementField, type DisplacementFieldInput } from "../build/geometry/deformation.mjs";
+import { decodeNifti, parseNiftiHeader, createNiftiSampler } from "../build/geometry/nifti-codec.mjs";
+import { openNiftiSeries, type RangeReader, type SeriesOptions } from "../build/geometry/progressive.mjs";
 
 const transform = selectNiftiAffine({
   xyztUnits: 10,
@@ -64,3 +67,34 @@ createSurfaceLink(null, image, { registration: "same-world" });
 temporalEnvelope([null], 1)[0].max.frame;
 // @ts-expect-error Gradient coordinates have three components.
 diffusionTable(1, [{ frame: 0, bValue: 1000, gradient: [1, 0] }], "scanner");
+
+declare const grid: DisplacementFieldInput;
+const field = createDisplacementField(grid);
+const registration = { deformation: source, bToA: field };
+createComparison(image, image, { registration }).probe({ ...probe, from: "b" });
+reslice(image, plane, { registration, from: "b", frame: 0, interpolation: "linear" });
+// @ts-expect-error A mapping can be unsupported even with a valid world point.
+const mapped: Point = field.map([1, 2, 3]);
+// @ts-expect-error The vectors are floating-point millimetres.
+createDisplacementField({ ...grid, vectorsMM: new Int16Array(3) });
+if (paired.registration !== "same-world" && "deformation" in paired.registration) {
+  // @ts-expect-error The record contains the identity only, without live mapping data.
+  createComparison(image, image, { registration: paired.registration });
+}
+
+declare const bytes: Uint8Array;
+declare const reader: RangeReader;
+declare const budget: SeriesOptions;
+const header = parseNiftiHeader(bytes, reader.size);
+const value: number = createNiftiSampler(header, bytes.subarray(header.info.offset))(0);
+decodeNifti(bytes, "qform");
+// @ts-expect-error A fixed header alone cannot establish the total file size.
+parseNiftiHeader(bytes);
+// @ts-expect-error Opening a random-access series requires an explicit budget.
+openNiftiSeries(reader, { signal: budget.signal, chunkBytes: 256 });
+const series = await openNiftiSeries(reader, budget);
+await series.loadSlice(1, 2);
+reslice(series, plane, { registration, frame: 1, interpolation: "nearest" });
+// @ts-expect-error Nonresident samples can be unavailable.
+const resident: number = series.sample(probe.position, 1);
+series.dispose();

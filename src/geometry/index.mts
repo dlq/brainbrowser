@@ -5,6 +5,8 @@ export { selectNiftiAffine } from "./nifti-affine.mjs";
 export type { NiftiTransform } from "./nifti-affine.mjs";
 export { createNiftiGeometry } from "./nifti-volume.mjs";
 export type { NiftiGeometry, NiftiVolume } from "./nifti-volume.mjs";
+export { decodeNifti, parseNiftiHeader, niftiHeaderSize, createNiftiSampler } from "./nifti-codec.mjs";
+export type { NiftiHeader } from "./nifti-codec.mjs";
 export { createVoxelGeometry } from "./voxel-geometry.mjs";
 export type { Location, Point, Position, VoxelGeometry } from "./voxel-geometry.mjs";
 export { captureViewerState, parseViewerState, restoreViewerState } from "./viewer-state.mjs";
@@ -12,17 +14,21 @@ export type { DisplayState, SourceRef, ViewerSelection, ViewerState } from "./vi
 export { captureFinding, parseFinding, verifyFinding } from "./finding.mjs";
 export type { Finding } from "./finding.mjs";
 export { createComparison } from "./comparison.mjs";
+export { createDisplacementField } from "./deformation.mjs";
+export type { DisplacementField, DisplacementFieldInput, DeformationRegistration } from "./deformation.mjs";
 export type {
   Comparison, ComparisonOptions, ComparisonProbe, ComparisonReadout,
   ComparisonResult, ComparisonVolume, Registration
 } from "./comparison.mjs";
 export { capturePairedFinding, parsePairedFinding, verifyPairedFinding } from "./paired-finding.mjs";
-export type { PairedFinding, PairedFindingOptions, PairedFindingSources, PairedFindingView } from "./paired-finding.mjs";
+export type { PairedFinding, PairedFindingOptions, PairedFindingSources, PairedFindingView, SavedRegistration } from "./paired-finding.mjs";
 export { reslice } from "./reslice.mjs";
 export type { ResliceOptions, ReslicePlane, ResliceResult, ResliceVolume } from "./reslice.mjs";
 export { checkerboard, differencePlane, segmentationBoundaries } from "./qc.mjs";
-export { loadProgressiveNifti } from "./progressive.mjs";
-export type { CancellationSignal, ProgressiveHeader, ProgressiveOptions, RangeReader } from "./progressive.mjs";
+export { loadProgressiveNifti, openNiftiSeries } from "./progressive.mjs";
+export type {
+  CancellationSignal, NiftiSeries, ProgressiveHeader, ProgressiveOptions, RangeReader, SeriesOptions
+} from "./progressive.mjs";
 export { measureVoxel } from "./measurement.mjs";
 export type { MeasurementReport } from "./measurement.mjs";
 export { inspectFrame, temporalEnvelope } from "./temporal.mjs";

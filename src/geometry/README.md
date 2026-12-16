@@ -19,14 +19,14 @@ npm run pack:local --prefix src/geometry
 The test runs npm pack, installs the tarball offline in a temporary consumer,
 checks the source, maps, declarations and license, then runs a JavaScript
 example and compiles a strict TypeScript client. The last command retains
-`build/geometry/brainbrowser-geometry-0.0.0-dev.2.tgz` for local use.
+`build/geometry/brainbrowser-geometry-0.0.0-dev.3.tgz` for local use.
 The package build writes to `src/geometry/dist`. The separate browser test
 build can continue to emit modules into `build/geometry`.
 
 ## Install in an ESM consumer
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/geometry/brainbrowser-geometry-0.0.0-dev.2.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/geometry/brainbrowser-geometry-0.0.0-dev.3.tgz
 ```
 
 ```js
@@ -55,8 +55,8 @@ const signal = Array.from({ length: image.frames }, (_, t) => image.sample(selec
 
 Inspect `image.transform.selected` and `image.transform.diagnostics`
 before linking views. This package reads the decoded scalar buffer.
-The classic viewer and its file decoders are separate. The optional progressive
-reader handles a restricted NIfTI-1 encoding described below.
+The classic viewer and its file decoders are separate. For uncompressed scalar
+NIfTI-1 and NIfTI-2, choose direct decoding, sequential preview or paged reads.
 
 Import individual modules through the `/affine`, `/nifti-affine`, `/nifti-volume` and
 `/voxel-geometry` subpaths. Browser applications can use a bundler or
@@ -99,7 +99,9 @@ repository's `docs/` directory use the same contracts as the installed clients.
 | `/reslice` | Sample an arbitrary physical plane in any scalar `ResliceVolume` using nearest or trilinear interpolation. Missing pixels have a separate validity mask. |
 | `/qc` | Combine aligned planes with checkerboard tiles or signed differences. Extract inside boundaries from nearest-sampled labels. |
 | `/measurement` | Generate a deterministic report of a sampled voxel centre, transform, diagnostics and requested frames in Node or a browser. |
-| `/progressive` | Load uncompressed little-endian int16 NIfTI-1 from bounded ranges with cancellation and a first-frame preview. Requires an sform, known spatial units, offset 352, no qform, no extensions and no effective scaling. Reserve the complete payload plus one range. |
+| `/nifti-codec` | Decode a borrowed uncompressed single-file scalar NIfTI-1 or NIfTI-2 buffer with either byte order, scaling, sform and qform support. |
+| `/progressive` | Open a series on demand with `openNiftiSeries` and a fixed page budget, or use `loadProgressiveNifti` to preview then retain the whole image. Both require usable world geometry. |
+| `/deformation` | Apply a supplied directed displacement field in world millimetres, including optional validity masks. Supply the reverse field separately. |
 | `/temporal` | Preserve each bin's extrema with frame indices and align a selected frame with motion, confounds and events. |
 | `/acquisition` | Probe registered variants with parameter units and validate, reorder or rotate diffusion gradients. |
 | `/surface-link` | Link a registered mesh vertex to a volume sample and find the nearest vertex for a volume cursor within an explicit distance. |

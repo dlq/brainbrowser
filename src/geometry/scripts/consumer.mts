@@ -4,6 +4,10 @@ import { createVoxelGeometry } from "@brainbrowser/geometry/voxel-geometry";
 import { selectNiftiAffine } from "@brainbrowser/geometry/nifti-affine";
 import { loadProgressiveNifti, type CancellationSignal, type RangeReader } from "@brainbrowser/geometry/progressive";
 import type { PairedFindingView } from "@brainbrowser/geometry/paired-finding";
+import {
+  createDisplacementField, decodeNifti, openNiftiSeries, parseNiftiHeader,
+  type DisplacementFieldInput, type DeformationRegistration, type NiftiSeries
+} from "@brainbrowser/geometry";
 
 const position: Position = { space: "storedVoxel", xyz: [1, 2, 3] };
 const geometry = createVoxelGeometry([4, 5, 6], selectNiftiAffine({}));
@@ -26,3 +30,26 @@ loadProgressiveNifti(reader, { signal, maxPreviewBytes: 512, chunkBytes: 64 });
 declare const view: PairedFindingView;
 // @ts-expect-error Saved views cannot request automatic playback.
 view.autoplay;
+
+declare const bytes: Uint8Array;
+const header = parseNiftiHeader(bytes, reader.size);
+const decoded = decodeNifti(bytes, "sform");
+const series: NiftiSeries = await openNiftiSeries(reader, { signal, maxBytes: 4096, chunkBytes: 64 });
+await series.loadFrame(0);
+if (series.isResident(0, 0)) series.sample(position, header.info.frames - 1);
+series.dispose();
+// @ts-expect-error The decoder accepts a byte view with explicit bounds.
+decodeNifti(bytes.buffer);
+// @ts-expect-error Slice reads require both a frame and a stored slice.
+series.loadSlice(0);
+
+declare const grid: DisplacementFieldInput;
+const field = createDisplacementField(grid);
+const registration: DeformationRegistration = { deformation: { id: "warp", revision: "1" }, bToA: field };
+const world = decoded.locate(position).worldMM;
+if (world) {
+  // @ts-expect-error Interpolation outside field support returns null.
+  sample(registration.bToA.map(world));
+}
+// @ts-expect-error A saved mapping reference cannot provide a live direction.
+const noField: DeformationRegistration = { deformation: registration.deformation };
