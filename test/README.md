@@ -25,6 +25,12 @@ The [CI workflow](../.github/workflows/browser-tests.yml) runs each engine
 in a separate job. Playwright WebKit provides engine coverage. It does
 not replace testing in Safari.
 
+The test command compiles [the geometry modules](../docs/nifti-affine.md) with the
+locked TypeScript compiler, checks the generated declarations against a strict
+consumer and runs the Node tests before the browser suites. The browser
+navigation checks use the compiled geometry to select three known landmarks
+through the source and the bundled NIfTI-1 loaders.
+
 The runner visits each local *-test.html page in a fresh browser context and
 exits nonzero on failed requests, uncaught page errors, missing results or
 failed assertions. Each volume loader callback has a three-second deadline.

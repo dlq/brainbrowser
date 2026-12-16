@@ -19,6 +19,9 @@ async function run(browser, file) {
     if (failures.length || Number(await result.locator(".failed").innerText()) !== 0 ||
         !(Number(await result.locator(".total").innerText()) > 0)) {
       errors.push(failures[0]?.split("Source:")[0] || "QUnit did not pass");
+    } else if (file.startsWith("nifti1-")) {
+      const { verifyNavigation } = await import("./verify-navigation.mjs");
+      await verifyNavigation(page);
     }
   } catch (error) {
     errors.push(error.message);

@@ -7,44 +7,11 @@
   var spacing = [2, 3, 4];
   var origin = [10, 20, 30];
 
-  // Little-endian int16 NIfTI-1. Decimal digits encode frame, k, j, i.
+  // Decimal digits encode frame, k, j, i.
   function phantom(rows) {
-    var bytes = new ArrayBuffer(352 + 2 * 5 * 7 * 4 * 4);
-    var header = new DataView(bytes);
-    var offset = 352;
-    var t, k, j, i;
-
-    header.setInt32(0, 348, true);
-    [4, 5, 7, 4, 4, 1, 1, 1].forEach(function(value, index) {
-      header.setInt16(40 + 2 * index, value, true);
+    return niftiFixture(sizes, spacing, 4, rows, function(i, j, k, t) {
+      return 1000 * t + 100 * k + 10 * j + i;
     });
-    header.setInt16(70, 4, true);
-    header.setInt16(72, 16, true);
-    [1, 2, 3, 4, 1, 1, 1, 1].forEach(function(value, index) {
-      header.setFloat32(76 + 4 * index, value, true);
-    });
-    header.setFloat32(108, offset, true);
-    header.setFloat32(112, 1, true);
-    header.setUint8(123, 10); // mm and seconds
-    header.setInt16(254, 1, true); // sform
-    rows.forEach(function(row, r) {
-      row.forEach(function(value, c) {
-        header.setFloat32(280 + 16 * r + 4 * c, value, true);
-      });
-    });
-    new Uint8Array(bytes, 344, 4).set([110, 43, 49, 0]);
-
-    for (t = 0; t < 4; t++) {
-      for (k = 0; k < 4; k++) {
-        for (j = 0; j < 7; j++) {
-          for (i = 0; i < 5; i++) {
-            header.setInt16(offset, 1000 * t + 100 * k + 10 * j + i, true);
-            offset += 2;
-          }
-        }
-      }
-    }
-    return bytes;
   }
 
   function loadTest(name, rows, assertions, check) {
