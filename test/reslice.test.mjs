@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createNiftiGeometry } from "../build/geometry/nifti-volume.mjs";
+import { reslice } from "../build/geometry/reslice.mjs";
+
+const identity = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]];
+const axial = { origin: [0, 0, 0], column: [1, 0, 0], row: [0, 1, 0], width: 3, height: 2 };
+const nearest = { frame: 0, registration: "same-world", interpolation: "nearest" };
+const linear = { ...nearest, interpolation: "linear" };
+
+test("a format-independent sampler receives only in-bounds stored voxel centres", () => {
+  const volume = {
+    frames: 1, dimensions: [2, 2, 1], transform: { affineMM: identity },
+    sample({ space, xyz: [x, y, z] }, frame) {
+      assert.equal(space, "storedVoxel");
+      assert.equal(frame, 0);
+      assert.ok([0, 1].includes(x) && [0, 1].includes(y) && z === 0);
+      return x + 10 * y;
+    }
+  };
+  assert.deepEqual([...reslice(volume, axial, nearest).data], [0, 1, NaN, 10, 11, NaN]);
+  assert.deepEqual([...reslice(volume, { ...axial, origin: [.5, 0, 0] }, linear).data],
+    [.5, NaN, NaN, 10.5, NaN, NaN]);
+  assert.throws(() => reslice({ ...volume, dimensions: [0, 1, 1] }, axial, nearest), /dimensions/);
+});
+
+function image(matrix = identity, units = 2, data = null) {
+  // Digits encode frame, k, j and i. Linear interpolation has a closed form.
+  const samples = [];
+  for (let t = 0; t < 2; t++) {
+    for (let k = 0; k < 4; k++) {
+      for (let j = 0; j < 7; j++) {
+        for (let i = 0; i < 5; i++) samples.push(1000 * t + 100 * k + 10 * j + i);
+      }
+    }
+  }
+  return createNiftiGeometry({
+    type: "nifti", data: data ?? Int16Array.from(samples),
+    header: { time: { space_length: 2 }, nifti: {
+      dimensions: [5, 7, 4], xyztUnits: units, sform: { code: 1, matrix }
+    } }
+  });
+}
+
+test("origin is the first centre, pixels are row-major, frame selection is explicit", () => {
+  const result = reslice(image(), axial, { ...nearest, frame: 1 });
+  assert.equal(result.width, 3);
+  assert.equal(result.height, 2);
+  assert.deepEqual(result.data, new Float64Array([1000, 1001, 1002, 1010, 1011, 1012]));
+  assert.deepEqual(result.valid, new Uint8Array(6).fill(1));
+});
+
+test("reflected, permuted and anisotropic stored axes with unequal pixel steps", () => {
+  const source = image([[0, -3, 0, 10], [2, 0, 0, 20], [0, 0, 4, 30]]);
+  const plane = { ...axial, origin: [-2, 22, 38], column: [6, 0, 0], row: [0, 2, 0] };
+  assert.deepEqual([...reslice(source, plane, nearest).data], [241, 221, 201, 242, 222, 202]);
+});
+
+test("registration rotates and translates plane points, only rotates vectors", () => {
+  const registration = { aToB: [[0, -1, 0, 4], [1, 0, 0, 1], [0, 0, 1, 2]] };
+  const result = reslice(image(), axial, { ...nearest, registration });
+  assert.deepEqual([...result.data], [214, 224, 234, 213, 223, 233]);
+});
+
+test("trilinear interpolation follows an oblique plane through a sheared grid", () => {
+  const source = image([[1, 0.5, 0, 10], [0, 1, 0, 0], [0, 0, 1, 0]]);
+  // Stored origin (.25, .5, .75), steps (.5,0,.25) and (0,.5,.25).
+  const plane = { ...axial, origin: [10.5, 0.5, 0.75], column: [0.5, 0, 0.25], row: [0.25, 0.5, 0.25] };
+  assert.deepEqual([...reslice(source, plane, linear).data], [80.25, 105.75, 131.25, 110.25, 135.75, 161.25]);
+});
+
+test("linear interpolation uses all eight taps, with no extrapolation at edges", () => {
+  const data = new Float64Array(280);
+  data[1 + 5 * (1 + 7)] = 16;
+  const source = image(identity, 2, data);
+  const plane = { ...axial, origin: [-0.5, 0.5, 0.5], height: 1 };
+  assert.deepEqual([...reslice(source, plane, linear).data], [NaN, 2, 2]);
+  const edge = { ...axial, origin: [4, 6, 3], height: 1 };
+  assert.deepEqual([...reslice(source, edge, linear).valid], [1, 0, 0]);
+});
+
+test("nearest half ties go upward and invalid pixels differ from zero", () => {
+  const plane = { ...axial, width: 7, height: 1, origin: [-1.5, 0, 0] };
+  const result = reslice(image(), plane, nearest);
+  assert.deepEqual([...result.data], [NaN, 0, 1, 2, 3, 4, NaN]);
+  assert.deepEqual([...result.valid], [0, 1, 1, 1, 1, 1, 0]);
+});
+
+test("nonfinite values invalidate only samples with positive weight", () => {
+  const data = new Float64Array(280);
+  data.set([3, NaN, 7, Infinity]);
+  const source = image(identity, 2, data);
+  const plane = { ...axial, width: 7, height: 1, column: [0.5, 0, 0] };
+  assert.deepEqual([...reslice(source, plane, linear).data], [3, NaN, NaN, NaN, 7, NaN, NaN]);
+  assert.deepEqual([...reslice(source, plane, nearest).valid], [1, 0, 0, 1, 1, 0, 0]);
+});
+
+test("missing physical geometry or registration and singular registrations fail closed", () => {
+  assert.throws(() => reslice(image(identity, 0), axial, nearest), /world/);
+  for (const registration of [null, undefined, {}, { aToB: [identity[0], identity[0], identity[2]] }]) {
+    assert.throws(() => reslice(image(), axial, { ...nearest, registration }), /registration/);
+  }
+});
+
+test("refuse degenerate planes and oversized allocations", () => {
+  for (const bad of [{ width: 0 }, { width: 1.5 }, { height: -1 }, { height: 4096, width: 4096 },
+    { origin: [NaN, 1, 0] }, { column: [0, 0, 0] }, { row: [-2, 0, 0] }]) {
+    assert.throws(() => reslice(image(), { ...axial, ...bad }, nearest), RangeError);
+  }
+  for (const bad of [{ frame: 2 }, { frame: 0.5 }, { interpolation: "cubic" }]) {
+    assert.throws(() => reslice(image(), axial, { ...nearest, ...bad }), RangeError);
+  }
+});

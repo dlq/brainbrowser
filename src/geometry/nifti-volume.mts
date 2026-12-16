@@ -54,10 +54,16 @@ export function createNiftiGeometry(
     if (!Number.isInteger(frame) || frame < 0 || frame >= frames) {
       throw new RangeError("Frame index outside the loaded NIfTI volume");
     }
-    const voxel = geometry.locate(position).nearestStoredVoxel;
+    // Reslicing repeatedly samples integer taps. Avoid constructing a full
+    // coordinate snapshot for each of these already located voxel centres.
+    const point = position.xyz;
+    const integer = position.space === "storedVoxel" && point?.length === 3 &&
+      Number.isInteger(point[0]) && Number.isInteger(point[1]) && Number.isInteger(point[2]);
+    const voxel = integer ? point : geometry.locate(position).nearestStoredVoxel;
     if (!voxel) return null;
     // NIfTI samples are already scaled. The first file dimension varies fastest.
     const [i, j, k] = voxel;
+    if (i < 0 || i >= nx || j < 0 || j >= ny || k < 0 || k >= nz) return null;
     return data[i + nx * (j + ny * (k + nz * frame))];
   }
 
