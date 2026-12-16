@@ -22,6 +22,34 @@
 
 Evaluate BIDS Explorer migration separately against the [host acceptance matrix](README.md#bids-explorer-adoption-criteria).
 
+## Research review priorities
+
+The [experimental TypeScript APIs and review example](https://github.com/dlq/brainbrowser/blob/feat/reproducible-review/docs/review.md) support portable state, reproducible findings and comparison at a mapped point in loaded scalar NIfTI-1 images. Try the two synthetic scans to test mirrored picking, linked or independent navigation, a difference overlay and JSON replay. The following acceptance targets also cover future work. CBRAIN and BIDS Explorer remain independent hosts.
+
+### First delivery
+
+| Priority | Work in progress | Acceptance check |
+| --- | --- | --- |
+| 1a | Portable viewer state (P0.5–7, P2.6–7) | Round-trip versioned JSON with an opaque source ID and revision, stored voxel, available world coordinates, transform choice, frame, intensity window and display convention. Reject incompatible revisions or geometry. Add camera state when P3.2 defines a stable camera contract. |
+| 1b | Reproducible findings (P0.7, P2.2) | Reopen a saved quality control (QC) observation, resample the same point and flag a changed value. Preserve zero and an optional plain-text note. Exclude credentials and paths. Test that private notes stay out of logs and require explicit inclusion in shared reports. |
+| 2 | Linked comparison (P0.7, P2.6) | Compare a pipeline input with its output or a raw image with a derivative. Require an explicit spatial mapping, including for a shared frame. Verify a landmark across reflected, permuted and differently sampled grids. Report unavailable mappings and out-of-bounds samples separately. |
+
+**Comparison controls (P1.2, P2.6–7).** Pin a reference and cycle through host-supplied cases by keyboard. Keep the crosshair and zoom synchronized where mapped. Extend side-by-side and signed difference views to resliced grids. Test flicker, checkerboard and segmentation boundaries against a known shift and labelled mask. Switching cases must clear stale layers and preserve the reference. Shortcuts must respect focus. Add paired findings that verify both revisions and the registration before restoring a comparison.
+
+**Headless measurement (P1.1, R1).** Generate an automated report in Node without a DOM or GPU. Compare the [known NIfTI fixture](https://github.com/dlq/brainbrowser/blob/02f3b5b/docs/nifti-volume.md#integration-checks) with browser results. Stored voxel (1, 2, 3) must yield 321 and 3321 on frames 0 and 3. Verify that both report the same physical position, transform choice and geometry diagnostics.
+
+### Next deliveries
+
+| Priority | Capability | Acceptance check |
+| --- | --- | --- |
+| 3 | Progressive remote viewing (P1.4, P2.4–5) | Stage header, bounded preview and full image through a host provider. Throttle an archive or SSH-backed stream, verify a usable preview before EOF and retain selection on completion. Measure bytes and peak memory. Abort superseded reads. |
+| 4a | Temporal QC (P2.8–9) | Align signal, motion, events and confounds by supplied timing. Preserve each bin's minimum and maximum with their original indices. Selecting a one-frame spike must recover its exact frame. |
+| 4b | Multi-contrast inspection (P0.7, P2.7–9) | Compare registered pipeline variants, echoes, flip angles and inversion times at one point. Shuffle input order and verify values, labels, parameter units and missing samples remain paired. |
+| 4c | Diffusion inspection (P0.6–7, P2.8) | Compare before and after preprocessing. Keep each frame paired with its b-value, gradient and declared coordinate frame. Test a reordered series, a baseline frame and a known gradient rotation. Flag count or frame mismatches. |
+| 5 | Linked surfaces and volumes (S1–3, P0.7) | Check a cortical reconstruction with a registered FreeSurfer or GIFTI mesh. Select the labelled vertex from either view and verify the corresponding voxel and scalar. Removing registration must disable linking. |
+
+Hosts resolve source IDs and revisions, authorize access, read archives, interpret dataset metadata, supply registrations and manage case lists, notes and report sharing. BrainBrowser owns the geometry, sampling and display contracts.
+
 ## Independently reviewable work
 
 Each row is a candidate PR with a concrete check. Split by format or browser where needed. P0 precedes public API commitments. Run the GPU feasibility study once geometry is stable, in parallel with slice work. The surface track can start characterization immediately.
