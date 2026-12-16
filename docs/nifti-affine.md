@@ -1,6 +1,6 @@
 # Experimental voxel geometry and NIfTI transform selection
 
-The experimental [selector](../src/geometry/nifti-affine.mts) works on decoded matrices, before conversion to MINC-style axis order. It has no dependency on a DOM or rendering engine. Existing script loaders retain their current policy. The selector does not parse image bytes or reconstruct a quaternion.
+The experimental [selector](../src/geometry/nifti-affine.mts) works on decoded matrices, before conversion to MINC-style axis order. It has no dependency on a DOM or rendering engine. For a loaded NIfTI-1 image, [createNiftiGeometry](nifti-volume.md) uses both transforms decoded by the loader.
 
 Build from the repository root with `npm ci --prefix test --ignore-scripts` and `npm run build:geometry --prefix test`. The [strict TypeScript configuration](../src/geometry/tsconfig.json) emits browser-compatible ES modules, source maps and declarations into the local `build/geometry/` directory. It leaves the classic scripts and versioned bundles untouched.
 
@@ -41,4 +41,4 @@ Hosts with decoded matrices from other formats can call `toMillimeters(checked.m
 
 ## Tests
 
-From the repository root run `npm test --prefix test` after [browser setup](../test/README.md). Strict consumer tests compile against emitted declarations. The Node tests cover the transform selection policy and 5,760 voxel centres across all 48 signed axis permutations. The [navigation test](../test/verify-navigation.mjs) feeds the resulting stored indices to both real browser loaders for a synthetic 32 × 40 × 24 × 8 phantom, checking forward positions, cursor selection and eight signal samples. It exercises the geometry API with supplied matrices. Automatic extraction from raw NIfTI headers and viewer integration remain separate work.
+From the repository root run `npm test --prefix test` after [browser setup](../test/README.md). Strict consumer tests compile against emitted declarations. The Node tests cover the transform selection policy and 5,760 voxel centres across all 48 signed axis permutations. The [navigation test](../test/verify-navigation.mjs) reads geometry from real loader callbacks for a synthetic 32 × 40 × 24 × 8 phantom, checking forward positions, cursor selection and eight signal samples. It also covers transform conflicts, fallback and scaling in both source and bundled viewers.

@@ -1,4 +1,5 @@
 import { selectNiftiAffine } from "../build/geometry/nifti-affine.mjs";
+import { createNiftiGeometry, type NiftiVolume } from "../build/geometry/nifti-volume.mjs";
 import { createVoxelGeometry, type Point } from "../build/geometry/voxel-geometry.mjs";
 
 const transform = selectNiftiAffine({
@@ -16,3 +17,12 @@ sample(point.nearestStoredVoxel);
 geometry.locate({ space: "voxel", xyz: [9, 17, 8] });
 // @ts-expect-error Only three spatial dimensions belong here.
 createVoxelGeometry([32, 40, 24, 8], transform);
+
+declare const volume: NiftiVolume;
+const image = createNiftiGeometry(volume, "qform");
+const intensity: number | null = image.sample({ space: "rasVoxel", xyz: [9, 17, 8] }, 3);
+if (intensity !== null) intensity.toFixed(1);
+// @ts-expect-error Out-of-bounds samples are nullable.
+const unsafe: number = image.sample({ space: "storedVoxel", xyz: [0, 0, 0] });
+// @ts-expect-error The selector accepts NIfTI transform names, not coordinate spaces.
+createNiftiGeometry(volume, "worldMM");

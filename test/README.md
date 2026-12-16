@@ -28,8 +28,11 @@ not replace testing in Safari.
 The test command compiles [the geometry modules](../docs/nifti-affine.md) with the
 locked TypeScript compiler, checks the generated declarations against a strict
 consumer and runs the Node tests before the browser suites. The browser
-navigation checks use the compiled geometry to select three known landmarks
-through the source and the bundled NIfTI-1 loaders.
+navigation checks use the [loaded-volume API](../docs/nifti-volume.md)
+on three known landmarks through the source and bundled NIfTI-1 loaders.
+Playwright serves the compiled modules from local files via an intercepted
+test origin. The tests cover frame bounds, mixed or absent forms, a negative
+qfac, conflicting transforms, tied oblique axes and unavailable spatial units.
 
 The runner visits each local *-test.html page in a fresh browser context and
 exits nonzero on failed requests, uncaught page errors, missing results or

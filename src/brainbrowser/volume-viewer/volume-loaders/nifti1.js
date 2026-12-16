@@ -194,15 +194,19 @@
     var scl_slope = dview.getFloat32(112, littleEndian);
     var scl_inter = dview.getFloat32(116, littleEndian);
 
-    var qform_code = dview.getUint16(252, littleEndian);
-    var sform_code = dview.getUint16(254, littleEndian);
-
-    var nifti_xfm = [
-      [1, 0, 0, 0],
-      [0, 1, 0, 0],
-      [0, 0, 1, 0],
-      [0, 0, 0, 1]
-    ];
+    // Keep both decoded transforms in file order. The legacy MINC header
+    // below describes one display mapping and cannot reconstruct either form.
+    var nifti = {
+      dimensions: [dview.getInt16(42, littleEndian), dview.getInt16(44, littleEndian),
+                   dview.getInt16(46, littleEndian)],
+      xyztUnits: dview.getUint8(123),
+      sform: {code: dview.getInt16(254, littleEndian)},
+      qform: {code: dview.getInt16(252, littleEndian), qfac: dview.getFloat32(76, littleEndian)}
+    };
+    header.nifti = nifti;
+    if (nifti.dimensions.some(function(size) { return size < 1; })) {
+      throw new RangeError("Invalid NIfTI spatial dimensions");
+    }
 
     if (tlength >= 1) {
       header.time = {};
@@ -218,44 +222,62 @@
     header.bytes_per_voxel = bitpix / 8;
     header.must_swap_data = !littleEndian && header.bytes_per_voxel > 1;
 
-    if (sform_code > 0) {
-      /* The "Sform", if present, defines an affine transform which is
-       * generally assumed to correspond to some standard coordinate
-       * space (e.g. Talairach).
-       */
-      nifti_xfm[0][0] = dview.getFloat32(280, littleEndian);
-      nifti_xfm[0][1] = dview.getFloat32(284, littleEndian);
-      nifti_xfm[0][2] = dview.getFloat32(288, littleEndian);
-      nifti_xfm[0][3] = dview.getFloat32(292, littleEndian);
-      nifti_xfm[1][0] = dview.getFloat32(296, littleEndian);
-      nifti_xfm[1][1] = dview.getFloat32(300, littleEndian);
-      nifti_xfm[1][2] = dview.getFloat32(304, littleEndian);
-      nifti_xfm[1][3] = dview.getFloat32(308, littleEndian);
-      nifti_xfm[2][0] = dview.getFloat32(312, littleEndian);
-      nifti_xfm[2][1] = dview.getFloat32(316, littleEndian);
-      nifti_xfm[2][2] = dview.getFloat32(320, littleEndian);
-      nifti_xfm[2][3] = dview.getFloat32(324, littleEndian);
+    if (nifti.sform.code > 0) {
+      nifti.sform.matrix = [0, 1, 2].map(function(row) {
+        return [0, 1, 2, 3].map(function(col) {
+          return dview.getFloat32(280 + 16 * row + 4 * col, littleEndian);
+        });
+      });
+      nifti.sform.matrix.push([0, 0, 0, 1]);
     }
-    else if (qform_code > 0) {
-      /* The "Qform", if present, defines a quaternion which specifies
-       * a less general transformation, often to scanner space.
-       */
+    if (nifti.qform.code > 0 && isFinite(nifti.qform.qfac) &&
+        [xstep, ystep, zstep].every(function(step) { return isFinite(step) && step > 0; })) {
       var quatern_b = dview.getFloat32(256, littleEndian);
       var quatern_c = dview.getFloat32(260, littleEndian);
       var quatern_d = dview.getFloat32(264, littleEndian);
       var qoffset_x = dview.getFloat32(268, littleEndian);
       var qoffset_y = dview.getFloat32(272, littleEndian);
       var qoffset_z = dview.getFloat32(276, littleEndian);
-      var qfac = (dview.getFloat32(76, littleEndian) < 0) ? -1.0 : 1.0;
-
-      nifti_xfm = niftiQuaternToMat44(quatern_b, quatern_c, quatern_d,
-                                      qoffset_x, qoffset_y, qoffset_z,
-                                      xstep, ystep, zstep, qfac);
+      nifti.qform.matrix = niftiQuaternToMat44(quatern_b, quatern_c, quatern_d,
+                                               qoffset_x, qoffset_y, qoffset_z,
+                                               xstep, ystep, zstep, nifti.qform.qfac);
     }
-    else {
-      nifti_xfm[0][0] = xstep;
-      nifti_xfm[1][1] = ystep;
-      nifti_xfm[2][2] = zstep;
+
+    // Keep sform precedence for the legacy panels. A display-only fallback
+    // must never become a recorded NIfTI transform in the typed API.
+    if (setDisplayTransform(nifti.sform.matrix, header)) {
+      nifti.displayTransform = "sform";
+    } else if (setDisplayTransform(nifti.qform.matrix, header)) {
+      nifti.displayTransform = "qform";
+    } else {
+      nifti.displayTransform = "spacing";
+      var spacing = [xstep, ystep, zstep].map(function(step) {
+        return isFinite(step) && step !== 0 ? step : 1;
+      });
+      setDisplayTransform([[spacing[0], 0, 0, 0], [0, spacing[1], 0, 0], [0, 0, spacing[2], 0]], header);
+    }
+
+    header[header.order[2]].space_length = nifti.dimensions[0];
+    header[header.order[1]].space_length = nifti.dimensions[1];
+    header[header.order[0]].space_length = nifti.dimensions[2];
+
+    if (tlength >= 1) {
+      header.order.unshift("time");
+    }
+
+    header.datatype = datatype;
+    header.vox_offset = vox_offset;
+    header.scl_slope = scl_slope;
+    header.scl_inter = scl_inter;
+
+    if (BrainBrowser.utils.isFunction(callback)) {
+      callback(header);
+    }
+  }
+
+  function setDisplayTransform(nifti_xfm, header) {
+    if (!nifti_xfm) {
+      return false;
     }
 
     var i, j;
@@ -264,12 +286,12 @@
                      [0, 0, 0, 0],
                      [0, 0, 0, 0],
                      [0, 0, 0, 1]];
-                 
+
     for (i = 0; i < 3; i++) {
       var c_x = Math.abs(nifti_xfm[0][i]);
       var c_y = Math.abs(nifti_xfm[1][i]);
       var c_z = Math.abs(nifti_xfm[2][i]);
-      
+
       if (c_x > c_y && c_x > c_z) {
         header.order[2 - i] = "xspace";
         axis_index_from_file[i] = 0;
@@ -284,6 +306,12 @@
       }
     }
 
+    // Duplicate dominant axes cannot be represented by the panel layout.
+    if (header.order[0] === header.order[1] || header.order[0] === header.order[2] ||
+        header.order[1] === header.order[2]) {
+      return false;
+    }
+
     for (i = 0; i < 3; i++) {
       for (j = 0; j < 4; j++) {
         var volume_axis = j;
@@ -295,23 +323,8 @@
     }
 
     VolumeViewer.utils.transformToMinc(transform, header);
-
-    header[header.order[2]].space_length = dview.getUint16(42, littleEndian);
-    header[header.order[1]].space_length = dview.getUint16(44, littleEndian);
-    header[header.order[0]].space_length = dview.getUint16(46, littleEndian);
-    
-    if (tlength >= 1) {
-      header.order.unshift("time");
-    }
-    
-    header.datatype = datatype;
-    header.vox_offset = vox_offset;
-    header.scl_slope = scl_slope;
-    header.scl_inter = scl_inter;
-
-    if (BrainBrowser.utils.isFunction(callback)) {
-      callback(header);
-    }
+    return isFinite(header.xspace.start) && isFinite(header.yspace.start) &&
+           isFinite(header.zspace.start);
   }
 
   /* This function is a direct translation of the identical function
