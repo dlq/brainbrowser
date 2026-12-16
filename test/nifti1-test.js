@@ -97,4 +97,93 @@
       orientation(order, mask);
     }
   });
+
+  QUnit.module("NIfTI-1 scalar storage");
+
+  // Two X samples in each of two frames, with an extension before the data.
+  function scalarFile(little, datatype, bits, padding) {
+    var bytes = new ArrayBuffer(368 + 4 * bits / 8 + padding);
+    var view = new DataView(bytes);
+    view.setInt32(0, 348, little);
+    [4, 2, 1, 1, 2, 1, 1, 1].forEach(function(n, i) {
+      view.setInt16(40 + 2 * i, n, little);
+      view.setFloat32(76 + 4 * i, 1, little);
+    });
+    view.setInt16(70, datatype, little);
+    view.setInt16(72, bits, little);
+    view.setFloat32(108, 368, little);
+    view.setFloat32(112, 1, little);
+    view.setUint8(123, 10);
+    view.setInt16(252, 1, little);
+    new Uint8Array(bytes, 344, 5).set([110, 43, 49, 0, 1]);
+    view.setInt32(352, 16, little);
+    view.setInt32(356, 6, little);
+    return view;
+  }
+
+  function decode(bytes) {
+    var result;
+    BrainBrowser.VolumeViewer.volume_loaders.nifti1({ nii_source: bytes }, function(volume) {
+      result = volume;
+    });
+    return result;
+  }
+
+  QUnit.test("Repeated big-endian reads preserve every caller byte", 4, function() {
+    var view = scalarFile(false, 4, 16, 0);
+    var values = [-257, 4, 513, 32000];
+    values.forEach(function(value, i) {
+      view.setInt16(368 + 2 * i, value, false);
+    });
+    var original = Array.prototype.slice.call(new Uint8Array(view.buffer));
+    [1, 2].forEach(function(pass) {
+      var volume = decode(view.buffer);
+      QUnit.deepEqual(Array.prototype.slice.call(volume.data), values, "signed samples, pass " + pass);
+      QUnit.deepEqual(Array.prototype.slice.call(new Uint8Array(view.buffer)), original, "unaltered, pass " + pass);
+    });
+  });
+
+  QUnit.test("Identity scaling preserves doubles and unsigned integers", 3, function() {
+    var precise = 1 + Math.pow(2, -40);
+    var doubles = scalarFile(true, 64, 64, 0);
+    var unsigned = scalarFile(true, 768, 32, 0);
+    doubles.setFloat64(368 + 3 * 8, precise, true);
+    unsigned.setUint32(368, 4294967295, true);
+    var volume = decode(doubles.buffer);
+    QUnit.strictEqual(volume.getIntensityValue(0, 0, 1, 1), precise, "double in last frame");
+    QUnit.strictEqual(volume.intensity_max, precise, "range preserves precision");
+    QUnit.strictEqual(decode(unsigned.buffer).data[0], 4294967295, "uint32 maximum");
+  });
+
+  QUnit.test("Only declared samples contribute to data, scaling and range", 6, function() {
+    [2, 3].forEach(function(padding) {
+      var view = scalarFile(true, 4, 16, padding);
+      view.setFloat32(112, 2, true);
+      view.setFloat32(116, -7, true);
+      view.setInt16(374, 10, true);
+      view.setInt16(376, 999, true);
+      var volume = decode(view.buffer);
+      QUnit.strictEqual(volume.data.length, 4, "ignore " + padding + " trailing bytes");
+      QUnit.strictEqual(volume.intensity_min, -7, "scaled minimum");
+      QUnit.strictEqual(volume.intensity_max, 13, "scaled maximum excludes trailing sample");
+    });
+  });
+
+  QUnit.test("Only rank four uses the frame count", 3, function() {
+    var view = scalarFile(true, 4, 16, 0);
+    view.setInt16(40, 3, true);
+    QUnit.strictEqual(decode(view.buffer).data.length, 2, "ignore unused dim[4] in rank three");
+    view.setInt16(40, 4, true);
+    [0, -1].forEach(function(frames) {
+      view.setInt16(48, frames, true);
+      QUnit.throws(function() { decode(view.buffer); }, RangeError, "invalid frame count " + frames);
+    });
+  });
+
+  QUnit.test("Reject incomplete frames and inconsistent voxel widths", 3, function() {
+    var bytes = scalarFile(true, 4, 16, 0).buffer;
+    QUnit.throws(function() { decode(bytes.slice(0, -1)); }, RangeError, "partial voxel");
+    QUnit.throws(function() { decode(bytes.slice(0, -2)); }, RangeError, "missing last voxel");
+    QUnit.throws(function() { decode(scalarFile(false, 4, 32, 0).buffer); }, RangeError, "bitpix mismatch");
+  });
 }());

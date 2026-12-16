@@ -33,6 +33,7 @@
   "use strict";
 
   var VolumeViewer = BrainBrowser.VolumeViewer;
+  var native_little_endian = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
 
   VolumeViewer.volume_loaders.nifti1 = function(description, callback) {
     var error_message;
@@ -176,7 +177,14 @@
       throw new Error(error_message);
     }
 
-    var tlength = dview.getUint16(48, littleEndian);
+    var tlength = dview.getInt16(48, littleEndian);
+    if (ndims === 4 && tlength < 1) {
+      throw new RangeError("Invalid NIfTI frame count");
+    }
+    // dim[4] is unused for rank three. Keep an existing singleton time axis.
+    if (ndims === 3 && tlength !== 1) {
+      tlength = 0;
+    }
 
     var datatype = dview.getUint16(70, littleEndian);
     var bitpix = dview.getUint16(72, littleEndian);
@@ -220,7 +228,7 @@
      * to swap bytes in the voxel data.
      */
     header.bytes_per_voxel = bitpix / 8;
-    header.must_swap_data = !littleEndian && header.bytes_per_voxel > 1;
+    header.must_swap_data = littleEndian !== native_little_endian && header.bytes_per_voxel > 1;
 
     if (nifti.sform.code > 0) {
       nifti.sform.matrix = [0, 1, 2].map(function(row) {
@@ -413,56 +421,45 @@
   };
 
   function createNifti1Data(header, raw_data) {
-    var native_data = null;
-
-    if (header.must_swap_data) {
-      VolumeViewer.utils.swapn(new Uint8Array(raw_data, header.vox_offset),
-                               header.bytes_per_voxel);
-    }
-
-    switch (header.datatype) {
-    case 2:                     // DT_UNSIGNED_CHAR
-      // no translation necessary; could optimize this out.
-      native_data = new Uint8Array(raw_data, header.vox_offset);
-      break;
-    case 4:                     // DT_SIGNED_SHORT
-      native_data = new Int16Array(raw_data, header.vox_offset);
-      break;
-    case 8:                     // DT_SIGNED_INT
-      native_data = new Int32Array(raw_data, header.vox_offset);
-      break;
-    case 16:                    // DT_FLOAT
-      native_data = new Float32Array(raw_data, header.vox_offset);
-      break;
-    case 64:                    // DT_DOUBLE
-      native_data = new Float64Array(raw_data, header.vox_offset);
-      break;
-    // Values above 256 are NIfTI-specific, and rarely used.
-    case 256:                   // DT_INT8
-      native_data = new Int8Array(raw_data, header.vox_offset);
-      break;
-    case 512:                   // DT_UINT16
-      native_data = new Uint16Array(raw_data, header.vox_offset);
-      break;
-    case 768:                   // DT_UINT32
-      native_data = new Uint32Array(raw_data, header.vox_offset);
-      break;
-    default:
-      // We don't yet support 64-bit, complex, RGB, and float 128 types.
+    var DataType = {
+      2: Uint8Array, 4: Int16Array, 8: Int32Array, 16: Float32Array,
+      64: Float64Array, 256: Int8Array, 512: Uint16Array, 768: Uint32Array
+    }[header.datatype];
+    var dimensions = header.nifti.dimensions;
+    var frames = header.time ? header.time.space_length : 1;
+    var count = dimensions[0] * dimensions[1] * dimensions[2] * frames;
+    var offset = header.vox_offset;
+    var byte_count = count * header.bytes_per_voxel;
+    var native_data;
+    if (!DataType) {
       var error_message = "Unsupported data type: " + header.datatype;
       BrainBrowser.events.triggerEvent("error", { message: error_message });
       throw new Error(error_message);
     }
+    if (header.bytes_per_voxel !== DataType.BYTES_PER_ELEMENT) {
+      throw new RangeError("NIfTI datatype and bitpix disagree");
+    }
+    if (!isFinite(offset) || offset % header.bytes_per_voxel !== 0 ||
+        byte_count > raw_data.byteLength - offset) {
+      throw new RangeError("Invalid NIfTI data offset or truncated voxel data");
+    }
+
+    // Only the declared payload contributes to the volume and its range.
+    // Keep the caller's buffer intact so a second load sees the same bytes.
+    if (header.must_swap_data) {
+      raw_data = raw_data.slice(offset, offset + byte_count);
+      VolumeViewer.utils.swapn(new Uint8Array(raw_data), header.bytes_per_voxel);
+      offset = 0;
+    }
+    native_data = new DataType(raw_data, offset, count);
 
     var d = 0;                  // Generic loop counter.
     var slope = header.scl_slope;
     var inter = header.scl_inter;
 
-    // According to the NIfTI specification, a slope value of zero means
-    // that the data should _not_ be scaled. Otherwise, every voxel is
-    // transformed according to value = value * slope + inter
-    //
-    if (slope !== 0.0) {
+    // Zero disables scaling. Identity scaling also preserves the original
+    // representation, including doubles and full-width integer samples.
+    if (slope !== 0.0 && (slope !== 1.0 || inter !== 0.0)) {
       var float_data = new Float32Array(native_data.length);
 
       for (d = 0; d < native_data.length; d++) {
