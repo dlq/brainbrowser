@@ -1,0 +1,304 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  createNiftiSampler, decodeNifti, niftiHeaderSize, parseNiftiHeader
+} from "../build/geometry/nifti-codec.mjs";
+import { loadProgressiveNifti, openNiftiSeries } from "../build/geometry/progressive.mjs";
+
+// Write literal .nii fields independently of the reader. The file starts
+// three bytes into its backing allocation to expose accidental buffer reads.
+function fixture({
+  version = 1, little = true, code = 4, bits = 16, shape = [2, 3, 4, 2], extra = 0
+} = {}) {
+  const second = version === 2;
+  const prefix = second ? 544 : 352;
+  const offset = prefix + extra;
+  const count = shape.reduce((a, b) => a * b);
+  const bytes = new Uint8Array(3 + offset + count * bits / 8).subarray(3);
+  const view = new DataView(bytes.buffer, 3);
+  const real = (at, x) => second ? view.setFloat64(at, x, little) : view.setFloat32(at, x, little);
+  const form = (at, n) => second ? view.setInt32(at, n, little) : view.setInt16(at, n, little);
+  view.setInt32(0, prefix - 4, little);
+  if (second) {
+    bytes.set([110, 43, 50, 0, 13, 10, 26, 10], 4);
+    view.setBigInt64(168, BigInt(offset), little);
+    view.setInt32(500, 10, little);
+  } else {
+    bytes.set([110, 43, 49, 0], 344);
+    view.setFloat32(108, offset, little);
+    bytes[123] = 10;
+  }
+  view.setInt16(second ? 12 : 70, code, little);
+  view.setInt16(second ? 14 : 72, bits, little);
+  [shape.length, ...shape].forEach((n, i) => {
+    if (second) view.setBigInt64(16 + 8 * i, BigInt(n), little);
+    else view.setInt16(40 + 2 * i, n, little);
+  });
+  form(second ? 344 : 252, 1);
+  form(second ? 348 : 254, 2);
+  [-1, 2, 3, 4, 1].forEach((n, i) => real(second ? 104 + 8 * i : 76 + 4 * i, n));
+  [0.5, 0.5, 0.5, 10, 20, 30].forEach((n, i) => real(second ? 352 + 8 * i : 256 + 4 * i, n));
+  [0, -3, 0, 10, 2, 0, 0, 20, 0, 0, 4, 30].forEach((n, i) =>
+    real(second ? 400 + 8 * i : 280 + 4 * i, n));
+  if (extra) {
+    bytes[prefix - 4] = 1;
+    view.setInt32(prefix, extra, little);
+    view.setInt32(prefix + 4, 6, little);
+    bytes.fill(0x7f, prefix + 8, offset);
+  }
+  return { bytes, view, prefix, offset };
+}
+
+const stored = (...xyz) => ({ space: "storedVoxel", xyz });
+const world = (...xyz) => ({ space: "worldMM", xyz });
+
+test("NIfTI-2 preserves rotations close to a half-turn at double precision", () => {
+  const { bytes, view } = fixture({ version: 2, shape: [1001, 1, 1] });
+  const angle = Math.PI - 0.0006;
+  view.setFloat64(112, 1, true);
+  [0, 0, Math.sin(angle / 2), 0, 0, 0].forEach((value, i) => view.setFloat64(352 + i * 8, value, true));
+  const [, y] = decodeNifti(bytes, "qform").locate(stored(1000, 0, 0)).worldMM;
+  assert.ok(Math.abs(y - 1000 * Math.sin(angle)) < 1e-8);
+});
+
+for (const version of [1, 2]) {
+  for (const little of [true, false]) {
+    const name = `NIfTI-${version} ${little ? "little" : "big"}-endian`;
+    test(`${name} maps all stored centres through independent qform and sform, skipping extensions`, () => {
+      const { bytes, view, prefix, offset } = fixture({ version, little, extra: 32 });
+      if (version === 2) {
+        view.setFloat64(176, -0.5, little);
+        view.setFloat64(184, 9, little);
+      } else {
+        view.setFloat32(112, -0.5, little);
+        view.setFloat32(116, 9, little);
+      }
+      for (let index = 0; index < 48; index++) view.setInt16(offset + 2 * index, index - 24, little);
+      const before = bytes.slice();
+      assert.equal(niftiHeaderSize(bytes.subarray(0, 4)), prefix);
+      const header = parseNiftiHeader(bytes.subarray(0, prefix), bytes.length);
+      assert.equal(header.version, version);
+      assert.equal(header.littleEndian, little);
+      assert.equal(header.nifti.qform.qfac, -1);
+      assert.deepEqual(header.info, {
+        dimensions: [2, 3, 4], frames: 2, offset, frameBytes: 48, totalBytes: offset + 96
+      });
+      const s = decodeNifti(bytes);
+      const q = decodeNifti(bytes, "qform");
+      assert.equal(s.transform.selected, "sform");
+      assert.equal(s.transform.conflict, true);
+      assert.equal(q.transform.selected, "qform");
+      for (let index = 0; index < 48; index++) {
+        const i = index % 2, j = Math.floor(index / 2) % 3, k = Math.floor(index / 6) % 4;
+        const t = Math.floor(index / 24);
+        const value = 21 - index / 2;
+        const sPoint = world(10 - 3*j, 20 + 2*i, 30 + 4*k);
+        const qPoint = world(10 - 4*k, 20 + 2*i, 30 + 3*j);
+        assert.deepEqual(s.locate(stored(i, j, k)).worldMM, sPoint.xyz);
+        assert.deepEqual(q.locate(stored(i, j, k)).worldMM, qPoint.xyz);
+        assert.equal(s.sample(stored(i, j, k), t), value);
+        assert.equal(s.sample(sPoint, t), value);
+        assert.equal(q.sample(qPoint, t), value);
+      }
+      assert.deepEqual(bytes, before);
+    });
+
+    test(`${name} handles each scalar width, signedness, NaN and disabled scaling`, () => {
+      for (const [code, type, bits, values] of [
+        [2, "Uint8", 8, [0, 128, 255]],
+        [256, "Int8", 8, [-128, 0, 127]],
+        [4, "Int16", 16, [-32768, 1, 32767]],
+        [512, "Uint16", 16, [0, 32768, 65535]],
+        [8, "Int32", 32, [-2147483648, -1, 2147483647]],
+        [768, "Uint32", 32, [0, 2147483648, 4294967295]],
+        [16, "Float32", 32, [NaN, -0, 1.125]],
+        [64, "Float64", 64, [1 + Number.EPSILON, Infinity, -Infinity]]
+      ]) {
+        const { bytes, view, offset } = fixture({ version, little, code, bits, shape: [3, 1, 1] });
+        if (version === 2) view.setFloat64(184, NaN, little);
+        else view.setFloat32(116, 999, little);
+        values.forEach((v, i) => view[`set${type}`](offset + i * bits / 8, v, little));
+        const image = decodeNifti(bytes);
+        assert.equal(image.frames, 1);
+        assert.deepEqual(values.map((_, i) => image.sample(stored(i, 0, 0))), values, type);
+      }
+    });
+  }
+}
+
+test("a page is borrowed and indexed locally, including when the backing offset is unaligned", () => {
+  const { bytes, offset, view } = fixture({ code: 768, bits: 32 });
+  view.setFloat32(112, 2, true);
+  view.setFloat32(116, -3, true);
+  const header = parseNiftiHeader(bytes, bytes.length);
+  const page = bytes.subarray(offset + 4, offset + 12);
+  const read = createNiftiSampler(header, page);
+  const image = decodeNifti(bytes);
+  // Deliberate mutation proves there is no second, decoded storage array.
+  view.setUint32(offset + 4, 4294967295, true);
+  assert.equal(read(0), 8589934587);
+  assert.equal(read(1), -3);
+  assert.equal(image.sample(stored(1, 0, 0)), read(0));
+  for (const index of [-1, 0.5, 2, Infinity]) assert.throws(() => read(index), RangeError);
+  for (const invalid of [page.subarray(1), new Uint8Array(0), bytes]) {
+    assert.throws(() => createNiftiSampler(header, invalid), RangeError);
+  }
+});
+
+test("qform fallback handles half turns, zero qfac and spatial units without inventing a transform", () => {
+  const { bytes, view } = fixture();
+  view.setFloat32(284, 0, true); // singular sform
+  view.setFloat32(76, 0, true);
+  [0, 0, 1].forEach((n, i) => view.setFloat32(256 + 4 * i, n, true));
+  const point = stored(1, 2, 3);
+  for (const [unit, factor] of [[1, 1000], [2, 1], [3, 0.001]]) {
+    bytes[123] = unit | 8;
+    const image = decodeNifti(bytes);
+    assert.equal(image.transform.selected, "qform");
+    const xyz = image.locate(point).worldMM;
+    [8, 14, 42].forEach((n, i) => assert.ok(Math.abs(xyz[i] - n * factor) < 1e-10));
+  }
+  bytes[123] = 0;
+  assert.equal(decodeNifti(bytes).locate(point).worldMM, null);
+  bytes[123] = 10;
+  view.setInt16(252, 0, true);
+  const image = decodeNifti(bytes);
+  assert.equal(image.transform.selected, null);
+  assert.equal(image.sample(point), 0);
+  assert.throws(() => image.sample(world(0, 0, 0)), RangeError);
+});
+
+test("malformed headers and non-scalar or inconsistent files fail before sampling", () => {
+  for (const change of [
+    h => h.setInt32(0, 0, true), h => h.setUint8(345, 105), h => h.setUint8(348, 1),
+    h => h.setInt16(40, 5, true), h => h.setInt16(42, -1, true), h => h.setInt16(48, 0, true),
+    h => h.setInt16(70, 128, true), h => h.setInt16(70, 1024, true), h => h.setInt16(72, 32, true),
+    h => h.setFloat32(108, 351, true), h => h.setFloat32(108, 352.5, true),
+    h => h.setFloat32(112, NaN, true),
+    h => { h.setFloat32(112, 1, true); h.setFloat32(116, Infinity, true); }
+  ]) {
+    const { bytes, view } = fixture();
+    change(view);
+    assert.throws(() => decodeNifti(bytes), RangeError);
+  }
+  const { bytes, view } = fixture({ version: 2 });
+  for (const end of [0, 3, 540, 543, bytes.length - 1]) {
+    assert.throws(() => decodeNifti(bytes.subarray(0, end)), RangeError);
+  }
+  assert.throws(() => decodeNifti(new Uint8Array([...bytes, 0])), RangeError);
+  view.setUint8(11, 0);
+  assert.throws(() => decodeNifti(bytes), /magic/);
+});
+
+test("NIfTI-2 accepts exact large dimensions and offsets, rejects unsafe fields and products", () => {
+  const { bytes, view } = fixture({ version: 2, shape: [1, 1, 1] });
+  const prefix = bytes.subarray(0, 544);
+  const parse = size => parseNiftiHeader(prefix, size);
+  view.setBigInt64(24, 65537n, true);
+  view.setBigInt64(168, 2n ** 32n, true);
+  const length = 2 ** 32 + 2 * 65537;
+  assert.equal(parse(length).info.frameBytes, 131074);
+  assert.equal(parse(length).info.offset, 4294967296);
+  for (const i of [24, 32, 40, 168]) {
+    const original = view.getBigInt64(i, true);
+    for (const invalid of [-1n, 0n, 2n ** 53n + 1n]) {
+      view.setBigInt64(i, invalid, true);
+      assert.throws(() => parse(length), /dimension or offset/);
+    }
+    view.setBigInt64(i, original, true);
+  }
+  view.setBigInt64(168, 545n, true);
+  assert.throws(() => parse(545 + 131074), /misaligned/);
+  view.setBigInt64(168, 544n, true);
+  view.setBigInt64(32, 2n ** 40n, true);
+  assert.throws(() => parse(length), /Unsafe/);
+});
+
+const interval = (start, end) => Array.from({ length: end - start }, (_, i) => start + i);
+function trackedSource(bytes) {
+  const visited = [];
+  return {
+    size: bytes.length, visited,
+    async read(start, length, signal) {
+      signal.throwIfAborted();
+      assert.ok(length > 0 && length <= 17);
+      visited.push(...interval(start, start + length));
+      return bytes.slice(start, start + length);
+    }
+  };
+}
+
+for (const version of [1, 2]) {
+  test(`NIfTI-${version} sequential and paged reads match direct qform sampling of scaled uint32`, async () => {
+    const little = version === 1;
+    const { bytes, view, prefix, offset } = fixture({ version, little, code: 768, bits: 32, extra: 32 });
+    if (version === 1) {
+      // Both forms present. Choosing qform must override a conflicting sform.
+      view.setFloat32(112, -0.5, true);
+      view.setFloat32(116, 7, true);
+    } else {
+      view.setInt32(348, 0, false); // big-endian, qform only
+      view.setFloat64(176, -0.5, false);
+      view.setFloat64(184, 7, false);
+    }
+    for (let n = 0; n < 48; n++) view.setUint32(offset + n * 4, 0xfffffff0 - n, little);
+    const direct = decodeNifti(bytes, "qform");
+    const last = world(-2, 22, 36);
+    const options = {
+      signal: new AbortController().signal, preference: "qform",
+      maxBytes: 1024, chunkBytes: 17, maxPreviewBytes: offset + 96
+    };
+    const sequential = trackedSource(bytes);
+    let previewCount = 0;
+    const full = await loadProgressiveNifti(sequential, {
+      ...options,
+      onPreview(image) {
+        previewCount++;
+        assert.equal(image.frames, 1);
+        assert.equal(image.sample(last), -2147483633 + 23 / 2);
+        assert.deepEqual(sequential.visited, interval(0, offset + 96));
+      }
+    });
+    assert.equal(previewCount, 1);
+    assert.deepEqual(sequential.visited, interval(0, bytes.length));
+
+    const source = trackedSource(bytes);
+    const paged = await openNiftiSeries(source, options);
+    try {
+      assert.deepEqual(source.visited, interval(0, prefix));
+      assert.equal(paged.sample(last, 1), null);
+      await paged.loadSlice(1, 3);
+      // A stored 2 × 3 slice is 24 bytes. Skip all extensions and preceding slices.
+      const firstRead = [...interval(0, prefix), ...interval(offset + 168, bytes.length)];
+      assert.deepEqual(source.visited, firstRead);
+      assert.equal(paged.sample(last, 1), -2147483633 + 47 / 2);
+      assert.equal(paged.sample(last, 0), null);
+      await paged.loadFrame(0);
+      await paged.loadFrame(1);
+      assert.deepEqual(source.visited, [...firstRead, ...interval(offset, offset + 168)]);
+      for (const image of [direct, full, paged]) {
+        assert.equal(image.transform.selected, "qform");
+        for (let n = 0; n < 48; n++) {
+          const i = n % 2, j = Math.floor(n / 2) % 3, k = Math.floor(n / 6) % 4;
+          const p = world(10 - 4*k, 20 + 2*i, 30 + 3*j);
+          assert.equal(image.sample(p, Math.floor(n / 24)), -2147483633 + n / 2);
+        }
+      }
+    } finally {
+      paged.dispose();
+    }
+  });
+}
+
+test("both bounded readers reject bad NIfTI-2 magic without requesting extensions or samples", async () => {
+  const { bytes, prefix } = fixture({ version: 2, little: false, extra: 32 });
+  bytes[11] = 0;
+  for (const open of [loadProgressiveNifti, openNiftiSeries]) {
+    const source = trackedSource(bytes);
+    await assert.rejects(open(source, {
+      signal: new AbortController().signal, maxBytes: 1024, chunkBytes: 17, maxPreviewBytes: 1024
+    }), /magic/);
+    assert.deepEqual(source.visited, interval(0, prefix));
+  }
+});

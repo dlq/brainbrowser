@@ -95,11 +95,11 @@ test("memory includes the active range and invalid limits fail early", async () 
 
 test("reject unsupported encodings and invalid headers before requesting any voxel bytes", async () => {
   const changes = [
-    h => h.setInt32(0, 348, false), h => h.setInt32(0, 540, true), h => h.setUint8(344, 0),
+    h => h.setInt32(0, 348, false), h => h.setInt32(0, 539, true), h => h.setUint8(344, 0),
     h => h.setUint8(348, 1), h => h.setFloat32(108, 368, true), h => h.setInt16(40, 5, true),
-    h => h.setInt16(42, -1, true), h => h.setInt16(48, 0, true), h => h.setInt16(70, 512, true),
-    h => h.setInt16(72, 8, true), h => h.setFloat32(112, 2, true), h => h.setFloat32(116, -7, true),
-    h => h.setInt16(252, 1, true), h => h.setInt16(254, 0, true), h => h.setUint8(123, 0),
+    h => h.setInt16(42, -1, true), h => h.setInt16(48, 0, true), h => h.setInt16(70, 128, true),
+    h => h.setInt16(72, 8, true), h => h.setFloat32(112, NaN, true), h => h.setFloat32(116, Infinity, true),
+    h => h.setInt16(254, 0, true), h => h.setUint8(123, 0),
     h => h.setFloat32(284, 0, true), h => h.setFloat32(284, NaN, true),
     h => [42, 44, 46, 48].forEach(offset => h.setInt16(offset, 32767, true))
   ];

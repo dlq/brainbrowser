@@ -1,17 +1,26 @@
-# Progressive NIfTI loading from a bounded reader
+# Reading NIfTI images within a memory budget
 
-[loadProgressiveNifti](../src/geometry/progressive.mts) reads one image from a host-supplied snapshot. It validates the header and memory budget, reads frame zero, waits for the optional preview callback, then fetches the remaining frames. Both the preview and the result are [NIfTI geometry objects](nifti-volume.md) with the same spatial mapping.
+Both [readers](../src/geometry/progressive.mts) accept the same uncompressed
+[single-file NIfTI-1 and NIfTI-2 encodings](nifti-codec.md). They require a
+usable spatial transform with known units. Use the in-memory decoder for
+index-only data. The classic viewer has a separate NIfTI-1 loader.
 
-The initial decoder accepts uncompressed, single-file NIfTI-1 with little-endian signed int16 samples, three or four dimensions, a 352-byte data offset, no extensions, a valid sform, no qform and known spatial units. It supports disabled scaling (slope 0) or identity scaling (slope 1 and intercept 0). It rejects other encodings, unsafe dimensions, truncated files and unexpected trailing bytes. Hosts can offer a different loader when needed.
+| What you need | Use | What stays in memory |
+| --- | --- | --- |
+| Jump to a frame or inspect slices in a large scan | `openNiftiSeries` | Requested raw pages up to a fixed limit |
+| Show a preview and finish a forward-only transfer | `loadProgressiveNifti` | All raw image bytes by completion |
+| Sample a file the host already has in memory | `decodeNifti` | A borrowed view of the original bytes |
 
-## Host integration
+## Read just the selected slice
 
-The host supplies a byte count and `read(offset, length, signal)` returning a promise for exactly `length` bytes as a Uint8Array. The following example assumes the host has already opened a local browser File.
+The host supplies an immutable snapshot and its exact size in bytes. Each
+read must return a `Uint8Array` of exactly the requested length, with no
+content encoding. For a browser File named `file` the adapter can be as
+small as this.
 
 ```js
-import { loadProgressiveNifti } from "../build/geometry/progressive.mjs";
+import { openNiftiSeries } from "@brainbrowser/geometry";
 
-const controller = new AbortController();
 const reader = {
   size: file.size,
   async read(offset, length, signal) {
@@ -19,66 +28,94 @@ const reader = {
     return new Uint8Array(await file.slice(offset, offset + length).arrayBuffer());
   }
 };
-const point = { space: "storedVoxel", xyz: [1, 2, 3] };
-const image = await loadProgressiveNifti(reader, {
-  signal: controller.signal,
-  maxBytes: 64 * 1024 * 1024,
-  maxPreviewBytes: 8 * 1024 * 1024,
-  chunkBytes: 256 * 1024,
-  onHeader(info) { showExpectedFrameCount(info.frames); },
-  async onPreview(first) { await render(first, point, 0); }
-});
-await render(image, point, image.frames - 1);
+const controller = new AbortController();
+const options = {
+  signal: controller.signal, maxBytes: 3 * 1024 ** 2, chunkBytes: 1024 ** 2
+};
+const series = await openNiftiSeries(reader, options);
+try {
+  const frame = series.frames - 1;
+  await series.loadSlice(frame, 0);
+  const point = { space: "storedVoxel", xyz: [0, 0, 0] };
+  console.log(series.sample(point, frame), series.cachedBytes);
+} finally {
+  series.dispose();
+}
 ```
 
-`onHeader` receives the three file dimensions, frame count, byte offset, frame byte size and total file byte size. Both callbacks are optional. An eligible multi-frame image invokes `onPreview` once with a single usable frame. No tail range is requested until the callback resolves. The host can wait for an actual paint if that matters. A single-frame scan only produces the final image.
+Opening reads only the header. Frames and stored Z slices are zero-based.
+One slice and a transfer must fit. Use `loadFrame(t)` when a whole frame
+fits in `capacityBytes`. Requests run one at a time. Explicit loads refresh
+the least-recently-used page order. Sampling is synchronous and never starts
+I/O. A missing page or an outside point returns `null`. Use
+`isResident(t, k)` to check availability before interpreting a gap.
+Await each load and consume its samples before requesting more pages.
+An oblique plane or a time series may span many pages.
 
-Use a separate controller per load. Abort superseded loads and check the current load ID before publishing asynchronous host work. Aborting rejects pending reads and callbacks from the loader's perspective. The host must pass the signal to its transport to stop underlying IO when supported. If the tail fails, discard the provisional preview or mark it incomplete. A retained preview continues to reference the same allocation.
+Pages divide frames evenly. `cachedBytes` counts resident image bytes.
+`maxBytes` covers page buffers including any being filled and one range
+in flight. Slots are reused. Disposing clears the cache and invalidates
+pending work. Abort the controller to also signal the host transport.
+The host owns authentication, stable revisions, retries and cleanup.
+For HTTP check 206, exact Content-Range and length, and pin the resource
+revision for every read. See the [local adapter](../examples/review/remote.mjs).
 
-For HTTP, the host owns authorization and snapshot consistency. Validate the status, byte interval, total length, content encoding and revision on every response. Refuse full-file fallback and cap actual received bytes before buffering. A server returning the wrong same-length range cannot be detected by this decoder. The API also works with a provider that reads a single sequential stream and returns each requested interval.
+## Preview a sequential transfer
 
-## Budgets and copies
+```js
+import { loadProgressiveNifti } from "@brainbrowser/geometry";
 
-All three byte limits are required safe integers. `chunkBytes` must be positive. Only one range is in flight at a time. `maxPreviewBytes` is an eligibility limit on the header plus first frame. Passing zero or a smaller budget skips the preview without preventing full loading.
+const image = await loadProgressiveNifti(reader, {
+  ...options, maxBytes: 512 * 1024 ** 2, maxPreviewBytes: 8 * 1024 ** 2,
+  onPreview(first) {
+    console.log(first.sample({ space: "storedVoxel", xyz: [0, 0, 0] }, 0));
+  }
+});
+```
 
-`maxBytes` bounds live image buffers owned by the decoder plus one requested range. Let H be 352, C the chunk limit, F one frame in bytes, and P all voxel bytes. The two phases use the following limits.
+For a multi-frame file the callback receives frame zero if the header,
+padding and first frame fit `maxPreviewBytes`. Further reads wait for it
+to finish. Zero disables the callback. A single frame is the final image.
+The loader validates the full budget before transfer, then allocates raw
+blocks of up to 8 MiB as needed. Keeping only the preview retains just
+frame zero. The completed image supports synchronous access to every voxel.
 
-| Phase | Binary bytes |
-| --- | --- |
-| Parse header | H + min(C, H) |
-| Fill image | P + min(C, max(F, P − F)) |
+The budget must fit both the header phase and the payload plus the largest
+payload read. Header reading starts with 352 bytes and a range of up to
+352 bytes. Expanding a NIfTI-2 header needs 544 + 352 bytes. Budgets exclude
+host allocations, larger backing buffers, garbage collection delays,
+JavaScript bookkeeping and rendering. A host can provide a sequential
+decompressor with an exact uncompressed size and its own limits, as in
+the [gzip test](../test/progressive-stream.test.mjs). Random reads need a
+seekable uncompressed source or an indexed host adapter.
 
-The loader checks each phase before allocating its destination. The header buffer is released after extracting numeric metadata. The final voxel buffer is reserved once before preview. The preview uses a first-frame view of that allocation, and the final image uses all of it. No second copy of the preview frame is made. These limits exclude host-side data, transport buffers retained by the provider, JS bookkeeping, garbage collection delays and rendering resources. A provider returning views into larger buffers must budget that backing storage separately.
+## Reproduce the measurements
 
-The [automated checks](../test/progressive.test.mjs) exercise one-byte reads, real preview backpressure, signed values, late truncation, cancellation and budget boundaries. Build the geometry modules with `npm run build:geometry` from `test/`, then run `node --test progressive.test.mjs` in that directory.
-
-## Measure transfer and memory
-
-The [loopback demo](review.md) serves a 1,472-byte scan in exact HTTP ranges.
-At 632 bytes the column control and all 35 preview pixels are usable. The
-server delays the next range by 1.8 seconds. The [gzip test](../test/progressive-stream.test.mjs)
-uses a host decompressor that withholds the rest of the compressed member
-until the viewer has sampled frame zero.
-
-Run the larger cases separately from the repository root after installing
-the test dependencies. Allow space for the selected case plus Node itself.
+In the [review example](review.md), load the same 1,472-byte image on
+demand and in preview mode. The first 632 bytes suffice to inspect a frame.
+The [series tests](../test/series.test.mjs) also check explicit file offsets
+in the repository's structural and functional images.
 
 ```sh
 npm run build:geometry --prefix test
 node test/benchmark-progressive.mjs volume
 node test/benchmark-progressive.mjs series
+node test/benchmark-progressive.mjs paged
+node --expose-gc test/benchmark-retention.mjs
 ```
 
-The [benchmark](../test/benchmark-progressive.mjs) generates signed ramps
-into one reusable 1 MiB range buffer. It validates endpoint values, records
-the bytes received at each step and samples memory before each range returns.
-The process high-water mark includes the runtime, host and decoder. It can
-exceed the decoder's working-set limit. The 120-frame case reserves the
-full buffer before preview, even though only one frame has crossed the
-reader boundary. The following figures are one local run with Node 24.24.0
-on macOS arm64. Use the emitted JSON for machine-specific results.
+One local Node 24 run used a 1 MiB range buffer. The [benchmark](../test/benchmark-progressive.mjs)
+traverses every frame, so both 4D runs transfer 251,658,592 bytes in total.
+First-frame transfer was 2,097,504 bytes in each. Process RSS includes
+the runtime. It varies across runs and is separate from the reader budget.
 
-| Image | Preview bytes | Total bytes | Ranges | Process peak RSS |
-| --- | ---: | ---: | ---: | ---: |
-| 256³, one frame | Final image only | 33,554,784 | 33 | 77.3 MiB |
-| 128 × 128 × 64, 120 frames | 2,097,504 | 251,658,592 | 241 | 288.1 MiB |
+| Case | Payload | Resident image at completion | Peak process RSS |
+| --- | ---: | ---: | ---: |
+| Single 256³ volume | 32 MiB | 32 MiB | 77.7 MiB |
+| Sequential 128 × 128 × 64 × 120 | 240 MiB | 240 MiB | 288.8 MiB |
+| Same 120 frames on demand | 240 MiB | 2 MiB | 49.8 MiB |
+
+The separate [retention check](../test/benchmark-retention.mjs) forces Node
+garbage collection after dropping the host and full image. A 256 KiB preview
+of its 32 MiB image retained 256 KiB. Disposing its series retained zero
+image bytes. Treat this as a diagnostic for the tested runtime.

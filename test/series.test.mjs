@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import assert from "node:assert/strict";
+import { open as openFile } from "node:fs/promises";
+import test from "node:test";
+import { openNiftiSeries } from "../build/geometry/progressive.mjs";
+import { reportFixture } from "./report.mjs";
+
+function fixture() {
+  const controller = new AbortController();
+  const data = reportFixture();
+  const requests = [];
+  const reader = {
+    size: data.length,
+    async read(offset, length) {
+      requests.push([offset, length]);
+      return data.slice(offset, offset + length);
+    }
+  };
+  const open = (options = {}) => openNiftiSeries(reader, {
+    signal: controller.signal, maxBytes: 840, chunkBytes: 280, ...options
+  });
+  return { data, requests, controller, reader, open };
+}
+const point = { space: "storedVoxel", xyz: [1, 2, 3] };
+
+// Cross-check the repository examples without using the codec for the expected
+// offsets or values. Read only the requested pages and 108 independent samples.
+for (const [name, nx, ny, nz, frames, width] of [
+  ["structural", 176, 256, 256, 1, 4],
+  ["functional", 64, 64, 36, 137, 2]
+]) {
+  test("paged " + name + " samples match the file at corners and midpoints", async t => {
+    const file = await openFile(new URL("../examples/models/" + name + ".nii", import.meta.url));
+    t.after(() => file.close());
+    const reader = {
+      size: (await file.stat()).size,
+      async read(position, length) {
+        const bytes = Buffer.alloc(length);
+        const { bytesRead } = await file.read(bytes, 0, length, position);
+        assert.equal(bytesRead, length);
+        return bytes;
+      }
+    };
+    const series = await openNiftiSeries(reader, {
+      signal: t.signal, maxBytes: 2 ** 21, chunkBytes: 2 ** 18
+    });
+    t.after(() => series.dispose());
+    assert.equal(series.frames, frames);
+    const positions = size => new Set([0, Math.floor(size / 2), size - 1]);
+    for (const frame of positions(frames)) {
+      for (const k of positions(nz)) {
+        await series.loadSlice(frame, k);
+        for (const j of positions(ny)) {
+          for (const i of positions(nx)) {
+            const index = i + nx * (j + ny * (k + nz * frame));
+            const bytes = await reader.read(352 + index * width, width);
+            const value = width === 4 ? bytes.readFloatLE() : bytes.readInt16LE();
+            assert.equal(series.sample({ space: "storedVoxel", xyz: [i, j, k] }, frame), value);
+          }
+        }
+      }
+    }
+  });
+}
+
+test("open reads only the header, jumping skips frames and the least recently requested page is recycled", async () => {
+  const { open, requests } = fixture();
+  const series = await open();
+  assert.equal(series.frames, 4);
+  assert.equal(series.cachedBytes, 0);
+  assert.equal(series.capacityBytes, 560);
+  assert.equal(series.sample(point, 0), null);
+  assert.deepEqual(requests, [[0, 280], [280, 72]]);
+  await series.loadFrame(0);
+  assert.equal(series.sample({ ...point, xyz: [0, 0, 0] }), 0);
+  await series.loadFrame(3);
+  assert.equal(series.sample(point, 3), 3321);
+  await series.loadSlice(0, 2);
+  await series.loadFrame(2);
+  assert.equal(series.sample(point, 3), null);
+  assert.equal(series.sample(point, 0), 321);
+  assert.equal(series.sample(point, 2), 2321);
+  assert.equal(series.cachedBytes, 560);
+  assert.deepEqual(requests.slice(2), [[352, 280], [1192, 280], [912, 280]]);
+  series.dispose();
+  series.dispose();
+  assert.equal(series.cachedBytes, 0);
+  assert.equal(series.sample(point, 0), null);
+  await assert.rejects(series.loadFrame(3), /disposed/);
+});
+
+test("a single frame can exceed the memory budget while a stored slice remains usable", async () => {
+  const { data: original, reader, requests, open } = fixture();
+  const prefix = original.slice(0, 352);
+  new DataView(prefix.buffer).setInt16(46, 32000, true);
+  reader.size = 352 + 4 * 32000 * 70;
+  reader.read = async (offset, length) => {
+    requests.push([offset, length]);
+    if (offset < 352) return prefix.slice(offset, offset + length);
+    return new Uint8Array(length).fill(1);
+  };
+  const image = await open({ maxBytes: 512, chunkBytes: 80 });
+  await assert.rejects(image.loadFrame(3), /capacity/);
+  await image.loadSlice(3, 31999);
+  assert.deepEqual(requests.at(-1), [reader.size - 70, 70]);
+  assert.equal(image.sample({ ...point, xyz: [0, 0, 31999] }, 3), 257);
+  assert.equal(image.sample(point, 3), null);
+  assert.equal(image.cachedBytes, 70);
+  assert.ok(image.capacityBytes + 70 <= 512);
+  for (const pair of [[-1, 0], [0, -1], [4, 0], [0, 32000], [0, 2.2], [0, undefined]]) {
+    await assert.rejects(image.loadSlice(...pair), RangeError);
+  }
+  image.dispose();
+});
+
+test("overlapping requests serialize, incomplete pages never publish and a retry succeeds", async () => {
+  const { open, reader, requests } = fixture();
+  const series = await open({ chunkBytes: 35, maxBytes: 420 });
+  const read = reader.read;
+  let pending = 0;
+  reader.read = async (offset, length) => {
+    assert.equal(++pending, 1);
+    await new Promise(resolve => setImmediate(resolve));
+    pending--;
+    return read(offset, length);
+  };
+  const before = requests.length;
+  await Promise.all([series.loadFrame(0), series.loadSlice(0, 0), series.loadFrame(0)]);
+  assert.equal(requests.length - before, 8);
+  assert.equal(series.sample(point), 321);
+  reader.read = async (offset, length) => read(offset, length - 1);
+  await assert.rejects(series.loadSlice(1, 3), /unexpected byte count/);
+  assert.equal(series.isResident(1, 3), false);
+  reader.read = read;
+  await series.loadSlice(1, 3);
+  assert.equal(series.sample(point, 1), 1321);
+  series.dispose();
+});
+
+test("abort or disposal interrupts a blocked request and invalidates all queued work", async () => {
+  for (const abort of [true, false]) {
+    const { open, reader, controller } = fixture();
+    const series = await open();
+    await series.loadFrame(0);
+    let release, started;
+    const pending = new Promise(resolve => { started = resolve; });
+    reader.read = () => new Promise(resolve => { release = resolve; started(); });
+    const task = series.loadFrame(2);
+    const queued = series.loadFrame(1);
+    await pending;
+    if (abort) controller.abort();
+    else series.dispose();
+    await Promise.all([task, queued].map(p => assert.rejects(p, abort ? { name: "AbortError" } : /disposed/)));
+    release(new Uint8Array(280));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(series.cachedBytes, 0);
+    assert.equal(series.sample(point), null);
+    assert.equal(series.sample(point, 2), null);
+  }
+});

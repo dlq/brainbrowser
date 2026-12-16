@@ -2,11 +2,11 @@
 // Run one case per process so the OS high-water mark belongs to one load.
 import assert from "node:assert/strict";
 import { endianness, release } from "node:os";
-import { loadProgressiveNifti } from "../build/geometry/progressive.mjs";
+import { loadProgressiveNifti, openNiftiSeries } from "../build/geometry/progressive.mjs";
 
 const scenario = process.argv[2];
-if (process.argv.length !== 3 || !["volume", "series"].includes(scenario)) {
-  console.error("Usage: node test/benchmark-progressive.mjs volume|series");
+if (process.argv.length !== 3 || !["volume", "series", "paged"].includes(scenario)) {
+  console.error("Usage: node test/benchmark-progressive.mjs volume|series|paged");
   process.exit(2);
 }
 
@@ -16,7 +16,11 @@ const headerBytes = 352;
 const frameBytes = 2 * dimensions[0] * dimensions[1] * dimensions[2];
 const payloadBytes = frameBytes * frames;
 const chunkBytes = 1024 * 1024;
-const limits = { chunkBytes, maxBytes: payloadBytes + chunkBytes, maxPreviewBytes: headerBytes + frameBytes };
+const paged = scenario === "paged";
+const limits = {
+  chunkBytes, maxBytes: (paged ? frameBytes : payloadBytes) + chunkBytes,
+  maxPreviewBytes: headerBytes + frameBytes
+};
 
 let bytesRead = 0;
 let ranges = 0;
@@ -57,7 +61,7 @@ const reader = {
   size: headerBytes + payloadBytes,
   async read(offset, length, signal) {
     signal.throwIfAborted();
-    assert.equal(offset, bytesRead);
+    if (!paged) assert.equal(offset, bytesRead);
     assert.ok(length > 0 && length <= chunkBytes && offset + length <= reader.size);
     if (offset === 0) {
       assert.equal(length, headerBytes);
@@ -86,7 +90,7 @@ function verify(image, count, expectedLast) {
   return { first, last };
 }
 
-const image = await loadProgressiveNifti(reader, {
+const options = {
   ...limits,
   signal: new AbortController().signal,
   onHeader(info) {
@@ -100,12 +104,37 @@ const image = await loadProgressiveNifti(reader, {
     assert.equal(bytesRead, headerBytes + frameBytes);
     stages.preview = { ...snapshot(), voxels: verify(first, 1, -11451) };
   }
-});
+};
+if (paged) {
+  const series = await openNiftiSeries(reader, options);
+  const point = { space: "storedVoxel", xyz: [0, 0, 0] };
+  assert.equal(series.cachedBytes, 0);
+  await series.loadFrame(0);
+  assert.equal(series.sample(point, 0), -20000);
+  assert.equal(bytesRead, headerBytes + frameBytes);
+  stages.preview = { ...snapshot(), cachedBytes: series.cachedBytes };
+  await series.loadFrame(frames - 1);
+  assert.equal(series.sample(point, 0), null);
+  assert.equal(series.sample({ ...point, xyz: dimensions.map(n => n - 1) }, frames - 1), 5974);
+  assert.equal(bytesRead, headerBytes + 2 * frameBytes);
+  stages.jump = { ...snapshot(), cachedBytes: series.cachedBytes };
+  // Touch all the intermediate frames without retaining a second image.
+  for (let t = 1; t < frames - 1; t++) {
+    await series.loadFrame(t);
+    assert.equal(series.cachedBytes, frameBytes);
+    assert.equal(series.sample(point, t), (t * frameBytes / 2) % 40001 - 20000);
+  }
+  stages.full = { ...snapshot(), cachedBytes: series.cachedBytes };
+  series.dispose();
+  assert.equal(series.cachedBytes, 0);
+} else {
+  const image = await loadProgressiveNifti(reader, options);
+  stages.full = { ...snapshot(), voxels: verify(image, frames, scenario === "volume" ? -3204 : 5974) };
+}
 assert.ok(stages.header);
 assert.equal(Boolean(stages.preview), frames > 1);
 assert.equal(bytesRead, reader.size);
 assert.equal(ranges, 1 + payloadBytes / chunkBytes);
-stages.full = { ...snapshot(), voxels: verify(image, frames, scenario === "volume" ? -3204 : 5974) };
 
 console.log(JSON.stringify({
   environment: {

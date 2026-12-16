@@ -40,13 +40,24 @@ export function createNiftiGeometry(
     throw new TypeError("Expected a NIfTI-1 volume with original transform metadata");
   }
   const { data, header } = volume;
-  const transform = selectNiftiAffine(header.nifti, preference);
-  const geometry = createVoxelGeometry(header.nifti.dimensions, transform);
   const frames = header.time?.space_length ?? 1;
+  const image = createSampledNiftiGeometry(header.nifti, frames, index => data[index], preference);
+  const [nx, ny, nz] = image.dimensions;
+  if (!Number.isSafeInteger(data?.length) || data.length < nx * ny * nz * frames) {
+    throw new RangeError("Invalid NIfTI frame count or incomplete voxel buffer");
+  }
+  return image;
+}
+
+/** Map a scalar source in file order. A missing page is distinct from zero. */
+export function createSampledNiftiGeometry(
+  nifti: NiftiVolume["header"]["nifti"], frames: number, read: (index: number) => number | null,
+  preference: "auto" | "sform" | "qform" = "auto"
+): NiftiGeometry {
+  const transform = selectNiftiAffine(nifti, preference);
+  const geometry = createVoxelGeometry(nifti.dimensions, transform);
   const [nx, ny, nz] = geometry.dimensions;
-  const count = nx * ny * nz * frames;
-  if (!Number.isSafeInteger(frames) || frames < 1 || !Number.isSafeInteger(count) ||
-      !Number.isSafeInteger(data?.length) || data.length < count) {
+  if (!Number.isSafeInteger(frames) || frames < 1 || !Number.isSafeInteger(nx * ny * nz * frames)) {
     throw new RangeError("Invalid NIfTI frame count or incomplete voxel buffer");
   }
 
@@ -64,7 +75,7 @@ export function createNiftiGeometry(
     // NIfTI samples are already scaled. The first file dimension varies fastest.
     const [i, j, k] = voxel;
     if (i < 0 || i >= nx || j < 0 || j >= ny || k < 0 || k >= nz) return null;
-    return data[i + nx * (j + ny * (k + nz * frame))];
+    return read(i + nx * (j + ny * (k + nz * frame)));
   }
 
   return Object.freeze({ ...geometry, transform, frames, sample });
