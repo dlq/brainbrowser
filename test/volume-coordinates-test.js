@@ -173,6 +173,33 @@
     });
   });
 
+  QUnit.test("MGH anisotropic YZX spacing and repeatable signed reads", 13, function() {
+    var payload_end = 284 + 2 * 4 * 6 * 8;
+    var bytes = new ArrayBuffer(payload_end + 16);
+    var view = new DataView(bytes);
+    [1, 4, 6, 8, 1, 4, 0].forEach(function(value, index) {
+      view.setInt32(4 * index, value);
+    });
+    view.setInt16(28, 1);
+    // Stored axes are +Y, +Z, +X with 2, 3, 4 mm steps. Scanner RAS
+    // (10,20,30) is at (2,3,4). A displacement of (-1,1,2) adds (8,-2,3).
+    [2, 3, 4, 0, 1, 0, 0, 0, 1, 1, 0, 0, 10, 20, 30].forEach(function(value, index) {
+      view.setFloat32(30 + 4 * index, value);
+    });
+    var landmark = 284 + 2 * (1 + 4 * (4 + 6 * 6));
+    view.setInt16(landmark, -1234);
+    view.setFloat32(payload_end, 2000);
+    [1, 2].forEach(function(pass) {
+      loaders.mgh({ source: bytes }, function(volume) {
+        checkPoint(volume, [1, 4, 6], [18, 18, 33], -1234);
+        QUnit.strictEqual(view.getInt16(landmark), -1234, "caller bytes unchanged on pass " + pass);
+      });
+    });
+    QUnit.throws(function() {
+      loaders.mgh({ source: bytes.slice(0, payload_end - 1) });
+    }, RangeError, "reject a partial final sample");
+  });
+
   QUnit.asyncTest("PNG centred image with a single Z slice", 5, function() {
     var canvas = document.createElement("canvas");
     canvas.width = 5;

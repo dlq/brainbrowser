@@ -43,6 +43,7 @@
   "use strict";
 
   var VolumeViewer = BrainBrowser.VolumeViewer;
+  var native_little_endian = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
   var debug = false;
 
   VolumeViewer.volume_loaders.mgh = function(description, callback) {
@@ -230,7 +231,8 @@
     ];
     for (i = 0; i < 3; i++) {
       for (j = 0; j < 3; j++) {
-        mgh_xform[i][j] = dircos[j][i] * spacing[i];
+        // FreeSurfer's Mdc * diag(delta) scales each stored axis (column).
+        mgh_xform[i][j] = dircos[j][i] * spacing[j];
       }
     }
 
@@ -325,23 +327,29 @@
 
     var nbytes = header.nvoxels * bytes_per_voxel;
 
-    if (bytes_per_voxel > 1 && !header.little_endian) {
-      VolumeViewer.utils.swapn(new Uint8Array(raw_data, 284, nbytes),
-                               bytes_per_voxel);
+    var data_offset = 284;
+    if (nbytes > raw_data.byteLength - data_offset) {
+      throw new RangeError("Truncated MGH voxel data");
+    }
+    if (bytes_per_voxel > 1 && header.little_endian !== native_little_endian) {
+      // Swap only a private copy of the payload, excluding optional footers.
+      raw_data = raw_data.slice(data_offset, data_offset + nbytes);
+      VolumeViewer.utils.swapn(new Uint8Array(raw_data), bytes_per_voxel);
+      data_offset = 0;
     }
 
     switch (header.datatype) {
     case 0:                     // unsigned char
-      native_data = new Uint8Array(raw_data, 284, header.nvoxels);
+      native_data = new Uint8Array(raw_data, data_offset, header.nvoxels);
       break;
     case 1:                     // signed int
-      native_data = new Int32Array(raw_data, 284, header.nvoxels);
+      native_data = new Int32Array(raw_data, data_offset, header.nvoxels);
       break;
     case 3:
-      native_data = new Float32Array(raw_data, 284, header.nvoxels);
+      native_data = new Float32Array(raw_data, data_offset, header.nvoxels);
       break;
     case 4:                     // signed short
-      native_data = new Int16Array(raw_data, 284, header.nvoxels);
+      native_data = new Int16Array(raw_data, data_offset, header.nvoxels);
       break;
     }
 
