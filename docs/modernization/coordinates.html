@@ -1,0 +1,61 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>BrainBrowser 2.5.6 coordinate baseline</title>
+<h1>Stored indices and RAS navigation</h1>
+<p>Each row checks one request for X, Y, Z = (1, 2, 3) over four frames.
+The legacy rows preserve current behaviour for comparison.</p>
+<pre id="results">Running…</pre>
+<script src="../../build/brainbrowser-2.5.6/brainbrowser.volume-viewer.min.js"></script>
+<script>
+"use strict";
+// Independent phantom. The decimal digits encode frame, k, j, i.
+function phantom(rows) {
+  const bytes = new ArrayBuffer(352 + 2 * 5 * 7 * 4 * 4);
+  const header = new DataView(bytes);
+  const short = (offset, value) => header.setInt16(offset, value, true);
+  const float = (offset, value) => header.setFloat32(offset, value, true);
+  header.setInt32(0, 348, true);
+  [4, 5, 7, 4, 4, 1, 1, 1].forEach((v, i) => short(40 + 2 * i, v));
+  short(70, 4);
+  short(72, 16);
+  [1, 2, 3, 4, 1, 1, 1, 1].forEach((v, i) => float(76 + 4 * i, v));
+  float(108, 352);
+  float(112, 1);
+  header.setUint8(123, 10);
+  short(254, 1);
+  rows.flat().forEach((v, i) => float(280 + 4 * i, v));
+  new Uint8Array(bytes, 344, 4).set([110, 43, 49, 0]);
+  for (let t = 0; t < 4; t++)
+    for (let k = 0; k < 4; k++)
+      for (let j = 0; j < 7; j++)
+        for (let i = 0; i < 5; i++)
+          short(352 + 2 * (i + 5 * (j + 7 * (k + 4 * t))), 1000*t + 100*k + 10*j + i);
+  return bytes;
+}
+
+const results = document.querySelector("#results");
+results.textContent = "";
+function check(volume, label, xyz, expected, first) {
+  const indices = volume.header.order.map(axis => xyz[["xspace","yspace","zspace"].indexOf(axis)]);
+  const {x,y,z} = volume.voxelToWorld(...indices);
+  const values = [0,1,2,3].map(t => volume.getIntensityValue(...indices, t));
+  const pass = [x,y,z].every((v,i) => Math.abs(v - expected[i]) < 1e-6) &&
+    values.every((v,t) => v === first + 1000*t);
+  results.textContent += (pass ? "PASS " : "FAIL ") + label +
+    "   mm (" + [x,y,z] + ")   values " + values + "\n";
+}
+
+// Explicit expected points calculated from the stored affine, independently of the loader.
+const z = [0,0,4,30];
+const cases = [
+  ["positive", [[2,0,0,10],[0,3,0,20],z], [1,2,3], [12,26,42], 321, [12,26,42], 321],
+  ["reflected", [[-2,0,0,10],[0,3,0,20],z], [3,2,3], [8,26,42], 321, [4,26,42], 323],
+  ["permuted", [[0,-3,0,10],[2,0,0,20],z], [5,2,3], [7,24,42], 312, [-5,24,42], 352]
+];
+for (const [name, rows, mapped, oldWorld, oldValue, rasWorld, rasValue] of cases) {
+  BrainBrowser.VolumeViewer.volume_loaders.nifti1({nii_source: phantom(rows)}, volume => {
+    check(volume, name + " legacy", [1,2,3], oldWorld, oldValue);
+    check(volume, name + " manual RAS mapping", mapped, rasWorld, rasValue);
+  });
+}
+</script>
