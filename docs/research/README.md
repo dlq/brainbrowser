@@ -1,18 +1,20 @@
 # BrainBrowser modernization assessment
 
+Historical assessment of the pinned upstream source. See the [fork audit](../audit.md) and [current roadmap](../../PLANS.md) for changes since this baseline.
+
 16 December 2026 · Proposal for review · [2.5.6 baseline](https://github.com/aces/brainbrowser/tree/671e08bf3581ed72bcf68114ee867dde4fe713c4)
 
-[BrainBrowser's product direction](positioning.md) starts with traceable measurements across slices, time and registered surfaces. The host comparison below is one way to test adoption. The library has its own milestones for coordinate handling, format support and embedding.
+[BrainBrowser's product direction](../design/positioning.md) starts with traceable measurements across slices, time and registered surfaces. The host comparison below is one way to test adoption. The library has its own milestones for coordinate handling, format support and embedding.
 
 **Keep the working slice and mesh paths. Start with coordinate correctness and lifetime management.** The current volume loader can already serve a useful 4D slice viewer. The largest risk in using it across applications is selecting different tissue after a viewer switch. The largest missing renderer is 3D scalar volume sampling. Treat these as separate projects.
 
-Read the [experimental record](evidence.md), [proposed API and architecture](architecture.md) and [delivery plan and acceptance tests](roadmap.md). Open [the independent phantom](coordinates.html) locally in a browser to check the current coordinate behaviour. No package installation or external dataset is required.
+Read the [experimental record](evidence.md), [proposed API and architecture](../design/architecture.md) and [acceptance criteria](../design/acceptance.md). Open [the independent phantom](coordinates.html) locally in a browser to check the current coordinate behaviour. No package installation or external dataset is required.
 
 ## Follow-up work on the fork
 
-The audit below describes the pinned baseline. See [P0 verification](evidence.md#p0-verification-on-the-fork) for the inverse coordinate fix and Grunt investigation, the [asset and license inventory](inventory.md) for distribution gaps and the [DICOM plan](roadmap.md#dicom-support) for file and series support.
+The audit below describes the pinned baseline. See [P0 verification](evidence.md#p0-verification-on-the-fork) for the inverse coordinate fix and Grunt investigation, the [asset and license inventory](inventory.md) for distribution gaps and the [DICOM plan](../design/acceptance.md#dicom-support) for file and series support.
 
-The [upstream correction](https://github.com/aces/brainbrowser/pull/378) changes the shared inverse transform and adds a regression test. The [fork integration](https://github.com/dlq/brainbrowser/tree/02f3b5b) combines the typed NIfTI-1 bridge, the private geometry package and an optional DICOM loader. See the [dependency plan](dependencies.md) for the build transition, shipped components and compatibility checks.
+The [upstream correction](https://github.com/aces/brainbrowser/pull/378) changes the shared inverse transform and adds a regression test. The [fork integration](https://github.com/dlq/brainbrowser/tree/02f3b5b) combines the typed NIfTI-1 bridge, the private geometry package and an optional DICOM loader. See the [dependency plan](../design/dependencies.md) for the build transition, shipped components and compatibility checks.
 
 ## Age and scope of work
 
@@ -90,4 +92,4 @@ This feature parity matrix covers the end-user workflow in the [native imaging r
 | Other volumes, meshes, picking, overlays | Existing source paths | Regression protection, mixed-affine alignment requires evidence |
 | Embedding, offline delivery, cleanup | Script globals and iframe workaround | ESM, types, local workers, focus, resize, dispose |
 
-**Decision.** Continue optional slice evaluation. Require the [release gates](roadmap.md) before recommending replacement. Neither a mesh demo nor a successful preview establishes 3D or streaming parity.
+**Decision.** Continue optional slice evaluation. Require the [release gates](../design/acceptance.md) before recommending replacement. Neither a mesh demo nor a successful preview establishes 3D or streaming parity.

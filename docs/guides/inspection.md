@@ -1,6 +1,6 @@
 # Inspect quantitative data across time and acquisitions
 
-These experimental [geometry modules](../src/geometry/) work in Node and in a
+These experimental [geometry modules](../../src/geometry/) work in Node and in a
 browser without a renderer. They use zero-based frame indices. Hosts supply the
 signals, timing, registration, acquisition parameters and gradient conventions.
 The library has no dependency on dataset discovery, sidecar inheritance or a
@@ -54,7 +54,7 @@ const rows = inspectContrasts(reference, { space: "worldMM", xyz: [12, 26, 42] }
 ]);
 ```
 
-Use [loaded images](nifti-volume.md) for `reference`, `early` and `late`.
+Use [loaded images](../formats/nifti-volume.md) for `reference`, `early` and `late`.
 Only assert `same-world` when the host knows both frames coincide.
 An explicit affine maps reference millimetres into the target image's
 millimetres. Keep the label, frame and parameter list together for each echo,
@@ -91,5 +91,5 @@ neither estimates motion nor modifies image data. For frame-specific motion
 correction the host should supply individually corrected gradients. A
 reflection, shear or scale is rejected.
 
-See the [temporal tests](../test/temporal.test.mjs) and
-[acquisition tests](../test/acquisition.test.mjs) for reproducible checks.
+See the [temporal tests](../../test/temporal.test.mjs) and
+[acquisition tests](../../test/acquisition.test.mjs) for reproducible checks.

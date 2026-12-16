@@ -82,6 +82,6 @@ source revisions and the trusted live registration. Verification checks both
 voxel indices and values after mapping from the saved anchor side. An exact
 match at a single landmark cannot authenticate a whole displacement field.
 
-The analytical tests in [deformation](../test/deformation.test.mjs),
-[comparison](../test/comparison.test.mjs), [reslicing](../test/reslice.test.mjs)
-and [paired findings](../test/paired-finding.test.mjs) run in the default suite.
+The analytical tests in [deformation](../../test/deformation.test.mjs),
+[comparison](../../test/comparison.test.mjs), [reslicing](../../test/reslice.test.mjs)
+and [paired findings](../../test/paired-finding.test.mjs) run in the default suite.

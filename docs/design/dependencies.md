@@ -1,6 +1,6 @@
 # Dependency upgrade plan
 
-16 December 2026 · [Baseline manifest](../../package.json) · [Vendored files and notices](inventory.md)
+16 December 2026 · [Baseline manifest](../../package.json) · [Vendored files and notices](../research/inventory.md)
 
 **Stabilize the tests first, then replace the highest-impact runtime code in isolated changes.** Keep release artifacts reproducible throughout. The numbers below are public npm registry `latest` tags observed on the date above. Treat these as candidates until they pass the corresponding checks. Recheck each candidate's engines, peer ranges, API, license and browser targets before installation. No application upgrade or vulnerability assessment is implied by this table.
 

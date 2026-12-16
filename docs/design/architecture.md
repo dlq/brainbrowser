@@ -1,6 +1,10 @@
 # Proposed architecture and public contracts
 
-[Assessment](README.md) · Design for review, no new API shipped
+[Current status](../../PLANS.md) · [Baseline assessment](../research/README.md)
+
+This is a target design. The [private geometry package](../../src/geometry/README.md)
+and [review example](../guides/review.md) implement parts of it. The mount,
+lifecycle and GPU interfaces below are proposals.
 
 Adopt a small typed façade around working engines. Extract only the parts that need isolated tests or replacement. Start with one package and explicit subpath exports. Keep the package name provisional until publisher rights are confirmed. A plain DOM mount is sufficient for the first release. A custom element can delegate to it later.
 

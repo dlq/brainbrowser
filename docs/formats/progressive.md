@@ -1,6 +1,6 @@
 # Reading NIfTI images within a memory budget
 
-Both [readers](../src/geometry/progressive.mts) accept the same uncompressed
+Both [readers](../../src/geometry/progressive.mts) accept the same uncompressed
 [single-file NIfTI-1 and NIfTI-2 encodings](nifti-codec.md). They require a
 usable spatial transform with known units. Use the in-memory decoder for
 index-only data. The classic viewer has a separate NIfTI-1 loader.
@@ -58,7 +58,7 @@ in flight. Slots are reused. Disposing clears the cache and invalidates
 pending work. Abort the controller to also signal the host transport.
 The host owns authentication, stable revisions, retries and cleanup.
 For HTTP check 206, exact Content-Range and length, and pin the resource
-revision for every read. See the [local adapter](../examples/review/remote.mjs).
+revision for every read. See the [local adapter](../../examples/review/remote.mjs).
 
 ## Preview a sequential transfer
 
@@ -86,14 +86,14 @@ payload read. Header reading starts with 352 bytes and a range of up to
 host allocations, larger backing buffers, garbage collection delays,
 JavaScript bookkeeping and rendering. A host can provide a sequential
 decompressor with an exact uncompressed size and its own limits, as in
-the [gzip test](../test/progressive-stream.test.mjs). Random reads need a
+the [gzip test](../../test/progressive-stream.test.mjs). Random reads need a
 seekable uncompressed source or an indexed host adapter.
 
 ## Reproduce the measurements
 
-In the [review example](review.md), load the same 1,472-byte image on
+In the [review example](../guides/review.md), load the same 1,472-byte image on
 demand and in preview mode. The first 632 bytes suffice to inspect a frame.
-The [series tests](../test/series.test.mjs) also check explicit file offsets
+The [series tests](../../test/series.test.mjs) also check explicit file offsets
 in the repository's structural and functional images.
 
 ```sh
@@ -104,7 +104,7 @@ node test/benchmark-progressive.mjs paged
 node --expose-gc test/benchmark-retention.mjs
 ```
 
-One local Node 24 run used a 1 MiB range buffer. The [benchmark](../test/benchmark-progressive.mjs)
+One local Node 24 run used a 1 MiB range buffer. The [benchmark](../../test/benchmark-progressive.mjs)
 traverses every frame, so both 4D runs transfer 251,658,592 bytes in total.
 First-frame transfer was 2,097,504 bytes in each. Process RSS includes
 the runtime. It varies across runs and is separate from the reader budget.
@@ -115,7 +115,7 @@ the runtime. It varies across runs and is separate from the reader budget.
 | Sequential 128 × 128 × 64 × 120 | 240 MiB | 240 MiB | 288.8 MiB |
 | Same 120 frames on demand | 240 MiB | 2 MiB | 49.8 MiB |
 
-The separate [retention check](../test/benchmark-retention.mjs) forces Node
+The separate [retention check](../../test/benchmark-retention.mjs) forces Node
 garbage collection after dropping the host and full image. A 256 KiB preview
 of its 32 MiB image retained 256 KiB. Disposing its series retained zero
 image bytes. Treat this as a diagnostic for the tested runtime.

@@ -1,11 +1,85 @@
-Contributing to BrainBrowser
-============================
+# Contributing to BrainBrowser
 
-* Fork the BrainBrowser repository.
-* Install the npm modules (`npm install` from repository root).
-* Create a separate, well-named branch for each contribution.
-* Maintain a consistent coding style with the rest of the codebase (see the [Style Guidelines](https://github.com/aces/brainbrowser/blob/master/STYLE.md)).
-* Test your modifications against the appropriate [example application](https://github.com/aces/brainbrowser/tree/master/examples).
-* Lint your code and run the unit tests (`grunt test`).
-* Submit a pull request.
-* Once finished with a contribution, do not push any more commits to the contribution branch. New commits will continue to appear in the pull request.
+Start with [the roadmap](PLANS.md), [the audit](docs/audit.md) or a
+reproducible issue. Keep related fixes small enough to test independently.
+See the [documentation index](docs/README.md) for API and format guides.
+
+## Set up a checkout
+
+Use Git with symlink support, Node 24 and npm 11. CI pins the versions
+in [test/.nvmrc](test/.nvmrc) and [test/package.json](test/package.json).
+The converter checks also use Python 3 and a POSIX shell. Run from the root.
+
+```sh
+npm run setup
+npm run browsers -- chromium
+npm test
+```
+
+Setup uses the two project lockfiles. The historical root dependencies
+are needed only for Grunt tasks. On Linux, Playwright may also need system
+libraries. CI shows its [browser installation](.github/workflows/browser-tests.yml).
+
+| Command | What it exercises |
+| --- | --- |
+| `npm run review` | Synthetic review demo at [port 8011](http://127.0.0.1:8011/) |
+| `npm run classic` | [Original viewers](http://127.0.0.1:8000/) including workers and gzip assets |
+| `npm run report --silent` | A headless measurement as JSON |
+| `npm run test:unit` | Strict TypeScript, Node geometry tests and converter checks |
+| `npm run test:docs` | Local Markdown links and section references |
+| `npm run test:package` | Install the actual tarball offline and run JavaScript and TypeScript clients |
+| `npm test` | All the checks above plus browser QUnit, navigation and review workflows |
+
+Install more engines with `npm run browsers -- firefox webkit`, then set
+`BROWSER_ENGINE=firefox` or `BROWSER_ENGINE=webkit` when running `npm test`.
+See the [test guide](test/README.md) for targeted checks and benchmarks.
+The legacy Grunt test remains available as `npm run test:classic` in an
+environment with the old plugins.
+
+## Work in the right layer
+
+- Keep geometry and sampling independent of the DOM. Use strict TypeScript
+  in [src/geometry](src/geometry/). Match existing files, including explicit
+  coordinate spaces, frame indices, units, invalid samples and ownership.
+  Exercise exports in both the package and consumer tests.
+- Follow the [classic style guide](STYLE.md) inside [src/brainbrowser](src/brainbrowser/).
+  Keep the callback and script-global APIs working. Optional format plugins
+  live in [src/plugins](src/plugins/). Keep host policy in the host.
+- Prefer small, synthetic, asymmetric fixtures with expected values calculated
+  independently. Check forward and inverse landmarks, failure paths and edge
+  pixels. Include a failing test before a correction when practical.
+- Keep identifiers, private notes, image paths and clinical data out of
+  logs and fixtures. Confirm provenance before adding redistributable data.
+- Update the relevant guide when an API changes. Keep one active plan and
+  preserve the historical baseline. Do not edit minified files by hand.
+  For classic changes, [verify the generated bundle](test/README.md#classic-volume-bundle).
+
+## Prepare an upstream change
+
+The fork uses `origin` for personal branches and `upstream` for
+[aces/brainbrowser](https://github.com/aces/brainbrowser). Check those
+remotes first. Start from a clean checkout with your integration work saved.
+The following example creates a new topic from the current upstream default.
+
+```sh
+git remote -v
+git fetch upstream
+git remote set-head upstream --auto
+git switch --no-track -c fix/volume-keyboard-bounds upstream/HEAD
+```
+
+1. Check open issues and the [PR sequence](PLANS.md#upstream-contributions).
+   Keep administrative and infrastructure work separate from imaging fixes.
+2. Port only the smallest relevant source change and a standalone regression.
+   Upstream may lack the fork's harness. Use the tests available on that base
+   and record the command and exact versions. Demonstrate failure before the
+   change and success after it.
+3. Inspect `git diff --check upstream/HEAD...HEAD` and
+   `git diff --stat upstream/HEAD...HEAD`. Check the actual diff too.
+   Exclude generated files unless requested by upstream. If required,
+   regenerate in a separate commit and record how.
+4. Push the topic branch to your fork. Open a PR against the verified upstream
+   base when ready. Include the symptom, expected and observed result, fixture,
+   compatibility impact, checks and remaining limits. Link related work.
+5. Reserve that branch for review changes. Keep new experiments on the fork.
+   After merge, synchronize the fork and rerun its integration suite.

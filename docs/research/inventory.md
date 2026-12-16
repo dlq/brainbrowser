@@ -9,10 +9,10 @@
 From the repository root, use Git and Python 3. The [baseline manifest](baseline.json) records paths, Git modes, byte counts and SHA-256 hashes of committed blobs. The script ignores working-tree changes, hashes symlinks as link text and leaves compressed files intact. Replacing the commit with HEAD produces a candidate inventory.
 
 ```sh
-python3 docs/modernization/inventory.py 671e08bf3581ed72bcf68114ee867dde4fe713c4 > /tmp/brainbrowser-baseline.json
-cmp docs/modernization/baseline.json /tmp/brainbrowser-baseline.json
-python3 docs/modernization/inventory.py HEAD > /tmp/brainbrowser-candidate.json
-diff -u docs/modernization/baseline.json /tmp/brainbrowser-candidate.json
+python3 docs/research/inventory.py 671e08bf3581ed72bcf68114ee867dde4fe713c4 > /tmp/brainbrowser-baseline.json
+cmp docs/research/baseline.json /tmp/brainbrowser-baseline.json
+python3 docs/research/inventory.py HEAD > /tmp/brainbrowser-candidate.json
+diff -u docs/research/baseline.json /tmp/brainbrowser-candidate.json
 ```
 
 At baseline, 143 tracked paths account for 177,779,107 bytes. The scan includes src, examples, scripts, test/lib, the version-matched build directory, package.json, Gruntfile.js and license files. Earlier builds, release archives, remote services and installed npm dependencies are outside this snapshot. A hash identifies the file in Git. Establishing the original supplier and permitted uses requires separate evidence.

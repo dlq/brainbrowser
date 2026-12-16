@@ -1,8 +1,8 @@
 # Reopen a measurement and compare registered scans
 
-The [review example](../examples/review/) exercises the experimental
-[geometry package](../src/geometry/README.md). It runs locally with a
-reference scan, two candidate scans and a label map generated in memory.
+The [review example](../../examples/review/) exercises the experimental
+[geometry package](../../src/geometry/README.md). It runs locally with a
+reference scan, three candidate scans and a label map generated in memory.
 The existing volume viewer bundle decodes these NIfTI-1 images.
 It requires no portal, dataset or external services.
 
@@ -11,8 +11,8 @@ It requires no portal, dataset or external services.
 Use Node 24 and npm 11 in the repository root.
 
 ```sh
-npm ci --prefix test --ignore-scripts
-npm run review --prefix test
+npm run setup
+npm run review
 ```
 
 1. Open [the comparison](http://127.0.0.1:8011/). At RAS (34, 0, 0) mm,
@@ -60,7 +60,7 @@ the selection. These shortcuts apply only while a scan has focus.
   Uncheck linking to browse the [surface](surface-link.md) independently.
   Switch to **Folded** and enter vertex 81409 to inspect the same landmark
   on a dense synthetic mesh.
-- **Load sample** starts a separate [progressive NIfTI read](progressive.md).
+- **Load sample** starts a separate [progressive NIfTI read](../formats/progressive.md).
   **On demand** keeps one frame in the cache. Jump to the last frame.
   Choose **Preview and load all** to move the column during the preview
   or cancel and restart. The last three frames arrive after a delay. Open the report to see the measurement
@@ -70,7 +70,7 @@ the selection. These shortcuts apply only while a scan has focus.
 
 ## Save a selection or a finding
 
-Use a [decoded NIfTI-1 volume](nifti-volume.md) and an independent source
+Use a [decoded NIfTI-1 volume](../formats/nifti-volume.md) and an independent source
 reference from the host. A state preserves one image's selection and display.
 A finding adds a finite scalar and a plain-text note.
 
@@ -237,9 +237,9 @@ Missing neighbours and the image exterior contribute no artificial border.
 
 Composite only results sampled on the same target plane. The checkerboard
 starts with A at the upper left. Flicker switches which cached plane is
-displayed. The [example controller](../examples/review/review.mjs) owns the
+displayed. The [example controller](../../examples/review/review.mjs) owns the
 timer and stops it on manual swap, unlink, case change, mode exit, restore
 or page hide.
 
-See the [roadmap](modernization/roadmap.md#research-review-priorities) for
-extensions and the [test guide](../test/README.md) for reproducible checks.
+See the [acceptance criteria](../design/acceptance.md#research-review-priorities) for
+extensions and the [test guide](../../test/README.md) for reproducible checks.

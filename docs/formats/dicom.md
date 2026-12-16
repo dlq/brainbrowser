@@ -1,6 +1,6 @@
 # Experimental DICOM loader
 
-The [plugin](../src/plugins/dicom.js) adapts the [upstream DICOM work](https://github.com/aces/brainbrowser/pull/376)
+The [plugin](../../src/plugins/dicom.js) adapts the [upstream DICOM work](https://github.com/aces/brainbrowser/pull/376)
 for one regular stack at a time. Serve the volume viewer, the standalone browser
 script from `daikon@1.2.45/release/current/daikon-min.js`, then
 `src/plugins/dicom.js` as classic scripts. The test install pins Daikon.
@@ -58,6 +58,6 @@ Float64 storage when scaled. It does not retain a second raw buffer.
   The limit excludes parser overhead and browser copies. Use trusted test
   data while parser review, resource isolation and broader validation remain open.
 
-Run the [browser tests](../test/README.md) for synthetic fixtures with known
-intensities and absolute positions. The [original comparison](../test/dicom/README.md)
+Run the [browser tests](../../test/README.md) for synthetic fixtures with known
+intensities and absolute positions. The [original comparison](../../test/dicom/README.md)
 records the previous failure modes. Validation so far uses generated data only.

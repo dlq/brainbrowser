@@ -1,44 +1,29 @@
-# Delivery plan and acceptance tests
+# Acceptance criteria
 
-[Project direction](positioning.md) · [Assessment](README.md) · [Proposed contracts](architecture.md)
+[Current roadmap](../../PLANS.md) · [Project direction](positioning.md) · [Baseline assessment](../research/README.md) · [Proposed contracts](architecture.md)
 
-**First review request:** agree with upstream on coordinate vocabulary, the compatibility period, supported browser floor and test-runner ownership. Start with a small imaging test against existing code. Keep the fork usable if consensus takes time. No external release, migration of a host or new third-party runtime is assumed.
-
-## Current state
-
-| Area | Evidence | Next check |
-| --- | --- | --- |
-| P0.1–3 | Fork browser regression suite and locked [CI](https://github.com/dlq/brainbrowser/actions/runs/49902095939) pass in Chromium, Firefox and WebKit. [PR #378](https://github.com/aces/brainbrowser/pull/378) isolates the inverse fix for upstream | Coordinate the classic runner with #374. Test migration independently |
-| P0.4 | [143-path inventory](inventory.md) and [upgrade plan](dependencies.md) | Resolve provenance and distribution notices before release |
-| P0.5–7 | The [NIfTI-1 bridge](https://github.com/dlq/brainbrowser/blob/02f3b5b/docs/nifti-volume.md) exposes both forms and samples decoded frames. Tests cover 5,760 voxel centres, qfac, conflicting forms, oblique ambiguity and reflected cursor edges | Verify clicks, orientation labels and legacy compatibility before changing the default viewer controls |
-| P1.1 started | The [private geometry package](https://github.com/dlq/brainbrowser/tree/02f3b5b/src/geometry) installs offline and runs JS and strict TS consumers | Isolate the volume viewer entry, worker URLs and lifecycle. Keep release naming provisional |
-| D1–4 pilot | The [experimental loader](https://github.com/dlq/brainbrowser/blob/02f3b5b/docs/dicom.md) checks 875 synthetic samples per browser page, including 315 cross-format landmarks. It rejects mixed series | Add independent reference files, selection among series, further pixel representations, parser limits and a review of embedded codecs |
-
-## BrainBrowser milestones
-
-1. **Inspect a measurement.** Demonstrate the same point in two differently stored images. Show the coordinate systems, transform choice, sample and time trace. The [cross-format tests](https://github.com/dlq/brainbrowser/blob/02f3b5b/test/dicom/verify.cjs) establish the numerical part. Verify user picks separately.
-2. **Connect volumes and surfaces.** Build a registered mesh fixture with a labelled vertex. Verify selection in both directions and independent navigation when the registration is removed. Preserve MINC and surface format coverage during renderer changes.
-3. **Embed only what the host needs.** Use the same measurement code from a standalone module, a slice viewer and a portal. Test an offline installation with no renderer dependency for numerical work and no residual handlers after closing a viewer.
-
-Evaluate BIDS Explorer migration separately against the [host acceptance matrix](README.md#bids-explorer-adoption-criteria).
+Use these identifiers to scope changes and choose evidence for review. Some
+checks already run on the fork. Others describe work still needed before a
+release. The [current audit](../audit.md) identifies gaps. Keep host adoption
+separate from library releases using the [host criteria](../research/README.md#bids-explorer-adoption-criteria).
 
 ## Research review priorities
 
 The five research review steps now have working experimental APIs, a
-[synthetic review example](../review.md) and [acceptance tests](../../test/README.md#research-review).
+[synthetic review example](../guides/review.md) and [acceptance tests](../../test/README.md#research-review).
 These steps focus on research workflows. The broader replacement and release
 gates below still apply. CBRAIN and BIDS Explorer remain independent hosts.
 
 | Step | Working implementation and acceptance evidence | Remaining scope |
 | --- | --- | --- |
-| 1a. Portable viewer state | [Versioned JSON](../review.md#version-1-contract) preserves source ID and revision, stored voxel, available world coordinates, form, frame, window, zoom and convention. Changed geometry or revisions fail validation. | Add camera state once P3.2 defines the camera contract. |
-| 1b. Reproducible findings | [Single and paired records](../review.md#save-and-verify-the-pair) resample both sides, preserve zero and reject changed values, mapping or visible label revisions before display. Browser checks keep private notes out of logs and require explicit export. | Validate host authorization, retention and sharing in each embedding. |
-| 2. Registered comparison and QC | [Reslicing](../review.md#reslice-onto-a-shared-plane) handles reflected, permuted, oblique and unequal grids. The demo pins A, cycles cases by keyboard, links crosshairs and zoom, and checks four modes plus boundaries against a 6 mm shift and coarser labels. | Evaluate large planes and additional real-world scalar adapters. Nonlinear mappings remain separate. |
-| 3. Progressive remote viewing | [Bounded reader](../progressive.md) accepts a host provider, aborts reads and presents a first frame before the delayed HTTP or gzip tail. The browser retains selection. A benchmark records transferred bytes and process memory. | Expand the int16 sform-only subset, test constrained remote deployments and investigate previews that avoid reserving a full allocation. |
-| 4a. Temporal QC | [Frame inspection](../inspection.md) aligns motion, events and confounds. The browser recovers a spike and dip at frames 4099 and 4101 from a single bin over 8,193 frames. | Add cancellable acquisition of very long signals from remote providers. |
+| 1a. Portable viewer state | [Versioned JSON](../guides/review.md#version-1-contract) preserves source ID and revision, stored voxel, available world coordinates, form, frame, window, zoom and convention. Changed geometry or revisions fail validation. | Add camera state once P3.2 defines the camera contract. |
+| 1b. Reproducible findings | [Single and paired records](../guides/review.md#save-and-verify-the-pair) resample both sides, preserve zero and reject changed values, mapping or visible label revisions before display. Browser checks keep private notes out of logs and require explicit export. | Validate host authorization, retention and sharing in each embedding. |
+| 2. Registered comparison and QC | [Reslicing](../guides/review.md#reslice-onto-a-shared-plane) handles reflected, permuted, oblique and unequal grids. The demo pins A, cycles cases by keyboard, links crosshairs and zoom, and checks four modes plus boundaries against a 6 mm shift and coarser labels. | [Supplied displacement fields](../guides/deformation.md) work on analytical fixtures. Verify large planes, independent reference transforms and missing support. |
+| 3. Progressive remote viewing | [Bounded reader](../formats/progressive.md) accepts a host provider, aborts reads and presents a first frame before the delayed HTTP or gzip tail. The browser retains selection. A benchmark records transferred bytes and process memory. | Both NIfTI versions support incremental preview and on-demand reads. Exercise remote revisions, strict transfer limits and seekable compression. |
+| 4a. Temporal QC | [Frame inspection](../guides/inspection.md) aligns motion, events and confounds. The browser recovers a spike and dip at frames 4099 and 4101 from a single bin over 8,193 frames. | Add cancellable acquisition of very long signals from remote providers. |
 | 4b. Multi-contrast inspection | [Variant sampling](../../test/acquisition.test.mjs) keeps values, parameters, units and missing reasons with their original IDs after shuffling. | Evaluate host-specific acquisition metadata adapters separately. |
 | 4c. Diffusion inspection | Explicit gradient spaces, original frame IDs, baseline checks, reordering and a known rotation pass synthetic checks. Invalid counts and duplicate frame IDs are rejected. | Validate supplied motion transforms against independently reviewed data. |
-| 5. Linked surfaces and volumes | [Bidirectional probing](../surface-link.md) uses original vertices with a supplied registration and distance cutoff. A FreeSurfer ASCII worker fixture verifies a labelled sample. The interactive patch supports independent navigation when linking is off. | Benchmark dense cortex meshes and integrate with full 3D picking. |
+| 5. Linked surfaces and volumes | [Bidirectional probing](../guides/surface-link.md) uses original vertices with a supplied registration and distance cutoff. A FreeSurfer ASCII worker fixture verifies a labelled sample. The interactive patch supports independent navigation when linking is off. | A folded 163,330-vertex mesh has an exact-search benchmark and interactive picks. Verify anatomical registration and classic renderer picking. |
 
 **Headless measurement** supports all five steps. Run `npm run report --prefix test --silent`
 after installing the test dependencies. The [browser check](../../test/verify-remote.mjs)
@@ -50,11 +35,11 @@ Hosts resolve source IDs and revisions, authorize access, read archives, interpr
 
 ## Independently reviewable work
 
-Each row is a candidate PR with a concrete check. Split by format or browser where needed. P0 precedes public API commitments. Run the GPU feasibility study once geometry is stable, in parallel with slice work. The surface track can start characterization immediately.
+Each row has a concrete check. Group changes for review according to the [upstream sequence](../../PLANS.md#upstream-contributions). Split by format or browser where needed. P0 precedes public API commitments. Run the GPU feasibility study once geometry is stable, in parallel with slice work. The surface track can start characterization immediately.
 
 | Order | Change | Evidence required for acceptance |
 | --- | --- | --- |
-| P0.1 | Turn the [standalone phantom](coordinates.html) into automated loader tests | Current source and pinned bundle produce the documented six rows. Fail on missing callbacks |
+| P0.1 | Turn the [standalone phantom](../research/coordinates.html) into automated loader tests | Current source and pinned bundle produce the documented six rows. Fail on missing callbacks |
 | P0.2 | Review #374 in a clean environment, preserve existing suites | Record baseline failure or success and run both pages over HTTP with zero failed assertions |
 | P0.3 | Pin a supported Node LTS, package manager, lockfile and browser runner | Clean install and CI on a second machine, no global CLI or system browser assumptions |
 | P0.4 | Catalogue shipped scripts, workers, patches, example assets and licenses | Hash and source for every redistributed file, unresolved provenance flagged |

@@ -1,10 +1,10 @@
 # Inspect a surface vertex and its corresponding volume sample
 
-Use [createSurfaceLink](../src/geometry/surface-link.mts) when a host can establish the relationship between a mesh and a volume. A picked cortical vertex can report its original index, label, scalar, registered position, nearest stored voxel and value at a chosen frame. A slice cursor can also find a nearby registered vertex.
+Use [createSurfaceLink](../../src/geometry/surface-link.mts) when a host can establish the relationship between a mesh and a volume. A picked cortical vertex can report its original index, label, scalar, registered position, nearest stored voxel and value at a chosen frame. A slice cursor can also find a nearby registered vertex.
 
 ## Prepare the data
 
-Keep the original vertex order from the [FreeSurfer ASCII](../src/brainbrowser/workers/freesurferasc.worker.js) or [GIFTI](../src/brainbrowser/workers/gifti.worker.js) parser. Supply packed XYZ triples from the mesh worker, optional per-vertex values from a scalar worker, and optional per-vertex text labels from the host. A label table keyed by region ID must first be mapped to vertex order. Render labels as text. Use the original vertex ID when the display mesh has been deindexed.
+Keep the original vertex order from the [FreeSurfer ASCII](../../src/brainbrowser/workers/freesurferasc.worker.js) or [GIFTI](../../src/brainbrowser/workers/gifti.worker.js) parser. Supply packed XYZ triples from the mesh worker, optional per-vertex values from a scalar worker, and optional per-vertex text labels from the host. A label table keyed by region ID must first be mapped to vertex order. Render labels as text. Use the original vertex ID when the display mesh has been deindexed.
 
 Supply a verified affine that maps the **original** mesh coordinates to the volume's world millimetres. Use `"same-world"` only when both inputs already use the same world frame and units. A common subject, hemisphere or dataset name cannot establish registration. Neither the worker output nor a low spatial distance proves anatomical correspondence. FreeSurfer surface coordinates may need a separate transform from the image's scanner coordinates.
 
@@ -33,7 +33,7 @@ const match = link.probeVolume({ space: "storedVoxel", xyz: [2, 3, 1] }, frame);
 if (match.linked) highlightVertex(match.vertex);
 ```
 
-See the [NIfTI bridge](nifti-volume.md) for loading an image. The example cutoff is a host choice. Both probes default to zero-based frame 0. The link never moves a cursor automatically.
+See the [NIfTI bridge](../formats/nifti-volume.md) for loading an image. The example cutoff is a host choice. Both probes default to zero-based frame 0. The link never moves a cursor automatically.
 
 ## Interpret the readout
 
@@ -42,11 +42,11 @@ See the [NIfTI bridge](nifti-volume.md) for loading an image. The example cutoff
 - **Limits.** Both directions include the cutoff itself. Check `linked` before using the result. Missing registration, missing world coordinates, out-of-bounds samples and excessive distance leave the probe unlinked. The scalar and label can be null even for a successful link. Volume intensity and vertex scalar may represent unrelated quantities.
 - **Cost.** The link snapshots registered XYZ coordinates and supplied attributes. Vertex lookup is constant time. Reverse lookup searches a balanced k-d tree built in registered world coordinates. Reuse the link until the mesh, registration or volume changes. The search uses vertex distance, without triangle interpolation, cortical depth sampling or geodesic distances.
 
-The [test](../test/surface-link.test.mjs) runs the actual FreeSurfer ASCII mesh and intensity parser code against a three-vertex synthetic fixture. The labelled vertex 1 has scalar −1.25 and maps to (1, 24, 34) mm in a permuted image. Stored voxel (2, 3, 1) yields 34 at frame 0 and 94 at frame 1. Other cases exercise incorrect registration, missing inputs, distance thresholds and tied vertices.
+The [test](../../test/surface-link.test.mjs) runs the actual FreeSurfer ASCII mesh and intensity parser code against a three-vertex synthetic fixture. The labelled vertex 1 has scalar −1.25 and maps to (1, 24, 34) mm in a permuted image. Stored voxel (2, 3, 1) yields 34 at frame 0 and 94 at frame 1. Other cases exercise incorrect registration, missing inputs, distance thresholds and tied vertices.
 
 ## Try the dense synthetic surface
 
-In the [review example](../examples/review/index.html), choose **Folded · 163,330 vertices**. The [synthetic mesh](../examples/review/dense-mesh.mjs) is a triangulated folded ellipsoid with 326,656 faces. It is a stress fixture, without patient anatomy or inferred correspondence. The demo explicitly scales its Z extent into the nine slices of the phantom. The benchmark retains the full shape.
+In the [review example](../../examples/review/index.html), choose **Folded · 163,330 vertices**. The [synthetic mesh](../../examples/review/dense-mesh.mjs) is a triangulated folded ellipsoid with 326,656 faces. It is a stress fixture, without patient anatomy or inferred correspondence. The demo explicitly scales its Z extent into the nine slices of the phantom. The benchmark retains the full shape.
 
 - Drag the canvas or focus it and press the arrow keys to orbit. Rotation changes only the projection. Reset view restores the initial camera.
 - Click a visible triangle to select the vertex with the largest barycentric weight at that pixel. Enter an original vertex ID for an exact selection, including hidden vertices. A dashed ring marks a point behind the visible surface.
@@ -68,6 +68,6 @@ npm run build:geometry --prefix test
 node test/benchmark-surface.mjs
 ```
 
-The [benchmark](../test/benchmark-surface.mjs) warms each path and compares 256 seeded cursor positions near the folds and throughout the surrounding volume. It checks vertex identity and cutoff decisions exactly and distances within 10⁻¹² mm. The indexed timing includes the volume transform and scalar probe. The exhaustive timing covers only a linear search. Build time is reported separately and excludes mesh generation.
+The [benchmark](../../test/benchmark-surface.mjs) warms each path and compares 256 seeded cursor positions near the folds and throughout the surrounding volume. It checks vertex identity and cutoff decisions exactly and distances within 10⁻¹² mm. The indexed timing includes the volume transform and scalar probe. The exhaustive timing covers only a linear search. Build time is reported separately and excludes mesh generation.
 
 One local run on an Apple M3 with Node 24.24.0 took 81.34 ms to construct the link. Across those 256 queries, the median and p95 were 0.008 and 0.303 ms for the indexed probe, versus 1.888 and 1.979 ms for the exhaustive search. Both paths found 195 points within 5 mm. These measurements describe one synthetic workload and do not measure browser rendering or end-to-end interaction latency.

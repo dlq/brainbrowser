@@ -1,0 +1,38 @@
+# Documentation
+
+Start with [a five-minute comparison](guides/review.md), [the classic
+viewers](guides/classic.md) or [the JavaScript and TypeScript package](../src/geometry/README.md).
+The [roadmap](../PLANS.md) tracks active work.
+
+## Research workflows
+
+| Task | Guide |
+| --- | --- |
+| Save and verify a measurement or compare aligned images | [State, findings, reslicing, overlays and QC](guides/review.md) |
+| Inspect time series, events, contrasts and gradients | [Measurements and acquisition data](guides/inspection.md) |
+| Map a surface pick to a volume or find a nearby vertex | [Registered surface probing](guides/surface-link.md) |
+| Use a known nonlinear registration | [Displacement fields, directions and masks](guides/deformation.md) |
+
+## Formats and coordinates
+
+| Input | Guide |
+| --- | --- |
+| Uncompressed scalar NIfTI-1 or NIfTI-2 | [In-memory codec and restrictions](formats/nifti-codec.md) |
+| A large file or remote source | [Paged reads, sequential preview and memory benchmarks](formats/progressive.md) |
+| A volume already decoded by the classic NIfTI-1 loader | [Access samples by frame](formats/nifti-volume.md) |
+| Spatial metadata | [Affine selection, units and voxel conventions](formats/nifti-affine.md) |
+| A regular monochrome DICOM stack | [Optional plugin and rejection rules](formats/dicom.md) |
+| MINC, MGH, PNG, FreeSurfer, MNI OBJ or GIFTI | [Classic examples](guides/classic.md) and [baseline format inventory](research/README.md#technical-audit) |
+
+The host supplies data access, registrations, source revisions and sharing
+policy. Use synthetic examples in reports. Treat scans, filenames, notes
+and saved measurements as sensitive.
+
+## Development and evidence
+
+- [Contributing](../CONTRIBUTING.md), [test guide](../test/README.md) and [current code audit](audit.md)
+- [Product direction](design/positioning.md), [target architecture](design/architecture.md), [dependency migration](design/dependencies.md) and [acceptance criteria](design/acceptance.md)
+- [Historical 2.5.6 assessment](research/README.md), [experiment record](research/evidence.md), [asset inventory](research/inventory.md) and [DICOM evaluation](../test/dicom/README.md)
+
+The old Docular build uses [its own home page](docular_brainbrowser_home.html).
+The module README and test instructions stay next to the code they describe.

@@ -15,9 +15,9 @@ coordinate system, transformation and sampling choice behind the result.
 
 | Need | What BrainBrowser offers | Evidence and limits |
 | --- | --- | --- |
-| Check a measurement | Inspect stored indices, RAS-oriented indices and world millimetres separately. See both NIfTI transforms, which one was selected and whether they disagree. | The [NIfTI-1 prototype](https://github.com/dlq/brainbrowser/blob/02f3b5b/docs/nifti-volume.md) reads a loaded scalar image. It can report a missing coordinate or an ambiguous orientation while preserving available samples. |
-| Work with existing research data | The slice viewer reads MINC, NIfTI-1 and MGH. The separate mesh viewer supports MNI OBJ, FreeSurfer and GIFTI data, with picking and scalar overlays. | See the [format inventory](README.md#technical-audit). Linking a surface to a volume still needs an explicit spatial relationship and a tested interaction. |
-| Use the data without adopting a particular UI | A host can compute geometry and sample a decoded time series without mounting a viewer, moving a cursor or loading a renderer. | The [private geometry package](https://github.com/dlq/brainbrowser/tree/02f3b5b/src/geometry) runs in an ordinary JavaScript or TypeScript project. File decoding and the classic viewers remain separate. |
+| Check a measurement | Inspect stored indices, RAS-oriented indices and world millimetres separately. See both NIfTI transforms, which one was selected and whether they disagree. | The [NIfTI-1 prototype](../formats/nifti-volume.md) reads a loaded scalar image. It can report a missing coordinate or an ambiguous orientation while preserving available samples. |
+| Work with existing research data | The slice viewer reads MINC, NIfTI-1 and MGH. The separate mesh viewer supports MNI OBJ, FreeSurfer and GIFTI data, with picking and scalar overlays. | See the [format inventory](../research/README.md#technical-audit). [Linked probing](../guides/surface-link.md) requires an explicit registration. |
+| Use the data without adopting a particular UI | A host can compute geometry and sample a decoded time series without mounting a viewer, moving a cursor or loading a renderer. | The [private geometry package](../../src/geometry/README.md) runs in an ordinary JavaScript or TypeScript project. The [scalar codec](../formats/nifti-codec.md) works without a viewer. |
 
 ## One landmark, two formats
 
@@ -27,13 +27,17 @@ an independently encoded NIfTI image lives at stored index **(2, 2, 1)**.
 The sample there must also be 1021. A flip or change of storage order should
 change how we address the data while preserving what the researcher measures.
 
-The [cross-format test](https://github.com/dlq/brainbrowser/blob/02f3b5b/test/dicom/verify.cjs)
+The [cross-format test](../../test/dicom/verify.cjs)
 checks 315 positions in axial, sagittal and oblique fixtures. This is a
-controlled experiment with a known common frame. The [DICOM plugin](https://github.com/dlq/brainbrowser/blob/02f3b5b/docs/dicom.md)
+controlled experiment with a known common frame. The [DICOM plugin](../formats/dicom.md)
 is experimental and accepts a limited set of regular monochrome stacks.
 Matching coordinates alone cannot establish registration for unrelated scans.
 
-## The demonstration to build first
+## What to demonstrate in an embedded viewer
+
+The [local example](../guides/review.md) covers measurements, registered pairs,
+traces and surface picks on synthetic fixtures. Use these checks to extend it
+to three planes and independent embedding.
 
 1. Show a labelled landmark on three slices alongside its stored indices,
    RAS position, millimetres, transform source and sampled value.
@@ -62,8 +66,8 @@ as easy to obtain as the value itself. Start with the MINC and MNI surface
 workflows our users already have, and make each new format demonstrate
 the same behaviour with known landmarks.
 
-Use the [pinned NiiVue 0.69.0 comparison](evidence.md) to identify regressions and assess
+Use the [pinned NiiVue 0.69.0 comparison](../research/evidence.md) to identify regressions and assess
 whether BIDS Explorer can switch libraries. Keep that host decision separate
-from BrainBrowser's [own milestones](roadmap.md). A plain web page, a CBRAIN
+from BrainBrowser's [own milestones](../../PLANS.md). A plain web page, a CBRAIN
 portal and a webview should be able to share the same measurement code while
 choosing their own controls, storage and access policies.

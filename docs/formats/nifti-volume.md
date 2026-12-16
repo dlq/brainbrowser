@@ -1,10 +1,10 @@
 # Reading coordinates and values from a loaded NIfTI-1 volume
 
-Build the [geometry modules](../src/geometry) with `npm run build:geometry` from
+Build the [geometry modules](../../src/geometry) with `npm run build:geometry` from
 `test/`. Import the helper in a host module and pass it a volume from the
-updated [NIfTI-1 loader](../src/brainbrowser/volume-viewer/volume-loaders/nifti1.js).
+updated [NIfTI-1 loader](../../src/brainbrowser/volume-viewer/volume-loaders/nifti1.js).
 The host must serve the generated modules as JavaScript.
-Hosts using the [local ESM package](../src/geometry/README.md) can import
+Hosts using the [local ESM package](../../src/geometry/README.md) can import
 the same function from `@brainbrowser/geometry` or `@brainbrowser/geometry/nifti-volume`.
 
 ```js
@@ -54,7 +54,7 @@ its data buffer. Older bundles that omit the metadata fail explicitly.
 
 ## Integration checks
 
-Use the [synthetic fixture](../test/nifti1-fixture.js) in each browser page.
+Use the [synthetic fixture](../../test/nifti1-fixture.js) in each browser page.
 With dimensions (5,7,4), spacing (2,3,4), four frames and intensity
 1000t + 100k + 10j + i, stored (1,2,3) gives 321 on frame 0 and 3321 on
 frame 3. With an identity quaternion, qfac −1 and offset (10,20,30) the
