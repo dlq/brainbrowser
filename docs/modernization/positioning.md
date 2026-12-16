@@ -52,7 +52,17 @@ research format or let another application reuse a capability independently.
 Each new renderer should demonstrate what it selects, how it handles missing
 geometry and whether the selection survives switching views.
 
-Use the [NiiVue comparison](evidence.md) to identify regressions and assess
+## Where NiiVue fits
+
+NiiVue already offers [volume and mesh scenes](https://niivue.com/docs/guide/loading/),
+[time series](https://niivue.com/docs/gallery/vox-4d/) and
+[voxel sampling](https://niivue.com/docs/api/nvimage/classes/NVImage/).
+The opportunity for BrainBrowser is to make the explanation of a measurement
+as easy to obtain as the value itself. Start with the MINC and MNI surface
+workflows our users already have, and make each new format demonstrate
+the same behaviour with known landmarks.
+
+Use the [pinned NiiVue 0.69.0 comparison](evidence.md) to identify regressions and assess
 whether BIDS Explorer can switch libraries. Keep that host decision separate
 from BrainBrowser's [own milestones](roadmap.md). A plain web page, a CBRAIN
 portal and a webview should be able to share the same measurement code while

@@ -7,6 +7,8 @@ BrainBrowser is a JavaScript library for exploring brain images and cortical sur
 
 This fork is working toward a simple goal. **Follow a point through the brain and see where each measurement comes from.** The [project direction](docs/modernization/positioning.md) explains how we plan to connect slices, time series and registered surfaces. The [roadmap](docs/modernization/roadmap.md) separates working prototypes from planned features.
 
+Try the [local TypeScript and ESM package](src/geometry/README.md), [inspect a loaded NIfTI-1 image](docs/nifti-volume.md) or [load an experimental DICOM stack](docs/dicom.md). The [test guide](test/README.md) explains how to reproduce the landmark checks.
+
 BrainBrowser uses open web-standard technologies such as HTML5, CSS, JavaScript and WebGL. The Surface Viewer uses [three.js](http://threejs.org/) for 3D rendering.
 
 Demonstrations of available functionality can be found at the [BrainBrowser website](https://brainbrowser.cbrain.mcgill.ca/).
