@@ -82,6 +82,42 @@
     });
   });
 
+  QUnit.asyncTest("Keyboard edges and synced static and dynamic volumes", 5, function() {
+    function press(which, backwards) {
+      var key = document.createEvent("Event");
+      key.initEvent("keydown", true, true);
+      Object.defineProperty(key, "which", { value: which });
+      key.shiftKey = !!backwards;
+      document.dispatchEvent(key);
+    }
+    minc(["zspace", "yspace", "xspace"], 91, function(volume) {
+      BrainBrowser.VolumeViewer.start(document.createElement("div"), function(viewer) {
+        var still = { header: {}, current_time: 0 };
+        var shorter = { header: { time: { space_length: 1 } }, current_time: 0 };
+        var redraws = 0;
+        volume.display = [];
+        volume.position.xspace = 4;
+        volume.position.yspace = 5;
+        volume.position.zspace = 0;
+        viewer.active_panel = { volume: volume, slice: volume.slice("zspace") };
+        [39, 38, 39, 38].forEach(function(key) { press(key); });
+        QUnit.deepEqual([volume.position.xspace, volume.position.yspace], [4, 5], "right and up stop on the last pixel");
+        viewer.synced = true;
+        viewer.volumes = [volume, still, shorter];
+        viewer.redrawVolumes = function() { redraws++; };
+        press(32, true);
+        QUnit.strictEqual(volume.current_time, 0, "step backward");
+        press(32);
+        QUnit.strictEqual(volume.current_time, 1, "step forward");
+        QUnit.deepEqual([still.current_time, shorter.current_time], [0, 0], "static and shorter layers stay at zero");
+        QUnit.strictEqual(redraws, 2, "both steps redraw without errors");
+        viewer.active_panel = null;
+        viewer.volumes = [];
+        QUnit.start();
+      });
+    });
+  });
+
   QUnit.asyncTest("MGH fastest dimension first, YZX", 5, function() {
     var bytes = new ArrayBuffer(284 + 4 * 6 * 8);
     var header = new DataView(bytes);
