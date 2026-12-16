@@ -155,7 +155,11 @@ export function rotateDiffusion(
   }
   return Object.freeze(checked.map(row => {
     const g = row.gradient;
-    const gradient = vector([dot(x, g), dot(y, g), dot(z, g)]);
+    // Input and rotation tolerances can accumulate. Keep the result valid
+    // for subsequent rotations and reordering without changing b-values.
+    const a = dot(x, g), b = dot(y, g), c = dot(z, g);
+    const length = Math.hypot(a, b, c);
+    const gradient = row.bValue === 0 ? g : vector([a / length, b / length, c / length]);
     return Object.freeze({ ...row, gradient, space: targetSpace });
   }));
 }

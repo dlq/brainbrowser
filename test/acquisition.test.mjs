@@ -90,6 +90,20 @@ test("gradient rotation and reordering preserve the original diffusion frame, b-
   assert.ok(Object.isFrozen(rotated[0].gradient));
 });
 
+test("accepted gradient and rotation roundoff cannot invalidate the next frame operation", () => {
+  const original = diffusionTable(2, [
+    { frame: 0, bValue: 0, gradient: [0, 0, 0] },
+    { frame: 1, bValue: 1000, gradient: [1.0000999, 0, 0] }
+  ], "scanner");
+  const rounded = [[1.0000004, 0, 0], [0, 1, 0], [0, 0, 1]];
+  const rotated = rotateDiffusion(original, rounded, "corrected");
+  const reordered = reorderDiffusion(rotated, [1, 0]);
+  assert.deepEqual(reordered[0].gradient, [1, 0, 0]);
+  assert.equal(reordered[0].bValue, 1000);
+  assert.deepEqual(reordered[1].gradient, [0, 0, 0]);
+  assert.deepEqual(rotateDiffusion(rotated, rounded, "corrected"), rotated);
+});
+
 test("diffusion metadata rejects incomplete or ambiguous frame associations and non-rotations", () => {
   const table = diffusionTable(3, rows, "scanner");
   assert.throws(() => diffusionTable(4, rows, "scanner"), RangeError);
