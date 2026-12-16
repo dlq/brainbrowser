@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createNiftiGeometry } from "../build/geometry/nifti-volume.mjs";
 import { reslice } from "../build/geometry/reslice.mjs";
+import { createDisplacementField } from "../build/geometry/deformation.mjs";
 
 const identity = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]];
 const axial = { origin: [0, 0, 0], column: [1, 0, 0], row: [0, 1, 0], width: 3, height: 2 };
@@ -87,6 +88,16 @@ test("nearest half ties go upward and invalid pixels differ from zero", () => {
   assert.deepEqual([...result.valid], [0, 1, 1, 1, 1, 1, 0]);
 });
 
+test("anisotropic inverse roundoff does not move nearest samples across a half boundary", () => {
+  const plane = { ...axial, width: 6, height: 1, origin: [-.5, 0, 0] };
+  for (const [dy, dz] of [[2.5, 1], [3.5, 1.5]]) {
+    const source = image([identity[0], [0, dy, 0, 0], [0, 0, dz, 0]]);
+    const result = reslice(source, plane, nearest);
+    assert.deepEqual([...result.data], [0, 1, 2, 3, 4, NaN]);
+    assert.deepEqual([...result.valid], [1, 1, 1, 1, 1, 0]);
+  }
+});
+
 test("nonfinite values invalidate only samples with positive weight", () => {
   const data = new Float64Array(280);
   data.set([3, NaN, 7, Infinity]);
@@ -111,4 +122,47 @@ test("refuse degenerate planes and oversized allocations", () => {
   for (const bad of [{ frame: 2 }, { frame: 0.5 }, { interpolation: "cubic" }]) {
     assert.throws(() => reslice(image(), axial, { ...nearest, ...bad }), RangeError);
   }
+});
+
+const deformation = { id: "warp", revision: "1" };
+
+test("nonlinear pullback transforms every oblique pixel before sampling a reflected image", () => {
+  // x' = x + yz on a coarse [0,2]^3 grid. Only the final two nodes have nonzero dx.
+  function shear(sign) {
+    const vectorsMM = new Float32Array(24);
+    vectorsMM[18] = vectorsMM[21] = sign * 4;
+    return createDisplacementField({
+      dimensions: [2, 2, 2], vectorsMM, affineMM: [[2, 0, 0, 0], [0, 2, 0, 0], [0, 0, 2, 0]]
+    });
+  }
+  const registration = { deformation, aToB: shear(1), bToA: shear(-1) };
+  const source = image([[-1, 0, 0, 4], identity[1], identity[2]]);
+  // x = u/2, y = v + 1/2, z = u. Stored i = 4 - x', j = y, k = z.
+  const plane = { ...axial, width: 4, origin: [0, .5, 0], column: [.5, 0, 1] };
+  const forward = reslice(source, plane, { ...linear, registration });
+  assert.deepEqual([...forward.data], [9, 108, 207, NaN, 19, 117, 215, NaN]);
+  assert.deepEqual([...forward.valid], [1, 1, 1, 0, 1, 1, 1, 0]);
+  const reverse = reslice(source, plane, { ...linear, registration, from: "b" });
+  assert.deepEqual([...reverse.data], [9, 109, 209, NaN, 19, NaN, NaN, NaN]);
+});
+
+test("nearest image sampling still uses a trilinear field with strict mask support", () => {
+  const aToB = createDisplacementField({
+    dimensions: [3, 1, 1], affineMM: identity, valid: Uint8Array.of(1, 1, 0),
+    vectorsMM: Float32Array.of(0, 0, 0, 2, 0, 0, 0, 0, 0)
+  });
+  const registration = { deformation, aToB };
+  const plane = { ...axial, width: 6, height: 1, column: [.5, 0, 0] };
+  const result = reslice(image(), plane, { ...nearest, registration });
+  assert.deepEqual([...result.data], [0, 2, 3, NaN, NaN, NaN]);
+  assert.deepEqual([...result.valid], [1, 1, 1, 0, 0, 0]);
+  assert.throws(() => reslice(image(), plane, { ...linear, registration, from: "b" }), /direction/);
+  assert.throws(() => reslice(image(), plane, { ...linear, registration: { deformation } }), /registration/);
+  assert.throws(() => reslice(image(), plane, { ...linear, from: "c" }), /side/);
+});
+
+test("reverse affine reslicing uses the inverse registration", () => {
+  const registration = { aToB: [[2, 0, 0, -2], identity[1], identity[2]] };
+  const result = reslice(image(), axial, { ...linear, registration, from: "b" });
+  assert.deepEqual([...result.data], [1, 1.5, 2, 11, 11.5, 12]);
 });

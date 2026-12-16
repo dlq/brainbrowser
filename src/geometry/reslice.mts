@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { validateAffine, type Matrix, type MatrixInput } from "./affine.mjs";
-import type { Registration } from "./comparison.mjs";
-import type { Point, Position } from "./voxel-geometry.mjs";
+import { checkedRegistration, type Registration } from "./comparison.mjs";
+import { nearestTransformed, type Point, type Position } from "./voxel-geometry.mjs";
 
 /** File-format independent. The affine maps stored centres to world millimetres. */
 export interface ResliceVolume {
@@ -23,8 +23,10 @@ export interface ReslicePlane {
 }
 
 export interface ResliceOptions {
-  /** A is the target plane's world, B is the sampled image's world. */
+  /** Maps the target plane's world to the sampled image's world. */
   readonly registration: Registration;
+  /** Target side. Defaults to A (A-to-B). */
+  readonly from?: "a" | "b";
   readonly frame: number;
   readonly interpolation: "nearest" | "linear";
 }
@@ -69,22 +71,36 @@ function project(matrix: Matrix, point: Point, translate: boolean): Point {
   return [component(0), component(1), component(2)];
 }
 
-function storedPlane(image: ResliceVolume, plane: ReslicePlane, registration: Registration) {
+function unproject(matrix: Matrix, inverse: Matrix, point: Point) {
+  // Subtract the origin before inversion, as in createVoxelGeometry.
+  return project(inverse, [point[0] - matrix[0][3], point[1] - matrix[1][3], point[2] - matrix[2][3]], false);
+}
+
+function storedPlane(image: ResliceVolume, plane: ReslicePlane, { registration, from = "a" }: ResliceOptions) {
   const transform = validateAffine(image.transform?.affineMM);
   if (!transform.valid) throw new RangeError("Image world coordinates unavailable");
   const { inverse: inverseMM, matrix: affineMM } = transform;
   let { origin, column, row } = plane;
-  if (registration !== "same-world") {
-    const checked = validateAffine(registration?.aToB);
-    if (!checked.valid) throw new RangeError("Expected explicit target-to-image registration");
-    origin = project(checked.matrix, origin, true);
-    column = project(checked.matrix, column, false);
-    row = project(checked.matrix, row, false);
+  if (from !== "a" && from !== "b") throw new RangeError("Expected target side a or b");
+  const mapping = checkedRegistration(registration);
+  if (!mapping) throw new RangeError("Expected explicit target-to-image registration");
+  if (mapping !== "same-world") {
+    if ("deformation" in mapping) {
+      const field = from === "a" ? mapping.aToB : mapping.bToA;
+      if (!field) throw new RangeError("Missing registration direction");
+      // Nonlinear pullbacks must transform every target pixel independently.
+      return { origin, column, row, warp(point: Point) {
+        const xyz = field.map(point);
+        return xyz && unproject(affineMM, inverseMM, xyz);
+      } };
+    }
+    const matrix = from === "a" ? mapping.matrix : mapping.inverse;
+    origin = from === "a" ? project(matrix, origin, true) : unproject(mapping.matrix, matrix, origin);
+    column = project(matrix, column, false);
+    row = project(matrix, row, false);
   }
-  // Subtract the image origin before inversion, as in createVoxelGeometry.
-  const delta: Point = [origin[0] - affineMM[0][3], origin[1] - affineMM[1][3], origin[2] - affineMM[2][3]];
   return {
-    origin: project(inverseMM, delta, false),
+    origin: unproject(affineMM, inverseMM, origin),
     column: project(inverseMM, column, false),
     row: project(inverseMM, row, false)
   };
@@ -100,7 +116,7 @@ function centre(value: number) {
 /** Sample one bounded plane. No extrapolation, padding or value normalization. */
 export function reslice(image: ResliceVolume, plane: ReslicePlane, options: ResliceOptions): ResliceResult {
   checkPlane(plane);
-  const { frame, interpolation, registration } = options;
+  const { frame, interpolation } = options;
   if (image.dimensions?.length !== 3 ||
       !Array.from(image.dimensions).every(n => Number.isSafeInteger(n) && n > 0)) {
     throw new RangeError("Expected three positive image dimensions");
@@ -111,7 +127,7 @@ export function reslice(image: ResliceVolume, plane: ReslicePlane, options: Resl
   if (interpolation !== "nearest" && interpolation !== "linear") {
     throw new RangeError("Expected nearest or linear interpolation");
   }
-  const { origin, column, row } = storedPlane(image, plane, registration);
+  const { origin, column, row, warp } = storedPlane(image, plane, options);
   const [nx, ny, nz] = image.dimensions;
   const { width, height } = plane;
   const data = new Float64Array(width * height);
@@ -123,10 +139,7 @@ export function reslice(image: ResliceVolume, plane: ReslicePlane, options: Resl
   }
 
   function nearest(x: number, y: number, z: number) {
-    if (!(x >= -0.5 && x < nx - 0.5 && y >= -0.5 && y < ny - 0.5 && z >= -0.5 && z < nz - 0.5)) {
-      return NaN;
-    }
-    return read(Math.round(x), Math.round(y), Math.round(z));
+    return read(nearestTransformed(x), nearestTransformed(y), nearestTransformed(z));
   }
 
   function linear(x: number, y: number, z: number) {
@@ -150,7 +163,15 @@ export function reslice(image: ResliceVolume, plane: ReslicePlane, options: Resl
     const y0 = origin[1] + v * row[1];
     const z0 = origin[2] + v * row[2];
     for (let u = 0; u < width; u++, index++) {
-      const x = x0 + u * column[0], y = y0 + u * column[1], z = z0 + u * column[2];
+      let x = x0 + u * column[0], y = y0 + u * column[1], z = z0 + u * column[2];
+      if (warp) {
+        const point = warp([x, y, z]);
+        if (!point) {
+          data[index] = NaN;
+          continue;
+        }
+        [x, y, z] = point;
+      }
       const value = interpolation === "nearest"
         ? nearest(x, y, z)
         : linear(centre(x), centre(y), centre(z));

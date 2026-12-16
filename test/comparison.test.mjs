@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createComparison } from "../build/geometry/comparison.mjs";
+import { createDisplacementField } from "../build/geometry/deformation.mjs";
 import { createVoxelGeometry } from "../build/geometry/voxel-geometry.mjs";
 import { createNiftiGeometry } from "../build/geometry/nifti-volume.mjs";
 
@@ -145,4 +146,50 @@ test("accept loaded NIfTI geometry with micrometre units and scaled scalar data"
   });
   const result = createComparison(image(), b, shared).probe(cursor);
   assert.equal(result.difference, 0.25);
+});
+
+const deformation = { id: "nonlinear", revision: "2" };
+
+function warp(reverse) {
+  // x' = 2x + yz. The true inverse x = (x' - yz)/2 needs a different field.
+  const vectorsMM = new Float32Array(24);
+  for (let n = 0; n < 8; n++) {
+    const x = (n & 1) * 4, y = n & 2, z = (n & 4) / 2;
+    vectorsMM[n * 3] = reverse ? -(x + y * z) / 2 : x + y * z;
+  }
+  return createDisplacementField({
+    dimensions: [2, 2, 2], vectorsMM, affineMM: [[4, 0, 0, 0], [0, 2, 0, 0], [0, 0, 2, 0]]
+  });
+}
+
+test("continuous nonlinear probes use the corresponding directed field before sampling", () => {
+  const registration = { deformation, aToB: warp(false), bToA: warp(true) };
+  const pair = createComparison(image(), image(), { registration, commonUnits: true });
+  delete registration.bToA; // A comparison retains its validated mappings.
+  const forward = pair.probe({ ...cursor, position: { space: "worldMM", xyz: [.75, 1, 1] } });
+  assert.deepEqual(forward.b.location.worldMM, [2.5, 1, 1]);
+  assert.deepEqual([forward.a.value, forward.b.value, forward.difference], [111, 113, 2]);
+  assert.deepEqual(pair.probe({
+    ...cursor, from: "b", position: { space: "worldMM", xyz: [2.5, 1, 1] }
+  }), forward);
+});
+
+test("missing directions, unavailable displacement support and incorrect field objects fail closed", () => {
+  const aToB = warp(false), point = { ...cursor, position: { space: "worldMM", xyz: [1, 1, 1] } };
+  const pair = registration => createComparison(image(), image(), { registration });
+  for (const [registration, from] of [[{ deformation, aToB }, "b"], [{ deformation, bToA: warp(true) }, "a"]]) {
+    const result = pair(registration).probe({ ...point, from });
+    assert.equal(result.reason, "missing-direction");
+    assert.equal(result[from].value, 111);
+    assert.equal(result[from === "a" ? "b" : "a"].value, null);
+  }
+  const result = pair({ deformation, aToB }).probe(cursor);
+  assert.equal(result.reason, "outside-deformation");
+  assert.equal(result.a.value, 321);
+  assert.equal(result.b.location, null);
+  for (const registration of [{ deformation }, { deformation, aToB: identity }, { deformation: {}, aToB },
+    { deformation, aToB: { map() { assert.fail("untrusted mapping called"); } } },
+    { deformation, aToB, bToA: {} }, { aToB }]) {
+    assert.equal(pair(registration).probe(point).reason, "invalid-registration");
+  }
 });

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { validateAffine, type Matrix, type MatrixInput } from "./affine.mjs";
+import { validateAffine, type MatrixInput } from "./affine.mjs";
+import { checkedDeformation, type DeformationRegistration } from "./deformation.mjs";
 import type { Location, Point, Position, VoxelGeometry } from "./voxel-geometry.mjs";
 
 export interface ComparisonVolume extends VoxelGeometry {
@@ -8,7 +9,18 @@ export interface ComparisonVolume extends VoxelGeometry {
 }
 
 /** Host-supplied physical relationship. The affine maps A world mm to B world mm. */
-export type Registration = "same-world" | { readonly aToB: MatrixInput };
+export type Registration = "same-world" | { readonly aToB: MatrixInput } | DeformationRegistration;
+
+/** Snapshot an explicit host mapping for probes and plane resampling. */
+export function checkedRegistration(registration: Registration | null | undefined) {
+  if (registration === "same-world") return registration;
+  if (!registration || typeof registration !== "object") return null;
+  if ("deformation" in registration) return checkedDeformation(registration);
+  if ("bToA" in registration) return null;
+  const affine = validateAffine(registration.aToB);
+  return affine.valid ? affine : null;
+}
+
 export interface ComparisonOptions {
   readonly registration?: Registration | null;
   /** Affirm that intensity values are directly comparable in common units. */
@@ -23,7 +35,8 @@ export interface ComparisonProbe {
   readonly frameB: number;
 }
 
-type LinkIssue = "missing-registration" | "invalid-registration" | "missing-volume" |
+type LinkIssue = "missing-registration" | "invalid-registration" | "missing-direction" |
+  "outside-deformation" | "missing-volume" |
   "missing-world" | "invalid-position" | "out-of-bounds";
 
 export interface ComparisonReadout {
@@ -48,7 +61,18 @@ export interface Comparison {
   probe(request: ComparisonProbe): ComparisonResult;
 }
 
-function project(point: Point, forward: Matrix, inverse: Matrix, reverse: boolean): Point {
+/** Map one continuous world point without reading image samples. */
+export function mapRegisteredPoint(
+  mapping: NonNullable<ReturnType<typeof checkedRegistration>>, from: "a" | "b", point: Point
+): Point | "missing-direction" | "outside-deformation" {
+  if (mapping === "same-world") return point;
+  const reverse = from === "b";
+  if ("deformation" in mapping) {
+    const field = reverse ? mapping.bToA : mapping.aToB;
+    if (!field) return "missing-direction";
+    return field.map(point) ?? "outside-deformation";
+  }
+  const { matrix: forward, inverse } = mapping;
   // Subtract translation before applying the inverse, preserving half-voxel ties.
   const [x, y, z] = reverse ? point.map((v, i) => v - forward[i][3]) : point;
   const matrix = reverse ? inverse : forward;
@@ -88,7 +112,7 @@ function locate(volume: ComparisonVolume | null, position: Position, frame: numb
 }
 
 function spatialIssue({ reason, location }: ComparisonReadout): LinkIssue | null {
-  if (reason === "missing-volume" || reason === "invalid-position" || reason === "out-of-bounds") {
+  if (reason && reason !== "invalid-frame" && reason !== "missing-value" && reason !== "nonfinite-value") {
     return reason;
   }
   return location?.worldMM ? null : "missing-world";
@@ -109,23 +133,24 @@ export function createComparison(
   b: ComparisonVolume | null,
   { registration, commonUnits }: ComparisonOptions = {}
 ): Comparison {
-  const affine = registration && registration !== "same-world" ? validateAffine(registration.aToB) : null;
-  const registrationIssue = registration == null ? "missing-registration" :
-    registration !== "same-world" && !affine?.valid ? "invalid-registration" : null;
+  const mapping = checkedRegistration(registration);
 
   function probe({ from, position, frameA, frameB }: ComparisonProbe): ComparisonResult {
     if (from !== "a" && from !== "b") throw new RangeError("Expected a or b");
     const reverse = from === "b";
     const source = locate(reverse ? b : a, position, reverse ? frameB : frameA);
     const targetFrame = reverse ? frameA : frameB;
-    const blocked = spatialIssue(source) ?? registrationIssue;
+    const blocked = spatialIssue(source);
     let target: ComparisonReadout;
     const mm = source.location?.worldMM;
     if (blocked || !mm) {
       target = unavailable(targetFrame, blocked ?? "missing-world");
+    } else if (!mapping) {
+      target = unavailable(targetFrame, registration == null ? "missing-registration" : "invalid-registration");
     } else {
-      const xyz = affine?.valid ? project(mm, affine.matrix, affine.inverse, reverse) : mm;
-      target = locate(reverse ? a : b, { space: "worldMM", xyz }, targetFrame);
+      const xyz = mapRegisteredPoint(mapping, from, mm);
+      target = typeof xyz === "string" ? unavailable(targetFrame, xyz) :
+        locate(reverse ? a : b, { space: "worldMM", xyz }, targetFrame);
     }
     const reason = blocked ?? spatialIssue(target);
     const [left, right] = reverse ? [target, source] : [source, target];

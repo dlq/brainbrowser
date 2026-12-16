@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { createNiftiGeometry } from "../build/geometry/nifti-volume.mjs";
 import { captureViewerState } from "../build/geometry/viewer-state.mjs";
 import { capturePairedFinding, parsePairedFinding, verifyPairedFinding } from "../build/geometry/paired-finding.mjs";
+import { createDisplacementField } from "../build/geometry/deformation.mjs";
 
 const sourceA = { id: "A", revision: "1" };
 const sourceB = { id: "B", revision: "2" };
@@ -111,4 +112,61 @@ test("a matching landmark cannot authorize a different registration or units pol
   assert.equal(parsePairedFinding(changed).b.value, pair.b.value);
   assert.throws(() => verifyPairedFinding(a, b, trusted, changed), /Registration/);
   assert.throws(() => verifyPairedFinding(a, b, trusted, { ...pair, commonUnits: true }), /Common units/);
+});
+
+function displacement(dx) {
+  return createDisplacementField({
+    dimensions: [3, 1, 1], affineMM: [[3, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]],
+    vectorsMM: Float32Array.of(0, 0, 0, dx, 0, 0, 1, 0, 0)
+  });
+}
+
+const deformation = { id: "registration-47", revision: "v2" };
+
+test("dense records carry only an opaque mapping reference and check the nearest partner on its own grid", () => {
+  // A(3) maps to 3.25 mm. Its nearest B centre is 4 mm, a 0.75 mm difference.
+  const registration = { deformation: { ...deformation }, aToB: displacement(.25) };
+  const pair = capturePairedFinding(a, b, { ...options, registration });
+  registration.deformation.revision = "v3";
+  const saved = JSON.parse(JSON.stringify(pair));
+  assert.deepEqual(saved.registration, { deformation });
+  assert.ok(Object.isFrozen(pair.registration.deformation));
+  assert.deepEqual(parsePairedFinding(saved), pair);
+  const trusted = { ...expected, registration: { deformation, aToB: displacement(.25) } };
+  assert.deepEqual(verifyPairedFinding(a, b, trusted, saved), pair);
+  assert.throws(() => verifyPairedFinding(a, b, { ...expected, registration }, saved), /Registration/);
+  assert.throws(() => verifyPairedFinding(a, b, expected, saved), /Registration/);
+  assert.throws(() => verifyPairedFinding(a, b, { ...expected, registration: saved.registration }, saved), /live/);
+  for (const changed of [
+    { deformation, aToB: [] }, { deformation: { ...deformation, vectorsMM: [] } },
+    { deformation: { ...deformation, id: "/a/scan" } }
+  ]) assert.throws(() => parsePairedFinding({ ...saved, registration: changed }));
+});
+
+test("live deformation verification recomputes the link even for valid samples and matching IDs", () => {
+  const registration = { deformation, aToB: displacement(.25) };
+  const pair = capturePairedFinding(a, b, { ...options, registration });
+  const trusted = { ...expected, registration };
+  const changed = { ...trusted, registration: { deformation, aToB: displacement(-1) } };
+  assert.throws(() => verifyPairedFinding(a, b, changed, pair), /anchor/);
+  const other = capturePairedFinding(a, b, { ...options, registration: changed.registration,
+    b: state(b, sourceB, 1, 0) });
+  assert.throws(() => verifyPairedFinding(a, b, trusted, other), /anchor/);
+  assert.throws(() => capturePairedFinding(a, b, { ...options, registration, b: other.b.state }), /anchor/);
+  assert.throws(() => verifyPairedFinding(a, b, trusted, { ...pair, from: "b" }), /missing-direction/);
+  assert.throws(() => capturePairedFinding(a, b, { ...options, registration, from: "b" }), /missing-direction/);
+  const reverse = { deformation, bToA: displacement(-2) };
+  const reversePair = capturePairedFinding(a, b, { ...options, from: "b", registration: reverse });
+  assert.deepEqual(verifyPairedFinding(a, b, { ...expected, registration: reverse }, reversePair), reversePair);
+});
+
+test("equal partner intensities never substitute for the mapped voxel at parse or live verification", () => {
+  const flat = { ...b, sample: () => 12 };
+  const pair = capturePairedFinding(a, flat, options);
+  const changed = { ...pair.b, state: state(flat, sourceB, 1, 0) };
+  assert.throws(() => parsePairedFinding({ ...pair, b: changed }), /anchor/);
+  const registration = { deformation, aToB: displacement(.25) };
+  const dense = capturePairedFinding(a, flat, { ...options, registration });
+  const decoded = parsePairedFinding({ ...dense, b: changed });
+  assert.throws(() => verifyPairedFinding(a, flat, { ...expected, registration }, decoded), /anchor/);
 });
