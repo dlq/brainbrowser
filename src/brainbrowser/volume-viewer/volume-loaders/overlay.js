@@ -68,6 +68,14 @@
 
     overlay_volume.type = "overlay"; // Set the type.
 
+    // Follow each layer's playback unless the caller selects a common frame.
+    overlay_volume.current_time = undefined;
+    function layerFrame(volume, time) {
+      if (!volume.header.time) return 0;
+      if (time === undefined) time = volume.current_time;
+      return Math.max(0, Math.min(time, volume.header.time.space_length - 1));
+    }
+
     /* Create the three special fields the overlay contains - the base
      * size of its voxel dimensions, the list of overlaid volumes and
      * the blend ratios to apply to those volumes.
@@ -87,9 +95,9 @@
       slice_num = slice_num === undefined ? this.position[axis] : slice_num;
       time = time === undefined ? this.current_time : time;
 
-      var slices = [];
+      var frames = [];
 
-      this.volumes.forEach(function(volume) {
+      var slices = this.volumes.map(function(volume) {
         /*
          * We need to correct the slice_num for images with different
          * numbers of points along an axis. Otherwise we won't form
@@ -98,14 +106,16 @@
          */
         var factor = volume.header[axis].step / volumes[0].header[axis].step;
         var corrected_slice_num = Math.round(slice_num / factor);
-        var slice = volume.slice(axis, corrected_slice_num, time);
-        slices.push(slice);
+        var frame = layerFrame(volume, time);
+        frames.push(frame);
+        return volume.slice(axis, corrected_slice_num, frame);
       });
 
       return {
         height_space: header[axis].height_space,
         width_space: header[axis].width_space,
-        slices: slices
+        slices: slices,
+        frames: frames
       };
     };
 
@@ -116,6 +126,7 @@
       zoom = zoom || 1;
 
       var slices = slice.slices;
+      var frames = slice.frames;
       var images = [];
       var max_width = Math.round(this.size * zoom);
       var max_height = max_width;
@@ -162,7 +173,7 @@
 
         var header = volume.header;
 
-        var time_offset = header.time ? volume.current_time * header.time.offset : 0;
+        var time_offset = header.time ? frames[i] * header.time.offset : 0;
 
         var axis_space = header[slice.axis];
         var width_space = axis_space.width_space;
@@ -213,18 +224,12 @@
             k: row_coord.k
           };
           for (var c_col = min_col; c_col < max_col; c_col++) {
-            if (coord.i < 0 || coord.i >= i_size ||
-                coord.j < 0 || coord.j >= j_size ||
-                coord.k < 0 || coord.k >= k_size) {
-              slice_data[data_index] = 0;
-            }
-            else {
-              var volume_index = (time_offset +
-                                  Math.round(coord.i) * i_offset +
-                                  Math.round(coord.j) * j_offset +
-                                  Math.round(coord.k) * k_offset);
-              if (data_index < data_length)
-                slice_data[data_index] = volume.data[volume_index];
+            // Bounds apply to the nearest voxel. Leave other pixels at zero.
+            var vi = Math.round(coord.i);
+            var vj = Math.round(coord.j);
+            var vk = Math.round(coord.k);
+            if (vi >= 0 && vi < i_size && vj >= 0 && vj < j_size && vk >= 0 && vk < k_size) {
+              slice_data[data_index] = volume.data[time_offset + vi * i_offset + vj * j_offset + vk * k_offset];
             }
             data_index++;
             coord.i += col_step.di;
@@ -270,7 +275,7 @@
 
       this.volumes.forEach(function(volume) {
         var vc = volume.worldToVoxel(wc.x, wc.y, wc.z);
-        values.push(volume.getIntensityValue(vc.i, vc.j, vc.k, time));
+        values.push(volume.getIntensityValue(vc.i, vc.j, vc.k, layerFrame(volume, time)));
       });
 
       return values.reduce(function(intensity, current_value, i) {

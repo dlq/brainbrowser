@@ -118,6 +118,42 @@
     });
   });
 
+  QUnit.asyncTest("Overlay pixels use the sampled frame and nearest voxel bounds", 6, function() {
+    var header = {
+      order: ["time", "zspace", "yspace", "xspace"],
+      time: { space_length: 2, start: 0, step: 1 },
+      xspace: { space_length: 2, start: 0, step: 1 },
+      yspace: { space_length: 2, start: 0, step: 1 },
+      zspace: { space_length: 1, start: 0, step: 1 }
+    };
+    var data = new Uint8Array([10, 11, 12, 13, 20, 21, 22, 23]);
+    loaders.minc({ header_source: JSON.stringify(header), raw_data_source: data.buffer }, function(layer) {
+      layer.color_map = { mapColors: function(values, options) {
+        for (var index = 0; index < values.length; index++) {
+          options.destination[4 * index] = values[index];
+        }
+      } };
+      loaders.overlay({ volumes: [layer] }, function(overlay) {
+        overlay.size = 4;
+        overlay.setWorldCoords(0, 0, 0);
+        layer.current_time = 1;
+        QUnit.strictEqual(overlay.getIntensityValue(), 20, "follow layer playback by default");
+        var first = overlay.slice("zspace", 128, 0);
+        QUnit.strictEqual(overlay.getSliceImage(first, 2).data[4 * (4 * 8 + 4)], 10, "explicit zero overrides playback");
+        overlay.current_time = 1;
+        layer.current_time = 0;
+        var pixels = overlay.getSliceImage(overlay.slice("zspace"), 2).data;
+        // Row 4 crosses y=0. Columns 3, 4, 6 and 7 sample x=-0.5, 0, 1 and 1.5.
+        function red(column) { return pixels[4 * (4 * 8 + column)]; }
+        QUnit.strictEqual(red(3), 20, "nearest low edge rounds to voxel zero");
+        QUnit.strictEqual(red(4), overlay.getIntensityValue(), "pixel and probe agree");
+        QUnit.strictEqual(red(6), 21, "last voxel in the requested frame");
+        QUnit.strictEqual(red(7), 0, "outside the image cannot wrap to the next row");
+        QUnit.start();
+      });
+    });
+  });
+
   QUnit.asyncTest("MGH fastest dimension first, YZX", 5, function() {
     var bytes = new ArrayBuffer(284 + 4 * 6 * 8);
     var header = new DataView(bytes);
