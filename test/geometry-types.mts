@@ -1,6 +1,9 @@
 import { selectNiftiAffine } from "../build/geometry/nifti-affine.mjs";
 import { createNiftiGeometry, type NiftiVolume } from "../build/geometry/nifti-volume.mjs";
 import { createVoxelGeometry, type Point } from "../build/geometry/voxel-geometry.mjs";
+import { captureViewerState, restoreViewerState, type SourceRef } from "../build/geometry/viewer-state.mjs";
+import { captureFinding, verifyFinding, type Finding } from "../build/geometry/finding.mjs";
+import { createComparison, type ComparisonProbe } from "../build/geometry/comparison.mjs";
 
 const transform = selectNiftiAffine({
   xyztUnits: 10,
@@ -26,3 +29,15 @@ if (intensity !== null) intensity.toFixed(1);
 const unsafe: number = image.sample({ space: "storedVoxel", xyz: [0, 0, 0] });
 // @ts-expect-error The selector accepts NIfTI transform names, not coordinate spaces.
 createNiftiGeometry(volume, "worldMM");
+
+declare const source: SourceRef;
+const probe: ComparisonProbe = { from: "a", position: { space: "rasVoxel", xyz: [9, 17, 8] }, frameA: 3, frameB: 0 };
+const state = captureViewerState(image, { source, position: probe.position, frame: probe.frameA });
+const finding: Finding = verifyFinding(image, source, captureFinding(image, source, state));
+restoreViewerState(image, source, finding.state);
+// @ts-expect-error A source ID by itself cannot identify a revision.
+verifyFinding(image, { id: source.id }, finding);
+// @ts-expect-error A captured finding is immutable.
+finding.value = 0;
+// @ts-expect-error Differences can be unavailable even for a valid probe.
+const difference: number = createComparison(image, image).probe(probe).difference;

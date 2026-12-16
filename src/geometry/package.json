@@ -1,7 +1,7 @@
 {
   "name": "@brainbrowser/geometry",
-  "version": "0.0.0-dev.0",
-  "description": "Experimental voxel and NIfTI affine geometry for BrainBrowser",
+  "version": "0.0.0-dev.1",
+  "description": "Experimental BrainBrowser geometry, portable findings and linked comparison",
   "private": true,
   "packageManager": "npm@11.21.3",
   "license": "AGPL-3.0-or-later",
@@ -11,8 +11,11 @@
   "exports": {
     ".": "./dist/index.mjs",
     "./affine": "./dist/affine.mjs",
+    "./comparison": "./dist/comparison.mjs",
+    "./finding": "./dist/finding.mjs",
     "./nifti-affine": "./dist/nifti-affine.mjs",
     "./nifti-volume": "./dist/nifti-volume.mjs",
+    "./viewer-state": "./dist/viewer-state.mjs",
     "./voxel-geometry": "./dist/voxel-geometry.mjs"
   },
   "files": ["dist", "*.mts", "tsconfig.json", "LICENSE"],
