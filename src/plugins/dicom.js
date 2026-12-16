@@ -63,7 +63,8 @@
   }
 
   function magnitude(v) {
-    return Math.sqrt(dot(v, v));
+    // Pixel Spacing has two components. Directions and positions have three.
+    return Math.hypot(...v);
   }
 
   function vector(values, size, name) {

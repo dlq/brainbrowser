@@ -61,7 +61,7 @@ function phantom(slice, options = {}) {
     element(0x28, 4, "CS", options.photometric ?? "MONOCHROME2"),
     element(0x28, 0x10, "US", 7),
     element(0x28, 0x11, "US", 5),
-    element(0x28, 0x30, "DS", "3\\2"),
+    element(0x28, 0x30, "DS", (options.spacing ?? [3, 2]).join("\\")),
     element(0x28, 0x100, "US", 16),
     element(0x28, 0x101, "US", bits),
     element(0x28, 0x102, "US", bits - 1),
