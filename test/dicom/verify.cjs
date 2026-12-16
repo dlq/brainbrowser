@@ -83,6 +83,23 @@ async function verifyVolume({ name, input, axes, signs, invalid }) {
     }
   }
 
+  // Independently encode the same landmarks in NIfTI. Its file indices are
+  // (row, reversed slice, column) to prevent aligned storage hiding a mistake.
+  const sform = {
+    axial: [[0, 0, -2, -10], [-3, 0, 0, -20], [0, -4, 0, 38]],
+    sagittal: [[0, 4, 0, -18], [0, 0, -2, -20], [3, 0, 0, 30]],
+    oblique: [[1.44, 1.44, -1.6, -12.88], [-1.92, -1.92, -1.2, -16.16], [1.8, -3.2, 0, 36.4]]
+  }[name];
+  let nifti;
+  if (sform) {
+    const { createNiftiGeometry } = await import("https://geometry.test/nifti-volume.mjs");
+    const bytes = window.niftiFixture([7, 3, 5], [3, 4, 2], 1, sform,
+      (row, reverse, col) => 1000 + 100 * (2 - reverse) + 10 * row + col);
+    const decoded = await new Promise(resolve =>
+      BrainBrowser.VolumeViewer.volume_loaders.nifti1({ nii_source: bytes }, resolve));
+    nifti = createNiftiGeometry(decoded);
+  }
+
   let count = 0;
   for (let k = 0; k < files.length; k++) {
     for (let j = 0; j < 7; j++) {
@@ -98,6 +115,14 @@ async function verifyVolume({ name, input, axes, signs, invalid }) {
         }
         const raw = (name === "signed" ? -1000 : 1000) + 100*k + 10*j + i;
         const expected = name === "scaled" ? 2 * raw - 7 : raw;
+        if (nifti) {
+          const stored = { space: "storedVoxel", xyz: [j, 2 - k, i] };
+          const world = nifti.locate(stored).worldMM;
+          if (!world || !world.every((v, n) => Math.abs(v - mm[n]) < 1e-5) ||
+              nifti.sample({ space: "worldMM", xyz: [x, y, z] }) !== expected) {
+            throw new Error(label + ": NIfTI and DICOM disagree at patient landmark");
+          }
+        }
         volume.setWorldCoords(...mm);
         if (volume.getIntensityValue() !== expected || volume.getIntensityValue(i, j, k) !== expected) {
           throw new Error(label + ": expected intensity " + expected);

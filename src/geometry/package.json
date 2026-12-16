@@ -12,6 +12,7 @@
     ".": "./dist/index.mjs",
     "./affine": "./dist/affine.mjs",
     "./nifti-affine": "./dist/nifti-affine.mjs",
+    "./nifti-volume": "./dist/nifti-volume.mjs",
     "./voxel-geometry": "./dist/voxel-geometry.mjs"
   },
   "files": ["dist", "*.mts", "tsconfig.json", "LICENSE"],

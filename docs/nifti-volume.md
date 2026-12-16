@@ -4,6 +4,8 @@ Build the [geometry modules](../src/geometry) with `npm run build:geometry` from
 `test/`. Import the helper in a host module and pass it a volume from the
 updated [NIfTI-1 loader](../src/brainbrowser/volume-viewer/volume-loaders/nifti1.js).
 The host must serve the generated modules as JavaScript.
+Hosts using the [local ESM package](../src/geometry/README.md) can import
+the same function from `@brainbrowser/geometry` or `@brainbrowser/geometry/nifti-volume`.
 
 ```js
 import { createNiftiGeometry } from "./build/geometry/nifti-volume.mjs";

@@ -41,7 +41,23 @@ const point = geometry.locate({ space: "rasVoxel", xyz: [9, 17, 8] });
 // point.storedVoxel is [17, 30, 8]. point.worldMM is [-107, -16, -12].
 ```
 
-Import individual modules through the `/affine`, `/nifti-affine` and
+With a NIfTI-1 volume from this fork's loader, inspect the location and
+read the same voxel throughout a scan without moving the viewer cursor.
+
+```js
+import { createNiftiGeometry } from "@brainbrowser/geometry";
+
+const image = createNiftiGeometry(volume);
+const selection = { space: "storedVoxel", xyz: [1, 2, 3] };
+const location = image.locate(selection);
+const signal = Array.from({ length: image.frames }, (_, t) => image.sample(selection, t));
+```
+
+Inspect `image.transform.selected` and `image.transform.diagnostics`
+before linking views. This package reads the decoded scalar buffer.
+The classic viewer and file decoders are separate.
+
+Import individual modules through the `/affine`, `/nifti-affine`, `/nifti-volume` and
 `/voxel-geometry` subpaths. Browser applications can use a bundler or
 serve the compiled directory intact and import `index.mjs` directly.
 TypeScript applications can use NodeNext or bundler module resolution.

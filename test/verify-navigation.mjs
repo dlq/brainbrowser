@@ -101,7 +101,7 @@ async function inspect(inputs) {
   };
 }
 
-export async function verifyNavigation(page) {
+export async function serveGeometry(page) {
   // Intercept module imports locally so the file-based pages work in every engine.
   const modules = ["nifti-volume.mjs", "voxel-geometry.mjs", "nifti-affine.mjs", "affine.mjs"];
   await page.route("https://geometry.test/**", route => {
@@ -113,6 +113,9 @@ export async function verifyNavigation(page) {
       headers: { "Access-Control-Allow-Origin": "*" }
     });
   });
+}
+
+export async function verifyNavigation(page) {
   const result = await page.evaluate(inspect, cases.map(([, input]) => input));
   cases.forEach(([name, , stored, mm, value], n) => {
     const actual = result.navigation[n];

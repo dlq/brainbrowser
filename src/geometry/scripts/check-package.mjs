@@ -25,14 +25,16 @@ try {
       assert.ok(readFileSync(join(installed, "dist", name + extension)).length);
     }
   }
-  for (const file of ["consumer.mjs", "consumer.mts"]) {
+  for (const file of ["consumer.mjs", "consumer.mts", "sample.mts"]) {
     copyFileSync(join("scripts", file), join(consumer, file));
   }
   const specifiers = Object.keys(manifest.exports).map(key => manifest.name + key.slice(1));
   run(["--input-type=module", "--eval", "for (const id of process.argv.slice(1)) await import(id);", ...specifiers], consumer);
   run(["consumer.mjs"], consumer);
-  run([resolve("node_modules/typescript/bin/tsc"), "--strict", "--noEmit", "--module", "NodeNext",
-    "--target", "ES2022", "--lib", "ES2022", "consumer.mts"], consumer);
+  // Compile and execute a typed client of the installed NIfTI bridge.
+  run([resolve("node_modules/typescript/bin/tsc"), "--strict", "--noEmitOnError", "--outDir", "compiled", "--module", "NodeNext",
+    "--target", "ES2022", "--lib", "ES2022", "consumer.mts", "sample.mts"], consumer);
+  run(["compiled/sample.mjs"], consumer);
   console.log("Installed ESM and strict TypeScript consumers passed.");
 } finally {
   rmSync(consumer, { recursive: true, force: true });

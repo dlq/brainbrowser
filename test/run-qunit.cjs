@@ -20,7 +20,8 @@ async function run(browser, file) {
         !(Number(await result.locator(".total").innerText()) > 0)) {
       errors.push(failures[0]?.split("Source:")[0] || "QUnit did not pass");
     } else if (file.startsWith("nifti1-")) {
-      const { verifyNavigation } = await import("./verify-navigation.mjs");
+      const { serveGeometry, verifyNavigation } = await import("./verify-navigation.mjs");
+      await serveGeometry(page);
       await verifyNavigation(page);
       await require("./dicom/verify.cjs")(page);
     }
