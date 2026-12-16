@@ -1,0 +1,95 @@
+(function() {
+  "use strict";
+
+  var loaders = BrainBrowser.VolumeViewer.volume_loaders;
+
+  // Check the public cursor and sampling paths as well as both transforms.
+  function checkPoint(volume, ijk, mm, value) {
+    var voxel = { i: ijk[0], j: ijk[1], k: ijk[2] };
+    var world = { x: mm[0], y: mm[1], z: mm[2] };
+    QUnit.deepEqual(volume.voxelToWorld.apply(volume, ijk), world, "known world point");
+    QUnit.deepEqual(volume.worldToVoxel.apply(volume, mm), voxel, "indices in header order");
+    volume.setWorldCoords.apply(volume, mm);
+    QUnit.deepEqual(volume.getVoxelCoords(), voxel, "cursor indices");
+    QUnit.deepEqual(volume.getWorldCoords(), world, "cursor world point");
+    QUnit.strictEqual(volume.getIntensityValue(), value, "sample at cursor");
+  }
+
+  function minc(order, value, callback) {
+    var header = {
+      order: ["time"].concat(order),
+      time: { space_length: 2, start: 0, step: 1 },
+      xspace: { space_length: 5, start: 10, step: -2 },
+      yspace: { space_length: 6, start: 20, step: 3 },
+      zspace: { space_length: 7, start: 30, step: 4 }
+    };
+    // Place a single landmark at XYZ (1, 2, 3) in the second frame.
+    var point = { xspace: 1, yspace: 2, zspace: 3 };
+    var data = new Uint8Array(2 * 5 * 6 * 7);
+    var offset = 1;
+    order.forEach(function(axis) {
+      offset = offset * header[axis].space_length + point[axis];
+    });
+    data[offset] = value;
+    loaders.minc({ header_source: JSON.stringify(header), raw_data_source: data.buffer }, function(volume) {
+      volume.current_time = 1;
+      callback(volume);
+    });
+  }
+
+  QUnit.module("Shared volume coordinates");
+  ["xyz", "xzy", "yxz", "yzx", "zxy", "zyx"].forEach(function(names) {
+    QUnit.asyncTest("MINC " + names, 5, function() {
+      var order = names.split("").map(function(name) { return name + "space"; });
+      var indices = names.split("").map(function(name) { return "xyz".indexOf(name) + 1; });
+      minc(order, 91, function(volume) {
+        checkPoint(volume, indices, [8, 26, 42], 91);
+        QUnit.start();
+      });
+    });
+  });
+
+  QUnit.asyncTest("Overlay samples two different MINC axis orders at one world point", 5, function() {
+    minc(["zspace", "xspace", "yspace"], 90, function(first) {
+      minc(["yspace", "zspace", "xspace"], 110, function(second) {
+        loaders.overlay({ volumes: [first, second] }, function(volume) {
+          volume.current_time = 1;
+          checkPoint(volume, [136, 154, 170], [8, 26, 42], 100);
+          QUnit.start();
+        });
+      });
+    });
+  });
+
+  QUnit.asyncTest("MGH fastest dimension first, YZX", 5, function() {
+    var bytes = new ArrayBuffer(284 + 4 * 6 * 8);
+    var header = new DataView(bytes);
+    // Big-endian version, sizes, one frame and unsigned byte samples.
+    [1, 4, 6, 8, 1, 0].forEach(function(value, index) {
+      header.setInt32(index * 4, value);
+    });
+    header.setInt16(28, 1);
+    // Unit spacing, file axes Y, Z, X and centre at world origin.
+    [1, 1, 1, 0, 1, 0, 0, 0, 1, 1, 0, 0].forEach(function(value, index) {
+      header.setFloat32(30 + index * 4, value);
+    });
+    header.setUint8(284 + 1 + 4 * (3 + 6 * 6), 77);
+    loaders.mgh({ source: bytes }, function(volume) {
+      checkPoint(volume, [1, 3, 6], [2, -1, 0], 77);
+      QUnit.start();
+    });
+  });
+
+  QUnit.asyncTest("PNG centred image with a single Z slice", 5, function() {
+    var canvas = document.createElement("canvas");
+    canvas.width = 5;
+    canvas.height = 3;
+    var context = canvas.getContext("2d");
+    context.fillStyle = "#808080";
+    context.fillRect(3, 0, 1, 1);
+    loaders.png({ source: canvas.toDataURL("image/png"), step: { x: 2, y: 3 } }, function(volume) {
+      checkPoint(volume, [0, 2, 3], [2, 3, 0], 128);
+      QUnit.start();
+    });
+  });
+}());

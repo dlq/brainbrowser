@@ -11,9 +11,6 @@ async function run(browser, file) {
   page.on("requestfailed", request => errors.push(request.url()));
   try {
     const url = pathToFileURL(join(__dirname, file));
-    if (process.argv.includes("--roundtrip") && file.startsWith("nifti1-")) {
-      url.searchParams.set("roundtrip", "1");
-    }
     await page.goto(url.href);
     const result = page.locator("#qunit-testresult");
     await result.locator(".total").waitFor({ timeout: 15000 });

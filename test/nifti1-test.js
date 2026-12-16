@@ -2,9 +2,6 @@
   "use strict";
 
   QUnit.config.testTimeout = 3000;
-  // The inverse transform has a known axis-order defect in 2.5.6.
-  // Expose the failing assertions separately until the implementation is fixed.
-  var roundtrip = QUnit.urlParams.roundtrip === "1";
   var axes = ["xspace", "yspace", "zspace"];
   var sizes = [5, 7, 4];
   var spacing = [2, 3, 4];
@@ -65,10 +62,8 @@
     var values = [0, 1, 2, 3].map(function(frame) {
       return volume.getIntensityValue(indices[0], indices[1], indices[2], frame);
     });
-    if (roundtrip) {
-      var back = volume.worldToVoxel(expected[0], expected[1], expected[2]);
-      QUnit.deepEqual([back.i, back.j, back.k], indices, label + " from known mm");
-    }
+    var back = volume.worldToVoxel(expected[0], expected[1], expected[2]);
+    QUnit.deepEqual([back.i, back.j, back.k], indices, label + " from known mm");
     // These integer, axis-aligned transforms have exact voxel-centre coordinates.
     QUnit.deepEqual([world.x, world.y, world.z], expected, label + " in mm");
     QUnit.deepEqual(values, [first, first + 1000, first + 2000, first + 3000], label + " signal");
@@ -78,7 +73,7 @@
   // accounts for reversed axes. The legacy API itself expects header order.
   QUnit.module("Legacy XYZ and manually mapped RAS");
   function baseline(name, rows, mapped, legacy_mm, legacy_value, ras_mm, ras_value) {
-    loadTest(name, rows, roundtrip ? 6 : 4, function(volume) {
+    loadTest(name, rows, 6, function(volume) {
       function ordered(xyz) {
         return volume.header.order.map(function(axis) {
           return xyz[axes.indexOf(axis)];
@@ -112,7 +107,7 @@
     var header_order = [2, 1, 0].map(function(axis) {
       return axes[order.indexOf(axis)];
     });
-    loadTest("XYZ from " + order.join("") + ", scales " + scales.join(","), rows, roundtrip ? 29 : 20, function(volume) {
+    loadTest("XYZ from " + order.join("") + ", scales " + scales.join(","), rows, 29, function(volume) {
       QUnit.deepEqual(volume.header.order, header_order, "slowest to fastest");
       QUnit.strictEqual(volume.header.time.space_length, 4, "frame count");
       var points = [[1, 2, 2]];

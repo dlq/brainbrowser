@@ -27,8 +27,8 @@ node test/run-qunit.cjs
 
 The runner visits each local *-test.html page in a fresh browser context and
 exits nonzero on failed requests, uncaught page errors, missing results or
-failed assertions. Each NIfTI loader callback has a three-second deadline.
-The two imaging pages each run 972 assertions. The legacy event and tree
+failed assertions. Each volume loader callback has a three-second deadline.
+The two imaging pages each run 1,455 assertions. The legacy event and tree
 pages add 83 and 7 respectively.
 
 ## What is checked
@@ -45,25 +45,20 @@ and four signal samples at every corner and an interior point. Expectations
 come from the fixture definition. This suite does not establish oblique,
 qform, slice-picking or rendered left/right correctness.
 
-## Reproduce the inverse transform defect
+## Inverse transforms and loader compatibility
 
-```sh
-node test/run-qunit.cjs --roundtrip
-```
+The 438 NIfTI inverse checks per page run by default. They use independently
+calculated world points so matching mistakes in the two directions cannot
+cancel out. For a Z, X, Y header, indices (3, 1, 2) map to (7, 24, 42) mm
+in the permuted fixture. The inverse must return (3, 1, 2) in header order.
 
-Alternatively append `?roundtrip=1` to either imaging page URL. This adds
-438 checks per page against known world points. At 671e08b, 130 fail per
-page and the command exits nonzero. Keep this diagnostic separate from the
-default suite while the existing implementation is under review.
+The [shared volume tests](volume-coordinates-test.js) also verify cursor
+placement and intensity lookup using all six MINC axis orders, a two-layer
+overlay, a big-endian MGH image with Y varying fastest and a single-slice
+PNG. The MINC inputs use JSON headers and raw bytes, independently of
+HDF5 or NetCDF decoding.
 
-For the permuted example, header order is Z, X, Y. Header indices (3, 1, 2)
-map to (7, 24, 42) mm. Passing those millimetres to worldToVoxel returns
-(2, 3, 1), which selects a different voxel. This is independent of whether
-a host chooses stored or RAS-oriented navigation.
-
-In [the shared volume implementation](../src/brainbrowser/volume-viewer/volume-loaders/minc.js#L371),
-the inverse matrix produces X, Y, Z components. The final assignment uses
-the opposite permutation from the one needed for header order. Reading XYZ
-by header order in an isolated source copy passed all 1,410 assertions.
-Before adopting a fix, check other users of the shared volume implementation,
-including MINC, then enable inverse checks by default for corrected builds.
+The checked-in volume bundle was regenerated with Grunt's
+`concat:volume uglify:volume` tasks. The historical 2.5.6 bundle used in the
+original comparison is available at commit 671e08b. Its checksum differs
+from this development build.
