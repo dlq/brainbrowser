@@ -20,6 +20,7 @@ async function run(browser, file) {
         !(Number(await result.locator(".total").innerText()) > 0)) {
       errors.push(failures[0]?.split("Source:")[0] || "QUnit did not pass");
     }
+    if (file.startsWith("nifti1-")) await require("./dicom/verify.cjs")(page);
   } catch (error) {
     errors.push(error.message);
   } finally {

@@ -1,5 +1,11 @@
 # D1 · DICOM candidate evaluation
 
+This record describes the upstream candidates. The [fork plugin](../../docs/dicom.md)
+and its [regression tests](verify.cjs) address the ordering and geometry findings.
+The upstream dev Daikon script matches the unminified browser distribution of
+`daikon@1.2.45` byte for byte (SHA-256
+`bbb6e463ec732be81878fa9f38082606f85984aec9bf8d16a113816c1d3e6c02`).
+
 **Recommendation.** Retain the upstream work as an experimental loader. Correct the sagittal buffer layout and preserve the patient transform before enabling linked navigation or overlays. Quantitative use also needs an explicit distinction between stored and rescaled values.
 
 The [source review](DICOM_REVIEW.md) complements this browser experiment. Both [dev at a2c5e9e](https://github.com/aces/brainbrowser/tree/a2c5e9e0e1741061f2262938bc6c8a7677f71d2c) and [PR #376 at 46dfaeb](https://github.com/aces/brainbrowser/tree/46dfaeb406dd1b6fc7810c160ce8dfd7ad0b191d) produced the same findings. Their DICOM loader is identical. The Daikon bundles match after removing the PR's 36-line banner and trailing whitespace. The exact Daikon release is unrecorded.

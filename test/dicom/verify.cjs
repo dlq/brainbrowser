@@ -1,0 +1,191 @@
+const { join } = require("node:path");
+const phantom = require("./phantom.cjs");
+
+// Expected order and signs describe how stored columns, rows and slices
+// map to RAS. The oracle below evaluates each absolute point independently.
+const cases = {
+  single: { axes: "xyz", signs: "--+" },
+  axial: { axes: "xyz", signs: "--+" },
+  signed: { axes: "xyz", signs: "--+", signed: true },
+  scaled: { axes: "xyz", signs: "--+", scaled: true },
+  sagittal: { axes: "yzx", signs: "-+-", sagittal: true },
+  coronal: {
+    axes: "xzy", signs: "-++",
+    orientation: [1, 0, 0, 0, 0, 1],
+    position: k => [10, 20 - 4 * k, 30]
+  },
+  oblique: {
+    axes: "xyz", signs: "--+",
+    orientation: [0.8, 0.6, 0, -0.48, 0.64, 0.6],
+    position: k => [10 + 1.44 * k, 20 - 1.92 * k, 30 + 3.2 * k]
+  },
+  reflected: {
+    axes: "xyz", signs: "+--",
+    orientation: [-1, 0, 0, 0, 1, 0],
+    position: k => [10, 20, 30 - 4 * k]
+  },
+  inPlaneSwap: {
+    axes: "yxz", signs: "---",
+    orientation: [0, 1, 0, 1, 0, 0],
+    position: k => [10, 20, 30 - 4 * k]
+  }
+};
+
+const invalid = {
+  duplicate: { position: [10, 20, 30] },
+  irregular: { position: [10, 20, 36] },
+  tilted: { position: [11, 20, 34] },
+  inconsistent: { orientation: [-1, 0, 0, 0, 1, 0] },
+  degenerate: { orientation: [1, 0, 0, 1, 0, 0] },
+  missing: { position: [] }
+};
+
+async function verifyVolume({ name, input, axes, signs, invalid }) {
+  const files = input.map((bytes, i) => new File([new Uint8Array(bytes)], i + ".dcm"));
+  const loader = BrainBrowser.VolumeViewer.volume_loaders.dicom;
+  let timer;
+  let volume;
+  try {
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("DICOM loader timed out")), 5000);
+    });
+    volume = await Promise.race([
+      loader({ dicom_file: files.length === 1 ? files[0] : files }),
+      timeout
+    ]);
+  } catch (error) {
+    if (invalid && error.code === "DICOM_GEOMETRY") return 0;
+    throw new Error(name + ": " + error.message);
+  } finally {
+    clearTimeout(timer);
+  }
+  if (invalid) throw new Error(name + ": expected geometry rejection");
+
+  const sizes = [5, 7, files.length];
+  const order = volume.header.order;
+  if (order.map(axis => axis[0]).join("") !== axes ||
+      order.some((axis, n) => volume.header[axis].space_length !== sizes[n])) {
+    throw new Error(name + ": wrong axis order or dimensions");
+  }
+
+  function expectedRAS(i, j, k) {
+    switch (name) {
+      case "sagittal": return [-10 - 4*k, -20 - 2*i, 30 + 3*j];
+      case "coronal": return [-10 - 2*i, -20 + 4*k, 30 + 3*j];
+      case "oblique": return [
+        -10 - 1.6*i + 1.44*j - 1.44*k,
+        -20 - 1.2*i - 1.92*j + 1.92*k,
+         30 + 1.8*j + 3.2*k
+      ];
+      case "reflected": return [-10 + 2*i, -20 - 3*j, 30 - 4*k];
+      case "inPlaneSwap": return [-10 - 3*j, -20 - 2*i, 30 - 4*k];
+      default: return [-10 - 2*i, -20 - 3*j, 30 + 4*k];
+    }
+  }
+
+  let count = 0;
+  for (let k = 0; k < files.length; k++) {
+    for (let j = 0; j < 7; j++) {
+      for (let i = 0; i < 5; i++) {
+        const indices = [i, j, k];
+        const label = name + " at " + indices.join(",");
+        const mm = expectedRAS(i, j, k);
+        const { x, y, z } = volume.voxelToWorld(i, j, k);
+        const back = volume.worldToVoxel(...mm);
+        if (![x, y, z].every((v, n) => Math.abs(v - mm[n]) < 1e-6) ||
+            back.i !== i || back.j !== j || back.k !== k) {
+          throw new Error(label + ": incorrect patient transform, expected RAS " + mm.join(","));
+        }
+        const raw = (name === "signed" ? -1000 : 1000) + 100*k + 10*j + i;
+        const expected = name === "scaled" ? 2 * raw - 7 : raw;
+        volume.setWorldCoords(...mm);
+        if (volume.getIntensityValue() !== expected || volume.getIntensityValue(i, j, k) !== expected) {
+          throw new Error(label + ": expected intensity " + expected);
+        }
+
+        // Reversed axes must agree on zero-based cursor positions and slice pixels.
+        order.forEach((axis, n) => {
+          const expectedIndex = signs[n] === "-" ? sizes[n] - 1 - indices[n] : indices[n];
+          if (volume.position[axis] !== expectedIndex) throw new Error(label + ": wrong cursor " + axis);
+          const slice = volume.slice(axis);
+          const col = volume.position[slice.width_space.name];
+          const row = slice.height - 1 - volume.position[slice.height_space.name];
+          if (slice.data[row * slice.width + col] !== expected) throw new Error(label + ": wrong slice " + axis);
+        });
+        count++;
+      }
+    }
+  }
+  return count;
+}
+
+async function verifyInputs(buffers) {
+  const [a, b, scaled, unsupported] = buffers.map(bytes => new Uint8Array(bytes).buffer);
+  const loader = BrainBrowser.VolumeViewer.volume_loaders.dicom;
+  async function reject(description, code) {
+    try {
+      await loader(description);
+    } catch (error) {
+      if (error.code === code) return;
+      throw error;
+    }
+    throw new Error("Expected " + code);
+  }
+  await reject({ dicom_source: [a, b] }, "DICOM_SERIES");
+  await reject({ dicom_source: [b, a] }, "DICOM_SERIES");
+  await reject({ dicom_source: [] }, "DICOM_INPUT");
+  await reject({ dicom_source: unsupported }, "DICOM_UNSUPPORTED");
+  await reject({ dicom_source: a, maxBytes: a.byteLength - 1 }, "DICOM_LIMIT");
+  const images = [daikon.Series.parseImage(new DataView(scaled))];
+  await reject({ dicom_source: { images }, maxBytes: 5 * 7 * 8 - 1 }, "DICOM_LIMIT");
+  let calls = 0;
+  await loader({ dicom_source: scaled }, volume => {
+    calls++;
+    if (volume.getIntensityValue(1, 2, 0) !== -1965) {
+      throw new Error("Expected sign extension before linear scaling");
+    }
+  });
+  if (calls !== 1) throw new Error("DICOM callback did not run exactly once");
+
+  // Only the bundled page includes the full panel and loading modules.
+  if (BrainBrowser.VolumeViewer.modules.loading) {
+    const root = document.body.appendChild(document.createElement("div"));
+    const viewer = await new Promise(resolve => BrainBrowser.VolumeViewer.start(root, resolve));
+    const map = new File(["0 0 0\n1 1 1\n"], "grey.txt");
+    const volume = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("Viewer load timed out")), 5000);
+      viewer.loadDefaultColorMapFromFile({ value: map.name, files: [map] }, "#ff0000", () => {
+        viewer.loadVolume({ type: "dicom", dicom_source: a }, volume => {
+          clearTimeout(timer);
+          resolve(volume);
+        });
+      });
+    });
+    if (root.querySelectorAll("canvas").length !== 3 || volume.getIntensityValue() !== 1032) {
+      throw new Error("DICOM viewer panels or initial cursor incorrect");
+    }
+    viewer.clearVolumes();
+    root.remove();
+  }
+}
+
+module.exports = async function verifyDicom(page) {
+  await page.addScriptTag({ path: require.resolve("daikon/release/current/daikon-min.js") });
+  await page.addScriptTag({ path: join(__dirname, "../../src/plugins/dicom.js") });
+  await page.evaluate(verifyInputs,
+    [phantom(0), phantom(1, { series: 2 }), phantom(0, { bits: 12, signed: true, scaled: true }),
+      phantom(0, { photometric: "MONOCHROME1" })].map(bytes => Array.from(bytes)));
+  let points = 0;
+  for (const [name, config] of Object.entries(cases)) {
+    // Shuffle files and reverse Instance Numbers to test physical ordering.
+    const input = (name === "single" ? [0] : [2, 0, 1]).map(k => Array.from(phantom(k, {
+      ...config, descending: true, position: config.position?.(k)
+    })));
+    points += await page.evaluate(verifyVolume, { name, input, axes: config.axes, signs: config.signs });
+  }
+  for (const [name, config] of Object.entries(invalid)) {
+    const input = [phantom(0), phantom(1, config), phantom(2)].map(bytes => Array.from(bytes));
+    await page.evaluate(verifyVolume, { name, input, invalid: true });
+  }
+  console.log("DICOM", points, "patient-space samples and", Object.keys(invalid).length, "geometry rejections passed");
+};
