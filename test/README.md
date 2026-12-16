@@ -37,7 +37,7 @@ qfac, conflicting transforms, tied oblique axes and unavailable spatial units.
 The runner visits each local *-test.html page in a fresh browser context and
 exits nonzero on failed requests, uncaught page errors, missing results or
 failed assertions. Each volume loader callback has a three-second deadline.
-The two imaging pages each run 1,455 assertions. The legacy event and tree
+The two imaging pages each run 1,461 assertions. The legacy event and tree
 pages add 83 and 7 respectively.
 
 ## What is checked
@@ -71,3 +71,11 @@ The checked-in volume bundle was regenerated with Grunt's
 `concat:volume uglify:volume` tasks. The historical 2.5.6 bundle used in the
 original comparison is available at commit 671e08b. Its checksum differs
 from this development build.
+
+## DICOM
+
+The command-line runner also loads the [optional plugin](../docs/dicom.md)
+with pinned Daikon on both imaging pages. It checks 875 samples per page,
+absolute RAS positions, inverse transforms, cursor and slice agreement,
+rejected geometry, mixed series, rescaling and byte budgets. The bundle
+page also exercises the viewer's three-panel loading callback.

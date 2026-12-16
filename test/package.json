@@ -9,6 +9,7 @@
     "browsers": "playwright install"
   },
   "devDependencies": {
+    "daikon": "1.2.45",
     "playwright": "1.62.1",
     "typescript": "6.0.3"
   }

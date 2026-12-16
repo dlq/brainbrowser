@@ -49,6 +49,27 @@
     });
   });
 
+  QUnit.asyncTest("Reflected cursor and slice agree at both X edges", 6, function() {
+    var header = {
+      order: ["zspace", "yspace", "xspace"],
+      xspace: { space_length: 3, start: 10, step: -2 },
+      yspace: { space_length: 1, start: 0, step: 1 },
+      zspace: { space_length: 1, start: 0, step: 1 }
+    };
+    loaders.minc({
+      header_source: JSON.stringify(header),
+      raw_data_source: new Uint8Array([42, 7, 91]).buffer
+    }, function(volume) {
+      [0, 2].forEach(function(x) {
+        volume.setWorldCoords(10 - 2 * x, 0, 0);
+        QUnit.strictEqual(volume.position.xspace, 2 - x, "display position");
+        QUnit.strictEqual(volume.slice("xspace").data[0], x === 0 ? 42 : 91, "rendered slice");
+        QUnit.strictEqual(volume.getIntensityValue(), volume.slice("xspace").data[0], "cursor value");
+      });
+      QUnit.start();
+    });
+  });
+
   QUnit.asyncTest("Overlay samples two different MINC axis orders at one world point", 5, function() {
     minc(["zspace", "xspace", "yspace"], 90, function(first) {
       minc(["yspace", "zspace", "xspace"], 110, function(second) {

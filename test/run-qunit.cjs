@@ -22,6 +22,7 @@ async function run(browser, file) {
     } else if (file.startsWith("nifti1-")) {
       const { verifyNavigation } = await import("./verify-navigation.mjs");
       await verifyNavigation(page);
+      await require("./dicom/verify.cjs")(page);
     }
   } catch (error) {
     errors.push(error.message);
