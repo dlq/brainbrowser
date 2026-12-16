@@ -49,6 +49,32 @@
     });
   });
 
+  QUnit.test("MINC preferred zoom fits the full Z extent", 1, function() {
+    minc(["zspace", "yspace", "xspace"], 91, function(volume) {
+      // The 28 mm through-plane extent limits the 140 pixel panel height.
+      QUnit.strictEqual(volume.getPreferredZoom(280, 140), 5, "7 slices at 4 mm each");
+    });
+  });
+
+  QUnit.test("MINC requires all samples of the final frame", 2, function() {
+    var header = JSON.stringify({
+      datatype: "int16",
+      order: ["time", "zspace", "yspace", "xspace"],
+      time: { space_length: 2, start: 0, step: 1 },
+      xspace: { space_length: 2, start: 0, step: 1 },
+      yspace: { space_length: 2, start: 0, step: 1 },
+      zspace: { space_length: 3, start: 0, step: 1 }
+    });
+    var samples = new Int16Array(24);
+    samples[23] = -79;
+    QUnit.throws(function() {
+      loaders.minc({ header_source: header, raw_data_source: samples.buffer.slice(0, -2) });
+    }, RangeError, "one full int16 sample missing");
+    loaders.minc({ header_source: header, raw_data_source: samples.buffer }, function(volume) {
+      QUnit.strictEqual(volume.getIntensityValue(2, 1, 1, 1), -79, "last sample of second frame");
+    });
+  });
+
   QUnit.asyncTest("Reflected cursor and slice agree at both X edges", 6, function() {
     var header = {
       order: ["zspace", "yspace", "xspace"],

@@ -394,7 +394,7 @@
         var header = volume.header;
         var x_fov = header.xspace.space_length * Math.abs(header.xspace.step);
         var y_fov = header.yspace.space_length * Math.abs(header.yspace.step);
-        var z_fov = header.zspace.space_length * Math.abs(header.xspace.step);
+        var z_fov = header.zspace.space_length * Math.abs(header.zspace.step);
         var xw = width / x_fov;
         var yw = width / y_fov;
         var yh = height / y_fov;
@@ -421,40 +421,27 @@
     header.voxel_max = n_max;
   };
 
-  function createMincData(header, raw_data){
-    var native_data = null;
-    switch (header.datatype) {
-    case 'int8':
-      native_data = new Int8Array(raw_data);
-      break;
-    case 'int16':
-      native_data = new Int16Array(raw_data);
-      break;
-    case 'int32':
-      native_data = new Int32Array(raw_data);
-      break;
-    case 'float32':
-      native_data = new Float32Array(raw_data);
-      break;
-    case 'float64':
-      native_data = new Float64Array(raw_data);
-      break;
-    case 'uint8':
-      native_data = new Uint8Array(raw_data);
-      break;
-    case 'uint16':
-      native_data = new Uint16Array(raw_data);
-      break;
-    case 'uint32':
-    case 'rgb8':
-      native_data = new Uint32Array(raw_data);
-      break;
-    default:
+  var minc_types = {
+    int8: Int8Array, int16: Int16Array, int32: Int32Array,
+    uint8: Uint8Array, uint16: Uint16Array, uint32: Uint32Array,
+    float32: Float32Array, float64: Float64Array,
+    rgb8: Uint32Array // One packed colour per voxel.
+  };
+
+  function createMincData(header, raw_data) {
+    if (typeof header.datatype !== "string" || !Object.prototype.hasOwnProperty.call(minc_types, header.datatype)) {
       var error_message = "Unsupported data type: " + header.datatype;
       BrainBrowser.events.triggerEvent("error", { message: error_message } );
       throw new Error(error_message);
     }
 
+    var DataType = minc_types[header.datatype];
+    var native_data = new DataType(raw_data);
+    var frames = header.time ? header.time.space_length : 1;
+    var count = header.xspace.space_length * header.yspace.space_length * header.zspace.space_length * frames;
+    if (native_data.length < count) {
+      throw new RangeError("Truncated MINC voxel data");
+    }
     VolumeViewer.utils.scanDataRange(native_data, header);
     return native_data;
   }
