@@ -93,3 +93,66 @@ test("reject incomplete coordinates, mismatched attributes and unbounded search 
   }
   assert.throws(() => createSurfaceLink(mesh, image, { ...options, maxDistanceMM: Infinity }));
 });
+
+test("missing scalar metadata never turns into a zero measurement", () => {
+  for (const value of [null, "2", NaN, 0]) {
+    const link = createSurfaceLink({ ...mesh, values: [2, value, 4] }, image, { registration, maxDistanceMM: 0 });
+    assert.equal(link.probeVolume(point).scalar, value === 0 ? 0 : null);
+  }
+});
+
+test("dense planar ties keep original vertex IDs and sample attributes after indexing", () => {
+  // The root and most leaves contain duplicates at the same distance.
+  const count = 2049;
+  const vertices = new Float64Array(count * 3);
+  const values = new Int16Array(count);
+  const labels = Array.from({ length: count }, (_, i) => "site-" + i);
+  for (let i = 0; i < count; i++) {
+    vertices.set([i % 2 ? -1 : 1, 0, 0], i * 3);
+    values[i] = i - 10;
+  }
+  vertices[0] = -4;
+  const map = [[0.5, 0, 0, 1], [0, 2, 0, 24], [0, 0, 1, 34]];
+  const link = createSurfaceLink({ vertices, values, labels }, image, {
+    registration: { surfaceToWorld: map }, maxDistanceMM: 0.5
+  });
+  vertices.fill(0);
+  values.fill(0);
+  labels.fill("edited");
+  map[0][3] = 50;
+  const hit = link.probeVolume(point);
+  assert.equal(hit.vertex, 1);
+  assert.equal(hit.scalar, -9);
+  assert.equal(hit.label, "site-1");
+  assert.deepEqual(hit.worldMM, [0.5, 24, 34]);
+  assert.equal(hit.distanceMM, 0.5);
+  assert.equal(link.probeVertex(1).value, 34);
+});
+
+test("registered spatial index matches exhaustive lookup on a folded mesh under shear", () => {
+  const vertices = [];
+  const expected = [];
+  for (let i = 0; i < 5000; i++) {
+    const x = (i % 100) / 10, y = Math.floor(i / 100) / 10, z = Math.sin(2 * x + y);
+    vertices.push(x, y, z);
+    expected.push([x + 0.25 * y - 2, 22 + 0.5 * y, 34 - z * 2]);
+  }
+  const link = createSurfaceLink({ vertices }, image, {
+    registration: { surfaceToWorld: [[1, 0.25, 0, -2], [0, 0.5, 0, 22], [0, 0, -2, 34]] },
+    maxDistanceMM: 0.75
+  });
+  let linked = 0;
+  for (let step = 0; step < 80; step++) {
+    const xyz = [step % 10 - 2, 22 + step % 4, 31 + step % 7];
+    let best = Infinity, id;
+    expected.forEach(([x, y, z], i) => {
+      const d = Math.hypot(x - xyz[0], y - xyz[1], z - xyz[2]);
+      if (d < best) { best = d; id = i; }
+    });
+    const hit = link.probeVolume({ space: "worldMM", xyz });
+    assert.ok(Math.abs(hit.distanceMM - best) < 1e-12);
+    assert.equal(hit.vertex, best <= 0.75 ? id : null);
+    if (hit.linked) linked++;
+  }
+  assert.ok(linked > 0 && linked < 80);
+});
