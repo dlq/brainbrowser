@@ -10,6 +10,31 @@ Read the [experimental record](evidence.md), [proposed API and architecture](arc
 
 The audit below describes the pinned baseline. See [P0 verification](evidence.md#p0-verification-on-the-fork) for the inverse coordinate fix and Grunt investigation, the [asset and license inventory](inventory.md) for distribution gaps and the [DICOM plan](roadmap.md#dicom-support) for file and series support.
 
+The [upstream correction](https://github.com/aces/brainbrowser/pull/378) changes the shared inverse transform and adds a regression test. The [typed geometry prototype](https://github.com/dlq/brainbrowser/blob/b18dc5d/docs/nifti-affine.md) and [DICOM experiments](https://github.com/dlq/brainbrowser/blob/226c769/test/dicom/README.md) are separate fork work. See the [dependency plan](dependencies.md) for the build transition, shipped components and compatibility checks.
+
+## Age and scope of work
+
+BrainBrowser's [first commit](https://github.com/aces/brainbrowser/commit/996b2c8f6761b16a2a01f772cb3ec738db9cae3b) was on 18 March 2010. At the pinned upstream revision, 38 of 41 tracked paths under src last changed during 2014–2016. This includes vendored files. Last change measures maintenance activity and does not establish code quality.
+
+| Last change | Files | Examples |
+| --- | ---: | --- |
+| 2014 | 19 | Modified three.js and original workers |
+| 2015 | 1 | Volume overlay loader |
+| 2016 | 18 | Both viewer entry points, MINC, NIfTI-1, pako |
+| 2017 | 1 | HDF5 reader |
+| 2026 | 2 | Shared loader and PNG support |
+
+Reproduce counts by current path at the baseline. This intentionally excludes the experimental fork and other upstream branches.
+
+```sh
+git ls-tree -r --name-only 671e08b src | while read -r path
+do
+  git log -1 --format=%as 671e08b -- "$path"
+done | cut -c1-4 | sort | uniq -c
+```
+
+The highest priority is accurate data interpretation. Preserve the slice renderer and validated loader behavior while replacing the implicit coordinate contract with explicit spaces. The largest maintenance tasks are deterministic lifecycle management, repeatable module and worker delivery, and migrating the patched surface renderer. GPU voxel rendering, octant clipping and robust DICOM series handling are substantial feature projects. Estimate those separately after representative prototypes and measurements.
+
 ## Repository and upstream work
 
 Snapshot from GitHub API, local Git history and the [npm registry](https://registry.npmjs.org/brainbrowser/latest). Recheck before opening PRs. Upstream is active enough to coordinate changes. The latest merge on master was PNG work in [#375](https://github.com/aces/brainbrowser/pull/375) on 3 November. No release cadence or maintainer commitment is assumed.
