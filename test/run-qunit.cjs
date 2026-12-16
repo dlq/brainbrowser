@@ -47,6 +47,8 @@ async function main() {
   console.log(engine, browser.version());
   try {
     for (const file of files) await run(browser, file);
+    const { verifyReview } = await import("./verify-review.mjs");
+    await verifyReview(browser);
   } finally {
     await browser.close();
   }

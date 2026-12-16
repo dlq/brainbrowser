@@ -83,3 +83,13 @@ page also exercises the viewer's three-panel loading callback.
 For 315 axial, sagittal and oblique locations, an independently encoded NIfTI
 image stores the same values in a different order. Check each absolute RAS
 position within 0.00001 mm and use the DICOM world position to sample NIfTI.
+
+## Research review
+
+The default suite includes [state](viewer-state.test.mjs), [finding](finding.test.mjs)
+and [comparison](comparison.test.mjs) tests. The [browser flow](verify-review.mjs)
+starts a loopback server on an available port. It checks real slice pixels,
+mirrored screen picks, independent and linked navigation, file export and
+reopening after reload. Rejected imports must leave the selection unchanged.
+Run [the same example](../docs/review.md) interactively with `npm run review`
+from this directory.

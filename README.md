@@ -9,6 +9,17 @@ This fork is working toward a simple goal. **Follow a point through the brain an
 
 Try the [local TypeScript and ESM package](src/geometry/README.md), [inspect a loaded NIfTI-1 image](docs/nifti-volume.md) or [load an experimental DICOM stack](docs/dicom.md). The [test guide](test/README.md) explains how to reproduce the landmark checks.
 
+### Try the research review example
+
+Compare two synthetic scans, inspect a change and export a [verified finding](docs/review.md) as JSON. From the repository root with Node 24 and npm 11, run
+
+```sh
+npm ci --prefix test --ignore-scripts
+npm run review --prefix test
+```
+
+Open [the local example](http://127.0.0.1:8011/). Both images are generated in memory.
+
 BrainBrowser uses open web-standard technologies such as HTML5, CSS, JavaScript and WebGL. The Surface Viewer uses [three.js](http://threejs.org/) for 3D rendering.
 
 Demonstrations of available functionality can be found at the [BrainBrowser website](https://brainbrowser.cbrain.mcgill.ca/).
