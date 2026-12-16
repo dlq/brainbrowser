@@ -1,8 +1,9 @@
 # Reopen a measurement and compare registered scans
 
 The [review example](../examples/review/) exercises the experimental
-[geometry package](../src/geometry/README.md). It runs locally with two
-generated scalar NIfTI-1 images and the existing volume viewer bundle.
+[geometry package](../src/geometry/README.md). It runs locally with a
+reference scan, two candidate scans and a label map generated in memory.
+The existing volume viewer bundle decodes these NIfTI-1 images.
 It requires no portal, dataset or external services.
 
 ## Try a review
@@ -20,20 +21,45 @@ npm run review --prefix test
 2. Choose **Difference**. Orange marks increases in B, blue marks decreases.
    At the initial point B − A is 80 on frame 0 and 100 on frame 1.
    Select either image to make it the source for a finding.
-3. Turn off **Link views** to navigate each scan independently. The example
-   suspends differences until you relink. The active scan then drives the other.
-4. Type a note and choose **Save finding**. Move to another point and choose
-   **Reopen saved finding**. One saved record stays in memory in this tab.
-   **Export** downloads the last saved record including its note.
-5. Reload the page and choose **Open JSON**. The example verifies the
-   measurement before moving either cursor. Change `value` or
-   `state.source.revision` in a copy and confirm that reopening fails without
-   moving the current selection.
+3. Choose **Shifted 6 mm** and **Segmentation boundaries**. B stores Y first
+   and samples X every 0.5 mm. The pink outlines follow the reference labels
+   sampled every 2 mm. The upper feature in B moves 6 mm toward positive X.
+   Switch to **Checkerboard** and change tile size, or use **Flicker** to
+   alternate the right panel manually. **Play** swaps it once a second.
+   The numerical readout under B always reports the candidate sample.
+4. Choose 2× zoom, type a note and choose **Save paired finding**. Change
+   case, then **Reopen saved finding**. One record stays in this tab.
+   **Export** downloads that saved record. Notes require a separate opt-in
+   on each export. Keep the file private if it contains sensitive information.
+5. Reload and choose **Open JSON**. Try changing `b.value` or
+   `a.state.source.revision` in a copy. Either change should block the
+   entire restore. Flicker always reopens paused.
+6. Turn off **Link views** to navigate independently. **Save finding** now
+   captures the active scan alone. Imported single-source records also open
+   independently. Relinking synchronizes the two cursors and frames.
 
 Focus a scan to use its arrow keys. Shift with left or right changes slice.
 Shift with up or down changes frame. L toggles linking and C changes the
-comparison mode. Switch between neurological and radiological display to
-mirror the screen while preserving the selection.
+comparison mode. Use [ and ] to cycle through candidates with A pinned.
+Changing case clears the draft note and stops playback. Switch between
+neurological and radiological display to mirror the screen while preserving
+the selection. These shortcuts apply only while a scan has focus.
+
+### Inspect the measurements below the scans
+
+- Choose a frame in **Voxel signal** to update the scan, timing, motion,
+  events, diffusion directions and registered variant measurements. Open
+  the separate 8,193-frame signal to recover a peak and dip in one bin.
+  The [inspection guide](inspection.md) describes the acquisition data.
+- Pick vertex 4 in **Synthetic surface**. It links to (34, 0, 0) mm in A.
+  Move the cursor more than 5 mm from any vertex to clear the selection.
+  Uncheck linking to browse the [surface](surface-link.md) independently.
+- **Load sample** starts a separate [progressive NIfTI read](progressive.md).
+  Move the column during the preview or cancel and restart. The last three
+  frames arrive after a delay. Open the report to see the measurement
+  without any display settings or notes. Run `npm run report --prefix test --silent`
+  from the repository root to generate the same report in Node at column 1.
+  Expect 321 and 3321 at (12, 26, 42) mm, using the sform on frames 0 and 3.
 
 ## Save a selection or a finding
 
@@ -81,7 +107,7 @@ functions return immutable data and never move a viewer themselves.
   window and zoom 1. Other supported layout names are axial, sagittal and
   coronal. Explicit windows are increasing low/high pairs. A host can reject
   settings it cannot reproduce. The example supports a fixed axial view,
-  zoom 1 and window [0, 1000].
+  zoom 1, 2 or 4 and window [0, 1000].
 - Restore requires matching identity, revision, dimensions, frame count,
   selected form, code, units and exact affine coefficients. The redundant
   world point must agree within 10⁻⁶ mm per axis. With no usable physical
@@ -90,8 +116,10 @@ functions return immutable data and never move a viewer themselves.
   2,048 UTF-16 code units. Verification checks exact finite value equality
   after loader scaling. Zero is a valid observation. Changed data elsewhere
   requires an updated revision from the host.
-- A finding concerns **one source**. The other panel, registration, comparison
-  mode, camera, overlays and QC decisions remain outside this first format.
+- A `brainbrowser.paired-finding` wraps two single-source findings. Its
+  shared note, registration, units confirmation, anchor side and comparison
+  settings travel together. A visible segmentation requires its own source
+  ID and revision. No record contains a timer, a camera or an access grant.
   A changed note or a coherently edited record cannot be detected by resampling.
   Treat these as replay checks. Authenticity and authorship require host controls.
 
@@ -127,9 +155,81 @@ Check `linked` and `reason` for a spatial match. Check `a.reason` and
 `b.reason` separately for unavailable frame or scalar data. The signed
 `difference` is always B minus A. It requires finite samples and explicit
 confirmation of comparable intensities through `commonUnits: true`.
-Otherwise inspect `differenceReason`. The example's pixel overlay is specific
-to the two matched sampling grids. General reslicing and nonlinear
-registration remain future work.
+Otherwise inspect `differenceReason`.
+
+## Save and verify the pair
+
+Capture the anchor first. Map its **snapped centre** to the other grid.
+Map in the opposite direction when the observation starts in B. The
+library supports independent frame numbers. The example links both frames.
+
+```js
+import { captureViewerState, capturePairedFinding, verifyPairedFinding } from "@brainbrowser/geometry";
+
+const a = captureViewerState(reference, {
+  source: sourceA, position: { space: "worldMM", xyz: [34, 0, 0] }, frame: 0
+});
+// These two images share a known world frame and intensity units.
+const b = captureViewerState(candidate, {
+  source: sourceB, position: { space: "worldMM", xyz: a.worldMM }, frame: 1
+});
+const record = capturePairedFinding(reference, candidate, {
+  a, b, from: "a", registration: "same-world", commonUnits: true,
+  view: { mode: "checkerboard", tileSize: 16, flickerSide: "b", boundaries: true },
+  segmentation: labelSource, note: "Check the edge"
+});
+const reopened = verifyPairedFinding(reference, candidate, {
+  a: sourceA, b: sourceB, registration: "same-world", commonUnits: true,
+  segmentation: labelSource
+}, JSON.parse(JSON.stringify(record)));
+```
+
+Use `parsePairedFinding` on decoded input for structure and point consistency.
+Resolve both sources and any segmentation independently. Obtain the expected
+registration and units policy from the host. Verification checks exact
+registration coefficients after normalizing three rows to four. An explicit
+identity matrix and a shared-world declaration are distinct. Check support
+for the saved display settings before committing any UI changes. A label
+revision must change whenever its data or spatial relationship changes.
+
+## Reslice onto a shared plane
+
+```js
+import { reslice, checkerboard, differencePlane, segmentationBoundaries } from "@brainbrowser/geometry";
+
+const plane = {
+  origin: [-96, 96, 0], column: [1, 0, 0], row: [0, -1, 0],
+  width: 193, height: 193
+};
+const options = { registration: "same-world", interpolation: "linear", frame: 0 };
+const first = reslice(reference, plane, options);
+const second = reslice(candidate, plane, options);
+const tiles = checkerboard(first, second, 16);
+const delta = differencePlane(first, second, { commonUnits: true });
+const mask = segmentationBoundaries(reslice(labels, plane, { ...options, interpolation: "nearest" }));
+```
+
+`origin` is the first pixel centre in target world millimetres. The two
+step vectors may be oblique. For different world frames pass
+`registration: { aToB: matrix }` mapping the target plane into the sampled
+image's world. Any scalar adapter implementing `ResliceVolume` can supply
+dimensions, a frame count, `transform.affineMM` and a stored-voxel sampler.
+The operation accepts up to 4,194,304 pixels (36 MiB for one result).
+Nonlinear deformation fields and automatic registration are outside this API.
+
+Results are row-major Float64 values with a byte validity mask. A missing
+pixel has mask 0 and value NaN. Zero intensity is valid. Trilinear sampling
+requires all contributing neighbours to be finite and in bounds. Nearest
+sampling rounds ties up in stored space. Use nearest for discrete labels.
+Boundary pixels are inside a nonzero label with a different valid horizontal
+or vertical neighbour. Adjacent nonzero regions contribute both edges.
+Missing neighbours and the image exterior contribute no artificial border.
+
+Composite only results sampled on the same target plane. The checkerboard
+starts with A at the upper left. Flicker switches which cached plane is
+displayed. The [example controller](../examples/review/review.mjs) owns the
+timer and stops it on manual swap, unlink, case change, mode exit, restore
+or page hide.
 
 See the [roadmap](modernization/roadmap.md#research-review-priorities) for
 extensions and the [test guide](../test/README.md) for reproducible checks.

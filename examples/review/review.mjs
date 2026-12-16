@@ -1,88 +1,97 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
-  captureFinding, captureViewerState, createComparison, parseFinding, verifyFinding
+  captureFinding, capturePairedFinding, captureViewerState, createComparison,
+  parseFinding, parsePairedFinding, verifyFinding, verifyPairedFinding
 } from "./geometry/index.mjs";
-import { scan, size } from "./phantom.mjs";
+import { scan, segmentation, size } from "./phantom.mjs";
+import { cursorAt, drawPanels, pick, position } from "./panels.mjs";
+import { mountRemote } from "./remote.mjs";
+import { mountSurface } from "./surface.mjs";
+import { mountInspection } from "./inspection.mjs";
 
 const byId = id => document.getElementById(id);
 const link = byId("link"), frame = byId("frame"), slice = byId("slice");
-const convention = byId("convention"), note = byId("note");
+const convention = byId("convention"), zoom = byId("zoom"), note = byId("note");
+const candidate = byId("case"), boundaries = byId("boundaries"), tile = byId("tile");
+const modes = [...document.querySelectorAll("[data-mode]")];
 const sides = ["a", "b"];
-const scans = { a: await scan(false), b: await scan(true) };
-const pair = createComparison(scans.a.image, scans.b.image, {
-  registration: "same-world", commonUnits: true
-});
-const cursor = { a: [130, 96, 4], b: [130, 96, 4] }; // RAS-oriented voxel indices
+const [reference, labels, ...cases] = await Promise.all([
+  scan("phantom-a"), segmentation(), ...Array.from(candidate.options, o => scan(o.value))
+]);
+const scans = { a: reference, b: cases[0] };
+const registration = "same-world";
+const commonUnits = true;
+const cursor = { a: [130, 96, 4], b: [130, 96, 4] };
 const frames = { a: 0, b: 0 };
-let active = "a";
-let difference = false;
-let saved;
+let active = "a", mode = "side-by-side", flickerSide = "b";
+let timer, saved;
+mountRemote(byId("remote"));
+const updateInspection = mountInspection(byId("signal"), reference, cases, t => {
+  frames[active] = t;
+  draw();
+});
+const updateSurface = mountSurface(byId("surface"), reference.image, world => {
+  active = "a";
+  cursor.a = cursorAt(world);
+  draw();
+});
 
 function message(text, error = false) {
   byId("status").textContent = text;
   byId("status").classList.toggle("error", error);
 }
 
-function flip(x) {
-  return convention.value === "radiological" ? size - 1 - x : x;
+function display() {
+  return { zoom: Number(zoom.value), mirrored: convention.value === "radiological" };
 }
 
-// Only these two phantoms have identical physical sampling after the classic
-// slice method applies the column reflection. Arbitrary grids need reslicing.
-function paint(side, pixels, reference) {
-  const canvas = byId(side).querySelector("canvas");
-  const ctx = canvas.getContext("2d");
-  const image = ctx.createImageData(size, size);
-  const rgb = image.data;
-  for (let i = 0; i < pixels.length; i++) {
-    const offset = i * 4;
-    if (!pixels[i]) continue;
-    const luminance = pixels[i] * 0.255;
-    const delta = pixels[i] - reference[i];
-    const changed = side === "b" && difference && delta !== 0;
-    rgb[offset] = changed ? (delta > 0 ? 255 : 75) : luminance;
-    rgb[offset + 1] = changed ? (delta > 0 ? 158 : 179) : luminance;
-    rgb[offset + 2] = changed ? (delta > 0 ? 58 : 255) : luminance + 4;
-    rgb[offset + 3] = 255;
-  }
-  ctx.putImageData(image, 0, 0);
-  canvas.style.transform = convention.value === "radiological" ? "scaleX(-1)" : "";
+function view() {
+  return { mode, flickerSide, tileSize: Number(tile.value), boundaries: boundaries.checked };
+}
+
+function stop() {
+  clearInterval(timer);
+  timer = undefined;
+  byId("play").textContent = "Play · 1 s";
+}
+
+function swap() {
+  flickerSide = flickerSide === "a" ? "b" : "a";
+  byId("swap").textContent = flickerSide === "a" ? "Show B" : "Show A";
+  drawPanels(scans, cursor, frames, labels, { ...display(), ...view() });
 }
 
 function draw() {
   if (link.checked) frames.a = frames.b = frames[active];
-  const position = { space: "rasVoxel", xyz: cursor[active] };
-  const probe = link.checked ? pair.probe({ from: active, position, frameA: frames.a, frameB: frames.b }) : null;
+  const pair = createComparison(scans.a.image, scans.b.image, { registration, commonUnits });
+  const selection = position(cursor[active]);
+  const probe = link.checked ? pair.probe({
+    from: active, position: selection, frameA: frames.a, frameB: frames.b
+  }) : null;
   if (probe?.linked) {
     const other = active === "a" ? "b" : "a";
-    cursor[other] = [...probe[other].location.rasVoxel];
+    cursor[other] = cursorAt(probe[other].location.worldMM);
+  } else {
+    mode = "side-by-side";
+    boundaries.checked = false;
   }
-  if (!probe?.linked) difference = false;
-  byId("difference").disabled = !probe?.linked;
-  byId("difference").setAttribute("aria-pressed", String(difference));
-  byId("side").setAttribute("aria-pressed", String(!difference));
-  const reference = scans.a.volume.slice("zspace", cursor.a[2], frames.a).data;
-  for (const side of sides) {
-    const t = frames[side];
-    const { image, volume } = scans[side];
-    const panel = byId(side);
-    const [x, y, z] = cursor[side];
-    const location = image.locate({ space: "rasVoxel", xyz: cursor[side] });
-    const [i, j, k] = location.nearestStoredVoxel;
-    volume.setVoxelCoords(k, j, i);
-    volume.current_time = t;
-    const pixels = volume.slice("zspace").data;
-    paint(side, pixels, reference);
-    panel.querySelector(".vertical").style.left = (flip(x) + 0.5) * 100 / size + "%";
-    panel.querySelector(".horizontal").style.top = (size - 0.5 - y) * 100 / size + "%";
-    panel.querySelector(".left").textContent = flip(0) === 0 ? "L" : "R";
-    panel.querySelector(".right").textContent = flip(0) === 0 ? "R" : "L";
-    panel.querySelector(".meta").textContent = "z = " + z + " / " + slice.max + "\nt = " + t + " / " + frame.max + "\nΔ = 1 mm";
-    const [value, voxel] = panel.querySelector(".reading").children;
-    value.textContent = side.toUpperCase() + " = " + volume.getIntensityValue();
-    voxel.textContent = "i, j, k = (" + [i, j, k].join(", ") + ")";
-    if (side === active) byId("world").textContent = "(" + location.worldMM.join(", ") + ")";
+  if (mode !== "flicker") stop();
+  for (const button of modes) {
+    button.disabled = button.id !== "side" && !probe?.linked;
+    button.setAttribute("aria-pressed", String(mode === button.dataset.mode));
   }
+  byId("tiles").hidden = mode !== "checkerboard";
+  byId("blink").hidden = mode !== "flicker";
+  byId("swap").textContent = flickerSide === "a" ? "Show B" : "Show A";
+  boundaries.disabled = !probe?.linked;
+  byId("legend").textContent = {
+    "side-by-side": probe?.linked ? "A stays fixed when you change candidates." : "Each scan moves independently.",
+    difference: "Orange shows increases in B. Blue shows decreases.",
+    checkerboard: "The right panel alternates tiles from A and B.",
+    flicker: "Switch the right panel manually or once per second."
+  }[mode] + (boundaries.checked ? " Pink outlines the reference labels." : "");
+  byId("save").textContent = probe?.linked ? "Save paired finding" : "Save finding";
+  drawPanels(scans, cursor, frames, labels, { ...display(), ...view() });
   slice.value = cursor[active][2];
   frame.value = frames[active];
   for (const control of [slice, frame]) {
@@ -90,60 +99,115 @@ function draw() {
     document.querySelector('output[for="' + control.id + '"]').value =
       (control === slice ? "z" : "t") + " = " + control.value + " / " + control.max;
   }
+  byId("world").textContent = "(" + selection.xyz.join(", ") + ")";
   byId("time").textContent = frames[active];
   byId("source").textContent = active.toUpperCase() + (probe?.linked ? " (linked)" : " (independent)");
   byId("delta").textContent = probe?.difference ?? "Unavailable";
-  message(difference ? "Candidate changes relative to A appear in orange for increases and blue for decreases." : "");
+  updateSurface(position(cursor.a), frames.a);
+  updateInspection(scans[active], active, selection, frames[active]);
+  message("");
 }
 
 function remember(finding) {
   saved = finding;
+  byId("include-note").checked = false;
   byId("export").disabled = false;
   byId("restore").hidden = false;
 }
 
-function reopen(input) {
-  const parsed = parseFinding(input);
-  const side = sides.find(key => scans[key].source.id === parsed.state.source.id);
-  if (!side) throw new Error("Unknown source for this example");
-  const { image, source } = scans[side];
-  const finding = verifyFinding(image, source, parsed);
-  const { display, storedVoxel } = finding.state;
-  if (display.layout !== "axial" || display.zoom !== 1 || display.window?.[0] !== 0 || display.window[1] !== 1000) {
-    throw new Error("This example supports axial views at the original zoom and intensity window");
+function state(side) {
+  return captureViewerState(scans[side].image, {
+    source: scans[side].source, position: position(cursor[side]), frame: frames[side],
+    display: { layout: "axial", convention: convention.value, window: [0, 1000], zoom: Number(zoom.value) }
+  });
+}
+
+function supported({ display, worldMM }) {
+  if (display.layout !== "axial" || ![1, 2, 4].includes(display.zoom) ||
+      display.window?.[0] !== 0 || display.window[1] !== 1000 || !worldMM?.every(Number.isInteger)) {
+    throw new Error("This example requires axial views on the reference grid with the original intensity window.");
   }
-  // No UI changes before source, geometry, measurement and capabilities pass.
+}
+
+function caseFor(id) {
+  const item = cases.find(c => c.source.id === id);
+  if (!item) throw new Error("Unknown candidate for this example");
+  return item;
+}
+
+function reopen(input) {
+  let finding, side, target = scans.b, selected;
+  const paired = input?.kind === "brainbrowser.paired-finding";
+  if (paired) {
+    const parsed = parsePairedFinding(input);
+    target = caseFor(parsed.b.state.source.id);
+    finding = verifyPairedFinding(reference.image, target.image, {
+      a: reference.source, b: target.source, registration, commonUnits,
+      ...(parsed.view.boundaries ? { segmentation: labels.source } : {})
+    }, parsed);
+    const { a, b, view } = finding;
+    supported(a.state);
+    supported(b.state);
+    if (a.state.frame !== b.state.frame || a.state.display.zoom !== b.state.display.zoom ||
+        a.state.display.convention !== b.state.display.convention || ![8, 16, 32].includes(view.tileSize)) {
+      throw new Error("Linked display settings differ from this example.");
+    }
+    side = finding.from;
+    selected = finding[side].state;
+  } else {
+    const parsed = parseFinding(input);
+    side = parsed.state.source.id === reference.source.id ? "a" : "b";
+    if (side === "b") target = caseFor(parsed.state.source.id);
+    const { image, source } = side === "a" ? reference : target;
+    finding = verifyFinding(image, source, parsed);
+    selected = finding.state;
+    supported(selected);
+  }
+
+  // Both sources, measurements, overlay and host capabilities passed.
+  stop();
   active = side;
-  cursor[side] = [...image.locate({ space: "storedVoxel", xyz: storedVoxel }).rasVoxel];
-  convention.value = display.convention;
-  frames[side] = finding.state.frame;
+  scans.b = target;
+  candidate.value = target.source.id;
+  link.checked = paired;
+  mode = finding.view?.mode ?? "side-by-side";
+  flickerSide = finding.view?.flickerSide ?? "b";
+  tile.value = finding.view?.tileSize ?? 16;
+  boundaries.checked = finding.view?.boundaries ?? false;
+  cursor[side] = cursorAt(selected.worldMM);
+  frames[side] = selected.frame;
+  convention.value = selected.display.convention;
+  zoom.value = selected.display.zoom;
   note.value = finding.note;
-  difference = false;
   remember(finding);
   draw();
-  message("Verified and reopened the saved measurement.");
+  message(paired ? "Verified and reopened both measurements." : "Verified and reopened the saved measurement.");
 }
 
 byId("save").onclick = () => {
   try {
-    const { image, source } = scans[active];
-    const state = captureViewerState(image, {
-      source, position: { space: "rasVoxel", xyz: cursor[active] }, frame: Number(frame.value),
-      display: { layout: "axial", convention: convention.value, window: [0, 1000] }
-    });
-    remember(captureFinding(image, source, state, note.value));
-    message("Saved in this tab. Export includes the saved note.");
+    if (link.checked) {
+      remember(capturePairedFinding(reference.image, scans.b.image, {
+        a: state("a"), b: state("b"), from: active, registration, commonUnits, view: view(),
+        ...(boundaries.checked ? { segmentation: labels.source } : {}), note: note.value
+      }));
+    } else {
+      remember(captureFinding(scans[active].image, scans[active].source, state(active), note.value));
+    }
+    message("Saved in this tab. Export omits the note unless selected.");
   } catch (error) { message(error.message, true); }
 };
 byId("restore").onclick = () => {
   try { reopen(saved); } catch (error) { message(error.message, true); }
 };
 byId("export").onclick = () => {
-  const blob = new Blob([JSON.stringify(saved, null, 2)], { type: "application/json" });
+  const record = byId("include-note").checked ? saved : { ...saved, note: "" };
+  const blob = new Blob([JSON.stringify(record, null, 2)], { type: "application/json" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = "brainbrowser-finding.json";
   a.click();
+  byId("include-note").checked = false;
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 };
 byId("open").onclick = () => byId("file").click();
@@ -158,27 +222,40 @@ byId("file").onchange = async event => {
     message(error instanceof SyntaxError ? "Invalid finding JSON" : error.message, true);
   }
 };
+
+function changeCase() {
+  stop();
+  scans.b = caseFor(candidate.value);
+  active = "a";
+  flickerSide = "b";
+  cursor.b = [...cursor.a];
+  frames.b = frames.a;
+  note.value = "";
+  byId("include-note").checked = false;
+  draw();
+}
+
 for (const side of sides) {
   const button = byId(side).querySelector(".pick");
   button.onclick = event => {
     active = side;
-    if (event.detail) {
-      const box = button.getBoundingClientRect();
-      const index = ratio => Math.min(size - 1, Math.max(0, Math.floor(size * ratio)));
-      cursor[side][0] = flip(index((event.clientX - box.left) / box.width));
-      cursor[side][1] = size - 1 - index((event.clientY - box.top) / box.height);
-    }
+    if (event.detail) cursor[side] = pick(button, event, cursor[side], display());
     draw();
   };
   button.onkeydown = event => {
     if (event.ctrlKey || event.altKey || event.metaKey) return;
     const key = event.key.toLowerCase();
-    if (!["arrowleft", "arrowright", "arrowup", "arrowdown", "l", "c"].includes(key)) return;
+    if (!["arrowleft", "arrowright", "arrowup", "arrowdown", "l", "c", "[", "]"].includes(key)) return;
     event.preventDefault();
+    if (key === "[" || key === "]") {
+      candidate.selectedIndex = (candidate.selectedIndex + cases.length + (key === "]" ? 1 : -1)) % cases.length;
+      return changeCase();
+    }
     active = side;
     if (key === "l") link.checked = !link.checked;
-    else if (key === "c") difference = link.checked && !difference;
-    else {
+    else if (key === "c") {
+      if (link.checked) mode = modes[(modes.findIndex(m => m.dataset.mode === mode) + 1) % modes.length].dataset.mode;
+    } else {
       const horizontal = key === "arrowleft" || key === "arrowright";
       const step = key === "arrowleft" || key === "arrowdown" ? -1 : 1;
       if (event.shiftKey) {
@@ -186,16 +263,25 @@ for (const side of sides) {
         else frames[side] = Math.min(+frame.max, Math.max(0, frames[side] + step));
       } else {
         const axis = horizontal ? 0 : 1;
-        const delta = horizontal && flip(0) !== 0 ? -step : step;
+        const delta = horizontal && display().mirrored ? -step : step;
         cursor[side][axis] = Math.min(size - 1, Math.max(0, cursor[side][axis] + delta));
       }
     }
     draw();
   };
 }
-byId("side").onclick = () => { difference = false; draw(); };
-byId("difference").onclick = () => { difference = true; draw(); };
-link.onchange = convention.onchange = draw;
+for (const button of modes) button.onclick = () => { mode = button.dataset.mode; draw(); };
+byId("swap").onclick = () => { stop(); swap(); };
+byId("play").onclick = () => {
+  if (timer !== undefined) return stop();
+  if (mode !== "flicker" || document.hidden) return;
+  timer = setInterval(swap, 1000);
+  byId("play").textContent = "Pause";
+};
+document.addEventListener("visibilitychange", () => { if (document.hidden) stop(); });
+window.addEventListener("pagehide", stop);
+candidate.onchange = changeCase;
+link.onchange = convention.onchange = zoom.onchange = boundaries.onchange = tile.onchange = draw;
 frame.oninput = () => { frames[active] = Number(frame.value); draw(); };
 slice.oninput = () => { cursor[active][2] = Number(slice.value); draw(); };
 draw();

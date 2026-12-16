@@ -24,29 +24,27 @@ Evaluate BIDS Explorer migration separately against the [host acceptance matrix]
 
 ## Research review priorities
 
-The [experimental TypeScript APIs and review example](https://github.com/dlq/brainbrowser/blob/feat/reproducible-review/docs/review.md) support portable state, reproducible findings and comparison at a mapped point in loaded scalar NIfTI-1 images. Try the two synthetic scans to test mirrored picking, linked or independent navigation, a difference overlay and JSON replay. The following acceptance targets also cover future work. CBRAIN and BIDS Explorer remain independent hosts.
+The five research review steps now have working experimental APIs, a
+[synthetic review example](../review.md) and [acceptance tests](../../test/README.md#research-review).
+These steps focus on research workflows. The broader replacement and release
+gates below still apply. CBRAIN and BIDS Explorer remain independent hosts.
 
-### First delivery
-
-| Priority | Work in progress | Acceptance check |
+| Step | Working implementation and acceptance evidence | Remaining scope |
 | --- | --- | --- |
-| 1a | Portable viewer state (P0.5–7, P2.6–7) | Round-trip versioned JSON with an opaque source ID and revision, stored voxel, available world coordinates, transform choice, frame, intensity window and display convention. Reject incompatible revisions or geometry. Add camera state when P3.2 defines a stable camera contract. |
-| 1b | Reproducible findings (P0.7, P2.2) | Reopen a saved quality control (QC) observation, resample the same point and flag a changed value. Preserve zero and an optional plain-text note. Exclude credentials and paths. Test that private notes stay out of logs and require explicit inclusion in shared reports. |
-| 2 | Linked comparison (P0.7, P2.6) | Compare a pipeline input with its output or a raw image with a derivative. Require an explicit spatial mapping, including for a shared frame. Verify a landmark across reflected, permuted and differently sampled grids. Report unavailable mappings and out-of-bounds samples separately. |
+| 1a. Portable viewer state | [Versioned JSON](../review.md#version-1-contract) preserves source ID and revision, stored voxel, available world coordinates, form, frame, window, zoom and convention. Changed geometry or revisions fail validation. | Add camera state once P3.2 defines the camera contract. |
+| 1b. Reproducible findings | [Single and paired records](../review.md#save-and-verify-the-pair) resample both sides, preserve zero and reject changed values, mapping or visible label revisions before display. Browser checks keep private notes out of logs and require explicit export. | Validate host authorization, retention and sharing in each embedding. |
+| 2. Registered comparison and QC | [Reslicing](../review.md#reslice-onto-a-shared-plane) handles reflected, permuted, oblique and unequal grids. The demo pins A, cycles cases by keyboard, links crosshairs and zoom, and checks four modes plus boundaries against a 6 mm shift and coarser labels. | Evaluate large planes and additional real-world scalar adapters. Nonlinear mappings remain separate. |
+| 3. Progressive remote viewing | [Bounded reader](../progressive.md) accepts a host provider, aborts reads and presents a first frame before the delayed HTTP or gzip tail. The browser retains selection. A benchmark records transferred bytes and process memory. | Expand the int16 sform-only subset, test constrained remote deployments and investigate previews that avoid reserving a full allocation. |
+| 4a. Temporal QC | [Frame inspection](../inspection.md) aligns motion, events and confounds. The browser recovers a spike and dip at frames 4099 and 4101 from a single bin over 8,193 frames. | Add cancellable acquisition of very long signals from remote providers. |
+| 4b. Multi-contrast inspection | [Variant sampling](../../test/acquisition.test.mjs) keeps values, parameters, units and missing reasons with their original IDs after shuffling. | Evaluate host-specific acquisition metadata adapters separately. |
+| 4c. Diffusion inspection | Explicit gradient spaces, original frame IDs, baseline checks, reordering and a known rotation pass synthetic checks. Invalid counts and duplicate frame IDs are rejected. | Validate supplied motion transforms against independently reviewed data. |
+| 5. Linked surfaces and volumes | [Bidirectional probing](../surface-link.md) uses original vertices with a supplied registration and distance cutoff. A FreeSurfer ASCII worker fixture verifies a labelled sample. The interactive patch supports independent navigation when linking is off. | Benchmark dense cortex meshes and integrate with full 3D picking. |
 
-**Comparison controls (P1.2, P2.6–7).** Pin a reference and cycle through host-supplied cases by keyboard. Keep the crosshair and zoom synchronized where mapped. Extend side-by-side and signed difference views to resliced grids. Test flicker, checkerboard and segmentation boundaries against a known shift and labelled mask. Switching cases must clear stale layers and preserve the reference. Shortcuts must respect focus. Add paired findings that verify both revisions and the registration before restoring a comparison.
-
-**Headless measurement (P1.1, R1).** Generate an automated report in Node without a DOM or GPU. Compare the [known NIfTI fixture](https://github.com/dlq/brainbrowser/blob/02f3b5b/docs/nifti-volume.md#integration-checks) with browser results. Stored voxel (1, 2, 3) must yield 321 and 3321 on frames 0 and 3. Verify that both report the same physical position, transform choice and geometry diagnostics.
-
-### Next deliveries
-
-| Priority | Capability | Acceptance check |
-| --- | --- | --- |
-| 3 | Progressive remote viewing (P1.4, P2.4–5) | Stage header, bounded preview and full image through a host provider. Throttle an archive or SSH-backed stream, verify a usable preview before EOF and retain selection on completion. Measure bytes and peak memory. Abort superseded reads. |
-| 4a | Temporal QC (P2.8–9) | Align signal, motion, events and confounds by supplied timing. Preserve each bin's minimum and maximum with their original indices. Selecting a one-frame spike must recover its exact frame. |
-| 4b | Multi-contrast inspection (P0.7, P2.7–9) | Compare registered pipeline variants, echoes, flip angles and inversion times at one point. Shuffle input order and verify values, labels, parameter units and missing samples remain paired. |
-| 4c | Diffusion inspection (P0.6–7, P2.8) | Compare before and after preprocessing. Keep each frame paired with its b-value, gradient and declared coordinate frame. Test a reordered series, a baseline frame and a known gradient rotation. Flag count or frame mismatches. |
-| 5 | Linked surfaces and volumes (S1–3, P0.7) | Check a cortical reconstruction with a registered FreeSurfer or GIFTI mesh. Select the labelled vertex from either view and verify the corresponding voxel and scalar. Removing registration must disable linking. |
+**Headless measurement** supports all five steps. Run `npm run report --prefix test --silent`
+after installing the test dependencies. The [browser check](../../test/verify-remote.mjs)
+compares Node, the classic loader and progressive HTTP for stored voxel (1, 2, 3).
+They must report 321 and 3321 at (12, 26, 42) mm on frames 0 and 3, with the
+same transform choice and geometry diagnostics.
 
 Hosts resolve source IDs and revisions, authorize access, read archives, interpret dataset metadata, supply registrations and manage case lists, notes and report sharing. BrainBrowser owns the geometry, sampling and display contracts.
 

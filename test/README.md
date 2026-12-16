@@ -93,3 +93,24 @@ mirrored screen picks, independent and linked navigation, file export and
 reopening after reload. Rejected imports must leave the selection unchanged.
 Run [the same example](../docs/review.md) interactively with `npm run review`
 from this directory.
+
+The [paired finding](paired-finding.test.mjs), [reslice](reslice.test.mjs)
+and [QC](qc.test.mjs) tests cover physical registration, oblique planes,
+anisotropic grids, masks and missing pixels. The browser switches cases and
+zoom, checks checkerboard and flicker pixels, compares label outlines and
+rejects altered measurements, source revisions, overlays or registrations.
+It checks that notes require opt-in for export and stay out of the console.
+
+[Temporal](temporal.test.mjs) and [acquisition](acquisition.test.mjs) tests
+retain original extrema and frame identity through reordering and rotation.
+The [mesh checks](surface-link.test.mjs) parse a synthetic FreeSurfer mesh
+and scalar file with the classic workers. [Browser picks](verify-surface.mjs)
+exercise registered and independent selection.
+
+Run `npm run report --silent` here for the [headless report](report.mjs).
+The [HTTP test](verify-remote.mjs) compares it against the classic bundle
+and the progressive reader after cancellation and restart. It checks all
+35 preview pixels and retains a changed column after completion. A separate
+[gzip provider](progressive-stream.test.mjs) blocks the rest of its stream
+until the first frame can be sampled. The [memory benchmark](../docs/progressive.md#measure-transfer-and-memory)
+runs separately to keep large allocations out of the default tests.

@@ -11,14 +11,22 @@ Try the [local TypeScript and ESM package](src/geometry/README.md), [inspect a l
 
 ### Try the research review example
 
-Compare two synthetic scans, inspect a change and export a [verified finding](docs/review.md) as JSON. From the repository root with Node 24 and npm 11, run
+Pin a reference, compare two candidate scans and reopen a [paired finding](docs/review.md).
+Inspect a shifted feature with checkerboard, flicker, signed differences or
+segmentation outlines. Explore the [time series and acquisition data](docs/inspection.md),
+pick a [registered surface vertex](docs/surface-link.md) or try a
+[progressive NIfTI preview](docs/progressive.md). From the repository root
+with Node 24 and npm 11, run
 
 ```sh
 npm ci --prefix test --ignore-scripts
 npm run review --prefix test
 ```
 
-Open [the local example](http://127.0.0.1:8011/). Both images are generated in memory.
+Open [the local example](http://127.0.0.1:8011/). It uses synthetic images
+and a loopback HTTP server. For the same measurement without a browser,
+run `npm run report --prefix test --silent` and compare the result to the
+progressive sample's report at column 1.
 
 BrainBrowser uses open web-standard technologies such as HTML5, CSS, JavaScript and WebGL. The Surface Viewer uses [three.js](http://threejs.org/) for 3D rendering.
 

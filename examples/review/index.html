@@ -16,10 +16,31 @@
   <main>
     <section class="toolbar" aria-label="Comparison settings">
       <h1>Compare scans</h1>
+      <select id="case" aria-label="Candidate case">
+        <option value="phantom-b">B · Intensity change</option>
+        <option value="shifted">B · Shifted 6 mm</option>
+      </select>
       <label>Link views <input type="checkbox" id="link" role="switch" checked></label>
-      <div class="modes">
-        <button id="side" aria-pressed="true">Side by side</button>
-        <button id="difference" aria-pressed="false">Difference</button>
+      <div class="modes" role="group" aria-label="Comparison mode">
+        <button id="side" data-mode="side-by-side" aria-pressed="true">Side by side</button>
+        <button id="difference" data-mode="difference" aria-pressed="false">Difference</button>
+        <button id="checkerboard" data-mode="checkerboard" aria-pressed="false">Checkerboard</button>
+        <button id="flicker" data-mode="flicker" aria-pressed="false">Flicker</button>
+      </div>
+      <div class="layers">
+        <label><input type="checkbox" id="boundaries"> Segmentation boundaries</label>
+        <label id="tiles" hidden>Tile size
+          <select id="tile">
+            <option value="8">8 px</option>
+            <option value="16" selected>16 px</option>
+            <option value="32">32 px</option>
+          </select>
+        </label>
+        <div id="blink" hidden>
+          <button id="swap">Show A</button>
+          <button id="play">Play · 1 s</button>
+        </div>
+        <p id="legend"></p>
       </div>
     </section>
     <div class="workspace">
@@ -55,23 +76,73 @@
         </dl>
         <label for="note">Note</label>
         <textarea id="note" placeholder="Add a note for review" maxlength="2048"></textarea>
-        <button class="primary" id="save">Save finding</button>
+        <button class="primary" id="save">Save paired finding</button>
         <button id="restore" hidden>Reopen saved finding</button>
-        <button id="export" disabled>Export</button>
-        <button id="open">Open JSON</button>
+        <label><input type="checkbox" id="include-note"> Include saved note in export</label>
+        <div class="files">
+          <button id="export" disabled>Export</button>
+          <button id="open">Open JSON</button>
+        </div>
         <input type="file" id="file" accept=".json,application/json" hidden>
       </aside>
     </div>
     <section class="controls" aria-label="Selection">
       <label>Slice <input id="slice" type="range" min="0" max="8"><output for="slice"></output></label>
       <label>Frame <input id="frame" type="range" min="0" max="4"><output for="frame"></output></label>
+      <select id="zoom" aria-label="Zoom">
+        <option value="1">1×</option>
+        <option value="2">2×</option>
+        <option value="4">4×</option>
+      </select>
       <select id="convention" aria-label="Display convention">
         <option value="neurological">Neurological</option>
         <option value="radiological">Radiological</option>
       </select>
     </section>
     <p id="status" role="status">Preparing synthetic scans…</p>
-    <p id="keys">Focus a scan to use arrow keys to move, Shift + arrows to change slice or frame, L to link views and C to switch modes.</p>
+    <p id="keys">Focus a scan and use arrows to move. Shift + arrows changes slice or frame. L links views, C cycles modes and [ or ] changes the candidate.</p>
+    <div class="inspections">
+      <section id="signal">
+        <h2>Voxel signal</h2>
+        <p id="signal-location"></p>
+        <div id="trace" role="group" aria-label="Select a frame"></div>
+        <output id="timing"></output>
+        <p id="gradient"></p>
+        <label><input type="checkbox" id="rotate"> Rotate gradients into reference space</label>
+        <h3>Registered variants</h3>
+        <div id="contrasts"></div>
+        <details id="long-series">
+          <summary>Inspect an 8,193-frame test signal</summary>
+          <p>Each column preserves the lowest and highest value in its interval. The spike and dip share one column.</p>
+          <canvas width="512" height="120" aria-label="A single spike and dip near the middle of the test signal"></canvas>
+          <div class="files">
+            <button id="spike">Select peak</button>
+            <button id="dip">Select dip</button>
+          </div>
+          <output id="extremum"></output>
+        </details>
+      </section>
+      <section id="surface"></section>
+      <section id="remote">
+        <h2>Progressive loading</h2>
+        <p>Load a separate four-frame scan over local HTTP. Try moving the selection while the last three frames are delayed.</p>
+        <div class="files">
+          <button id="load-remote">Load sample</button>
+          <button id="cancel-remote" disabled>Cancel</button>
+        </div>
+        <div class="progress" role="status"><strong id="remote-stage">Ready</strong> <span id="remote-bytes">0 / 1472 bytes</span></div>
+        <div class="preview" hidden>
+          <div class="strip"><canvas id="remote-slice" width="5" height="7" aria-label="Axial slice at k = 3"></canvas><i></i></div>
+          <div>
+            <label>Column <input type="range" min="0" max="4" value="1" id="remote-i"></label>
+            <label>Frame <input type="range" min="0" max="3" value="0" id="remote-frame" disabled></label>
+            <p>Value <strong id="remote-value"></strong></p>
+            <p id="remote-point"></p>
+          </div>
+        </div>
+        <details hidden><summary>Measurement report</summary><pre id="remote-report"></pre></details>
+      </section>
+    </div>
   </main>
   <script src="./viewer.js"></script>
   <script src="./nifti1-fixture.js"></script>

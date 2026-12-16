@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createNiftiGeometry } from "./geometry/index.mjs";
 
-// Both scans cover the same RAS grid. B stores its columns in reverse order.
+// All scans share a physical frame. File axes and sampling differ.
 export const size = 193;
 const center = (size - 1) / 2;
 const slices = 9;
@@ -38,18 +38,41 @@ for (let z = 0; z < slices; z++) {
   }
 }
 
-export async function scan(candidate) {
-  const sign = candidate ? -1 : 1;
-  const rows = [[sign, 0, 0, -sign * center], [0, 1, 0, -center], [0, 0, 1, -4]];
-  const bytes = window.niftiFixture([size, size, slices], [1, 1, 1], frames, rows, (i, j, k, t) => {
-    const x = sign * (i - center), y = j - center, z = k - 4;
-    if ((x - 34) ** 2 + y ** 2 + 9 * z ** 2 <= 64) return 600 + (candidate ? 80 + 20 * t : 0);
-    if ((x + 36) ** 2 + (y + 46) ** 2 + 9 * z ** 2 <= 36 && candidate) return 510;
-    return base[x + center + size * (j + size * k)];
-  });
+async function load(bytes, id) {
   const volume = await new Promise(resolve =>
     BrainBrowser.VolumeViewer.volume_loaders.nifti1({ nii_source: bytes }, resolve));
-  const image = createNiftiGeometry(volume);
-  const source = { id: candidate ? "phantom-b" : "phantom-a", revision: "1" };
-  return { volume, image, source };
+  return { image: createNiftiGeometry(volume), source: { id, revision: "1" } };
+}
+
+export async function scan(id) {
+  const candidate = id !== "phantom-a";
+  const shifted = id === "shifted";
+  const sign = candidate ? -1 : 1;
+  const rows = [[sign, 0, 0, -sign * center], [0, 1, 0, -center], [0, 0, 1, -4]];
+  // The second case stores Y first and samples X every half millimetre.
+  const sample = (i, j, k, t) => {
+    const x = shifted ? center - j / 2 : sign * (i - center);
+    const y = (shifted ? i : j) - center, z = k - 4;
+    if ((x - (shifted ? 40 : 34)) ** 2 + y ** 2 + 9 * z ** 2 <= 64) {
+      return 600 + (candidate ? 80 + 20 * t : 0);
+    }
+    if ((x + 36) ** 2 + (y + 46) ** 2 + 9 * z ** 2 <= 36 && candidate) return 510;
+    const index = Math.floor(x) + center + size * (y + center + size * k);
+    return Number.isInteger(x) ? base[index] : Math.round((base[index] + base[index + 1]) / 2);
+  };
+  return load(shifted
+    ? window.niftiFixture([size, 2 * size - 1, slices], [1, .5, 1], frames,
+      [[0, -.5, 0, center], [1, 0, 0, -center], [0, 0, 1, -4]], sample)
+    : window.niftiFixture([size, size, slices], [1, 1, 1], frames, rows, sample), id);
+}
+
+export function segmentation() {
+  // Labels follow the reference on a permuted, coarser grid.
+  return load(window.niftiFixture([97, 97, slices], [2, 2, 1], 1,
+    [[0, -2, 0, center], [2, 0, 0, -center], [0, 0, 1, -4]], (i, j, k) => {
+      const x = center - 2 * j, y = 2 * i - center, z = k - 4;
+      if ((x - 34) ** 2 + y ** 2 + 9 * z ** 2 <= 64) return 1;
+      if ((x + 36) ** 2 + (y + 46) ** 2 + 9 * z ** 2 <= 36) return 2;
+      return 0;
+    }), "reference-labels");
 }
