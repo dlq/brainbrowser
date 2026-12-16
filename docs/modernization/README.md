@@ -6,6 +6,10 @@
 
 Read the [experimental record](evidence.md), [proposed API and architecture](architecture.md) and [delivery plan and acceptance tests](roadmap.md). Open [the independent phantom](coordinates.html) locally in a browser to check the current coordinate behaviour. No package installation or external dataset is required.
 
+## Follow-up work on the fork
+
+The audit below describes the pinned baseline. See [P0 verification](evidence.md#p0-verification-on-the-fork) for the inverse coordinate fix and Grunt investigation, the [asset and license inventory](inventory.md) for distribution gaps and the [DICOM plan](roadmap.md#dicom-support) for file and series support.
+
 ## Repository and upstream work
 
 Snapshot from GitHub API, local Git history and the [npm registry](https://registry.npmjs.org/brainbrowser/latest). Recheck before opening PRs. Upstream is active enough to coordinate changes. The latest merge on master was PNG work in [#375](https://github.com/aces/brainbrowser/pull/375) on 3 November. No release cadence or maintainer commitment is assumed.
