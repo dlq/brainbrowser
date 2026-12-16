@@ -78,6 +78,12 @@
 
   };
 
+  // The same zero-based reflection converts between storage and display
+  // indices in either direction. Keep cursor positions in sync with slice().
+  function displayIndex(space, index) {
+    return space.step > 0 ? index : space.space_length - 1 - index;
+  }
+
   /*
    * Create a volume object given a header and some byte data that
    * represents the voxels. Format-specific functions have to be
@@ -153,12 +159,11 @@
         // Whether the dimension steps positively or negatively.
         var x_positive = width_space.step  > 0;
         var y_positive = height_space.step > 0;
-        var z_positive = axis_space.step   > 0;
 
         // iterator for the result slice.
         var i = 0;
 
-        z = z_positive ? slice_num : axis_space.space_length - slice_num - 1;
+        z = displayIndex(axis_space, slice_num);
         if (z >= 0 && z < axis_space.space_length) {
           tz_offset = time_offset + z * axis_space_offset;
 
@@ -296,28 +301,19 @@
 
       getVoxelCoords: function() {
         var header = volume.header;
-        var position = {
-          xspace: header.xspace.step > 0 ? volume.position.xspace : header.xspace.space_length - volume.position.xspace,
-          yspace: header.yspace.step > 0 ? volume.position.yspace : header.yspace.space_length - volume.position.yspace,
-          zspace: header.zspace.step > 0 ? volume.position.zspace : header.zspace.space_length - volume.position.zspace
-        };
-
+        var order = header.order;
         return {
-          i: position[header.order[0]],
-          j: position[header.order[1]],
-          k: position[header.order[2]],
+          i: displayIndex(header[order[0]], volume.position[order[0]]),
+          j: displayIndex(header[order[1]], volume.position[order[1]]),
+          k: displayIndex(header[order[2]], volume.position[order[2]])
         };
       },
 
       setVoxelCoords: function(i, j, k) {
-        var header = volume.header;
-        var ispace = header.order[0];
-        var jspace = header.order[1];
-        var kspace = header.order[2];
-
-        volume.position[ispace] = header[ispace].step > 0 ? i : header[ispace].space_length - i;
-        volume.position[jspace] = header[jspace].step > 0 ? j : header[jspace].space_length - j;
-        volume.position[kspace] = header[kspace].step > 0 ? k : header[kspace].space_length - k;
+        var order = volume.header.order;
+        volume.position[order[0]] = displayIndex(volume.header[order[0]], i);
+        volume.position[order[1]] = displayIndex(volume.header[order[1]], j);
+        volume.position[order[2]] = displayIndex(volume.header[order[2]], k);
       },
 
       getWorldCoords: function() {
