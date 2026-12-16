@@ -1,0 +1,73 @@
+// Minimal DICOM Part 10 parser fixtures, generated entirely in memory.
+// These small datasets exercise the loader, not full modality conformance.
+function element(group, id, vr, value) {
+  let data;
+  if (Buffer.isBuffer(value)) {
+    data = value;
+  } else if (vr === "US" || vr === "UL") {
+    data = Buffer.alloc(vr === "US" ? 2 : 4);
+    data.writeUIntLE(value, 0, data.length);
+  } else {
+    data = Buffer.from(String(value), "ascii");
+    if (data.length % 2) data = Buffer.concat([data, Buffer.from([vr === "UI" ? 0 : 32])]);
+  }
+
+  const long = vr === "OB" || vr === "OW";
+  const tag = Buffer.alloc(long ? 12 : 8);
+  tag.writeUInt16LE(group, 0);
+  tag.writeUInt16LE(id, 2);
+  tag.write(vr, 4);
+  tag.writeUIntLE(data.length, long ? 8 : 6, long ? 4 : 2);
+  return Buffer.concat([tag, data]);
+}
+
+function phantom(slice, { sagittal = false, series = 1, scaled = false, descending = false, signed = false } = {}) {
+  const uid = "2.25.154473825454133622542510213835185469967";
+  const sopClass = "1.2.840.10008.5.1.4.1.1.2";
+  const sop = uid + ".1." + series + "." + (slice + 1);
+  const meta = Buffer.concat([
+    element(2, 1, "OB", Buffer.from([0, 1])),
+    element(2, 2, "UI", sopClass),
+    element(2, 3, "UI", sop),
+    element(2, 0x10, "UI", "1.2.840.10008.1.2.1"),
+    element(2, 0x12, "UI", uid + ".2")
+  ]);
+  const pos = sagittal ? [10 + 4 * slice, 20, 30] : [10, 20, 30 + 4 * slice];
+  const cosines = sagittal ? [0, 1, 0, 0, 0, 1] : [1, 0, 0, 0, 1, 0];
+  const pixels = Buffer.alloc(5 * 7 * 2);
+  for (let row = 0; row < 7; row++) {
+    for (let col = 0; col < 5; col++) {
+      const raw = (signed ? -1000 : 1000 * series) + 100 * slice + 10 * row + col;
+      pixels.writeInt16LE(raw, 2 * (5 * row + col));
+    }
+  }
+  return Buffer.concat([
+    Buffer.alloc(128), Buffer.from("DICM"), element(2, 0, "UL", meta.length), meta,
+    element(8, 0x16, "UI", sopClass),
+    element(8, 0x18, "UI", sop),
+    element(8, 0x60, "CS", "CT"),
+    element(0x18, 0x50, "DS", 4),
+    element(0x18, 0x88, "DS", 4),
+    element(0x20, 0x0d, "UI", uid + ".3"),
+    element(0x20, 0x0e, "UI", uid + ".4." + series),
+    element(0x20, 0x11, "IS", series),
+    element(0x20, 0x13, "IS", descending ? 3 - slice : slice + 1),
+    element(0x20, 0x32, "DS", pos.join("\\")),
+    element(0x20, 0x37, "DS", cosines.join("\\")),
+    element(0x20, 0x52, "UI", uid + ".5"),
+    element(0x28, 2, "US", 1),
+    element(0x28, 4, "CS", "MONOCHROME2"),
+    element(0x28, 0x10, "US", 7),
+    element(0x28, 0x11, "US", 5),
+    element(0x28, 0x30, "DS", "3\\2"),
+    element(0x28, 0x100, "US", 16),
+    element(0x28, 0x101, "US", 16),
+    element(0x28, 0x102, "US", 15),
+    element(0x28, 0x103, "US", 1),
+    element(0x28, 0x1052, "DS", scaled ? -7 : 0),
+    element(0x28, 0x1053, "DS", scaled ? 2 : 1),
+    element(0x7fe0, 0x10, "OW", pixels)
+  ]);
+}
+
+module.exports = phantom;

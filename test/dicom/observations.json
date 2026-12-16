@@ -1,0 +1,66 @@
+{
+  "browser": "151.0.7922.34",
+  "cases": ["single", "axial", "descending", "signed", "scaled", "sagittal", "sagittalScaled", "mixed", "reversed"],
+  "runs": [
+    {
+      "candidate": "dev",
+      "sha256": "aa61178053c97205852502ba2b4ce67fb2169c20d2954ee321f0f537cb026f05",
+      "headerStrides": false,
+      "inverseOverride": false,
+      "valueErrors": [0, 0, 0, 0, 105, 105, 105, null, null],
+      "inverseErrors": [0, 0, 0, 0, 0, 102, 102, 0, 0],
+      "missingStored": [0, 0, 0, 0, 0, 52, 52, null, null],
+      "mixedFirst": [1064, 2064]
+    },
+    {
+      "candidate": "pr",
+      "sha256": "e954c5cf70b3ca656282f958a37574aaea71be100a89f2def36bb4875cbf89ab",
+      "headerStrides": false,
+      "inverseOverride": false,
+      "valueErrors": [0, 0, 0, 0, 105, 105, 105, null, null],
+      "inverseErrors": [0, 0, 0, 0, 0, 102, 102, 0, 0],
+      "missingStored": [0, 0, 0, 0, 0, 52, 52, null, null],
+      "mixedFirst": [1064, 2064]
+    },
+    {
+      "candidate": "dev",
+      "sha256": "c6cc0a64ce26d39758899fb01a735c2e06f1a64b2a249cc61d836a408802cdec",
+      "headerStrides": false,
+      "inverseOverride": true,
+      "valueErrors": [0, 0, 0, 0, 105, 105, 105, null, null],
+      "inverseErrors": [0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "missingStored": [0, 0, 0, 0, 0, 52, 52, null, null],
+      "mixedFirst": [1064, 2064]
+    },
+    {
+      "candidate": "pr",
+      "sha256": "333686b242fb77721bc77793d20fee4025248fe37f70ee2793e98067dce611d5",
+      "headerStrides": false,
+      "inverseOverride": true,
+      "valueErrors": [0, 0, 0, 0, 105, 105, 105, null, null],
+      "inverseErrors": [0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "missingStored": [0, 0, 0, 0, 0, 52, 52, null, null],
+      "mixedFirst": [1064, 2064]
+    },
+    {
+      "candidate": "pr",
+      "sha256": "6bf935af53d54f996be010fbef277b9a49a4e2ed05a1a076adfac8d88a37de30",
+      "headerStrides": true,
+      "inverseOverride": false,
+      "valueErrors": [0, 0, 0, 0, 105, 100, 105, null, null],
+      "inverseErrors": [0, 0, 0, 0, 0, 102, 102, 0, 0],
+      "missingStored": [0, 0, 0, 0, 0, 0, 0, null, null],
+      "mixedFirst": [1064, 2064]
+    },
+    {
+      "candidate": "pr",
+      "sha256": "0e3dd7003ca398f75792d178a1a800c8f56448ea186694c9092225823a25dda6",
+      "headerStrides": true,
+      "inverseOverride": true,
+      "valueErrors": [0, 0, 0, 0, 105, 100, 105, null, null],
+      "inverseErrors": [0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "missingStored": [0, 0, 0, 0, 0, 0, 0, null, null],
+      "mixedFirst": [1064, 2064]
+    }
+  ]
+}
