@@ -7,8 +7,9 @@
     "review": "npm run build:geometry && node review-server.mjs",
     "report": "npm run build:geometry && node report.mjs",
     "check:types": "tsc --strict --module nodenext --noEmit geometry-types.mts",
-    "test": "npm run build:geometry && npm run check:types && node --test *.test.mjs && node run-qunit.cjs",
-    "browsers": "playwright install"
+    "test": "npm run test:unit && node run-qunit.cjs",
+    "browsers": "playwright install",
+    "test:unit": "npm run build:geometry && npm run check:types && node --test *.test.mjs"
   },
   "devDependencies": {
     "daikon": "1.2.45",

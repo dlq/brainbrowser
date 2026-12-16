@@ -13,7 +13,16 @@
     "grunt-contrib-compress": "~0.5.3",
     "grunt-contrib-qunit": "~0.5.1"
   },
-  "scripts" : {
-      "test": "grunt"
+  "scripts": {
+    "setup": "npm ci --prefix test --ignore-scripts && npm ci --prefix src/geometry --ignore-scripts",
+    "review": "npm run review --prefix test",
+    "classic": "node scripts/serve-classic.mjs",
+    "report": "npm run report --prefix test --silent",
+    "browsers": "npm run browsers --prefix test --",
+    "test": "npm run test:docs && npm test --prefix test && npm run test:package",
+    "test:docs": "node scripts/check-docs.mjs",
+    "test:unit": "npm run test:unit --prefix test",
+    "test:package": "npm test --prefix src/geometry",
+    "test:classic": "grunt test"
   }
 }
