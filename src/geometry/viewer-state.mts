@@ -52,7 +52,7 @@ function fields(input: unknown, keys: string[]): Record<string, unknown> {
   return input as Record<string, unknown>;
 }
 
-function sourceRef(input: unknown): SourceRef {
+export function sourceRef(input: unknown): SourceRef {
   const { id, revision } = fields(input, ["id", "revision"]);
   const token = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
   if (typeof id !== "string" || !token.test(id) || typeof revision !== "string" || !token.test(revision)) {

@@ -12,7 +12,7 @@ export interface Finding {
   readonly note: string;
 }
 
-function plainText(note: unknown): string {
+export function plainText(note: unknown): string {
   if (typeof note !== "string" || note.length > 2048 || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(note)) {
     throw new TypeError("Expected a plain-text note of at most 2048 UTF-16 code units");
   }
