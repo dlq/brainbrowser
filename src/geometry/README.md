@@ -19,14 +19,14 @@ npm run pack:local --prefix src/geometry
 The test runs npm pack, installs the tarball offline in a temporary consumer,
 checks the source, maps, declarations and license, then runs a JavaScript
 example and compiles a strict TypeScript client. The last command retains
-`build/geometry/brainbrowser-geometry-0.0.0-dev.1.tgz` for local use.
+`build/geometry/brainbrowser-geometry-0.0.0-dev.2.tgz` for local use.
 The package build writes to `src/geometry/dist`. The separate browser test
 build can continue to emit modules into `build/geometry`.
 
 ## Install in an ESM consumer
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/geometry/brainbrowser-geometry-0.0.0-dev.1.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/geometry/brainbrowser-geometry-0.0.0-dev.2.tgz
 ```
 
 ```js
@@ -55,7 +55,8 @@ const signal = Array.from({ length: image.frames }, (_, t) => image.sample(selec
 
 Inspect `image.transform.selected` and `image.transform.diagnostics`
 before linking views. This package reads the decoded scalar buffer.
-The classic viewer and file decoders are separate.
+The classic viewer and its file decoders are separate. The optional progressive
+reader handles a restricted NIfTI-1 encoding described below.
 
 Import individual modules through the `/affine`, `/nifti-affine`, `/nifti-volume` and
 `/voxel-geometry` subpaths. Browser applications can use a bundler or
@@ -86,3 +87,31 @@ const result = pair.probe({ from: "a", position: selection, frameA: 0, frameB: 0
 Check `result.linked` and each side's `reason`. A signed difference requires
 explicit `commonUnits: true`. Treat notes and spatial measurements as sensitive.
 The library does not store records, grant access or infer registration.
+
+## Additional subpaths
+
+Each module is also exported by the package root. The examples in the
+repository's `docs/` directory use the same contracts as the installed clients.
+
+| Module | Use |
+| --- | --- |
+| `/paired-finding` | Capture both states and samples. Verify them against independently supplied source revisions, registration, intensity policy and any visible label map. |
+| `/reslice` | Sample an arbitrary physical plane in any scalar `ResliceVolume` using nearest or trilinear interpolation. Missing pixels have a separate validity mask. |
+| `/qc` | Combine aligned planes with checkerboard tiles or signed differences. Extract inside boundaries from nearest-sampled labels. |
+| `/measurement` | Generate a deterministic report of a sampled voxel centre, transform, diagnostics and requested frames in Node or a browser. |
+| `/progressive` | Load uncompressed little-endian int16 NIfTI-1 from bounded ranges with cancellation and a first-frame preview. Requires an sform, known spatial units, offset 352, no qform, no extensions and no effective scaling. Reserve the complete payload plus one range. |
+| `/temporal` | Preserve each bin's extrema with frame indices and align a selected frame with motion, confounds and events. |
+| `/acquisition` | Probe registered variants with parameter units and validate, reorder or rotate diffusion gradients. |
+| `/surface-link` | Link a registered mesh vertex to a volume sample and find the nearest vertex for a volume cursor within an explicit distance. |
+
+```js
+import { reslice, measureVoxel } from "@brainbrowser/geometry";
+
+const report = measureVoxel(image, selection, [0, image.frames - 1]);
+if (report.worldMM) {
+  const slice = reslice(image, {
+    origin: report.worldMM, column: [1, 0, 0], row: [0, -1, 0], width: 64, height: 64
+  }, { registration: "same-world", interpolation: "linear", frame: 0 });
+  if (slice.valid[0]) console.log(slice.data[0]);
+}
+```

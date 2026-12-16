@@ -39,3 +39,5 @@ function niftiFixture(dimensions, spacing, frames, rows, sample) {
   }
   return bytes;
 }
+
+if (typeof module !== "undefined") module.exports = niftiFixture;

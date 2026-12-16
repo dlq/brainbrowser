@@ -5,6 +5,7 @@
   "scripts": {
     "build:geometry": "tsc -p ../src/geometry",
     "review": "npm run build:geometry && node review-server.mjs",
+    "report": "npm run build:geometry && node report.mjs",
     "check:types": "tsc --strict --module nodenext --noEmit geometry-types.mts",
     "test": "npm run build:geometry && npm run check:types && node --test *.test.mjs && node run-qunit.cjs",
     "browsers": "playwright install"

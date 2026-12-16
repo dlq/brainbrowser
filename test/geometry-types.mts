@@ -4,6 +4,12 @@ import { createVoxelGeometry, type Point } from "../build/geometry/voxel-geometr
 import { captureViewerState, restoreViewerState, type SourceRef } from "../build/geometry/viewer-state.mjs";
 import { captureFinding, verifyFinding, type Finding } from "../build/geometry/finding.mjs";
 import { createComparison, type ComparisonProbe } from "../build/geometry/comparison.mjs";
+import { capturePairedFinding, type PairedFindingOptions } from "../build/geometry/paired-finding.mjs";
+import { reslice, type ReslicePlane } from "../build/geometry/reslice.mjs";
+import { differencePlane } from "../build/geometry/qc.mjs";
+import { createSurfaceLink } from "../build/geometry/surface-link.mjs";
+import { temporalEnvelope } from "../build/geometry/temporal.mjs";
+import { diffusionTable } from "../build/geometry/acquisition.mjs";
 
 const transform = selectNiftiAffine({
   xyztUnits: 10,
@@ -41,3 +47,20 @@ verifyFinding(image, { id: source.id }, finding);
 finding.value = 0;
 // @ts-expect-error Differences can be unavailable even for a valid probe.
 const difference: number = createComparison(image, image).probe(probe).difference;
+
+declare const options: PairedFindingOptions;
+const paired = capturePairedFinding(image, image, options);
+// @ts-expect-error A paired finding retains a static side selection.
+paired.view.flickerSide = "b";
+declare const plane: ReslicePlane;
+const sampled = reslice(image, plane, { registration: "same-world", frame: 0, interpolation: "linear" });
+// @ts-expect-error Plane dimensions do not establish registration.
+reslice(image, plane, { frame: 0, interpolation: "nearest" });
+// @ts-expect-error Signed differences require confirmed comparable units.
+differencePlane(sampled, sampled, { commonUnits: false });
+// @ts-expect-error A finite spatial cutoff must be supplied.
+createSurfaceLink(null, image, { registration: "same-world" });
+// @ts-expect-error An all-missing temporal bin has no maximum.
+temporalEnvelope([null], 1)[0].max.frame;
+// @ts-expect-error Gradient coordinates have three components.
+diffusionTable(1, [{ frame: 0, bValue: 1000, gradient: [1, 0] }], "scanner");

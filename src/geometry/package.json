@@ -1,6 +1,6 @@
 {
   "name": "@brainbrowser/geometry",
-  "version": "0.0.0-dev.1",
+  "version": "0.0.0-dev.2",
   "description": "Experimental BrainBrowser geometry, portable findings and linked comparison",
   "private": true,
   "packageManager": "npm@11.21.3",
@@ -10,11 +10,19 @@
   "types": "./dist/index.d.mts",
   "exports": {
     ".": "./dist/index.mjs",
+    "./acquisition": "./dist/acquisition.mjs",
     "./affine": "./dist/affine.mjs",
     "./comparison": "./dist/comparison.mjs",
     "./finding": "./dist/finding.mjs",
+    "./measurement": "./dist/measurement.mjs",
     "./nifti-affine": "./dist/nifti-affine.mjs",
     "./nifti-volume": "./dist/nifti-volume.mjs",
+    "./paired-finding": "./dist/paired-finding.mjs",
+    "./progressive": "./dist/progressive.mjs",
+    "./qc": "./dist/qc.mjs",
+    "./reslice": "./dist/reslice.mjs",
+    "./surface-link": "./dist/surface-link.mjs",
+    "./temporal": "./dist/temporal.mjs",
     "./viewer-state": "./dist/viewer-state.mjs",
     "./voxel-geometry": "./dist/voxel-geometry.mjs"
   },
