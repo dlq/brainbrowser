@@ -200,6 +200,31 @@
     }, RangeError, "reject a partial final sample");
   });
 
+  QUnit.test("MGH oblique scanner coordinates with unequal axis spacing", 5, function() {
+    var bytes = new ArrayBuffer(284 + 4 * 6 * 8);
+    var view = new DataView(bytes);
+    [1, 4, 6, 8, 1, 0, 0].forEach(function(value, index) {
+      view.setInt32(4 * index, value);
+    });
+    view.setInt16(28, 1);
+    [2, 3, 4, 0.8, 0.6, 0, -0.6, 0.8, 0, 0, 0, 1, 10, 20, 30].forEach(function(value, index) {
+      view.setFloat32(30 + 4 * index, value);
+    });
+    // Relative to the centre (2,3,4), the landmark has displacement
+    // (2,6,8) mm before rotation, or (-2,6,8) mm in scanner coordinates.
+    view.setUint8(284 + 3 + 4 * (5 + 6 * 6), 91);
+    loaders.mgh({ source: bytes }, function(volume) {
+      var world = volume.voxelToWorld(3, 5, 6);
+      QUnit.ok(Math.abs(volume.header.xspace.step - 2) < 1e-6, "2 mm X step");
+      QUnit.ok(Math.abs(volume.header.yspace.step - 3) < 1e-6, "3 mm Y step");
+      QUnit.ok(Math.abs(world.x - 8) < 1e-5 && Math.abs(world.y - 26) < 1e-5 &&
+        Math.abs(world.z - 38) < 1e-5, "known scanner RAS position");
+      volume.setWorldCoords(8, 26, 38);
+      QUnit.deepEqual(volume.getVoxelCoords(), { i: 3, j: 5, k: 6 }, "known stored landmark");
+      QUnit.strictEqual(volume.getIntensityValue(), 91, "sample at patient point");
+    });
+  });
+
   QUnit.asyncTest("PNG centred image with a single Z slice", 5, function() {
     var canvas = document.createElement("canvas");
     canvas.width = 5;

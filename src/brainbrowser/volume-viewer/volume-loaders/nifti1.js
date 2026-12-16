@@ -69,11 +69,13 @@
     var y_dir_cosines = [];
     var z_dir_cosines = [];
 
-    // A tiny helper function to calculate the magnitude of the rotational
-    // part of the transform.
-    //
-    function magnitude(v) {
-      var dotprod = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+    // Each column is one voxel step in world space. Row lengths mix
+    // different spacings when the axes are oblique.
+    function columnMagnitude(axis) {
+      var x = transform[0][axis];
+      var y = transform[1][axis];
+      var z = transform[2][axis];
+      var dotprod = x * x + y * y + z * z;
       if (dotprod <= 0) {
         dotprod = 1.0;
       }
@@ -99,9 +101,9 @@
     // Now that we have the transform, need to convert it to MINC-like
     // steps and direction_cosines.
 
-    var xmag = magnitude(transform[0]);
-    var ymag = magnitude(transform[1]);
-    var zmag = magnitude(transform[2]);
+    var xmag = columnMagnitude(0);
+    var ymag = columnMagnitude(1);
+    var zmag = columnMagnitude(2);
 
     var xstep = (transform[0][0] < 0) ? -xmag : xmag;
     var ystep = (transform[1][1] < 0) ? -ymag : ymag;

@@ -59,6 +59,21 @@
   baseline("permuted", [[0, -3, 0, 10], [2, 0, 0, 20], z],
     [5, 2, 3], [7, 24, 42], 312, [-5, 24, 42], 352);
 
+  // Rotate the 2 and 3 mm axes with cos = 0.8 and sin = 0.6. Stored
+  // (3,4,2) is (6,12,8) mm before rotation and translation.
+  loadTest("Oblique sform with unequal axis spacing",
+    [[1.6, -1.8, 0, 10], [1.2, 2.4, 0, 20], z], 5, function(volume) {
+      var world = volume.voxelToWorld(2, 4, 3);
+      QUnit.ok(Math.abs(volume.header.xspace.step - 2) < 1e-6, "2 mm X step");
+      QUnit.ok(Math.abs(volume.header.yspace.step - 3) < 1e-6, "3 mm Y step");
+      QUnit.ok(Math.abs(world.x - 7.6) < 1e-5 && Math.abs(world.y - 33.2) < 1e-5 &&
+        Math.abs(world.z - 38) < 1e-5, "known world position from float32 sform");
+      volume.setWorldCoords(7.6, 33.2, 38);
+      QUnit.deepEqual(volume.getVoxelCoords(), { i: 2, j: 4, k: 3 }, "stored point in header order");
+      volume.current_time = 2;
+      QUnit.strictEqual(volume.getIntensityValue(), 2243, "frame 2 landmark");
+    });
+
   QUnit.module("Signed axis permutations");
   // order maps each world axis to its stored axis. Compute the oracle from
   // the fixture definition without reading geometry from the loaded image.
