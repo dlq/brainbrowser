@@ -40,281 +40,134 @@
 */
 
 
+/* global Promise */
 "use strict";
 
 var fs = require("fs");
-var exec =  require("child_process").exec;
+var path = require("path");
+var stream = require("stream");
 var spawn = require("child_process").spawn;
-var version = "0.3.2";
+var promisify = require("util").promisify;
+var execFile = promisify(require("child_process").execFile);
+var pipeline = promisify(stream.pipeline);
 
-var datatypes = [
-  'int8', 'uint8', 'int16', 'uint16', 'int32', 'uint32', 'float32', 'float64'
-];
+var types = {
+  int8: ["-byte", "-signed"], uint8: ["-byte", "-unsigned"],
+  int16: ["-short", "-signed"], uint16: ["-short", "-unsigned"],
+  int32: ["-int", "-signed"], uint32: ["-int", "-unsigned"],
+  float32: ["-float"], float64: ["-double"]
+};
+
+function readHeader(filename, datatype) {
+  function info(args) {
+    return execFile("mincinfo", args.concat(path.resolve(filename))).then(function(result) {
+      return result.stdout.trim();
+    });
+  }
+
+  function readAxis(axis) {
+    var fields = [
+      info(["-attval", axis + ":start"]),
+      info(["-dimlength", axis]),
+      info(["-attval", axis + ":step"])
+    ];
+    if (axis !== "time") fields.push(info(["-attval", axis + ":direction_cosines"]));
+    return Promise.all(fields).then(function(values) {
+      var numbers = values.slice(0, 3).map(Number);
+      if (!values[0] || !numbers.every(isFinite) || !Number.isInteger(numbers[1]) || numbers[1] < 1 || !numbers[2]) {
+        throw new Error("Invalid MINC axis: " + axis);
+      }
+      var space = { start: numbers[0], space_length: numbers[1], step: numbers[2] };
+      if (values[3]) {
+        var cosines = values[3].split(/\s+/).map(Number);
+        if (cosines.length !== 3 || !cosines.every(isFinite)) throw new Error("Invalid direction cosines: " + axis);
+        space.direction_cosines = cosines;
+      }
+      return space;
+    });
+  }
+
+  // Some MINC files only expose the dimension names.
+  return info(["-attval", "image:dimorder"]).catch(function(error) {
+    if (error.code !== 1) throw error;
+    return "";
+  }).then(function(order) {
+    return order.indexOf(",") < 0 ? info(["-dimnames"]) : order;
+  }).then(function(names) {
+    var order = names.split(/[,\s]+/);
+    var spatial = order[0] === "time" ? order.slice(1) : order.slice();
+    if (spatial.sort().join() !== "xspace,yspace,zspace") {
+      throw new Error("Unsupported MINC dimension order: " + names);
+    }
+    return Promise.all(order.map(readAxis)).then(function(spaces) {
+      var header = { datatype: datatype, order: order };
+      order.forEach(function(axis, i) { header[axis] = spaces[i]; });
+      return header;
+    });
+  });
+}
+
+function getHeaderWithType(filename, datatype, callback) {
+  readHeader(filename, datatype).then(function(header) { callback(null, header); }, callback);
+}
+
+function getHeader(filename, callback) {
+  getHeaderWithType(filename, "uint8", callback);
+}
+
+function getRawDataStream(filename, datatype) {
+  var flags = types[datatype === undefined ? "uint8" : datatype];
+  if (!Array.isArray(flags)) throw new Error("Unknown MINC datatype");
+  var child = spawn("minctoraw", flags.concat("-normalize", path.resolve(filename)), {
+    stdio: ["ignore", "pipe", "inherit"]
+  });
+  // A tool can close stdout before reporting failure. Wait for its exit status.
+  var output = new stream.PassThrough();
+  child.stdout.pipe(output, { end: false });
+  child.stdout.on("error", function(error) { output.destroy(error); });
+  child.on("error", function(error) { output.destroy(error); });
+  child.on("close", function(code) {
+    if (code === 0) output.end();
+    else output.destroy(new Error("minctoraw failed with exit code " + code));
+  });
+  output.on("close", function() {
+    if (child.exitCode === null) child.kill();
+  });
+  return output;
+}
+
+function convert(args) {
+  var datatype = "uint8";
+  var index = args.indexOf("-T");
+  if (index !== -1) datatype = args.splice(index, 2)[1];
+  if (args.length !== 1 || !Array.isArray(types[datatype])) {
+    throw new Error("Usage: node minc2volume-viewer.js [-T <datatype>] <filename>\n" +
+                    "Datatypes: " + Object.keys(types).join(", "));
+  }
+  var filename = args[0];
+  if (!fs.statSync(filename).isFile()) throw new Error("Expected a MINC file");
+  var base = path.basename(filename);
+  return readHeader(filename, datatype).then(function(header) {
+    var dir = fs.mkdtempSync(".minc-");
+    var raw = path.join(dir, "data");
+    var meta = path.join(dir, "header");
+    return pipeline(getRawDataStream(filename, datatype), fs.createWriteStream(raw)).then(function() {
+      fs.writeFileSync(meta, JSON.stringify(header));
+      fs.renameSync(raw, base + ".raw");
+      fs.renameSync(meta, base + ".header");
+    }).finally(function() {
+      fs.rmSync(dir, { recursive: true, force: true });
+    });
+  });
+}
 
 if (require.main === module) {
-  var args = process.argv.slice(2);
-  var arg;
-  while ((arg = args.shift()) !== undefined) {
-    var filename;
-    var datatype;
-    if (arg === '-T') {
-      datatype = args.shift();
-      if (datatypes.indexOf(datatype) < 0) {
-        printUsage();
-        process.exit(0);
-      }
-    }
-    else {
-      filename = arg;
-    }
-  }
-
-  if (filename === undefined) {
-    printUsage();
-    process.exit(0);
-  }
-  if (datatype === undefined) {
-    datatype = 'uint8';
-  }
-
-  fs.exists(filename, function(exists) {
-
-    if (!exists) {
-      console.error("File " + filename + " does not exist.");
-      process.exit(1);
-    }
-
-    fs.stat(filename, function(err, stat) {
-      if (!stat.isFile()) {
-        console.error(filename + " is not a valid file.");
-        process.exit(1);
-      }
-
-      var basename = filename.match(/[^\/]+$/)[0];
-      var rawDataStream, rawFileStream;
-
-      console.log("Processing file:", filename);
-
-      console.log("Creating header file: ", basename + ".header");
-      getHeaderWithType(filename, datatype, function(err, header) {
-        if (err) {
-          return logExecutionError(err);
-        }
-        fs.writeFile(basename + ".header", JSON.stringify(header));
-      });
-
-      console.log("Creating raw data file: ", basename + ".raw");
-      rawDataStream = getRawDataStream(filename, datatype);
-      rawDataStream.on('error', logExecutionError);
-      rawFileStream = fs.createWriteStream(basename + ".raw");
-      rawDataStream.pipe(rawFileStream);
-    });
-
+  Promise.resolve(process.argv.slice(2)).then(convert).catch(function(error) {
+    console.error(error.message);
+    process.exitCode = 1;
   });
 } else {
   module.exports.getHeader = getHeader;
   module.exports.getHeaderWithType = getHeaderWithType;
   module.exports.getRawDataStream = getRawDataStream;
 }
-
-///////////////////////////
-// Helper functions
-///////////////////////////
-
-function printUsage() {
-  console.log("minc2volume-viewer.js v" + version);
-  console.log("Usage: node minc2volume-viewer.js [-T <datatype>] <filename>");
-  console.log("       Where datatype is one of: ");
-  for (var k in datatypes)
-    console.log("           " + datatypes[k]);
-}
-
-function getRawDataStream(filename, datatype) {
-  var args = ["-normalize", filename];
-
-  if (datatype === undefined)
-    datatype = 'uint8';
-
-  switch (datatype) {
-  case 'int8':
-    args.unshift('-byte', '-signed');
-    break;
-  case 'uint8':
-    args.unshift('-byte', '-unsigned');
-    break;
-  case 'int16':
-    args.unshift('-short', '-signed');
-    break;
-  case 'uint16':
-    args.unshift('-short', '-unsigned');
-    break;
-  case 'int32':
-    args.unshift('-int', '-signed');
-    break;
-  case 'uint32':
-    args.unshift('-int', '-unsigned');
-    break;
-  case 'float32':
-    args.unshift('-float');
-    break;
-  case 'float64':
-    args.unshift('-double');
-    break;
-  }
-  var minctoraw = spawn("minctoraw", args);
-  minctoraw.on("exit", function (code) {
-    if (code === null || code !== 0) {
-      var err = new Error("Process minctoraw failed with error code " + code);
-      minctoraw.stdout.emit("error", err);
-    }
-  });
-  minctoraw.on("error", function (err) {
-    minctoraw.stdout.emit("error", err);
-  });
-  return minctoraw.stdout;
-}
-
-function getHeader(filename, callback) {
-  getHeaderWithType(filename, 'uint8', callback);
-}
-
-function getHeaderWithType(filename, datatype, callback) {
-
-  function getSpace(filename, header, space, callback) {
-    header[space] = {};
-    exec("mincinfo -attval " + space + ":start " + filename, function(error, stdout) {
-      if (error) {
-        return callback(error);
-      }
-
-      header[space].start = parseFloat(stdout);
-      exec("mincinfo -dimlength " + space + " " + filename, function(error, stdout) {
-        if (error) {
-          return callback(error);
-        }
-
-        header[space].space_length = parseFloat(stdout);
-        
-        exec("mincinfo -attval " + space + ":step " + filename, function(error, stdout) {
-          if (error) {
-            return callback(error);
-          }
-
-          header[space].step = parseFloat(stdout);
-
-          exec("mincinfo -attval " + space + ":direction_cosines " + filename, function(error, stdout) {
-            if (error) {
-              return callback(error);
-            }
-
-            var direction_cosines = stdout.replace(/^\s+/, "").replace(/\s+$/, "").split(/\s+/);
-
-            if (direction_cosines.length > 1) {
-              header[space].direction_cosines = direction_cosines.map(parseFloat);
-            }
-
-            callback(null, header);
-          });
-        });
-
-      });
-
-    });
-  }
-
-  function getOrder(header, filename, callback) {
-    
-    function handleOrder(order, callback) {
-      header.order = order;
-      
-      if (order.length === 4) {
-        exec("mincinfo -attval time:start " + filename, function(error, time_start) {
-          if (error) {
-            return callback(error);
-          }
-
-          exec("mincinfo -dimlength time " + filename, function(error, time_length) {
-            if (error) {
-              return callback(error);
-            }
-
-            header.time = {
-              start: parseFloat(time_start),
-              space_length: parseFloat(time_length)
-            };
-            callback(null, header);
-          });
-        });
-      
-      } else {
-        callback(null, header);
-      }
-    
-    }
-    
-    exec("mincinfo -attval image:dimorder " + filename, function(error, stdout) {
-      var order = [];
-      order = stdout.trim().split(",");
-      
-      if (order.length < 3 || order.length > 4) {
-        exec("mincinfo -dimnames " + filename,function(error, stdout) {
-          if (error) {
-            return callback(error);
-          }
-
-          order = stdout.trim().split(" ");
-          handleOrder(order, callback);
-        });
-      } else {
-        handleOrder(order, callback);
-      }
-    
-    });
-  }
-
-  function buildHeader(filename, datatype, callback) {
-    var header = {};
-
-    header.datatype = datatype;
-   
-    getOrder(header, filename, function(err, header) {
-      if (err) {
-        return callback(err);
-      }
-      getSpace(filename, header, "xspace", function(err, header) {
-        if (err) {
-          return callback(err);
-        }
-        getSpace(filename, header, "yspace", function(err, header) {
-          if (err) {
-            return callback(err);
-          }
-          getSpace(filename, header, "zspace",function(err, header) {
-            if (err) {
-              return callback(err);
-            }
-            if(header.order > 3) {
-              getSpace(filename, header, "time", callback);
-            } else {
-              callback(null, header);
-            }
-          });
-        });
-      });
-    });
-  }
-
-  buildHeader(filename, datatype, callback);
-}
-
-function logExecutionError(error) {
-  error = error.toString();
-  if (error.match("not installed") || error.match("command not found")) {
-    console.error("\nminc2volume-viewer.js requires that the MINC tools be installed.");
-    console.error("Visit http://www.bic.mni.mcgill.ca/ServicesSoftware/MINC for more info.\n");
-  } else {
-    console.trace(error);
-  }
-}
-    
-           
