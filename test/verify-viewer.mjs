@@ -22,6 +22,25 @@ async function sessions(page) {
     const check = (test, name) => { if (!test) throw new Error(name); };
     const node = document.body.appendChild(document.createElement("div"));
     const sentinel = node.appendChild(document.createElement("span"));
+    const reflected = createScalarImage({ dimensions: [4, 6, 3], read: index => index,
+      affineMM: [[0, -2, 0, 20], [3, 0, 0, 0], [0, 0, 1, 0]] });
+    for (const centerSpace of [undefined, "storedVoxel", "rasVoxel"]) {
+      const centered = createViewer(node, { centerSpace });
+      const ras = centerSpace === "rasVoxel";
+      const verify = point => check(point.storedVoxel.join() === (ras ? "2,2,1" : "2,3,1") &&
+        point.rasVoxel.join() === (ras ? "3,2,1" : "2,2,1") && point.worldMM[0] === (ras ? 16 : 14) &&
+        point.value === (ras ? 34 : 38), "reflected center in " + centerSpace);
+      verify(await centered.load(reflected));
+      centered.setPosition({ space: "storedVoxel", xyz: [0,0,0] });
+      centered.setDisplay({ convention: "radiological" });
+      await centered.reset();
+      verify(centered.selection);
+      centered.dispose();
+    }
+    try {
+      createViewer(node, { centerSpace: "worldMM" });
+      throw Error("Invalid center accepted");
+    } catch (error) { check(error instanceof RangeError && node.childElementCount === 1, "center validation"); }
     const viewer = createViewer(node);
     const sibling = createViewer(node);
     const xyz = [1, 2, 3];

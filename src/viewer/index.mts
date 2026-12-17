@@ -48,6 +48,8 @@ export interface ViewerEvents {
 export interface ViewerOptions {
   display?: Partial<SliceDisplay>;
   clock?: PlaybackClock;
+  /** Axis order for the initial and reset centre. Unoriented images use storage order. */
+  centerSpace?: "storedVoxel" | "rasVoxel";
 }
 
 interface PendingView {
@@ -66,6 +68,8 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   const win = doc.defaultView;
   if (!win) throw new Error("A window is required to display images");
   const initial = normalizeSliceDisplay(options.display);
+  const { centerSpace = "storedVoxel" } = options;
+  if (centerSpace !== "storedVoxel" && centerSpace !== "rasVoxel") throw new RangeError("Invalid centre space");
   const root = doc.createElement("div");
   root.className = "brainbrowser-viewer";
   const planes = root.appendChild(doc.createElement("div"));
@@ -125,8 +129,13 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       provisional, timeSeconds, value: Number.isFinite(value) ? value : null, ...(overlay ? { overlay } : {}) });
   }
   function center(): Position {
-    const [x, y, z] = loaded().image.dimensions;
-    return { space: "storedVoxel", xyz: [Math.floor(x / 2), Math.floor(y / 2), Math.floor(z / 2)] };
+    const { image } = loaded();
+    const oriented = centerSpace === "rasVoxel" && image.rasDimensions;
+    const [x, y, z] = oriented || image.dimensions;
+    const xyz = [Math.floor(x / 2), Math.floor(y / 2), Math.floor(z / 2)] as const;
+    // For even dimensions reflection swaps the two central voxels. Resolve
+    // the tie once in the requested space, then keep all state in storage order.
+    return { space: "storedVoxel", xyz: oriented ? image.locate({ space: "rasVoxel", xyz }).storedVoxel : xyz };
   }
 
   function showSlices(focus: boolean) {
