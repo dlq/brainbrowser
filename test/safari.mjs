@@ -93,7 +93,10 @@ async function run() {
   async function request(path, body, method = "POST") {
     const response = await fetch("http://" + loopback + ":" + port + "/" + path, {
       method, body: JSON.stringify(body), headers: { "Content-Type": "application/json" },
-      signal: AbortSignal.timeout(method === "GET" ? 1000 : 20000), redirect: "error"
+      signal: AbortSignal.timeout(path === "status" ? 1000 : 30000), redirect: "error"
+    }).catch(error => {
+      if (error.name === "TimeoutError") throw Error("Safari timed out on " + path.split("/").at(-1));
+      throw error;
     });
     const { value } = await response.json();
     if (!response.ok || value?.error) throw Error(value?.message || value?.error || response.statusText);
