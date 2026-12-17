@@ -45,7 +45,7 @@ The [external browser checks](../.github/workflows/reference-browsers.yml)
 run on pushes that change those checks or the viewer manifest, and by manual
 dispatch. They [rehearse an upgrade](../docs/guides/migration.md#rehearse-an-upgrade-and-rollback), replay
 [pinned CBRAIN scripts](../docs/guides/portal.md) with synthetic responses
-and Rails QC form submissions, run [Explorer controls](explorer/README.md)
+and Rails QC form submissions, [reopen a VS Code finding in Rails](../docs/guides/portal.md#reopen-an-editor-finding-in-rails), run [Explorer controls](explorer/README.md)
 and compare licensed [physical phantoms](dicom/scanner/README.md)
 with SimpleITK. They also [test live HTTPS](../docs/guides/benchmark-remote.md#live-https-transfer)
 on one pinned public diffusion series. The [indexed range trial](registration/ranges.md)
@@ -57,7 +57,10 @@ Use the [BIDS Explorer replay](explorer/README.md) with a read-only local
 checkout to test the prototype's real controls, original coordinate
 discrepancies and extension stream reader. An optional NiiVue control uses
 the host's existing pinned bundle. The [editor trial](explorer/README.md#installed-editor-trial)
-uses the preview manager and sidebar in a temporary extension. No host is needed for the default suite.
+uses the preview manager, metadata resolver and sidebar in a temporary extension.
+The default suite runs [finding capture and replay](verify-findings.mjs)
+without either host. It tests interrupted reads, mutable host coordinates,
+file identity after renaming and detection of a changed voxel elsewhere in the scan.
 The [3D tint tests](verify-tint.mjs) verify registered cutaway pixels,
 picking, cache invalidation and fallback. See the [GPU protocol](../docs/guides/benchmark-viewer.md#verify-a-registered-3d-tint)
 for hardware verification and texture timings.

@@ -9,6 +9,14 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Viewer dev.15 adds [portable finding capture and restore](src/viewer/README.md#portable-findings)
+  for resident and paged images. The [local demo](docs/guides/review.md#reopen-a-voxel-in-the-volume-viewer)
+  recognizes renamed scans and rejects changed bytes. A synthetic
+  [VS Code to Rails trial](docs/guides/portal.md#reopen-an-editor-finding-in-rails)
+  verifies the same record across independent applications.
+- Geometry dev.16 protects measurements from reused coordinate buffers,
+  checks live mappings against the saved grid and keeps paired voxel choices
+  consistent across capture and replay.
 - Geometry dev.15 and viewer dev.14 reuse axis indices when reslicing
   diagonal grids. Sampling still respects changing values and host masks.
   See the [regression tests](test/reslice.test.mjs).
