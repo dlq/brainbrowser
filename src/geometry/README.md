@@ -19,14 +19,14 @@ npm run pack:local --prefix src/geometry
 The test runs npm pack, installs the tarball offline in a temporary consumer,
 checks the source, maps, declarations and license, then runs a JavaScript
 example and compiles a strict TypeScript client. The last command retains
-`build/geometry/brainbrowser-geometry-0.0.0-dev.5.tgz` for local use.
+`build/geometry/brainbrowser-geometry-0.0.0-dev.6.tgz` for local use.
 The package build writes to `src/geometry/dist`. The separate browser test
 build can continue to emit modules into `build/geometry`.
 
 ## Install in an ESM consumer
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/geometry/brainbrowser-geometry-0.0.0-dev.5.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/geometry/brainbrowser-geometry-0.0.0-dev.6.tgz
 ```
 
 ```js
@@ -103,7 +103,7 @@ repository's `docs/` directory use the same contracts as the installed clients.
 | `/progressive` | Open a series on demand with `openNiftiSeries` and a fixed page budget, or use `loadProgressiveNifti` to preview then retain the whole image. Both require usable world geometry. |
 | `/deformation` | Apply a supplied directed displacement field in world millimetres, including optional validity masks. Supply the reverse field separately. |
 | `/temporal` | Preserve each bin's extrema with frame indices and align a selected frame with motion, confounds and events. |
-| `/acquisition` | Probe registered variants with parameter units and validate, reorder or rotate diffusion gradients. |
+| `/acquisition` | Probe registered variants with parameter units. Validate and reorder diffusion gradients, then rotate together or by original frame ID. |
 | `/surface-link` | Link a registered mesh vertex to a volume sample and find the nearest vertex for a volume cursor within an explicit distance. |
 
 ```js

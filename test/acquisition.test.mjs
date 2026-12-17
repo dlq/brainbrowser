@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
-  diffusionTable, inspectContrasts, reorderDiffusion, rotateDiffusion
+  diffusionTable, inspectContrasts, reorderDiffusion, rotateDiffusion, rotateDiffusionByFrame
 } from "../build/geometry/acquisition.mjs";
 import { createNiftiGeometry } from "../build/geometry/nifti-volume.mjs";
 
@@ -102,6 +103,48 @@ test("accepted gradient and rotation roundoff cannot invalidate the next frame o
   assert.equal(reordered[0].bValue, 1000);
   assert.deepEqual(reordered[1].gradient, [0, 0, 0]);
   assert.deepEqual(rotateDiffusion(rotated, rounded, "corrected"), rotated);
+});
+
+test("SciPy motion rotations follow acquisition IDs through multiple permutations", () => {
+  const ref = JSON.parse(readFileSync(new URL("./registration/motion.json", import.meta.url)));
+  const weights = [0, 700, 1000, 0, 2000];
+  const table = diffusionTable(5, ref.map(({ gradient }, frame) => ({
+    frame, bValue: weights[frame], gradient
+  })).reverse(), "scanner");
+  const shuffled = reorderDiffusion(reorderDiffusion(table, [3, 0, 2, 4, 1]), [3, 0, 2, 1, 4]);
+  const motion = {
+    sourceSpace: "scanner", targetSpace: "reference",
+    rotations: [2, 4, 1, 3, 0].map(sourceFrame => ({ sourceFrame, rotation: ref[sourceFrame].rotation }))
+  };
+  const result = rotateDiffusionByFrame(shuffled, motion);
+  assert.deepEqual(result.map(row => row.sourceFrame), [4, 3, 2, 0, 1]);
+  result.forEach(({ gradient, frame, sourceFrame, bValue, space }, index) => {
+    assert.equal(frame, index);
+    assert.equal(bValue, weights[sourceFrame]);
+    assert.equal(space, "reference");
+    assert.ok(gradient.every((value, i) => Math.abs(value - ref[sourceFrame].expected[i]) < 1e-12));
+    assert.ok(Object.isFrozen(gradient) && Object.isFrozen(result[index]));
+    assert.deepEqual(shuffled[index].gradient, ref[sourceFrame].gradient);
+  });
+  assert.throws(() => rotateDiffusionByFrame(result, motion), /space/);
+});
+
+test("frame-specific rotations require a complete unambiguous motion table, including baselines", () => {
+  const table = diffusionTable(3, rows, "scanner");
+  const unit = identity.map(row => row.slice(0, 3));
+  const valid = [0, 1, 2].map(sourceFrame => ({ sourceFrame, rotation: unit }));
+  const apply = rotations => rotateDiffusionByFrame(table, {
+    sourceSpace: "scanner", targetSpace: "reference", rotations
+  });
+  assert.deepEqual(apply(valid), rotateDiffusion(table, unit, "reference"));
+  assert.throws(() => apply(valid.slice(1)), /one rotation/);
+  for (const sourceFrame of [-1, 1, 3, 0.1, undefined]) {
+    assert.throws(() => apply([{ ...valid[0], sourceFrame }, ...valid.slice(1)]), /index/);
+  }
+  for (const rotation of [undefined, [], identity, [[-1, 0, 0], ...unit.slice(1)],
+    [[1, 0.1, 0], ...unit.slice(1)], [unit[0], unit[1], [0, NaN, 1]]]) {
+    assert.throws(() => apply([{ sourceFrame: 0, rotation }, ...valid.slice(1)]));
+  }
 });
 
 test("diffusion metadata rejects incomplete or ambiguous frame associations and non-rotations", () => {

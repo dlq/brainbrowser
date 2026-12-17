@@ -85,11 +85,38 @@ baseline requires a zero vector. Positive b-values require unit vectors
 within 0.0001. Use the same permutation for the image data. Match processed
 frames to their originals using `sourceFrame`, even after repeated reordering.
 
-The rotation applies one shared, proper orthonormal matrix to column vectors.
-The host must supply the correct source-to-target rotation. This helper
-neither estimates motion nor modifies image data. For frame-specific motion
-correction the host should supply individually corrected gradients. A
-reflection, shear or scale is rejected.
+For a shared change of basis use `rotateDiffusion`. For frame-specific
+motion use `rotateDiffusionByFrame` on the original directions or any
+permutation of them. Each supplied rotation maps a direction in the
+declared source space into the target space as a column vector.
+
+```js
+import { rotateDiffusionByFrame } from "@brainbrowser/geometry";
+
+const unit = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+const aligned = rotateDiffusionByFrame(ordered, {
+  sourceSpace: "scanner", targetSpace: "reference",
+  rotations: [
+    { sourceFrame: 0, rotation: unit },
+    { sourceFrame: 1, rotation: [[0, 0, 1], [0, 1, 0], [-1, 0, 0]] },
+    { sourceFrame: 2, rotation: [[0, -1, 0], [1, 0, 0], [0, 0, 1]] }
+  ]
+});
+// Direction order is now −X, zero, −Z. Frame IDs still read 2, 0, 1.
+```
+
+Supply exactly one proper 3 × 3 rotation per original frame, including
+each baseline. Duplicate IDs, source space mismatches, affine translations,
+reflections, shear and scale fail validation. The host supplies the
+rotations and matching image data. Verify direction and coordinate
+conventions with the pipeline that produced them. Do not correct gradients
+twice. BrainBrowser leaves the image and original gradient table unchanged.
+
+The [SciPy reference](../../test/registration/motion.py) uses five synthetic
+frames, including two baselines. The default suite compares the corrected
+gradients after two permutations with the [saved directions](../../test/registration/motion.json).
+Regenerate with the [reference environment](../../test/registration/README.md)
+and pipe the script output to `cmp - test/registration/motion.json`.
 
 See the [temporal tests](../../test/temporal.test.mjs) and
 [acquisition tests](../../test/acquisition.test.mjs) for reproducible checks.

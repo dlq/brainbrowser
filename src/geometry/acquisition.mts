@@ -67,6 +67,13 @@ export interface DiffusionFrame extends DiffusionInput {
 /** Three rows mapping source direction components into target components. */
 export type Rotation = readonly [Point, Point, Point];
 
+/** One source-to-target rotation for each original acquisition frame, including baselines. */
+export interface DiffusionMotion {
+  readonly sourceSpace: string;
+  readonly targetSpace: string;
+  readonly rotations: readonly { readonly sourceFrame: number; readonly rotation: Rotation }[];
+}
+
 function dot(a: Point, b: Point) {
   return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
@@ -139,27 +146,50 @@ export function reorderDiffusion(
   }));
 }
 
-/** Apply an explicit proper rotation to gradient directions, independent of translations. */
-export function rotateDiffusion(
-  table: readonly DiffusionFrame[], rotation: Rotation, targetSpace: string
-): readonly DiffusionFrame[] {
-  const checked = checkedTable(table);
-  text(targetSpace);
+function checkedRotation(rotation: Rotation): Rotation {
   if (rotation?.length !== 3) throw new TypeError("Expected a 3 × 3 rotation");
-  const [x, y, z] = rotation.map(vector);
+  const [x, y, z] = Array.from(rotation, vector);
   const cross: Point = [x[1]*y[2] - x[2]*y[1], x[2]*y[0] - x[0]*y[2], x[0]*y[1] - x[1]*y[0]];
   if ([x, y, z].some(row => Math.abs(dot(row, row) - 1) > 1e-6) ||
       Math.abs(dot(x, y)) > 1e-6 || Math.abs(dot(y, z)) > 1e-6 ||
       Math.abs(dot(z, x)) > 1e-6 || Math.abs(dot(cross, z) - 1) > 1e-6) {
     throw new RangeError("Expected an orthonormal rotation with determinant +1");
   }
-  return Object.freeze(checked.map(row => {
-    const g = row.gradient;
-    // Input and rotation tolerances can accumulate. Keep the result valid
-    // for subsequent rotations and reordering without changing b-values.
-    const a = dot(x, g), b = dot(y, g), c = dot(z, g);
-    const length = Math.hypot(a, b, c);
-    const gradient = row.bValue === 0 ? g : vector([a / length, b / length, c / length]);
-    return Object.freeze({ ...row, gradient, space: targetSpace });
-  }));
+  return [x, y, z];
+}
+
+function rotateFrame(row: DiffusionFrame, [x, y, z]: Rotation, space: string) {
+  const g = row.gradient;
+  // Input and rotation tolerances can accumulate. Keep the result valid
+  // for subsequent rotations and reordering without changing b-values.
+  const a = dot(x, g), b = dot(y, g), c = dot(z, g);
+  const length = Math.hypot(a, b, c);
+  const gradient = row.bValue === 0 ? g : vector([a / length, b / length, c / length]);
+  return Object.freeze({ ...row, gradient, space });
+}
+
+/** Apply one explicit proper rotation to all gradient directions. */
+export function rotateDiffusion(
+  table: readonly DiffusionFrame[], rotation: Rotation, targetSpace: string
+): readonly DiffusionFrame[] {
+  const matrix = checkedRotation(rotation);
+  text(targetSpace);
+  return Object.freeze(checkedTable(table).map(row => rotateFrame(row, matrix, targetSpace)));
+}
+
+/** Match a host's motion rotations by original frame ID, even after reordering. */
+export function rotateDiffusionByFrame(
+  table: readonly DiffusionFrame[], { sourceSpace, targetSpace, rotations }: DiffusionMotion
+): readonly DiffusionFrame[] {
+  const checked = checkedTable(table);
+  if (text(sourceSpace) !== checked[0].space) throw new RangeError("Unexpected motion source space");
+  text(targetSpace);
+  if (rotations.length !== checked.length) throw new RangeError("Expected one rotation per diffusion frame");
+  const bySource: Rotation[] = [];
+  const seen = new Set<number>();
+  for (const { sourceFrame, rotation } of rotations) {
+    claimIndex(sourceFrame, seen, checked.length);
+    bySource[sourceFrame] = checkedRotation(rotation);
+  }
+  return Object.freeze(checked.map(row => rotateFrame(row, bySource[row.sourceFrame], targetSpace)));
 }

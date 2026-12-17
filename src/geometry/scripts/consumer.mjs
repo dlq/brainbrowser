@@ -6,7 +6,7 @@ import {
 } from "@brainbrowser/geometry";
 import { validateAffine } from "@brainbrowser/geometry/affine";
 import { loadProgressiveNifti } from "@brainbrowser/geometry/progressive";
-import { diffusionTable, reorderDiffusion } from "@brainbrowser/geometry";
+import { diffusionTable, reorderDiffusion, rotateDiffusionByFrame } from "@brainbrowser/geometry";
 
 const matrix = [[0, -2.5, 0, -32], [2, 0, 0, -50], [0, 0, 3, -36]];
 assert.equal(validateAffine(matrix).valid, true);
@@ -57,3 +57,10 @@ const gradients = diffusionTable(loaded.frames, [
   { frame: 1, bValue: 1000, gradient: [1, 0, 0] }
 ], "scanner");
 assert.equal(loaded.sample(first, reorderDiffusion(gradients, [1, 0])[0].sourceFrame), 9);
+const moved = rotateDiffusionByFrame(reorderDiffusion(gradients, [1, 0]), {
+  sourceSpace: "scanner", targetSpace: "reference", rotations: [
+    { sourceFrame: 0, rotation: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] },
+    { sourceFrame: 1, rotation: [[0, 0, 1], [1, 0, 0], [0, 1, 0]] }
+  ]
+});
+assert.deepEqual(moved[0].gradient, [0, 1, 0]);

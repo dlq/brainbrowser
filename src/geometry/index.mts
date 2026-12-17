@@ -35,9 +35,9 @@ export { measureVoxel } from "./measurement.mjs";
 export type { MeasurementReport } from "./measurement.mjs";
 export { inspectFrame, temporalEnvelope } from "./temporal.mjs";
 export type { TemporalBin, TemporalEvent, TemporalExtremum, TemporalFrame, TemporalSeries } from "./temporal.mjs";
-export { diffusionTable, inspectContrasts, reorderDiffusion, rotateDiffusion } from "./acquisition.mjs";
+export { diffusionTable, inspectContrasts, reorderDiffusion, rotateDiffusion, rotateDiffusionByFrame } from "./acquisition.mjs";
 export type {
-  ContrastEntry, ContrastParameter, ContrastReadout, DiffusionFrame, DiffusionInput, Rotation
+  ContrastEntry, ContrastParameter, ContrastReadout, DiffusionFrame, DiffusionInput, DiffusionMotion, Rotation
 } from "./acquisition.mjs";
 export { createSurfaceLink } from "./surface-link.mjs";
 export type { SurfaceLink, SurfaceLinkOptions, SurfaceMesh, SurfaceProbe } from "./surface-link.mjs";

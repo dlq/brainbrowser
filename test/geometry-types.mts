@@ -9,7 +9,7 @@ import { reslice, type ReslicePlane } from "../build/geometry/reslice.mjs";
 import { differencePlane } from "../build/geometry/qc.mjs";
 import { createSurfaceLink } from "../build/geometry/surface-link.mjs";
 import { temporalEnvelope } from "../build/geometry/temporal.mjs";
-import { diffusionTable } from "../build/geometry/acquisition.mjs";
+import { diffusionTable, rotateDiffusionByFrame, type DiffusionMotion } from "../build/geometry/acquisition.mjs";
 import { createDisplacementField, type DisplacementFieldInput } from "../build/geometry/deformation.mjs";
 import { decodeNifti, parseNiftiHeader, createNiftiSampler } from "../build/geometry/nifti-codec.mjs";
 import { openNiftiSeries, type RangeReader, type SeriesOptions } from "../build/geometry/progressive.mjs";
@@ -68,6 +68,11 @@ createSurfaceLink(null, image, { registration: "same-world" });
 temporalEnvelope([null], 1)[0].max.frame;
 // @ts-expect-error Gradient coordinates have three components.
 diffusionTable(1, [{ frame: 0, bValue: 1000, gradient: [1, 0] }], "scanner");
+declare const motion: DiffusionMotion;
+const table = diffusionTable(1, [{ frame: 0, bValue: 0, gradient: [0, 0, 0] }], "scanner");
+rotateDiffusionByFrame(table, motion);
+// @ts-expect-error A rotation needs its original acquisition frame identifier.
+rotateDiffusionByFrame(table, { ...motion, rotations: [{ rotation: motion.rotations[0].rotation }] });
 
 declare const grid: DisplacementFieldInput;
 const field = createDisplacementField(grid);
