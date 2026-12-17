@@ -109,6 +109,51 @@ test("MGH abort releases stalled range and body inputs even when the host never 
   }
 });
 
+test("MGH and MGZ yield to abort timers during immediately available input and output", async () => {
+  const raw = new Uint8Array(284 + 2 * 4096);
+  raw.set(mghFixture(0).subarray(0, 284));
+  const view = new DataView(raw.buffer);
+  [4096, 1, 1].forEach((n, axis) => view.setInt32(4 + 4 * axis, n));
+  for (const compression of ["none", "gzip"]) for (const stream of [false, true]) {
+    const bytes = compression === "gzip" ? gzipSync(raw) : raw;
+    const input = stream ? new Response(bytes).body : {
+      size: bytes.length, async read(start, length) { return bytes.subarray(start, start + length); }
+    };
+    const controller = new AbortController();
+    let timer;
+    try {
+      const load = readImage(input, { ...mgh, compression, chunkBytes: 1, maxBytes: raw.length + 1 },
+        controller.signal, assert.fail, () => { timer = setTimeout(() => controller.abort(), 0); });
+      await assert.rejects(load, { name: "AbortError" });
+      if (stream) assert.equal(input.locked, false);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+});
+
+test("MGZ can cancel tiny encoded ranges before the decoder produces a block", async t => {
+  // A decoder may buffer an arbitrary number of header or input bytes.
+  const encoded = gzipSync(new Uint8Array(8192), { level: 0 });
+  t.mock.property(globalThis, "DecompressionStream", class {
+    constructor() { return new TransformStream({ transform() {}, flush(c) { c.enqueue(mghFixture()); } }); }
+  });
+  let reads = 0;
+  const input = { size: encoded.length, async read(start, length) {
+    reads++;
+    return encoded.subarray(start, start + length);
+  } };
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), 0);
+  try {
+    await assert.rejects(readImage(input, { ...mgh, chunkBytes: 1, compression: "gzip",
+      maxCompressedBytes: encoded.length }, stop.signal, assert.fail, assert.fail), { name: "AbortError" });
+    assert.ok(reads > 0 && reads <= 1024);
+  } finally {
+    clearTimeout(timer);
+  }
+});
+
 test("one-shot bodies handle arbitrary boundaries, require EOF and release locks", async t => {
   for (const compression of ["none", "gzip"]) {
     const data = compression === "gzip" ? gzip : bytes;

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { decodeNifti } from "../geometry/nifti-codec.mjs";
+import { hostTurns } from "../geometry/host-turn.mjs";
 import { decodeMgh, mghHeaderBytes, prepareMgh, type MghImage } from "../geometry/mgh.mjs";
 import type { ScalarImage } from "../geometry/scalar-image.mjs";
 import { loadProgressiveNifti, openNiftiSeries,
@@ -116,8 +117,14 @@ async function loadMgh(source: AsyncIterable<Uint8Array>, gzip: boolean, config:
   let received = 0;
   let target: Uint8Array = header;
   const input = (gzip ? gzipDecoder(chunkBytes)(source, signal) : source)[Symbol.asyncIterator]();
+  // A host can fulfil every range immediately, and one large stream
+  // chunk can produce many slices without yielding to the abort timer.
+  const turns = hostTurns();
+  signal.addEventListener("abort", turns.cancel);
   try {
     for (;;) {
+      const pause = turns.check();
+      if (pause) await pause;
       const { done, value: chunk } = await nextChunk(input, signal);
       signal.throwIfAborted();
       if (done) break;
@@ -145,6 +152,7 @@ async function loadMgh(source: AsyncIterable<Uint8Array>, gzip: boolean, config:
     if (!parsed || received < parsed.info.totalBytes) throw new RangeError("Truncated MGH input");
     return parsed.image;
   } finally {
+    signal.removeEventListener("abort", turns.cancel);
     void input.return?.().catch(() => {});
   }
 }
@@ -153,9 +161,13 @@ export function gzipDecoder(chunkBytes: number) {
   return async function* decode(input: AsyncIterable<Uint8Array>, signal: AbortSignal) {
     // A single native transform write can synchronously enqueue its entire
     // expansion. Bound writes independently of the transport request size.
+    // A gzip decoder can also consume many blocks before emitting output.
+    const turns = hostTurns();
     async function* blocks() {
       for await (const bytes of input) {
         for (let at = 0; at < bytes.length; at += 4096) {
+          const pause = turns.check();
+          if (pause) await pause;
           signal.throwIfAborted();
           yield bytes.subarray(at, at + 4096);
         }
@@ -171,6 +183,7 @@ export function gzipDecoder(chunkBytes: number) {
       async cancel() { await iterator.return?.(); }
     }, { highWaterMark: 0 });
     const reader = compressed.pipeThrough(new DecompressionStream("gzip"), { signal }).getReader();
+    signal.addEventListener("abort", turns.cancel);
     try {
       for (;;) {
         const { value, done } = await reader.read();
@@ -178,6 +191,8 @@ export function gzipDecoder(chunkBytes: number) {
         for (let i = 0; i < value.length; i += chunkBytes) yield value.subarray(i, i + chunkBytes);
       }
     } finally {
+      signal.removeEventListener("abort", turns.cancel);
+      turns.cancel();
       void reader.cancel().catch(() => {});
       reader.releaseLock();
     }
