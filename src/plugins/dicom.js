@@ -39,7 +39,8 @@
   "use strict";
 
   const VolumeViewer = BrainBrowser.VolumeViewer;
-  const syntax = new Set(["1.2.840.10008.1.2", "1.2.840.10008.1.2.1"]);
+  const implicitVR = "1.2.840.10008.1.2";
+  const syntax = new Set([implicitVR, "1.2.840.10008.1.2.1"]);
   const enhanced = new Set(["2.1", "2.2", "4.1", "4.3", "4.4", "128.1", "130"]
     .map(suffix => "1.2.840.10008.5.1.4.1.1." + suffix));
 
@@ -303,8 +304,15 @@
   }
 
   function paddingRange(image, sign, bits) {
-    const start = tag(image, 0x0028, 0x0120);
-    const end = tag(image, 0x0028, 0x0121) ?? start;
+    // Daikon 1.2.45 assigns SS to both implicit VR padding tags. Restore
+    // high unsigned words only when all 16 bits belong to the sample.
+    const unsigned = !sign && bits === 16 && image.getTransferSyntax() === implicitVR;
+    function word(element) {
+      const value = tag(image, 0x0028, element);
+      return unsigned && Number.isInteger(value) && value >= -32768 && value < 0 ? value + 65536 : value;
+    }
+    const start = word(0x0120);
+    const end = word(0x0121) ?? start;
     if (start === undefined && end === undefined) return null;
     const max = 2 ** (bits - sign);
     const min = sign ? -max : 0;

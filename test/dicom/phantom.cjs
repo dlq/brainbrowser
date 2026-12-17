@@ -1,9 +1,12 @@
 // Minimal DICOM Part 10 parser fixtures, generated entirely in memory.
 // These small datasets exercise the loader, not full modality conformance.
-function element(group, id, vr, value) {
+function encode(group, id, vr, value, implicit) {
   let data;
   if (Buffer.isBuffer(value)) {
     data = value;
+  } else if (vr === "SS") {
+    data = Buffer.alloc(2);
+    data.writeInt16LE(value);
   } else if (vr === "US" || vr === "UL") {
     data = Buffer.alloc(vr === "US" ? 2 : 4);
     data.writeUIntLE(value, 0, data.length);
@@ -12,17 +15,23 @@ function element(group, id, vr, value) {
     if (data.length % 2) data = Buffer.concat([data, Buffer.from([vr === "UI" ? 0 : 32])]);
   }
 
-  const long = vr === "OB" || vr === "OW";
+  const long = !implicit && (vr === "OB" || vr === "OW");
   const tag = Buffer.alloc(long ? 12 : 8);
   tag.writeUInt16LE(group, 0);
   tag.writeUInt16LE(id, 2);
-  tag.write(vr, 4);
-  tag.writeUIntLE(data.length, long ? 8 : 6, long ? 4 : 2);
+  if (implicit) tag.writeUInt32LE(data.length, 4);
+  else {
+    tag.write(vr, 4);
+    tag.writeUIntLE(data.length, long ? 8 : 6, long ? 4 : 2);
+  }
   return Buffer.concat([tag, data]);
 }
 
 function phantom(slice, options = {}) {
   const { sagittal, series = 1, scaled, descending, signed, position, orientation } = options;
+  const syntax = options.transferSyntax ?? "1.2.840.10008.1.2.1";
+  // Part 10 group 2 always uses explicit VR, even for an implicit VR dataset.
+  const element = (group, id, vr, value) => encode(group, id, vr, value, group !== 2 && syntax === "1.2.840.10008.1.2");
   const allocated = options.allocated ?? 16;
   const bits = options.bits ?? allocated;
   const base = options.base ?? (signed ? -1000 : 1000 * series);
@@ -33,7 +42,7 @@ function phantom(slice, options = {}) {
     element(2, 1, "OB", Buffer.from([0, 1])),
     element(2, 2, "UI", sopClass),
     element(2, 3, "UI", sop),
-    element(2, 0x10, "UI", options.transferSyntax ?? "1.2.840.10008.1.2.1"),
+    element(2, 0x10, "UI", syntax),
     element(2, 0x12, "UI", uid + ".2")
   ]);
   const pos = position || (sagittal ? [10 + 4 * slice, 20, 30] : [10, 20, 30 + 4 * slice]);
@@ -72,6 +81,8 @@ function phantom(slice, options = {}) {
     element(0x28, 0x101, "US", bits),
     element(0x28, 0x102, "US", options.highBit ?? bits - 1),
     element(0x28, 0x103, "US", options.unsigned ? 0 : 1),
+    ...(options.padding ?? []).map((n, i) =>
+      element(0x28, 0x120 + i, options.paddingVR ?? (options.unsigned ? "US" : "SS"), n)),
     ...(options.window ? [element(0x28, 0x1050, "DS", options.window[0]),
       element(0x28, 0x1051, "DS", options.window[1])] : []),
     element(0x28, 0x1052, "DS", scaled ? -7 : 0),

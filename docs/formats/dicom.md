@@ -63,7 +63,10 @@ slice, spacing between slices, thickness or 1 mm sets display depth only.
 
 The loader masks unused bits, sign extends signed data and checks the
 inclusive [pixel padding range](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.7.5.html)
-before applying each slice's linear rescale once. The output stores
+before applying each slice's linear rescale once. For implicit VR, Daikon
+1.2.45 reads the padding tags as signed words. The plugin recovers values
+32768 through 65535 when Pixel Representation is unsigned and Bits Stored
+is 16. The output stores
 modality values, using Float64 for scaled or padded images. Padding is
 `NaN` in classic slices and samples, transparent in rendered pixels and
 excluded from the intensity range. An all-padding stack is rejected.

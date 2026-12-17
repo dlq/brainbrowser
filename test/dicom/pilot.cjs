@@ -3,7 +3,7 @@ const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const phantom = require("./phantom.cjs");
 
-async function pilot({ generated, threshold, invalidWindow, compressed, enhanced, stack, gap }) {
+async function pilot({ generated, padding, invalidPadding, threshold, invalidWindow, compressed, enhanced, stack, gap }) {
   const { createVoxelGeometry } = await import("https://geometry.test/geometry/voxel-geometry.mjs");
   const { createClassicImage } = await import("https://geometry.test/geometry/classic.mjs");
   const { createSliceView, defaultSliceDisplay } = await import("https://geometry.test/viewer/slices.mjs");
@@ -142,6 +142,18 @@ async function pilot({ generated, threshold, invalidWindow, compressed, enhanced
     }
     check(sample.sample({ space: "storedVoxel", xyz: [1, 1, 0] }, 1) === null, "accepted extra frame");
   }
+  // The first four words are 0xfffd through 0x0000. Interpret the middle
+  // pair as padding before applying the slope of 2 and intercept of -7.
+  for (const { bytes, first } of padding) {
+    const volume = await loader({ dicom_source: buffer(bytes) });
+    const image = createClassicImage(volume, { units: "mm" });
+    for (const [i, value] of [first, null, null, -7].entries()) {
+      const raw = volume.getIntensityValue(i, 0, 0);
+      check(value === null ? Number.isNaN(raw) : raw === value, "classic padding or scaling");
+      check(image.sample({ space: "storedVoxel", xyz: [i, 0, 0] }) === value, "typed padding or scaling");
+    }
+  }
+  for (const bytes of invalidPadding) await reject({ dicom_source: buffer(bytes) }, "DICOM_PIXELS");
   const scaled = await loader({ dicom_source: stack.map(buffer) });
   check(createClassicImage(scaled, { units: "mm" }).presentation.window.join() === "1000,2321",
     "no preset should use the whole series range");
@@ -214,8 +226,14 @@ module.exports = async function verifyPilot(page) {
   });
   let rays;
   try {
+    const implicit = { transferSyntax: "1.2.840.10008.1.2" };
+    const high = { unsigned: true, base: 65533, padding: [65534, 65535], scaled: true };
     rays = await page.evaluate(pilot, {
       generated: [1, 2].map(n => Array.from(readFileSync(join(__dirname, "mono" + n + ".dcm")))),
+      padding: [{ ...high, ...implicit }, high, { ...implicit, base: -3, padding: [-2, -1], scaled: true }]
+        .map(options => ({ bytes: Array.from(phantom(0, options)), first: options.unsigned ? 131059 : -13 })),
+      invalidPadding: [{ ...high, ...implicit, bits: 12 }, { ...high, ...implicit, padding: [65535, 65534] },
+        { ...high, paddingVR: "SS", padding: [-2, -1] }].map(options => Array.from(phantom(0, options))),
       stack: [Array.from(phantom(1, { scaled: true })), Array.from(phantom(0))],
       gap: [Array.from(phantom(0)), Array.from(phantom(2))],
       threshold: Array.from(phantom(0, { window: [1000.5, 1] })),
