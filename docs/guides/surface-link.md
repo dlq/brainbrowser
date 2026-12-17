@@ -50,6 +50,54 @@ See the [NIfTI bridge](../formats/nifti-volume.md) for loading an image. The exa
 
 The [test](../../test/surface-link.test.mjs) runs the actual FreeSurfer ASCII mesh and intensity parser code against a three-vertex synthetic fixture. The labelled vertex 1 has scalar −1.25 and maps to (1, 24, 34) mm in a permuted image. Stored voxel (2, 3, 1) yields 34 at frame 0 and 94 at frame 1. Other cases exercise incorrect registration, missing inputs, distance thresholds and tied vertices.
 
+## Save a surface finding
+
+Use `createSurfaceReview` when a measurement must survive a reload or
+move to another application. Supply a revision for the original mesh,
+vertex order and scalar data together. Use a separate revision for the
+volume. The review exposes the same probes as a link and builds one index.
+
+```js
+import { createSurfaceReview, parseSurfaceFinding } from "@brainbrowser/geometry/surface-finding";
+
+const review = createSurfaceReview({ vertices, values: thickness }, image, {
+  mesh: { id: "left", revision: "midpoint-v1" },
+  volume: { id: "anatomy", revision: "v3" },
+  registration: { surfaceToWorld },
+  maxDistanceMM: 1
+});
+const saved = review.captureFinding({ vertex: originalVertexID, frame });
+const json = JSON.stringify(saved);
+
+// A receiving host can parse the record before resolving its own sources.
+const parsed = parseSurfaceFinding(JSON.parse(json));
+const checked = review.verifyFinding(parsed);
+highlightVertex(checked.vertex);
+moveVolumeCursor(checked.volume.state.storedVoxel);
+```
+
+- A vertex selection retains the original ID, registered point and scalar.
+  A missing scalar stays `null`. A finite volume sample is required.
+- To start at a voxel, pass `{ position, frame }` instead. Capture snaps
+  to the sampled voxel centre **before** looking for the nearest vertex.
+  A continuous `probeVolume` can select another vertex. The live mapping
+  and the stored grid must agree on the nearest ID, including ties.
+- Either selection accepts optional `display` settings for the volume.
+  A second argument to `captureFinding` sets the shared plain-text note.
+  The nested `volume` is a regular finding with an empty note. Mesh labels,
+  raw data and camera settings stay with the host.
+- Parsing checks the record shape and coordinate consistency. Resolve
+  both sources through the receiving host's access controls and create
+  its review with the trusted transform and cutoff. Verify before changing
+  the UI. Replay rejects changed revisions, vertex count, transform, cutoff,
+  registered point, scalar, voxel value or mapping in the saved direction.
+  Resampling cannot authenticate the author or detect unrelated edits.
+  Follow the [privacy guidance](review.md) for source tokens and notes.
+
+The [regressions](../../test/surface-finding.test.mjs) cover two vertices
+sharing a voxel, reverse ties and a transform change that leaves the
+selected vertex fixed.
+
 ## Try the dense synthetic surface
 
 In the [review example](../../examples/review/index.html), choose **Folded · 163,330 vertices**. The [synthetic mesh](../../examples/review/dense-mesh.mjs) is a triangulated folded ellipsoid with 326,656 faces. It is a stress fixture, without patient anatomy or inferred correspondence. The demo explicitly scales its Z extent into the nine slices of the phantom. The benchmark retains the full shape.

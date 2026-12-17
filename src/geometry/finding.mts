@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { recordFields } from "./record.mjs";
 import type { ScalarImage } from "./scalar-image.mjs";
 import { parseViewerState, restoreViewerState, type SourceRef, type ViewerState } from "./viewer-state.mjs";
 
@@ -40,14 +41,11 @@ export function captureFinding(
   return finding(snapshot, finiteSample(sample), text);
 }
 
+const fields = recordFields("finding");
+
 /** Validate decoded JSON and copy the snapshot. This does not verify the image. */
 export function parseFinding(input: unknown): Finding {
-  if (!input || typeof input !== "object" || Array.isArray(input) ||
-      Reflect.ownKeys(input).length !== 5 ||
-      !["kind", "version", "state", "value", "note"].every(key => Object.hasOwn(input, key))) {
-    throw new TypeError("Invalid finding fields");
-  }
-  const { kind, version, state, value, note } = input as Record<string, unknown>;
+  const { kind, version, state, value, note } = fields(input, ["kind", "version", "state", "value", "note"]);
   if (kind !== "brainbrowser.finding" || version !== 1) {
     throw new TypeError("Unsupported finding kind or version");
   }

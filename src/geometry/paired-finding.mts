@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { recordFields } from "./record.mjs";
 import { validateAffine, type Matrix } from "./affine.mjs";
 import { checkedRegistration, mapRegisteredPoint, type Registration } from "./comparison.mjs";
 import { checkedDeformation } from "./deformation.mjs";
@@ -53,13 +54,7 @@ export interface PairedFinding extends PairSettings {
   readonly note: string;
 }
 
-function fields(input: unknown, keys: string[]): Record<string, unknown> {
-  if (!input || typeof input !== "object" || Array.isArray(input) ||
-      Reflect.ownKeys(input).length !== keys.length || !keys.every(key => Object.hasOwn(input, key))) {
-    throw new TypeError("Invalid paired finding fields");
-  }
-  return input as Record<string, unknown>;
-}
+const fields = recordFields("paired finding");
 
 function parseView(input: unknown): PairedFindingView {
   const { mode, tileSize, flickerSide, boundaries } = fields(input, ["mode", "tileSize", "flickerSide", "boundaries"]);

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from "node:assert/strict";
 import {
-  captureFinding, captureViewerState, createNiftiGeometry, createVoxelGeometry,
+  captureFinding, captureViewerState, createSurfaceReview, createNiftiGeometry, createVoxelGeometry,
   parseFinding, selectNiftiAffine, verifyFinding
 } from "@brainbrowser/geometry";
 import { validateAffine } from "@brainbrowser/geometry/affine";
@@ -28,6 +28,12 @@ const state = captureViewerState(image, { source, position: { space: "storedVoxe
 const finding = parseFinding(JSON.parse(JSON.stringify(captureFinding(image, source, state))));
 assert.equal(finding.value, 9);
 assert.throws(() => verifyFinding(image, { ...source, revision: "2" }, finding), /revision/);
+
+const review = createSurfaceReview({ vertices: [-32, -48, -36] }, image, {
+  mesh: { id: "left", revision: "1" }, volume: source, registration: "same-world", maxDistanceMM: 0
+});
+const cortical = review.verifyFinding(JSON.parse(JSON.stringify(review.captureFinding({ vertex: 0 }))));
+assert.deepEqual(cortical.volume, finding);
 
 // Two single-voxel frames delivered as exact byte ranges.
 const bytes = new Uint8Array(356);

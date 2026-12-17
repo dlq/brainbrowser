@@ -5,6 +5,9 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gunzipSync } from "node:zlib";
+import { createSurfaceReview, decodeMgh } from "../../build/geometry/index.mjs";
+import { parse } from "../parse-worker.mjs";
 import { launchGraphicsBrowser } from "../graphics-browser.mjs";
 import { serveReview } from "../review-server.mjs";
 
@@ -23,11 +26,32 @@ const files = ["brain.mgz", "ribbon.mgz", ...["lh", "rh"].flatMap(side =>
   return { name, buffer, mimeType: "application/octet-stream" };
 });
 
+// Independently reload the original files for headless verification. The
+// display mesh uses float32 midpoints, including after splitting the scene.
+async function prepareReviews() {
+  const bytes = name => files.find(f => f.name === name).buffer;
+  const brain = decodeMgh(gunzipSync(bytes("brain.mgz"), { maxOutputLength: 17 * 1024 ** 2 }));
+  const reviews = {};
+  for (const side of ["lh", "rh"]) {
+    const read = (suffix, format = "freesurferbin") =>
+      parse(format, Uint8Array.from(bytes(side + "." + suffix)).buffer);
+    const white = await read("white"), pial = await read("pial.T2");
+    const vertices = Float32Array.from(white.vertices, (v, i) => (v + pial.vertices[i]) / 2);
+    const { values } = await read("thickness", "thickness");
+    reviews[side] = createSurfaceReview({ vertices, values }, brain, {
+      mesh: { id: side, revision: "midpoint-f32-v1" }, volume: { id: "brain", revision: "1" },
+      registration: { surfaceToWorld: brain.surfaceToWorld }, maxDistanceMM: 1
+    });
+  }
+  return reviews;
+}
+const reviews = await prepareReviews();
+
 async function mount({ lh, rh, requireWebGL }) {
   const THREE = await import("/deps/three.module.js");
   const { createViewer, readScalarImage } = await import("/viewer/index.mjs");
   const { createSurfaceModel } = await import("/viewer/surface.mjs");
-  const { createSurfaceLink } = await import("/geometry/index.mjs");
+  const { createSurfaceReview } = await import("/geometry/index.mjs");
   const input = document.querySelector("input");
   const files = new Map(Array.from(input.files, file => [file.name, file]));
   function check(ok, label) { if (!ok) throw Error(label); }
@@ -59,7 +83,8 @@ async function mount({ lh, rh, requireWebGL }) {
     check(vertices.length === expected.vertices * 3 && values.length === expected.vertices &&
       indices.length === expected.faces * 3 && indices.length === pial.shapes[0].indices.length &&
       indices.every((id, i) => id === pial.shapes[0].indices[i]), "FreeSurfer topology or scalars changed");
-    const link = createSurfaceLink({ vertices, values }, brain, {
+    const link = createSurfaceReview({ vertices, values }, brain, {
+      mesh: { id: side, revision: "midpoint-f32-v1" }, volume: { id: "brain", revision: "1" },
       registration: { surfaceToWorld: brain.surfaceToWorld }, maxDistanceMM: 1
     });
     return { vertices, indices, values, link };
@@ -122,7 +147,8 @@ async function mount({ lh, rh, requireWebGL }) {
     viewer.setPosition({ space: "worldMM", xyz: probe.worldMM });
     const { nearestStoredVoxel, overlay, value } = viewer.selection;
     const reverse = parts[hit.part].link.probeVolume({ space: "storedVoxel", xyz: nearestStoredVoxel });
-    picked = { hit, face: list[0].faceIndex, depth: list[0].point.z, world: probe.worldMM,
+    const finding = parts[hit.part].link.captureFinding({ vertex: hit.index });
+    picked = { hit, finding: JSON.stringify(finding), face: list[0].faceIndex, depth: list[0].point.z, world: probe.worldMM,
       centre: nearestStoredVoxel, label: overlay.value, value, reverse: reverse.vertex, distance: reverse.distanceMM };
   }
   canvas.addEventListener("pointerdown", select);
@@ -216,6 +242,16 @@ async function verify(engine, url) {
           await canvas.click({ position: { x: x + offset, y } });
           const result = await view.evaluate((host, grid) => host.result(grid), control.rasVoxel);
           assert.deepEqual(result.hit, { part, index: vertex, scalar, point: xyz, annotation: false });
+          const record = JSON.parse(result.finding);
+          const saved = reviews[side].verifyFinding(record);
+          assert.equal(saved.vertex, vertex);
+          assert.equal(saved.scalar, scalar);
+          assert.equal(saved.volume.value, value);
+          assert.deepEqual(saved.volume.state.storedVoxel, centre);
+          assert.ok(world.every((v, i) => Math.abs(saved.vertexWorldMM[i] - v) < 1e-8));
+          const fromVolume = reviews[side].captureFinding({ position: { space: "storedVoxel", xyz: centre } });
+          assert.equal(fromVolume.vertex, reverse);
+          assert.throws(() => reviews[side === "lh" ? "rh" : "lh"].verifyFinding(record), /revision/);
           assert.equal(result.face, face);
           assert.ok(Math.abs(result.depth - depth) < 1e-8);
           assert.ok(world.every((v, i) => Math.abs(v - result.world[i]) < 1e-8));
@@ -227,7 +263,7 @@ async function verify(engine, url) {
           await view.evaluate((host, hit) => host.annotate(hit), { part, index: vertex, xyz, offset });
         }
       }
-      console.log(engine, browser.version(), "verified 12 cortical picks, annotations and registered volume probes",
+      console.log(engine, browser.version(), "verified 12 cortical picks, annotations, headless finding replays and reverse probes",
         await view.evaluate(host => host.rendered) ? "with WebGL2 thickness pixels" : "with CPU raycasts only");
     } finally {
       await view.evaluate(host => host.dispose());

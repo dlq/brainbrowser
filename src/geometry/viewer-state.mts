@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { recordFields } from "./record.mjs";
 import { validateAffine, type Matrix, type SpatialUnits } from "./affine.mjs";
 import { copyPoint } from "./sampling.mjs";
 import type { ScalarImage } from "./scalar-image.mjs";
@@ -45,13 +46,7 @@ export interface ViewerSelection {
   readonly display?: Partial<DisplayState>;
 }
 
-function fields(input: unknown, keys: string[]): Record<string, unknown> {
-  if (!input || typeof input !== "object" || Array.isArray(input) ||
-      Reflect.ownKeys(input).length !== keys.length || !keys.every(key => Object.hasOwn(input, key))) {
-    throw new TypeError("Invalid viewer state fields");
-  }
-  return input as Record<string, unknown>;
-}
+const fields = recordFields("viewer state");
 
 export function sourceRef(input: unknown): SourceRef {
   const { id, revision } = fields(input, ["id", "revision"]);

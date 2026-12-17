@@ -45,3 +45,5 @@ export type {
 } from "./acquisition.mjs";
 export { createSurfaceLink } from "./surface-link.mjs";
 export type { SurfaceLink, SurfaceLinkOptions, SurfaceMesh, SurfaceProbe } from "./surface-link.mjs";
+export { createSurfaceReview, parseSurfaceFinding } from "./surface-finding.mjs";
+export type { SurfaceReview, SurfaceReviewOptions, SurfaceSelection, SurfaceFinding } from "./surface-finding.mjs";

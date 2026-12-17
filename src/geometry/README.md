@@ -19,14 +19,14 @@ npm run pack:local --prefix src/geometry
 The test runs npm pack, installs the tarball offline in a temporary consumer,
 checks the source, maps, declarations and license, then runs a JavaScript
 example and compiles a strict TypeScript client. The last command retains
-`build/geometry/brainbrowser-geometry-0.0.0-dev.16.tgz` for local use.
+`build/geometry/brainbrowser-geometry-0.0.0-dev.17.tgz` for local use.
 The package build writes to `src/geometry/dist`. The separate browser test
 build can continue to emit modules into `build/geometry`.
 
 ## Install in an ESM consumer
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/geometry/brainbrowser-geometry-0.0.0-dev.16.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/geometry/brainbrowser-geometry-0.0.0-dev.17.tgz
 ```
 
 ```js
@@ -122,6 +122,7 @@ repository's `docs/` directory use the same contracts as the installed clients.
 | `/deformation` | Apply a supplied directed displacement field in world millimetres, including optional validity masks. Supply the reverse field separately. |
 | `/temporal` | Preserve each bin's extrema with frame indices and align a selected frame with motion, confounds and events. |
 | `/acquisition` | Probe registered variants with parameter units. Validate and reorder diffusion gradients, then rotate together or by original frame ID. |
+| `/surface-finding` | Use `createSurfaceReview` to save and verify a registered vertex, scalar, volume voxel and frame. `parseSurfaceFinding` checks the JSON structure before host resolution. |
 | `/surface-link` | Link a registered mesh vertex to a volume sample and find the nearest vertex for a volume cursor within an explicit distance. |
 
 ```js

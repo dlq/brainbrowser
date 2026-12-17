@@ -6,6 +6,7 @@ import { selectNiftiAffine } from "@brainbrowser/geometry/nifti-affine";
 import { loadProgressiveNifti, type CancellationSignal, type RangeReader } from "@brainbrowser/geometry/progressive";
 import { createSnapshotReader, loadGzipNifti, loadNiftiStream } from "@brainbrowser/geometry/stream";
 import type { GzipOptions, StreamOptions, SignalOptions, SnapshotResponse } from "@brainbrowser/geometry";
+import { createSurfaceReview, type SurfaceFinding } from "@brainbrowser/geometry/surface-finding";
 import type { PairedFindingView } from "@brainbrowser/geometry/paired-finding";
 import {
   createDisplacementField, decodeNifti, openNiftiSeries, parseNiftiHeader,
@@ -86,3 +87,13 @@ if (world) {
 }
 // @ts-expect-error A saved mapping reference cannot provide a live direction.
 const noField: DeformationRegistration = { deformation: registration.deformation };
+
+const review = createSurfaceReview({ vertices: [1,2,3] }, minc, {
+  mesh: { id: "lh", revision: "1" }, volume: { id: "scan", revision: "1" },
+  maxDistanceMM: 1, registration: "same-world"
+});
+const cortical: SurfaceFinding = review.captureFinding({ vertex: 0 }, "Synthetic");
+review.verifyFinding(cortical);
+review.captureFinding({ position, frame: 1 });
+// @ts-expect-error A single finding has exactly one anchor.
+review.captureFinding({ vertex: 0, position });
