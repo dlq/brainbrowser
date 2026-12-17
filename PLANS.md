@@ -48,6 +48,40 @@ until their independent evidence is available.
 | S2–3 · Surfaces | [Worker disposal and stale overlays](test/surface-lifecycle-test.js), [vertex and face checks](docs/guides/classic.md#surface-input-limits) and locked SAX for GIFTI. [Three r187](test/verify-modern-surface.mjs) covers six polygon worker formats, four scalar loaders, disconnected lines, colours, normals, picks, transparency and depth on shared buffers, wireframe, annotations, stereo and all [six classic view presets](src/viewer/README.md#whole-and-split-surface-views) on whole and split meshes. [Dense cortical picks](test/registration/README.md#pick-the-cortical-surfaces-in-a-browser) check original face and vertex IDs, thickness, annotations and linked MGZ samples across 591,030 triangles. [OrbitControls](test/verify-surface-controls.mjs) checks drag, wheel zoom, pan, reset, reprojection and remount. [Retention checks](test/surface-retention.test.mjs) verify that disposed handles and stale callbacks release mesh and annotation data. | Preserve r69 while applications migrate their own scene controls, UI and renderer integrations. |
 | R1 · Distribution | [Clean private build and rollback](docs/guides/migration.md) covering plain, layered and tinted sessions across dev.8 through dev.16. Independent TypeScript rebuilds verify installed modules, types and maps. Package checks validate installed README links. [Lockfile checks](scripts/locked-dependencies.mjs) cover all three dependency trees. [Full vendor notices](scripts/classic-notices.mjs) and a standalone license in the classic directory. Matching archive and [inventory hashes](docs/guides/candidate-inventory.md), notices and offline consumers. | Resolve example permissions, ownership, support windows, signing, registry control and deployment-specific licensing. No public release. |
 
+## Host pilots and adoption
+
+**Correctness and working workflows come first.** Keep NiiVue as the
+BIDS Explorer default and the registered CBRAIN viewer as the portal
+default. Verify each opt-in path in the running application.
+
+- Check stored IJK, RAS voxel indices, world millimetres, frame numbers and
+  scaled values against an independent reference on reflected, oblique and
+  4D scans. Repeat after changing orientation, contrast and layout.
+- Cancel during preview and just after completion. Reject truncated files
+  and stale or unauthorized reads. Verify that a new image can be opened,
+  navigated and played without displaying values from a previous load.
+- Open the same scan on both sides of CBRAIN QC. Verify independent controls,
+  intact notes and a usable original viewer after switching back. Repeat
+  with the pilot disabled and with an installed custom QC plugin.
+
+### Later work on speed and memory usage
+
+Once the workflows above pass, use the [benchmark protocol](docs/design/acceptance.md#testing-and-benchmarking)
+to compare the same scans, builds and hardware under matched conditions.
+
+1. **Speed.** Measure time to usable preview, complete load and displayed
+   frame after a seek. Separate two-dimensional slices from layouts with
+   3D enabled. Profile decoding, texture uploads and drawing before choosing
+   an optimization. Report median and p95 across repeated paired runs.
+2. **Memory.** Measure peak and retained memory during 4D loading, playback,
+   cancellation, viewer switches and repeated QC replacements. Track
+   decoded copies, browser buffers and GPU resources separately where
+   measurable. Compare equivalent start and end states after disposal.
+3. **Validation.** Recheck landmarks, intensities, frame order, access
+   checks and rollback on every candidate. Treat stale data, broken
+   disposal and failures to open supported scans as correctness issues
+   whenever they surface.
+
 ## Next decisions
 
 1. Use the [MGZ browser check](test/registration/README.md#open-the-same-mgz-in-the-browser) and [upgrade rehearsal](docs/guides/migration.md#rehearse-an-upgrade-and-rollback) on each candidate. Validate target hardware using the [benchmark protocol](docs/design/acceptance.md#testing-and-benchmarking). Keep synthetic numerical regressions mandatory.
