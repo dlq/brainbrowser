@@ -24,7 +24,8 @@ export { capturePairedFinding, parsePairedFinding, verifyPairedFinding } from ".
 export type { PairedFinding, PairedFindingOptions, PairedFindingSources, PairedFindingView, SavedRegistration } from "./paired-finding.mjs";
 export { reslice } from "./reslice.mjs";
 export type { ResliceOptions, ReslicePlane, ResliceResult, ResliceVolume } from "./reslice.mjs";
-export { checkerboard, differencePlane, segmentationBoundaries } from "./qc.mjs";
+export { checkerboard, compareLandmarks, differencePlane, segmentationBoundaries } from "./qc.mjs";
+export type { Landmark, LandmarkReport, LandmarkResidual } from "./qc.mjs";
 export { loadProgressiveNifti, openNiftiSeries } from "./progressive.mjs";
 export type {
   CancellationSignal, NiftiSeries, ProgressiveHeader, ProgressiveOptions, RangeReader, SeriesOptions, SignalOptions

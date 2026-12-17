@@ -1,5 +1,84 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { ResliceResult } from "./reslice.mjs";
+import { checkedRegistration, mapRegisteredPoint, type Registration } from "./comparison.mjs";
+import type { Point } from "./voxel-geometry.mjs";
+
+/** Continuous world coordinates in the landmark's own image space. */
+export interface Landmark {
+  readonly id: string;
+  readonly worldMM: Point;
+}
+
+export type LandmarkResidual = {
+  readonly id: string;
+} & ({
+  readonly reason: null;
+  readonly mappedMM: Point;
+  /** Mapped source minus observed target, in target RAS millimetres. */
+  readonly residualMM: Point;
+  readonly distanceMM: number;
+} | {
+  readonly reason: "missing-a" | "missing-b" | "missing-direction" | "outside-deformation" | "nonfinite-distance";
+  readonly mappedMM: null;
+  readonly residualMM: null;
+  readonly distanceMM: null;
+});
+
+export interface LandmarkReport {
+  readonly from: "a" | "b";
+  /** All IDs in A order, followed by IDs unique to B. */
+  readonly results: readonly LandmarkResidual[];
+  /** Only rows with valid distances contribute to the mean and maximum. */
+  readonly measured: number;
+  readonly meanMM: number | null;
+  readonly maxMM: number | null;
+}
+
+function landmarkMap(landmarks: readonly Landmark[]) {
+  const points = new Map<string, Point>();
+  for (const { id, worldMM } of landmarks) {
+    if (typeof id !== "string" || !id.trim() || points.has(id)) {
+      throw new RangeError("Expected unique, nonempty landmark IDs");
+    }
+    if (worldMM?.length !== 3 || !Array.from(worldMM).every(Number.isFinite)) {
+      throw new RangeError("Expected three finite world coordinates in mm");
+    }
+    points.set(id, worldMM);
+  }
+  return points;
+}
+
+/** Evaluate an independently supplied registration at paired continuous landmarks.
+ * Match by ID without rounding either observation to a voxel centre. */
+export function compareLandmarks(
+  a: readonly Landmark[], b: readonly Landmark[],
+  { registration, from }: { readonly registration: Registration; readonly from: "a" | "b" }
+): LandmarkReport {
+  const mapping = checkedRegistration(registration);
+  if (!mapping || (from !== "a" && from !== "b")) throw new RangeError("Expected a registration and direction");
+  const left = landmarkMap(a), right = landmarkMap(b);
+  const ids = new Set([...left.keys(), ...right.keys()]);
+  let measured = 0, mean = 0, maximum = 0;
+  const results = Array.from(ids, (id): LandmarkResidual => {
+    const missing = { id, mappedMM: null, residualMM: null, distanceMM: null };
+    const first = left.get(id), second = right.get(id);
+    if (!first || !second) return Object.freeze({ ...missing, reason: !first ? "missing-a" : "missing-b" });
+    const mapped = mapRegisteredPoint(mapping, from, from === "a" ? first : second);
+    if (typeof mapped === "string") return Object.freeze({ ...missing, reason: mapped });
+    const target = from === "a" ? second : first;
+    const residualMM: Point = [mapped[0] - target[0], mapped[1] - target[1], mapped[2] - target[2]];
+    const distanceMM = Math.hypot(...residualMM);
+    if (!Number.isFinite(distanceMM)) return Object.freeze({ ...missing, reason: "nonfinite-distance" });
+    measured++;
+    mean += (distanceMM - mean) / measured;
+    maximum = Math.max(maximum, distanceMM);
+    const mappedMM: Point = [mapped[0], mapped[1], mapped[2]];
+    return Object.freeze({ id, reason: null, mappedMM: Object.freeze(mappedMM),
+      residualMM: Object.freeze(residualMM), distanceMM });
+  });
+  return Object.freeze({ from, results: Object.freeze(results), measured,
+    meanMM: measured ? mean : null, maxMM: measured ? maximum : null });
+}
 
 function validatePlane(plane: ResliceResult) {
   if (!(plane?.data instanceof Float64Array) || !(plane.valid instanceof Uint8Array)) {

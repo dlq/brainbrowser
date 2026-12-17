@@ -6,14 +6,14 @@ import { readFileSync } from "node:fs";
 import { endianness } from "node:os";
 import { join } from "node:path";
 import {
-  capturePairedFinding, captureViewerState, createComparison, createDisplacementField,
+  capturePairedFinding, captureViewerState, compareLandmarks, createComparison, createDisplacementField,
   createSurfaceLink, loadGzipNifti, reslice, verifyPairedFinding
 } from "../../build/geometry/index.mjs";
 import { parse } from "../parse-worker.mjs";
 
 if (process.argv.length !== 3) throw new Error("Pass the reference directory produced by atlas.py");
 const file = name => readFileSync(join(process.argv[2], name));
-const { sources, pairs, surface, plane, field } = JSON.parse(file("reference.json"));
+const { sources, pairs, surface, plane, field, fiducials } = JSON.parse(file("reference.json"));
 const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
 const world = xyz => ({ space: "worldMM", xyz });
 
@@ -110,6 +110,35 @@ function checkPlane(volume, registration, name) {
   return maximum;
 }
 
+function checkFiducials(registration) {
+  function markers(image, data) {
+    assert.equal(data.ids.length, 32);
+    return data.ids.map((id, i) => {
+      const point = world(data.xyz[i]);
+      assert.deepEqual(image.locate(point).nearestStoredVoxel, data.centres[i]);
+      assert.equal(image.sample(point), data.values[i]);
+      return { id, worldMM: point.xyz };
+    });
+  }
+  const a = markers(t1, fiducials.first), b = markers(sym, fiducials.second).reverse();
+  const after = compareLandmarks(a, b, { registration, from: "a" });
+  // Explicit zero-displacement control. The two templates have distinct spaces.
+  const identity = { aToB: [[1,0,0,0], [0,1,0,0], [0,0,1,0]] };
+  const before = compareLandmarks(a, b, { registration: identity, from: "a" });
+  assert.equal(after.measured, 32);
+  assert.equal(before.measured, 32);
+  const distances = after.results.map(({ id, mappedMM, residualMM, distanceMM }, i) => {
+    assert.equal(id, fiducials.first.ids[i]);
+    assert.ok(mappedMM.every((n, j) => Math.abs(n - field.projected[i][j]) < 1e-9));
+    assert.ok(residualMM.every((n, j) => Math.abs(n - fiducials.residuals[i][j]) < 1e-9));
+    assert.ok(Math.abs(before.results[i].distanceMM - fiducials.baseline[i]) < 1e-9);
+    assert.ok(Math.abs(distanceMM - fiducials.distances[i]) < 1e-9);
+    return { id, beforeMM: before.results[i].distanceMM, afterMM: distanceMM };
+  });
+  return { measured: after.measured, baselineMeanMM: before.meanMM, warpedMeanMM: after.meanMM,
+    warpedMaxMM: after.maxMM, improved: distances.filter(r => r.afterMM < r.beforeMM).length, distances };
+}
+
 function checkWarp() {
   const raw = file("field.f32");
   assert.equal(sha256(raw), field.sha256);
@@ -122,7 +151,8 @@ function checkWarp() {
     assert.ok(mapped && mapped.every((n, j) => Math.abs(n - field.mapped[i][j]) < 1e-9));
   });
   const deformation = { id: "t1-to-sym", revision: field.sha256 };
-  return checkPlane(sym, { deformation, aToB }, "warped");
+  const registration = { deformation, aToB };
+  return { warpedMaxError: checkPlane(sym, registration, "warped"), afids: checkFiducials(registration) };
 }
 
 checkFindings();
@@ -131,5 +161,5 @@ console.log(JSON.stringify({
   pairedFindings: pairs.world.length, vertices: surface.vertices, triangles: surface.faces,
   probesEachWay: surface.indices.length, pixelsPerPlane: plane.width * plane.height,
   displacementNodes: field.dimensions.reduce((a, b) => a * b), mappedPoints: field.points.length,
-  contrastMaxError: checkPlane(t2, "same-world", "contrast"), warpedMaxError: checkWarp()
+  contrastMaxError: checkPlane(t2, "same-world", "contrast"), ...checkWarp()
 }, null, 2));

@@ -1,7 +1,8 @@
 # Test registered anatomy against independent numerical tools
 
 The [reference generator](atlas.py) and [Node check](check-atlas.mjs)
-use four public MNI ICBM 152 population templates. No volunteer images,
+use four public MNI ICBM 152 template images and two published AFIDs
+landmark tables. No volunteer images,
 templates, meshes or fields are added to the repository or npm packages.
 The [separate CI job](../../.github/workflows/atlas.yml) runs when relevant
 inputs change. The default test suite keeps using the offline
@@ -22,8 +23,8 @@ python3.14 -m venv "$scratch/env"
 node test/registration/check-atlas.mjs "$scratch/atlas"
 ```
 
-The download is about 36 MiB. Each input is pinned by S3 version and
-SHA-256. Omit `--download` to regenerate from those four files offline.
+The download is about 36 MiB. Each input is pinned by S3 version or
+Git commit and SHA-256. Omit `--download` to regenerate from the six files offline.
 Use a new directory to repeat with fresh downloads. The Python step
 writes a notice and numerical references there. The Node step checks
 compressed file digests before passing 4 KiB chunks through the gzip
@@ -57,10 +58,27 @@ stream reader. It reports counts and maximum absolute errors.
   interpolation within 10⁻⁸ intensity units. Omitting the warp must
   change the expected intensities.
 
-These comparisons establish agreement for a supplied registration.
-The TV-L1 estimate is a numerical stress case. Registration quality,
-cortical reconstruction, anatomical landmarks and scanner accuracy still
-require independent expert review.
+## Independent anatomical landmarks
+
+The [AFIDs project](https://github.com/afids/afids-data) supplies human
+annotations for the [asymmetric](https://github.com/afids/tpl-MNI152NLin2009cAsym/blob/a44e5a7f5227a6219416ef842f149c05961133ab/tpl-MNI152NLin2009cAsym_res-01_desc-groundtruth_afids.fcsv)
+and [symmetric](https://github.com/afids/tpl-MNI152NLin2009cSym/blob/388592a148c981935e50c6ef69fe47466ae119c1/tpl-MNI152NLin2009cSym_res-1_desc-groundtruth_afids.fcsv)
+2009c templates. The generator reads the pinned tables using
+[Slicer's legacy RAS code 0](https://slicer.readthedocs.io/en/latest/developer_guide/modules/markups.html#markups-fiducial-point-list-file-format-fcsv).
+It checks laterality and records the NiBabel voxel and intensity for each
+observation. The Node test verifies those 64 samples, then reverses the
+second list to test matching by protocol ID at the original unsnapped
+points. The annotations play no part in estimating the field.
+
+The [landmark report](../../src/geometry/qc.mts) measures the distance
+between each mapped point and the independent observation in the target.
+It must match SciPy and NumPy within 10⁻⁹ mm. In a local run on the
+pinned inputs, the mean over 32 points went from 0.825 mm with the
+identity control to 0.706 mm with TV-L1. Only 19 points improved.
+The largest remaining distance was 2.037 mm. Inspect individual distances
+before drawing conclusions about any region. These results describe a
+single pair of population templates and an experimental field. They
+establish neither scanner accuracy nor suitability for patient use.
 
 ## Sources and notices
 
@@ -73,3 +91,7 @@ template notices apply to the downloaded data.
 
 Copyright (C) 1993-2004 Louis Collins, McConnell Brain Imaging Centre,
 Montreal Neurological Institute, McGill University.
+
+The template coordinates are by [Taha et al. (2023)](https://doi.org/10.1038/s41597-023-02330-9),
+released under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+The test extracts coordinates, maps them and computes distances locally.

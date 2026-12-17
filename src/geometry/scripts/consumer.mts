@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Point, Position } from "@brainbrowser/geometry";
+import { compareLandmarks, type Landmark } from "@brainbrowser/geometry";
 import { createVoxelGeometry } from "@brainbrowser/geometry/voxel-geometry";
 import { selectNiftiAffine } from "@brainbrowser/geometry/nifti-affine";
 import { loadProgressiveNifti, type CancellationSignal, type RangeReader } from "@brainbrowser/geometry/progressive";
@@ -12,6 +13,11 @@ import {
 } from "@brainbrowser/geometry";
 
 const position: Position = { space: "storedVoxel", xyz: [1, 2, 3] };
+const landmarks: Landmark[] = [{ id: "p", worldMM: [1.5, 2, 3] }];
+const qc = compareLandmarks(landmarks, landmarks, { from: "a", registration: "same-world" });
+// @ts-expect-error Missing pairs or unavailable mappings have no distance.
+const distance: number = qc.results[0].distanceMM;
+if (qc.results[0].reason === null) qc.results[0].distanceMM.toFixed(3);
 const geometry = createVoxelGeometry([4, 5, 6], selectNiftiAffine({}));
 const point = geometry.locate(position);
 declare function sample(indices: Point): number;

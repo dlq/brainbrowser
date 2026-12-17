@@ -82,6 +82,34 @@ source revisions and the trusted live registration. Verification checks both
 voxel indices and values after mapping from the saved anchor side. An exact
 match at a single landmark cannot authenticate a whole displacement field.
 
+## Measure landmark distances
+
+Supply independent landmark observations in each image's RAS millimetres.
+Use the same protocol ID on both sides. The library matches IDs even
+when the lists have different orders. It preserves subvoxel coordinates.
+
+```js
+import { compareLandmarks } from "@brainbrowser/geometry";
+
+// The field above maps this source to (0.25, 0.5, 0.5) mm.
+const a = [{ id: "marker", worldMM: [0, 0.5, 0.5] }];
+const b = [{ id: "marker", worldMM: [0.4, 0.5, 0.5] }];
+const report = compareLandmarks(a, b, { registration, from: "a" });
+// Mapped source minus observed target is (−0.15, 0, 0) mm.
+console.log(report.measured, report.meanMM, report.maxMM);
+```
+
+Check the measured count and each row of `results`. Missing IDs on either
+side, unavailable directions, points outside the field and nonfinite
+distances have a reason and a null distance. The mean and maximum use
+only measured pairs and remain null if none can be measured. Duplicate
+IDs and malformed coordinates throw. Use `from: "b"` to measure in A
+with a supplied inverse. Distances can differ by direction.
+
+Landmarks used to fit the field cannot independently evaluate it. Keep
+the point set, input revisions, mapping revision and direction with a
+report. Decide how much disagreement is acceptable for each application.
+
 ## Independent numerical check
 
 The [reference test](../../test/deformation-reference.test.mjs) uses a
@@ -108,6 +136,5 @@ The analytical tests in [deformation](../../test/deformation.test.mjs),
 and [paired findings](../../test/paired-finding.test.mjs) run in the default suite.
 
 The separate [MNI template check](../../test/registration/README.md) exercises
-a 97 × 115 × 97 displacement grid and compares a complete oblique plane with
-SciPy. The estimate comes from two T1 templates. It is used only to test
-the mapping and sampling code.
+a 97 × 115 × 97 displacement grid, compares a complete oblique plane with
+SciPy and checks 32 pairs of independent human-rater landmarks.

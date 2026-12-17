@@ -19,14 +19,14 @@ npm run pack:local --prefix src/geometry
 The test runs npm pack, installs the tarball offline in a temporary consumer,
 checks the source, maps, declarations and license, then runs a JavaScript
 example and compiles a strict TypeScript client. The last command retains
-`build/geometry/brainbrowser-geometry-0.0.0-dev.6.tgz` for local use.
+`build/geometry/brainbrowser-geometry-0.0.0-dev.7.tgz` for local use.
 The package build writes to `src/geometry/dist`. The separate browser test
 build can continue to emit modules into `build/geometry`.
 
 ## Install in an ESM consumer
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/geometry/brainbrowser-geometry-0.0.0-dev.6.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/geometry/brainbrowser-geometry-0.0.0-dev.7.tgz
 ```
 
 ```js
@@ -97,7 +97,7 @@ repository's `docs/` directory use the same contracts as the installed clients.
 | --- | --- |
 | `/paired-finding` | Capture both states and samples. Verify them against independently supplied source revisions, registration, intensity policy and any visible label map. |
 | `/reslice` | Sample an arbitrary physical plane in any scalar `ResliceVolume` using nearest or trilinear interpolation. Missing pixels have a separate validity mask. |
-| `/qc` | Combine aligned planes with checkerboard tiles or signed differences. Extract inside boundaries from nearest-sampled labels. |
+| `/qc` | Measure landmark residuals by ID, combine aligned planes with checkerboard tiles or signed differences, and extract inside label boundaries. |
 | `/measurement` | Generate a deterministic report of a sampled voxel centre, transform, diagnostics and requested frames in Node or a browser. |
 | `/nifti-codec` | Decode a borrowed uncompressed single-file scalar NIfTI-1 or NIfTI-2 buffer with either byte order, scaling, sform and qform support. |
 | `/progressive` | Open a series on demand with `openNiftiSeries` and a fixed page budget, or use `loadProgressiveNifti` to preview then retain the whole image. Both require usable world geometry. |

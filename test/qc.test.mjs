@@ -1,7 +1,65 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from "node:assert/strict";
 import test from "node:test";
-import { checkerboard, differencePlane, segmentationBoundaries } from "../build/geometry/qc.mjs";
+import { checkerboard, compareLandmarks, differencePlane, segmentationBoundaries } from "../build/geometry/qc.mjs";
+import { createDisplacementField } from "../build/geometry/deformation.mjs";
+
+test("registration residuals pair continuous landmarks by ID in either direction", () => {
+  const a = [{ id: "p", worldMM: [1.25, -2, 0] }, { id: "q", worldMM: [0, 1, 2] }];
+  const b = [{ id: "q", worldMM: [4, 7, 1] }, { id: "p", worldMM: [4.5, 4, 0.25] }];
+  const registration = { aToB: [[0, -2, 0, 3], [0, 0, 1, 4], [1, 0, 0, 1]] };
+  const report = compareLandmarks(a, b, { from: "a", registration });
+  assert.equal(report.measured, 2);
+  assert.deepEqual(report.results.map(row => row.id), ["p", "q"]);
+  assert.deepEqual(report.results[0].mappedMM, [7, 4, 2.25]);
+  assert.deepEqual(report.results[0].residualMM, [2.5, 0, 2]);
+  assert.equal(report.results[1].distanceMM, Math.hypot(3, 1));
+  assert.equal(report.maxMM, Math.hypot(2.5, 2));
+  assert.equal(report.meanMM, (Math.hypot(3, 1) + Math.hypot(2.5, 2)) / 2);
+  const reversed = compareLandmarks(a, b, { from: "b", registration });
+  assert.deepEqual(reversed.results[0].mappedMM, [-0.75, -0.75, 0]);
+  assert.deepEqual(reversed.results[0].residualMM, [-2, 1.25, 0]);
+  const same = compareLandmarks(a, a, { from: "a", registration: "same-world" });
+  a[0].worldMM[0] = 50;
+  assert.deepEqual(same.results[0].mappedMM, [1.25, -2, 0]);
+  assert.ok(Object.isFrozen(same.results[0].mappedMM));
+  assert.equal(same.meanMM, 0);
+});
+
+test("unmatched or unsupported landmarks remain visible and never count as zero errors", () => {
+  const a = [{ id: "x", worldMM: [0, 0, 0] }, { id: "y", worldMM: [3, 0, 0] },
+    { id: "left", worldMM: [0, 0, 0] }];
+  const b = [a[1], a[0], { id: "right", worldMM: [0, 0, 0] }];
+  const registration = {
+    deformation: { id: "warp", revision: "1" },
+    aToB: createDisplacementField({
+      dimensions: [1, 1, 1], affineMM: [[1,0,0,0], [0,1,0,0], [0,0,1,0]],
+      vectorsMM: Float32Array.of(3, 4, 0)
+    })
+  };
+  const report = compareLandmarks(a, b, { from: "a", registration });
+  assert.deepEqual(report.results.map(r => r.reason), [null, "outside-deformation", "missing-b", "missing-a"]);
+  assert.deepEqual([report.measured, report.meanMM, report.maxMM], [1, 5, 5]);
+  const other = compareLandmarks(a, b, { from: "b", registration });
+  assert.deepEqual([other.measured, other.meanMM, other.maxMM], [0, null, null]);
+  assert.equal(other.results[0].reason, "missing-direction");
+  assert.ok(other.results.every(r => r.distanceMM === null));
+});
+
+test("ambiguous, invalid and overflowing landmark inputs fail explicitly", () => {
+  const options = { registration: "same-world", from: "b" };
+  const point = { id: "x", worldMM: [0, 0, 0] };
+  for (const input of [[point, point], [{ ...point, id: " " }],
+    [{ ...point, worldMM: [1, 2] }], [{ ...point, worldMM: [0, -Infinity, 1] }]]) {
+    assert.throws(() => compareLandmarks([], input, options), RangeError);
+  }
+  assert.throws(() => compareLandmarks([], [], { ...options, registration: null }), RangeError);
+  assert.throws(() => compareLandmarks([], [], { ...options, from: "?" }), RangeError);
+  const huge = value => [{ ...point, worldMM: [value, 0, 0] }];
+  const report = compareLandmarks(huge(Number.MAX_VALUE), huge(-Number.MAX_VALUE), options);
+  assert.equal(report.results[0].reason, "nonfinite-distance");
+  assert.equal(report.meanMM, null);
+});
 
 function plane(width, values, mask = values.map(() => 1)) {
   return {
