@@ -1,0 +1,111 @@
+# BrainBrowser viewer
+
+Private ES module preview for JavaScript and TypeScript. Mount a viewer on a
+DOM element, inspect scalar NIfTI images, and dispose the mount when its host
+closes. No runtime dependencies, global scripts, CDNs or worker setup are
+required. The library leaves file selection, authentication and persistence
+to your application.
+
+## Try it in this repository
+
+Run `npm run setup` and `npm run review` from the repository root with Node 24
+and npm 11. Open [the example](http://127.0.0.1:8011/viewer/). At stored
+voxel **56, 36, 36** the moving sphere has value **240** at frame zero,
+at **16, −12, 0 mm**. Change the display convention and compare the same point.
+Advance to frame 11. Its location stays fixed and its intensity changes.
+
+`npm run pack:local` produces two tarballs. Install the viewer alone in a host.
+
+```sh
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.0.tgz
+```
+
+## Mount and unmount
+
+```ts
+import { createViewer } from "@brainbrowser/viewer";
+
+export async function mount(element: HTMLElement, file: File, signal: AbortSignal) {
+  const viewer = createViewer(element);
+  const off = viewer.on("selection", point => {
+    // Both zero and a missing value are meaningful.
+    element.setAttribute("aria-label", "Value " + (point.value ?? "unavailable"));
+  });
+  function unmount() {
+    off();
+    viewer.dispose();
+    element.removeAttribute("aria-label");
+  }
+  try {
+    await viewer.load(file, { signal });
+    await viewer.setVolume("alongside", { cutaway: [1, -1, 1] });
+    return { viewer, unmount };
+  } catch (error) {
+    unmount();
+    throw error;
+  }
+}
+```
+
+The viewer owns a child `.brainbrowser-viewer` with `.brainbrowser-planes`
+and `.brainbrowser-volume` containers. Size them with host CSS. The example
+uses a 3:1 flex layout on wide screens and stacks on phones. For plain HTML,
+serve the complete `dist` directory with JavaScript MIME types and import
+`./dist/viewer/index.mjs` from an external module. Keep sibling `geometry`
+modules in place. The browser tests use a nested path and a same-origin CSP.
+The host must permit those modules including dynamic imports. This build
+uses ES2022, AbortSignal.any, Canvas 2D, and native DecompressionStream
+for gzip. WebGL2 and ResizeObserver are needed for the optional 3D view.
+
+## Input and ownership
+
+- `await viewer.load(input, options)` accepts a borrowed Uint8Array, Blob,
+  File, decoded NIfTI geometry or a host range reader. Keep borrowed bytes
+  immutable. Replacing a load stops playback, cancels its owned reads,
+  clears the previous image and drops its 3D resources. Display settings
+  persist. A signal supplied at load time governs that image's lifetime.
+- Sequential reads can emit a first-frame `preview`. The selected voxel
+  carries forward to `ready`. Wait for readiness before saving or measuring
+  a whole series. Corrupt input invalidates the preview. Raw byte arrays
+  decode directly. Local gzip is detected by magic bytes. For remote gzip
+  use the geometry stream API with a bounded decompressor.
+- `mode: "paged"` reads an uncompressed frame at a time from a seekable
+  source. It cannot seek in a gzip stream. Use geometry's slice reader if
+  one frame will not fit. Default limits are 256 MiB for `maxBytes`,
+  16 MiB for `maxPreviewBytes`, 256 KiB for `chunkBytes` and `maxBytes`
+  for `maxCompressedBytes`. These bound loader operations. Browser,
+  host buffers, decoder scratch space and renderer allocations are extra.
+- Subscribe with `on("loading" | "preview" | "ready" | "selection" | "error", callback)`.
+  Each returns an unsubscribe function. Load IDs distinguish generations.
+  Error events report a stage and cause. Treat host errors as private.
+  Handle rejected operations, including AbortError on supersession.
+  Call `dispose()` on removal, even after a failed load. Repeated disposal is safe.
+
+## Controls and state
+
+| Operation | Contract |
+| --- | --- |
+| `setPosition({ space: "storedVoxel", xyz: [1, 2, 3] })` | Also accepts `rasVoxel` or `worldMM` when available. Selects the nearest in-bounds sample. Read `selection` for coordinates, frame, value and provisional status. |
+| `setDisplay({ layout: "axial", convention: "radiological", zoom: 2 })` | Layouts include three, axial, coronal, sagittal and lightbox. Uses native planes and nearest-neighbour sampling. Orientation follows available transforms. Arrows move the focused slice cursor. |
+| `setDisplay({ colorMap: "hot", cursor: true, window: [0, 500] })` | Gray, hot and a piecewise Viridis approximation. Window null uses the visible slice range and the full frame range in 3D. |
+| `setDisplay({ layout: "lightbox", lightbox: { plane: "axial", first: 0, step: 2, count: 12 } })` | Up to 24 tiles in display order. Use `sliceCounts` for dimensions. A tile click selects its voxel. |
+| `await setFrame(3)`, `play(5)`, `pause()` | Frames start at zero. The clock skips missed frames and stops at the end. Playing again restarts. Hidden documents pause. |
+| `await sampleSeries({ maxSamples: 512, signal })` | Returns original frame indices and values. The default cap is 4096. A new probe or selection cancels the previous probe. |
+| `await setVolume("only", { camera: { yaw: 35, pitch: 25, zoom: 1 } })` | Modes are off, only and alongside. Returns whether 3D is active. Unsupported images and graphics failures revert to slices. |
+| `await exportPNG(1024)` | Returns a PNG Blob of slice tiles with labels and visible crosshairs. The maximum edge is 2048 pixels. Requires visible slices. Pixels can contain identifying content. |
+| `capture(ref)`, `await restore(ref, state)` | Provide an opaque `{ id, revision }`. Version 1 JSON includes the measurement, display, Lightbox and optional camera and cutaway. Restore validates source and geometry first. The host verifies access to that revision. |
+| `await reset()` | Stops playback, releases 3D, restores mount defaults and selects the centre on frame zero. |
+
+3D uses a single float32 texture, grayscale compositing and nearest-neighbour
+samples. The frame limit is 128 MiB and each dimension must fit both 2048
+and the device limit. Drag or use arrows to rotate, scroll or use +/− to
+zoom and click to select. A cutaway removes one world-space octant relative
+to the selected voxel. Positive components mean right, anterior and superior.
+Boundary samples stay visible. Set `cutaway: null` for the full volume or
+use `faceOctant` from `@brainbrowser/viewer/volume3d` to orient the camera.
+Quantitative readouts use the CPU sampler. The GPU view is experimental.
+
+Use `@brainbrowser/viewer/geometry` for measurement, sampling and review
+functions without importing a second copy of the core. The separate
+`@brainbrowser/geometry` package suits headless clients. These package
+names and versions are provisional.

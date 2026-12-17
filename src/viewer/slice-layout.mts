@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import type { NiftiGeometry } from "../geometry/nifti-volume.mjs";
+import type { Point, Position } from "../geometry/voxel-geometry.mjs";
+import type { DisplayState } from "../geometry/viewer-state.mjs";
+
+export type SlicePlane = Exclude<DisplayState["layout"], "three">;
+export interface SliceDisplay extends Omit<DisplayState, "layout"> {
+  readonly layout: DisplayState["layout"] | "lightbox";
+  readonly colorMap: "gray" | "hot" | "viridis";
+  readonly cursor: boolean;
+  /** Zero-based slices in display order, capped at the last available slice. */
+  readonly lightbox: {
+    readonly plane: SlicePlane;
+    readonly first: number;
+    readonly count: number;
+    readonly step: number;
+  };
+}
+
+export const defaultSliceDisplay: SliceDisplay = Object.freeze({
+  layout: "three", convention: "neurological", window: null, zoom: 1,
+  cursor: true, colorMap: "gray",
+  lightbox: Object.freeze({ plane: "axial", first: 0, count: 12, step: 1 })
+});
+
+const planes: SlicePlane[] = ["axial", "coronal", "sagittal"];
+const axes = { axial: [0, 1, 2], coronal: [0, 2, 1], sagittal: [1, 2, 0] };
+
+export function normalizeSliceDisplay(overrides: Partial<SliceDisplay> = {}): SliceDisplay {
+  const { layout, convention, window, zoom, colorMap, cursor, lightbox } = { ...defaultSliceDisplay, ...overrides };
+  if (!["three", "lightbox", ...planes].includes(layout) ||
+      !["neurological", "radiological"].includes(convention) ||
+      !["gray", "hot", "viridis"].includes(colorMap) || typeof cursor !== "boolean" ||
+      !Number.isFinite(zoom) || zoom <= 0) throw new RangeError("Invalid slice display");
+  if (window !== null && (!Array.isArray(window) || window.length !== 2 ||
+      !Number.isFinite(window[0]) || !Number.isFinite(window[1]) || window[0] >= window[1])) {
+    throw new RangeError("Expected a finite increasing intensity window");
+  }
+  if (!lightbox || !planes.includes(lightbox.plane) ||
+      !Number.isSafeInteger(lightbox.first) || lightbox.first < 0 ||
+      !Number.isSafeInteger(lightbox.step) || lightbox.step < 1 ||
+      !Number.isSafeInteger(lightbox.count) || lightbox.count < 1 || lightbox.count > 24) {
+    throw new RangeError("Expected a plane, nonnegative first slice, positive step and 1–24 tiles");
+  }
+  return Object.freeze({
+    layout, convention, zoom, colorMap, cursor,
+    window: window && Object.freeze([window[0], window[1]] as const),
+    lightbox: Object.freeze({ ...lightbox })
+  });
+}
+
+// Orient once per draw through the geometry API. Never guess the ordering
+// from the diagonal or assume that a missing transform is aligned with RAS.
+function sliceGrid(image: NiftiGeometry, position: Position) {
+  const stored = image.locate(position).nearestStoredVoxel;
+  if (!stored) throw new RangeError("Selection outside the image");
+  const oriented = image.locate({ space: "storedVoxel", xyz: stored }).rasVoxel;
+  const dimensions = image.rasDimensions ?? image.dimensions;
+  const space = oriented ? "rasVoxel" : "storedVoxel";
+  const at = (xyz: Point) => image.locate({ space, xyz }).storedVoxel;
+  const origin = at([0, 0, 0]);
+  const directions = ([ [1, 0, 0], [0, 1, 0], [0, 0, 1] ] as const).map(unit => {
+    const adjacent = at(unit);
+    const index = adjacent.findIndex((x, k) => x !== origin[k]);
+    return { index, sign: adjacent[index] - origin[index] };
+  });
+  return { stored, cursor: oriented ?? stored, dimensions, directions, oriented: !!oriented };
+}
+
+// Orthogonal projection of the two physical voxel steps within their native
+// plane. Retain both unequal spacing and shear. No data is reoriented in memory.
+function tile(image: NiftiGeometry, grid: ReturnType<typeof sliceGrid>, display: SliceDisplay,
+              plane: SlicePlane, slice: number) {
+  const [i, j, k] = axes[plane];
+  const width = grid.dimensions[i], height = grid.dimensions[j];
+  const flip = grid.oriented && (plane === "sagittal" || display.convention === "radiological");
+  const left = flip ? width - 1 : 0;
+  const col = grid.directions[i], row = grid.directions[j], depth = grid.directions[k];
+  const start = [...grid.stored] as [number, number, number];
+  start[col.index] += (left - grid.cursor[i]) * col.sign;
+  start[row.index] += (height - 1 - grid.cursor[j]) * row.sign;
+  start[depth.index] += (slice - grid.cursor[k]) * depth.sign;
+  const dx = flip ? -col.sign : col.sign;
+  const dy = -row.sign;
+
+  function voxel(x: number, y: number): Position {
+    const xyz = [...start] as [number, number, number];
+    xyz[col.index] += dx * x;
+    xyz[row.index] += dy * y;
+    return { space: "storedVoxel", xyz };
+  }
+
+  const affine = image.transform.affine;
+  const u = affine ? [0, 1, 2].map(r => affine[r][col.index] * dx) : [1, 0, 0];
+  const v = affine ? [0, 1, 2].map(r => affine[r][row.index] * dy) : [0, 1, 0];
+  const length = Math.hypot(...u);
+  const skew = v.reduce((sum, value, a) => sum + u[a] / length * value, 0);
+  const rise = Math.hypot(...v.map((value, a) => value - skew * (u[a] / length)));
+  const size = display.layout === "lightbox" ? 256 : 512;
+  const inset = size / 16;
+  const span = size - 2 * inset;
+  const scale = span / Math.max(width * length + height * Math.abs(skew), height * rise) * display.zoom;
+  const sx = scale * length, sy = scale * rise, shear = scale * skew;
+  if (![sx, sy, shear].every(Number.isFinite) || sx <= 0 || sy <= 0) throw new RangeError("Invalid slice scale");
+
+  const x = Math.abs(grid.cursor[i] - left), y = height - 1 - grid.cursor[j];
+  // Keep the selected centre visible while zooming. Anchor the viewport at
+  // the nearest edge rather than showing empty space beyond that edge.
+  function offset(extent: number, center: number) {
+    return extent <= span ? (size - extent) / 2 :
+      Math.min(inset, Math.max(size - inset - extent, size / 2 - center));
+  }
+  const shift = Math.min(0, height * shear);
+  const cx = (x + 0.5) * sx + (y + 0.5) * shear;
+  const cy = (y + 0.5) * sy;
+  const x0 = offset(width * sx + Math.abs(shear * height), cx - shift) - shift;
+  const y0 = offset(height * sy, cy);
+
+  // Keep raster lookup allocation-free. Adjacent pixels often address the
+  // same native sample when zoomed or displaying a low-resolution scan.
+  function indexAt(px: number, py: number): number {
+    if (px < inset || py < inset || px >= size - inset || py >= size - inset) return -1;
+    const b = (py - y0) / sy;
+    const a = (px - x0 - shear * b) / sx;
+    return a < 0 || a >= width || b < 0 || b >= height ? -1 : Math.floor(a) + width * Math.floor(b);
+  }
+  const position = (index: number) => voxel(index % width, Math.floor(index / width));
+
+  function move(key: string) {
+    const nextX = x + Number(key === "ArrowRight") - Number(key === "ArrowLeft");
+    const nextY = y + Number(key === "ArrowDown") - Number(key === "ArrowUp");
+    return voxel(Math.max(0, Math.min(width - 1, nextX)), Math.max(0, Math.min(height - 1, nextY)));
+  }
+
+  const ends = grid.oriented ? [["L", "R"], ["P", "A"], ["I", "S"]] :
+    [["i−", "i+"], ["j−", "j+"], ["k−", "k+"]];
+  const labels = [ends[i][Number(flip)], ends[i][Number(!flip)], ends[j][1], ends[j][0]];
+  const name = grid.oriented ? plane : "Stored " + "ijk"[k];
+  const cursor = display.cursor && grid.cursor[k] === slice ? [cx + x0, cy + y0] : null;
+  return { plane, slice, name, size, inset, cursor, labels, indexAt, position, move };
+}
+
+export type SliceTile = ReturnType<typeof tile>;
+
+export function layoutSlices(image: NiftiGeometry, position: Position, display: SliceDisplay) {
+  const mapping = sliceGrid(image, position);
+  if (display.layout === "lightbox") {
+    const { plane, first, count, step } = display.lightbox;
+    const depth = mapping.dimensions[axes[plane][2]];
+    if (first >= depth) throw new RangeError("First lightbox slice outside the image");
+    const available = 1 + Math.floor((depth - first - 1) / step);
+    return Array.from({ length: Math.min(available, count) },
+      (_, n) => tile(image, mapping, display, plane, first + n * step));
+  }
+  const list = display.layout === "three" ? planes : [display.layout];
+  return list.map(plane => tile(image, mapping, display, plane, mapping.cursor[axes[plane][2]]));
+}

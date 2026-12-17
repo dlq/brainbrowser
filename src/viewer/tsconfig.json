@@ -1,0 +1,9 @@
+{
+  "extends": "../geometry/tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "rootDir": "..",
+    "outDir": "../../build"
+  },
+  "include": ["*.mts", "../geometry/*.mts"]
+}

@@ -16,3 +16,4 @@ examples/models/*.raw
 examples/models/*.json
 
 /build/geometry/
+/build/viewer/

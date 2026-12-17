@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { installCandidate } from "./check-tarball.mjs";
+
+const dir = mkdtempSync(join(tmpdir(), "brainbrowser-viewer-"));
+const run = (...args) => execFileSync(process.execPath, args, { cwd: dir, stdio: "inherit" });
+try {
+  writeFileSync(join(dir, "package.json"), '{"private":true,"type":"module"}');
+  installCandidate(dir);
+  writeFileSync(join(dir, "client.mts"), `
+    import { createViewer, type Viewer } from "@brainbrowser/viewer";
+    import { decodeNifti } from "@brainbrowser/viewer/geometry";
+    import { defaultSliceDisplay } from "@brainbrowser/viewer/slices";
+    import { faceOctant } from "@brainbrowser/viewer/volume3d";
+    if (defaultSliceDisplay.layout !== "three" || faceOctant([1,1,1]).zoom !== 1) throw Error("Bad entry");
+    export async function mount(element: HTMLElement, bytes: Uint8Array) {
+      const instance: Viewer = createViewer(element);
+      instance.on("selection", point => point.storedVoxel);
+      await instance.load(decodeNifti(bytes));
+      await instance.setVolume("alongside", { cutaway: [1,-1,1] });
+      return instance.dispose;
+    }`);
+  run(resolve("../../test/node_modules/typescript/bin/tsc"), "--strict", "--module", "nodenext", "--target", "ES2022", "client.mts");
+  run("client.mjs");
+  console.log("Installed viewer typed client and all headless imports passed.");
+} finally {
+  rmSync(dir, { recursive: true, force: true });
+}

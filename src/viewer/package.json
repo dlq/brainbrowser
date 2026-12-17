@@ -1,0 +1,23 @@
+{
+  "name": "@brainbrowser/viewer",
+  "version": "0.0.0-dev.0",
+  "description": "Embeddable linked slice and WebGL2 volume viewer",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-or-later",
+  "sideEffects": false,
+  "types": "./dist/viewer/index.d.mts",
+  "exports": {
+    ".": "./dist/viewer/index.mjs",
+    "./slices": "./dist/viewer/slices.mjs",
+    "./volume3d": "./dist/viewer/volume3d.mjs",
+    "./geometry": "./dist/geometry/index.mjs"
+  },
+  "files": ["dist", "LICENSE"],
+  "scripts": {
+    "build": "node ../../scripts/prepare-viewer.mjs",
+    "prepack": "npm run build",
+    "pack:local": "npm pack --pack-destination ../../build/viewer",
+    "test": "node ../../scripts/check-viewer-package.mjs"
+  }
+}

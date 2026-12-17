@@ -15,10 +15,11 @@
     "test": "npm run test:classic && npm run test:docs && npm test --prefix test && npm run test:package",
     "test:docs": "node scripts/check-docs.mjs",
     "test:unit": "npm run test:unit --prefix test",
-    "test:package": "npm test --prefix src/geometry",
+    "test:package": "npm test --prefix src/geometry && npm test --prefix src/viewer",
     "test:classic": "node scripts/build-classic.mjs --check",
     "build:classic": "node scripts/build-classic.mjs",
-    "build": "npm run build:classic && npm run build --prefix src/geometry"
+    "build": "npm run build:classic && npm run build --prefix src/geometry && npm run build --prefix src/viewer",
+    "pack:local": "npm run pack:local --prefix src/geometry && npm run pack:local --prefix src/viewer"
   },
   "private": true,
   "packageManager": "npm@11.21.3"
