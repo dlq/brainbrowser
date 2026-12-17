@@ -48,30 +48,6 @@
     STR: 9
   };
 
-  /* The following polyfill copied verbatim from MDN 2016-06-16 */
-  if (!Array.prototype.find) {
-    Array.prototype.find = function(predicate) {
-      if (this === null) {
-        throw new TypeError('Array.prototype.find called on null or undefined');
-      }
-      if (typeof predicate !== 'function') {
-        throw new TypeError('predicate must be a function');
-      }
-      var list = Object(this);
-      var length = list.length >>> 0;
-      var thisArg = arguments[1];
-      var value;
-
-      for (var i = 0; i < length; i++) {
-        value = list[i];
-        if (predicate.call(thisArg, value, i, list)) {
-          return value;
-        }
-      }
-      return undefined;
-    };
-  }
-
   function defined(x) {
     return typeof x !== 'undefined';
   }
@@ -2146,147 +2122,102 @@
    * no data.
    * TODO (maybe): Use associative array for children?
    */
-  function findDataset(link, name, level) {
-    var result;
+  function findDataset(link, name) {
     if (link.name === name && link.type > 0) {
-      result = link;
-    } else {
-      link.children.find( function( child ) {
-        result = findDataset(child, name, level + 1);
-        return defined(result);
-      });
+      return link;
     }
-    return result;
+    for (var i = 0; i < link.children.length; i++) {
+      var result = findDataset(link.children[i], name);
+      if (defined(result)) {
+        return result;
+      }
+    }
   }
 
-  /* Find an attribute with a given name.
-   */
-  function findAttribute(link, name, level) {
-    var result = link.attributes[name];
-    if (result)
-      return result;
-
-    link.children.find( function (child ) {
-      result = findAttribute( child, name, level + 1);
-      return defined(result);
-    });
-    return result;
+  // NetCDF and HDF5 type codes differ. Derive the default range from
+  // the decoded array so both endpoints remain exact, even for uint32.
+  function integerRange(image) {
+    var voxels = image.array;
+    var signed = voxels instanceof Int8Array || voxels instanceof Int16Array ||
+                 voxels instanceof Int32Array;
+    var limit = Math.pow(2, 8 * voxels.BYTES_PER_ELEMENT - (signed ? 1 : 0));
+    var lower = signed ? -limit : 0;
+    var upper = limit - 1;
+    var attrs = image.attributes;
+    var range = attrs.valid_range;
+    if (!defined(range)) {
+      if (!defined(attrs.valid_min) || !defined(attrs.valid_max)) {
+        return [lower, upper];
+      }
+      range = [attrs.valid_min[0], attrs.valid_max[0]];
+    }
+    if (range.length !== 2 || !Number.isFinite(range[0]) || !Number.isFinite(range[1]) ||
+        range[0] < lower || range[1] > upper || range[0] >= range[1]) {
+      throw new Error("MINC valid range must be increasing and within the storage type");
+    }
+    return range;
   }
 
-  /**
-   * @doc function
-   * @name hdf5.scaleVoxels
-   * @param {object} image The link object corresponding to the image data.
-   * @param {object} image_min The link object corresponding to the image-min
-   * data.
-   * @param {object} image_max The link object corresponding to the image-max
-   * data.
-   * @param {object} valid_range An array of exactly two items corresponding
-   * to the minimum and maximum valid _raw_ voxel values.
-   * @param {boolean} debug True if we should print debugging information.
-   * @returns A new ArrayBuffer containing the rescaled data.
-   * @description
-   * Convert the MINC data from voxel to real range. This returns a
-   * new buffer that contains the "real" voxel values. It does less
-   * work for floating-point volumes, since they don't need scaling.
-   *
-   * For debugging/testing purposes, also gathers basic voxel statistics,
-   * for comparison against mincstats.
-   */
-  function scaleVoxels(image, image_min, image_max, valid_range, debug) {
-    var new_abuf = new ArrayBuffer(image.array.length *
-                                   Float32Array.BYTES_PER_ELEMENT);
-    var new_data = new Float32Array(new_abuf);
-    var n_slice_dims = image.dims.length - image_min.dims.length;
-
-    if (n_slice_dims < 1) {
-      throw new Error("Too few slice dimensions: " + image.dims.length +
-                      " " + image_min.dims.length);
+  // Calibration tables index a prefix of the image dimensions. Each
+  // entry covers one consecutive block of the remaining dimensions.
+  function scaleVoxels(root, image, order) {
+    var voxels = image.array;
+    if (typeIsFloat(voxels)) {
+      // Floating samples already represent real values. Copy only this
+      // dataset, preserving doubles and leaving the input buffer intact.
+      return voxels.slice();
     }
-    var n_slice_elements = 1;
+    var range = integerRange(image);
+    var low = findDataset(root, "image-min");
+    var high = findDataset(root, "image-max");
+    if (!low && !high) {
+      low = { array: [0], dims: [], attributes: {} };
+      high = { array: [1], dims: [], attributes: {} };
+    }
+    if (!low || !high || !low.array || !high.array ||
+        low.dims.length !== high.dims.length || low.dims.length >= image.dims.length) {
+      throw new Error("Incomplete MINC calibration tables");
+    }
     var i;
-    for (i = image_min.dims.length; i < image.dims.length; i += 1) {
-      n_slice_elements *= image.dims[i];
-    }
-    if (debug) {
-      console.log(n_slice_elements + " voxels in slice.");
-    }
-    var real_sum = 0;
-    var n_voxels = 0;
-    var real_max = -Number.MAX_VALUE;
-    var real_min = Number.MAX_VALUE;
-    var im = image.array;
-    var im_max = image_max.array;
-    var im_min = image_min.array;
-    if (debug) {
-      console.log("valid range is " + valid_range[0] + " to " + valid_range[1]);
-    }
-    var vrange;
-    var rrange;
-    var vmin = valid_range[0];
-    var rmin;
-    var j;
-    var v;
-    var is_float = typeIsFloat(im);
-    for (i = 0; i < image_min.array.length; i += 1) {
-      if (debug) {
-        console.log(i + " " + im_min[i] + " " + im_max[i] + " " +
-                    im[i * n_slice_elements]);
+    var blocks = 1;
+    var prefix = order.slice(0, low.dims.length).join(",");
+    for (i = 0; i < low.dims.length; i++) {
+      if (low.dims[i] !== image.dims[i] || high.dims[i] !== image.dims[i]) {
+        throw new Error("Invalid MINC calibration dimensions");
       }
-      if (is_float) {
-        /* For floating-point volumes there is no scaling to be performed.
-         * We do scan the data and make sure voxels are within the valid
-         * range, and collect our statistics.
-         */
-        for (j = 0; j < n_slice_elements; j += 1) {
-          v = im[n_voxels];
-          if (v < valid_range[0] || v > valid_range[1]) {
-            new_data[n_voxels] = 0.0;
-          }
-          else {
-            new_data[n_voxels] = v;
-            real_sum += v;
-            if (v > real_max) {
-              real_max = v;
-            }
-            if (v < real_min) {
-              real_min = v;
-            }
-          }
-          n_voxels += 1;
-        }
-      }
-      else {
-        /* For integer volumes we have to scale each slice according to image-min,
-         * image-max, and valid_range.
-         */
-        vrange = (valid_range[1] - valid_range[0]);
-        rrange = (im_max[i] - im_min[i]);
-        rmin = im_min[i];
-        for (j = 0; j < n_slice_elements; j += 1) {
-          v = (im[n_voxels] - vmin) / vrange * rrange + rmin;
-          new_data[n_voxels] = v;
-          real_sum += v;
-          n_voxels += 1;
-          if (v > real_max) {
-            real_max = v;
-          }
-          if (v < real_min) {
-            real_min = v;
-          }
-        }
+      blocks *= image.dims[i];
+    }
+    if ((low.attributes.dimorder && low.attributes.dimorder !== prefix) ||
+        (high.attributes.dimorder && high.attributes.dimorder !== prefix) ||
+        low.array.length !== blocks || high.array.length !== blocks) {
+      throw new Error("Invalid MINC calibration layout");
+    }
+    for (i = 0; i < blocks; i++) {
+      if (!Number.isFinite(low.array[i]) || !Number.isFinite(high.array[i])) {
+        throw new Error("Nonfinite MINC calibration value");
       }
     }
 
-    if (debug) {
-      console.log("Min: " + real_min);
-      console.log("Max: " + real_max);
-      console.log("Sum: " + real_sum);
-      console.log("Mean: " + real_sum / n_voxels);
-      console.log("Count: " + n_voxels);
+    var blockSize = 1;
+    for (i = low.dims.length; i < image.dims.length; i++) {
+      blockSize *= image.dims[i];
     }
-
-    return new_abuf;
+    if (blockSize * blocks !== voxels.length) {
+      throw new Error("MINC calibration does not cover the image");
+    }
+    return VolumeViewer.utils.scaledData(voxels.length, function(index) {
+      var block = Math.floor(index / blockSize);
+      var raw = voxels[index];
+      if (raw <= range[0]) return low.array[block];
+      if (raw >= range[1]) return high.array[block];
+      var fraction = (raw - range[0]) / (range[1] - range[0]);
+      var min = low.array[block];
+      var max = high.array[block];
+      // A pair of finite endpoints can span more than Number.MAX_VALUE.
+      var span = max - min;
+      return Number.isFinite(span) ? min + fraction * span :
+        (1 - fraction) * min + fraction * max;
+    });
   }
 
   /**
@@ -2382,39 +2313,10 @@
     if (!defined(image) || !defined(image.array)) {
       throw new Error("Can't find image dataset.");
     }
-    var valid_range = findAttribute(image, "valid_range", 0);
-    // NetCDF and HDF5 use different type codes. Derive the range from the
-    // decoded array. Keep both endpoints exact, including 2^32 - 1.
-    if (!defined(valid_range)) {
-      var voxels = image.array;
-      if (typeIsFloat(voxels)) {
-        valid_range = [-Number.MAX_VALUE, Number.MAX_VALUE];
-      } else {
-        var signed = voxels instanceof Int8Array || voxels instanceof Int16Array ||
-                     voxels instanceof Int32Array;
-        var limit = Math.pow(2, 8 * voxels.BYTES_PER_ELEMENT - (signed ? 1 : 0));
-        valid_range = [signed ? -limit : 0, limit - 1];
-      }
-    }
-    var image_min = findDataset(root, "image-min");
-    if (!defined(image_min) || !defined(image_min.array)) {
-      image_min = {
-        array: Float32Array.of(0),
-        dims: []
-      };
-    }
-    var image_max = findDataset(root, "image-max");
-    if (!defined(image_max) || !defined(image_max.array)) {
-      image_max = {
-        array: Float32Array.of(1),
-        dims: []
-      };
-    }
-
     /* Create the header expected by the existing brainbrowser code.
      */
     var header = {};
-    var tmp = findAttribute(image, "dimorder", 0);
+    var tmp = image.attributes.dimorder;
     if (typeof tmp !== 'string') {
       throw new Error("Can't find dimension order.");
     }
@@ -2428,25 +2330,25 @@
 
       header[dimname] = {};
 
-      tmp = findAttribute(dim, "step", 0);
+      tmp = dim.attributes.step;
       if (!defined(tmp)) {
         tmp = Float32Array.of(1);
       }
       header[dimname].step = tmp[0];
 
-      tmp = findAttribute(dim, "start", 0);
+      tmp = dim.attributes.start;
       if (!defined(tmp)) {
         tmp = Float32Array.of(0);
       }
       header[dimname].start = tmp[0];
 
-      tmp = findAttribute(dim, "length", 0);
+      tmp = dim.attributes.length;
       if (!defined(tmp)) {
         throw new Error("Missing MINC dimension length.");
       }
       header[dimname].space_length = tmp[0];
 
-      tmp = findAttribute(dim, "direction_cosines", 0);
+      tmp = dim.attributes.direction_cosines;
       if (defined(tmp)) {
         // why is the bizarre call to slice needed?? it seems to work, though!
         header[dimname].direction_cosines = Array.prototype.slice.call(tmp);
@@ -2470,8 +2372,9 @@
       new_abuf = rgbVoxels(image);
     }
     else {
-      header.datatype = 'float32';
-      new_abuf = scaleVoxels(image, image_min, image_max, valid_range, debug);
+      var scaled = scaleVoxels(root, image, header.order);
+      header.datatype = scaled instanceof Float64Array ? 'float64' : 'float32';
+      new_abuf = scaled.buffer;
     }
 
     return { header_text: JSON.stringify(header),

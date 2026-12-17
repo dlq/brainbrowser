@@ -17,6 +17,13 @@ AXES = {"zspace": (2, 30, 4), "yspace": (3, -20, 3), "xspace": (4, 11, -2)}
 RAMP = np.arange(12).reshape(3, 4)
 RAMP[-1, -1] = 15
 VALUES = np.stack((RAMP - 5, 10 + 2 * RAMP))
+DOUBLES = VALUES.astype(np.float64)
+DOUBLES[0, 0, :2] = [1 + 2.0**-40, 1]
+DOUBLES[1, -1, -1] = 2.0**140
+# Signed integers with two calibration intervals and out-of-range codes.
+CODES = np.stack([2 * RAMP - 6] * 2).astype(np.int32)
+MINIMA = np.array([-(2.0**30), 2.0**30])
+CALIBRATED = MINIMA[:, None, None] + np.clip(RAMP - 1, 0, 8) / 2
 
 
 def raw(dtype):
@@ -25,7 +32,7 @@ def raw(dtype):
     return np.stack((values, values)).astype(dtype)
 
 
-def minc2(path):
+def minc2(path, samples, calibrated):
     with h5py.File(path, "w", libver="earliest") as f:
         root = f.create_group("minc-2.0")
         root.create_group("info")
@@ -36,14 +43,22 @@ def minc2(path):
             axis.attrs["start"] = np.float64(start)
             axis.attrs["step"] = np.float64(step)
         group = root.create_group("image/0")
-        image = group.create_dataset("image", data=raw(np.uint32), track_times=False)
+        image = group.create_dataset("image", data=samples, track_times=False)
         image.attrs["dimorder"] = np.bytes_(",".join(AXES))
-        for key, data in [("image-min", [-5., 10.]), ("image-max", [10., 40.])]:
+        if calibrated:
+            image.attrs["valid_range"] = np.array([-4., 12.])
+        for key, data in scale_tables(calibrated):
             var = group.create_dataset(key, data=data, track_times=False)
             var.attrs["dimorder"] = np.bytes_("zspace")
 
 
-def minc1(path, dtype):
+def scale_tables(calibrated):
+    if calibrated:
+        return [("image-min", MINIMA), ("image-max", MINIMA + 4)]
+    return [("image-min", [-5., 10.]), ("image-max", [10., 40.])]
+
+
+def minc1(path, dtype, calibrated):
     records = dtype == np.uint16
     with netcdf_file(path, "w", version=1) as f:
         if records:
@@ -66,30 +81,45 @@ def minc1(path, dtype):
             axis.step = np.float64(step)
             axis[:] = start + step * np.arange(size)
         order = (("time",) if records else ()) + tuple(AXES)
-        image = f.createVariable("image", {np.int32: "i", np.uint16: "h", np.float32: "f"}[dtype], order)
+        image = f.createVariable("image", {np.int32: "i", np.uint16: "h", np.float32: "f", np.float64: "d"}[dtype], order)
         if records:
             image.signtype = b"unsigned"
             image[:] = np.stack([raw(dtype), raw(dtype)]).view(np.int16)
-        elif dtype == np.float32:
-            image[:] = VALUES
+        elif dtype in (np.float32, np.float64):
+            image[:] = DOUBLES if dtype == np.float64 else VALUES
         else:
             image.signtype = b"signed__"
-            image[:] = raw(dtype)
-        for key, data in [("image-min", [-5., 10.]), ("image-max", [10., 40.])]:
+            if calibrated:
+                image.valid_min = np.float64(-4)
+                image.valid_max = np.float64(12)
+            image[:] = CODES if calibrated else raw(dtype)
+        for key, data in scale_tables(calibrated):
             var = f.createVariable(key, "d", order[:-2])
             var[:] = [data, np.add(data, 100)] if records else data
 
 
-for name, dtype in [("signed32", np.int32), ("unsigned32", np.uint32),
-                    ("float32", np.float32), ("records", np.uint16)]:
+for name, dtype, version in [("signed32", np.int32, 1), ("unsigned32", np.uint32, 2),
+                             ("float32", np.float32, 1), ("records", np.uint16, 1),
+                             ("double1", np.float64, 1), ("double2", np.float64, 2),
+                             ("limits1", np.int32, 1), ("limits2", np.int32, 2)]:
     path = ROOT / (name + ".mnc")
-    if dtype == np.uint32:
-        minc2(path)
+    calibrated = name.startswith("limits")
+    if version == 2:
+        if calibrated:
+            samples = CODES
+        elif dtype == np.float64:
+            samples = DOUBLES
+        else:
+            samples = raw(dtype)
+        minc2(path, samples, calibrated)
     else:
-        minc1(path, dtype)
+        minc1(path, dtype, calibrated)
     read = nib.load(path)
-    expected = np.stack((VALUES, VALUES + 100)) if dtype == np.uint16 else VALUES
-    np.testing.assert_allclose(read.get_fdata(), expected, atol=1e-12)
+    if calibrated or dtype == np.float64:
+        np.testing.assert_array_equal(read.get_fdata(), CALIBRATED if calibrated else DOUBLES)
+    else:
+        expected = np.stack((VALUES, VALUES + 100)) if dtype == np.uint16 else VALUES
+        np.testing.assert_allclose(read.get_fdata(), expected, rtol=0, atol=1e-12)
     np.testing.assert_allclose(read.affine, [
         [0, 0, -2, 11], [0, 3, 0, -20], [4, 0, 0, 30], [0, 0, 0, 1]
     ])

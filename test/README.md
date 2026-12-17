@@ -154,9 +154,13 @@ The [shared volume tests](volume-coordinates-test.js) also verify cursor
 placement and intensity lookup using all six MINC axis orders, a two-layer
 overlay, a big-endian MGH image with Y varying fastest and a single-slice
 PNG. Some MINC inputs use JSON headers and raw bytes. A second
-[format check](verify-formats.mjs) exercises 120 samples on each of two
-reads of four [independently generated files](formats/generate-minc.py)
-through HDF5 and NetCDF. The expected values were also checked in NiBabel.
+[format check](verify-formats.mjs) exercises 216 samples on each of two
+reads of eight [independently generated files](formats/generate-minc.py)
+through HDF5 and NetCDF. NiBabel verifies the affine and the expected values,
+including adjacent doubles separated by 2⁻⁴⁰, a finite value above the
+Float32 range and clipped integer codes with distinct per-slice offsets.
+The [loader tests](minc-loader.test.mjs) reject inconsistent scale tables
+and run without a host `Array.prototype.find`.
 
 Additional tests exercise mixed static and dynamic layers, navigation at the last
 pixel, overlay playback, truncated MINC frames, anisotropic zoom and known

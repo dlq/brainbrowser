@@ -434,25 +434,6 @@
     }
   };
 
-  // Choose the smallest lossless floating-point representation before
-  // allocating, so promotion never needs two full scaled volumes at once.
-  function scaleData(data, slope, inter) {
-    var FloatType = Float32Array;
-    var d, value, scaled;
-    for (d = 0; d < data.length; d++) {
-      value = data[d] * slope + inter;
-      if (isFinite(value) && Math.fround(value) !== value) {
-        FloatType = Float64Array;
-        break;
-      }
-    }
-    scaled = new FloatType(data.length);
-    for (d = 0; d < data.length; d++) {
-      scaled[d] = data[d] * slope + inter;
-    }
-    return scaled;
-  }
-
   function createNifti1Data(header, raw_data) {
     var DataType = {
       2: Uint8Array, 4: Int16Array, 8: Int32Array, 16: Float32Array,
@@ -492,7 +473,10 @@
     // Zero disables scaling. Identity scaling also preserves the original
     // representation, including doubles and full-width integer samples.
     if (slope !== 0.0 && (slope !== 1.0 || inter !== 0.0)) {
-      native_data = scaleData(native_data, slope, inter);
+      var unscaled = native_data;
+      native_data = VolumeViewer.utils.scaledData(count, function(index) {
+        return unscaled[index] * slope + inter;
+      });
     }
 
     VolumeViewer.utils.scanDataRange(native_data, header);

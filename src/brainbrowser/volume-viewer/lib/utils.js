@@ -29,6 +29,25 @@
   "use strict";
 
   BrainBrowser.VolumeViewer.utils = {
+    // Choose the smallest lossless floating-point representation before
+    // allocating, so promotion never needs two full scaled volumes at once.
+    scaledData: function(count, read) {
+      var FloatType = Float32Array;
+      var d, value, scaled;
+      for (d = 0; d < count; d++) {
+        value = read(d);
+        if (isFinite(value) && Math.fround(value) !== value) {
+          FloatType = Float64Array;
+          break;
+        }
+      }
+      scaled = new FloatType(count);
+      for (d = 0; d < count; d++) {
+        scaled[d] = read(d);
+      }
+      return scaled;
+    },
+
     /**
     * @doc function
     * @name VolumeViewer.utils.nearestNeighbor

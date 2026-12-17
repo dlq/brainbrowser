@@ -9,6 +9,10 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- The [classic MINC reader](docs/guides/classic.md#read-minc-values)
+  preserves doubles and calibrated values that would lose precision in
+  Float32. It clips integer codes before scaling, rejects inconsistent
+  calibration tables and leaves the host's Array prototype untouched.
 - Viewer dev.17 uses the higher stored index for slice pixels, labels and
   clicks exactly between voxels, including after a display flip. A failed
   navigation restores the prior pixels and measurement or clears an

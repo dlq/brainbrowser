@@ -74,17 +74,15 @@
       }
     }
 
-    var my_dim = file_dimensions.find(function (dim) {
-      return link.name === dim.name;
-    });
-    if (my_dim) {
-      var tmp = new Int32Array(new ArrayBuffer(4));
-      tmp[0] = my_dim.length || numrec;
-      link.attributes.length = tmp;
+    var i;
+    for (i = 0; i < file_dimensions.length; i++) {
+      if (file_dimensions[i].name === link.name) {
+        link.attributes.length = Int32Array.of(file_dimensions[i].length || numrec);
+        break;
+      }
     }
 
     var dimorder = "";
-    var i;
     var dimid;
     for (i = 0; i < dimids.length; i++) {
       dimid = dimids[i];

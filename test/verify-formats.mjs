@@ -15,6 +15,8 @@ async function verifyMinc({ name, bytes }) {
       result => { volume = result; });
     if (raw.some((value, index) => value !== bytes[index])) throw Error(name + " mutated the source");
     if (volume.data.length !== frames * 24) throw Error(name + " incorrect sample count");
+    const Type = /^(double|limits)/.test(name) ? Float64Array : Float32Array;
+    if (!(volume.data instanceof Type)) throw Error(name + " expected " + Type.name);
     if (frames > 1 && (volume.header.time.space_length !== frames || volume.header.time.step !== 1.5)) {
       throw Error(name + " incorrect time dimension");
     }
@@ -25,7 +27,14 @@ async function verifyMinc({ name, bytes }) {
         for (let pos = 0; pos < 12; pos++) {
           const x = pos % 4, y = Math.floor(pos / 4);
           const ramp = pos === 11 ? 15 : pos;
-          const expected = (z ? 10 + 2 * ramp : ramp - 5) + 100 * t;
+          let expected = (z ? 10 + 2 * ramp : ramp - 5) + 100 * t;
+          if (name.startsWith("limits")) {
+            expected = (z ? 1 : -1) * 2 ** 30 + Math.max(0, Math.min(8, ramp - 1)) / 2;
+          } else if (name.startsWith("double")) {
+            if (!z && pos === 0) expected = 1 + 2 ** -40;
+            if (!z && pos === 1) expected = 1;
+            if (z && pos === 11) expected = 2 ** 140;
+          }
           volume.setWorldCoords(11 - 2 * x, -20 + 3 * y, 30 + 4 * z);
           const { i, j, k } = volume.getVoxelCoords();
           const sample = volume.getIntensityValue();
@@ -48,9 +57,10 @@ export async function verifyFormats(page) {
       await page.addScriptTag({ path: fileURLToPath(src) });
     }
   }
-  for (const name of ["signed32", "unsigned32", "float32", "records"]) {
+  for (const name of ["signed32", "unsigned32", "float32", "records",
+                      "double1", "double2", "limits1", "limits2"]) {
     const file = await readFile(new URL("./formats/" + name + ".mnc", import.meta.url));
     await page.evaluate(verifyMinc, { name, bytes: Array.from(file) });
   }
-  console.log("MINC 1 and 2: 120 analytical samples on each of two reads");
+  console.log("MINC 1 and 2: 216 analytical samples on each of two reads");
 }

@@ -128,6 +128,20 @@ boundaries. Conflicting per-item colours at a shared vertex cannot be
 represented by a single vertex colour and are rejected. Keep original
 vertex IDs when [linking to a volume](surface-link.md).
 
+## Read MINC values
+
+The [binary loader](../../src/brainbrowser/volume-viewer/volume-loaders/hdf5.js)
+reads MINC 1 (NetCDF) and MINC 2 (HDF5). Floating samples retain their
+stored precision. For integer data, the loader clips codes to `valid_range`,
+the `valid_min` and `valid_max` pair, or the storage type's range, in that
+order. It then applies `image-min` and `image-max` for the matching block
+of voxels. A missing pair defaults to 0 and 1. Incomplete or inconsistent
+tables raise an error.
+
+Use the returned `datatype` to interpret the buffer. Calibrated integers
+use `float64` if a finite result would change in `float32`. Existing JSON
+header and raw data pairs still use the type specified in the header.
+
 ## Convert MINC files
 
 Install the external MINC tools `mincinfo` and `minctoraw` on PATH.
