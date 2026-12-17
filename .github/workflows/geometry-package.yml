@@ -22,6 +22,8 @@ jobs:
           cache: npm
           cache-dependency-path: src/geometry/package-lock.json
       - run: npm install --global npm@11.21.3
+      - run: npm ci --ignore-scripts --prefix ../..
+      - run: npm run test:classic --prefix ../..
       - run: node ../../scripts/check-docs.mjs
       - run: npm ci --ignore-scripts
       - run: npm test

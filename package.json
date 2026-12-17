@@ -3,26 +3,23 @@
   "version": "2.5.6",
   "license": "GNU Affero GPL 3.0",
   "devDependencies": {
-    "bower": "~1.8.8",
-    "grunt": "^1.3.0",
-    "grunt-contrib-jshint": "~0.6.4",
-    "grunt-contrib-uglify": "~0.2.4",
-    "grunt-contrib-concat": "~0.3.0",
-    "grunt-contrib-clean": "~0.5.0",
-    "grunt-docular": "~0.1.2",
-    "grunt-contrib-compress": "~0.5.3",
-    "grunt-contrib-qunit": "~0.5.1"
+    "pako": "3.0.3",
+    "terser": "5.51.4"
   },
   "scripts": {
-    "setup": "npm ci --prefix test --ignore-scripts && npm ci --prefix src/geometry --ignore-scripts",
+    "setup": "npm ci --ignore-scripts && npm ci --prefix test --ignore-scripts && npm ci --prefix src/geometry --ignore-scripts",
     "review": "npm run review --prefix test",
     "classic": "node scripts/serve-classic.mjs",
     "report": "npm run report --prefix test --silent",
     "browsers": "npm run browsers --prefix test --",
-    "test": "npm run test:docs && npm test --prefix test && npm run test:package",
+    "test": "npm run test:classic && npm run test:docs && npm test --prefix test && npm run test:package",
     "test:docs": "node scripts/check-docs.mjs",
     "test:unit": "npm run test:unit --prefix test",
     "test:package": "npm test --prefix src/geometry",
-    "test:classic": "grunt test"
-  }
+    "test:classic": "node scripts/build-classic.mjs --check",
+    "build:classic": "node scripts/build-classic.mjs",
+    "build": "npm run build:classic && npm run build --prefix src/geometry"
+  },
+  "private": true,
+  "packageManager": "npm@11.21.3"
 }

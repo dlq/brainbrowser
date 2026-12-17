@@ -76,8 +76,8 @@ QUnit, jQuery and model provenance.
    realistic mesh topology and transform directions with independently
    registered data. Dense index construction and reslicing still run on
    the caller's thread. Measure UI stalls before moving work into workers.
-6. **Build and release.** The [Gruntfile](../Gruntfile.js) tests the old
-   bundle before compiling, while [Travis](../.travis.yml) targets Node
+6. **Build and release.** The [Gruntfile](https://github.com/aces/brainbrowser/blob/671e08bf3581ed72bcf68114ee867dde4fe713c4/Gruntfile.js) tests the old
+   bundle before compiling, while [Travis](https://github.com/aces/brainbrowser/blob/671e08bf3581ed72bcf68114ee867dde4fe713c4/.travis.yml) targets Node
    0.10. The two locked Actions jobs cover browsers and package installation.
    They do not reproduce every historical artifact. Pin or replace the
    legacy bundler, compare clean outputs and agree with maintainers on
