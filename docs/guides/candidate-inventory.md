@@ -39,8 +39,8 @@ extracts archives or contacts a registry.
   TypeScript sources, package metadata, locks, licences and build inputs.
   Paths are relative to the repository root. `source.sha256` hashes their
   sorted JSON array.
-- `classic` includes both viewer bundles and all workers in the current
-  version directory. `demo` covers generated jQuery and jQuery UI assets,
+- `classic` includes the project license, both viewer bundles and all
+  workers in the current version directory. `demo` covers generated jQuery and jQuery UI assets,
   their notices, the theme stylesheet and its local images.
 - `packages` identifies each private archive by name, version, size and
   SHA-256. Each member has its own path, size and SHA-256. The checker
@@ -80,7 +80,19 @@ constructed in memory.
 
 ## Remaining review
 
-`notices` identifies observed attribution text and locked versions.
+`notices` records the [checked hashes](../../scripts/classic-notices.mjs)
+of complete pako, SAX and Three.js comment blocks and standalone jQuery
+and jQuery UI notices. The Three.js comparison ignores trailing spaces
+stripped by the minifier. The classic build copies the project license
+with one final newline.
+
+Pako 3.0.3 supplies MIT text in `LICENSE` and Zlib notices in the port's
+sources. The builder reads the source map for the locked UMD file, checks
+that its Zlib modules agree and preserves their shared notice alongside
+the MIT text in both viewer bundles. Review notice changes on upgrades.
+Run [the rejection tests](../../test/classic-notices.test.mjs) with
+`node --test test/classic-notices.test.mjs`.
+
 Check the full terms, upstream revisions and local patches before
 redistribution. A matching digest alone cannot establish authorship,
 permission or code safety. The [historical inventory](../research/inventory.md)

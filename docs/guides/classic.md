@@ -14,6 +14,11 @@ HTTP so workers and image requests share an origin.
 
 ## Embed a viewer
 
+When using the minified files in [the classic build](../../build/brainbrowser-2.5.6),
+keep its `LICENSE`, worker directory and embedded vendor notices with the
+scripts. Preserve the matching source revision. The [candidate inventory](candidate-inventory.md)
+describes the checks and remaining distribution review.
+
 The [volume page](../../examples/volume-viewer-demo.html) and
 [surface page](../../examples/surface-viewer-demo.html) show the script
 order and configuration. After loading the appropriate scripts, create a

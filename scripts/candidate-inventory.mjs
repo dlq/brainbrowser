@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
+import { classicNotices } from "./classic-notices.mjs";
 import { inspectArchive } from "./archive-contents.mjs";
 import { lockedDependencies } from "./locked-dependencies.mjs";
 import { packageFiles, verifyBuild } from "./package-contents.mjs";
@@ -75,7 +76,7 @@ function revision(inputs) {
 
 const inputs = ["LICENSE", "license-header.txt", "package.json", "package-lock.json",
   "src/geometry/package-lock.json", "test/package.json", "test/package-lock.json",
-  "scripts/build-classic.mjs", "src/geometry/scripts/prepare-dist.mjs", "scripts/prepare-viewer.mjs",
+  "scripts/build-classic.mjs", "scripts/classic-notices.mjs", "src/geometry/scripts/prepare-dist.mjs", "scripts/prepare-viewer.mjs",
   ...files("src/brainbrowser", true).filter(path => path.endsWith(".js"))];
 
 function candidate(id) {
@@ -106,10 +107,10 @@ const target = "build/brainbrowser-" + pkg.version;
 const viewers = ["volume", "surface"].map(name => target + "/brainbrowser." + name + "-viewer.min.js");
 const workers = files("src/brainbrowser/workers").filter(path => path.endsWith(".js"))
   .map(path => path.replace("src/brainbrowser", target));
-const classic = catalog([...viewers, ...workers]);
+const classic = catalog([...viewers, ...workers, target + "/LICENSE"]);
 assert.deepEqual(files(target, true), classic.map(file => file.path), "Unexpected classic assets");
 const reader = target + "/workers/gifti-reader.js";
-for (const { path } of classic) {
+for (const path of [...viewers, ...workers]) {
   if (path !== reader) requireText(path, "BrainBrowser v" + pkg.version, "GNU Affero General Public License");
 }
 const theme = "examples/css/ui-darkness";
@@ -122,27 +123,7 @@ const demo = catalog([css, ...images, ...["jquery", "jquery-ui"].flatMap(name =>
   ["examples/js/" + name + ".min.js", "examples/js/" + name + ".LICENSE.txt"])]);
 
 const lock = json("package-lock.json").packages;
-const notices = ["pako", "jquery", "jquery-ui"].map(name => {
-  const { version, license, integrity } = lock["node_modules/" + name];
-  assert.equal(pkg.devDependencies[name], version);
-  const paths = name === "pako" ? ["src/brainbrowser/lib/pako.js", ...viewers] :
-    ["examples/js/" + name + ".LICENSE.txt"];
-  for (const path of paths) requireText(path, "Permission is hereby granted",
-    name === "pako" ? "pako " + version : "OpenJS Foundation");
-  return { name, version, license, integrity, paths, status: "notice markers present" };
-});
-requireText(viewers[1], "three.js authors", "The MIT License");
-const sax = lock["node_modules/sax"];
-assert.equal(pkg.devDependencies.sax, sax.version);
-const xmlPaths = ["src/brainbrowser/workers/gifti-reader.js", reader];
-for (const path of xmlPaths) requireText(path, "sax " + sax.version, "Blue Oak Model License",
-  "https://blueoakcouncil.org/license/1.0.0");
-notices.push(
-  { name: "three.js", version: "r69 modified", paths: [viewers[1]], status: "review local patches and MIT notice" },
-  { name: "sax", version: sax.version, license: sax.license, integrity: sax.integrity,
-    paths: xmlPaths, status: "notice markers present" }
-);
-
+const notices = classicNotices(path => read(path).toString("utf8"), target, pkg.devDependencies, lock);
 const dependencies = ["", "src/geometry/", "test/"].flatMap(dir => {
   const path = dir + "package-lock.json";
   return lockedDependencies(path, json(path), json(dir + "package.json"),

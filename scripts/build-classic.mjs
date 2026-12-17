@@ -4,6 +4,7 @@
 import { readFileSync, readdirSync, mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { minify } from "terser";
+import { classicNotices, zlibNotice } from "./classic-notices.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const read = file => readFileSync(join(root, file), "utf8");
@@ -15,7 +16,8 @@ const license = read("license-header.txt").trimEnd();
 const banner = license + "\n/* BrainBrowser v" + version +
   " · Tarek Sherif, Nicolas Kassis, Paul Mougel and contributors */";
 const pako = "/*! pako " + devDependencies.pako + " · https://github.com/nodeca/pako · MIT AND Zlib\n" +
-  read("node_modules/pako/LICENSE").trimEnd() + "\n*/\n" +
+  read("node_modules/pako/LICENSE").trimEnd() + "\n\n" +
+  zlibNotice(JSON.parse(read("node_modules/pako/dist/browser/pako.umd.min.js.map"))) + "\n*/\n" +
   read("node_modules/pako/dist/browser/pako.umd.min.js").split("//# sourceMappingURL=")[0].trimEnd() + "\n";
 
 // Keep the legacy relative URL for the worker's private XML dependency.
@@ -65,13 +67,10 @@ async function compile(files, destination) {
       comments: /^!|The MIT License|@license|@preserve|License:\s+MIT/i
     }
   });
-  for (const credit of ["Blue Oak Model License",
-    "three.js authors", "Vitaly Puzrin and Andrei Tuputcyn"]) {
-    if (input.includes(credit) && !result.code.includes(credit)) throw new Error("Missing credit for " + credit);
-  }
   emit(destination, result.code.replace(/[ \t]+$/gm, "") + "\n");
 }
 
+emit(out + "/LICENSE", read("LICENSE").trimEnd() + "\n");
 emit(source + "/lib/pako.js", pako);
 emit(xmlReader, sax);
 const shared = [source + "/brainbrowser.js", ...scripts("core"), ...scripts("lib")];
@@ -83,4 +82,5 @@ const workers = scripts("workers");
 for (const worker of workers) {
   await compile([worker], join(out, "workers", basename(worker)));
 }
+classicNotices(read, out, devDependencies, JSON.parse(read("package-lock.json")).packages);
 console.log((check ? "Verified" : "Built") + " two classic viewers and " + workers.length + " workers.");
