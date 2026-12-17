@@ -83,3 +83,8 @@ transform or an independent equivalent. No rotation is fitted to the
 published directions. The confounds and final gradients come from one
 processing run and cannot verify the physical accuracy of its head
 motion estimates.
+
+A separate [image-only check](absolute.md) registers the two unweighted
+baseline volumes and applies the estimated net rotation to all 64 signed
+directions. The recovered directions can be tested even while exact
+transform provenance remains open.

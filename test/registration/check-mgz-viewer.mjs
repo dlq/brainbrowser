@@ -5,14 +5,19 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import playwright from "playwright";
 import { serveReview } from "../review-server.mjs";
+import { checkMgzOverlay } from "./check-mgz-overlay.mjs";
 
 const [directory, ...engines] = process.argv.slice(2);
 if (!directory) throw new Error("Pass the reference directory produced by cortex.py");
 if (!engines.length) engines.push("chromium");
 assert.ok(engines.every(name => ["chromium", "webkit", "firefox"].includes(name)));
 const ref = JSON.parse(readFileSync(join(directory, "cortex.json")));
-const buffer = readFileSync(join(directory, "brain.mgz"));
-assert.equal(createHash("sha256").update(buffer).digest("hex"), ref.sources["brain.mgz"]);
+function verified(name) {
+  const bytes = readFileSync(join(directory, name));
+  assert.equal(createHash("sha256").update(bytes).digest("hex"), ref.sources[name]);
+  return bytes;
+}
+const buffer = verified("brain.mgz"), ribbon = verified("ribbon.mgz");
 assert.equal(ref.viewer.length, 10);
 assert.equal(new Set(ref.viewer.map(p => p.value)).size, 10);
 assert.ok(ref.viewer.every(p => p.value > 0));
@@ -66,6 +71,10 @@ async function verify(engine, url) {
     }
     assert.deepEqual(errors, []);
     console.log(engine, browser.version(), "verified local MGZ, 10 NiBabel values and RAS positions, 30 slice pixels, 3D", mode);
+    await page.goto(url + "test-host/");
+    await checkMgzOverlay(page, buffer, ribbon, ref);
+    assert.deepEqual(errors, []);
+    console.log(engine, "verified 5 NiBabel ribbon labels, translated and restored overlays, 24 slice pixels");
   } finally {
     await browser.close();
   }

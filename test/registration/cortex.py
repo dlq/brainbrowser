@@ -88,18 +88,34 @@ def hemisphere(folder, side, brain, ribbon, label):
     }
 
 
-def viewer_points(brain):
-    # Spread ten probes through the nonzero tissue in stored index order.
-    data = np.asanyarray(brain.dataobj)
-    nonzero = np.flatnonzero(data)
-    ids = np.linspace(int(len(nonzero) * .05), int(len(nonzero) * .95), 10, dtype=int)
-    ijk = np.column_stack(np.unravel_index(nonzero[ids], data.shape))
+def landmarks(brain, data, indices):
+    ijk = np.column_stack(np.unravel_index(indices, data.shape))
     ras = apply_affine(brain.affine, ijk)
     canonical = nib.as_closest_canonical(brain)
     oriented = apply_affine(np.linalg.inv(canonical.affine), ras)
     np.testing.assert_allclose(oriented, np.rint(oriented), atol=1e-8)
     return [{"ijk": voxel, "value": int(data[tuple(voxel)]), "ras": point, "rasVoxel": grid}
             for voxel, point, grid in zip(ijk, ras, np.rint(oriented).astype(int))]
+
+
+def viewer_points(brain, ribbon):
+    # Spread ten probes through the nonzero tissue in stored index order.
+    data = np.asanyarray(brain.dataobj)
+    nonzero = np.flatnonzero(data)
+    ids = np.linspace(int(len(nonzero) * .05), int(len(nonzero) * .95), 10, dtype=int)
+    # Independently choose a nonzero base voxel for transparent background
+    # and for white matter and cortical ribbon on each side.
+    labels = np.asanyarray(ribbon.dataobj).ravel()[nonzero]
+    selected = []
+    for label in (0, 2, 3, 41, 42):
+        candidates = np.flatnonzero(labels == label)
+        if not len(candidates):
+            raise ValueError("Missing ribbon control")
+        selected.append(candidates[len(candidates) // 2])
+    overlay = landmarks(brain, data, nonzero[selected])
+    for point, index in zip(overlay, selected):
+        point["label"] = int(labels[index])
+    return landmarks(brain, data, nonzero[ids]), overlay
 
 
 def generate(folder, download):
@@ -109,8 +125,9 @@ def generate(folder, download):
     for image in (brain, ribbon):
         if image.shape != (256, 256, 256) or image.get_data_dtype() != np.uint8:
             raise ValueError("Unexpected reconstruction grid")
+    viewer, overlay = viewer_points(brain, ribbon)
     return {
-        "sources": sources, "affine": brain.affine, "viewer": viewer_points(brain),
+        "sources": sources, "affine": brain.affine, "viewer": viewer, "overlay": overlay,
         "registration": brain.affine @ np.linalg.inv(brain.header.get_vox2ras_tkr()),
         "lh": hemisphere(folder, "lh", brain, ribbon, 3),
         "rh": hemisphere(folder, "rh", brain, ribbon, 42)

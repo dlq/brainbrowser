@@ -11,6 +11,9 @@ The [diffusion check](diffusion.md) uses motion and gradient tables from
 the same public dataset as the cortical reconstruction.
 The [HTTPS trial](../../docs/guides/benchmark-remote.md#live-https-transfer)
 streams the corresponding diffusion acquisition in a fresh browser profile.
+The [range check](ranges.md) verifies indexed access to the same scan through
+a trusted host. The [rotation check](absolute.md) estimates absolute direction
+agreement from the original and preprocessed baseline images.
 
 ## Individual cortical surfaces
 
@@ -73,6 +76,14 @@ rounded to 0.1 mm, and the visible pixel on all three planes. A 0–255
 grayscale window with the crosshair off makes each RGB channel equal
 to its expected sample. The test records whether the linked 3D canvas
 appeared or the viewer reported its slice fallback.
+
+The [registered overlay check](check-mgz-overlay.mjs) then loads the matching
+`ribbon.mgz` through the bounded image reader on a fresh page. NiBabel selects
+five locations with labels 0, 2, 3, 41 and 42. The check verifies the label,
+base value, accessible description and slice pixels at each point. Applying
+a known translation moves the right cortex probe to background. Removing
+the layer and replaying the original JSON session must reproduce the
+expected values and colours. The two files stay in the test browser.
 
 ## Reproduce
 
