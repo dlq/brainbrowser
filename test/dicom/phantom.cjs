@@ -23,7 +23,9 @@ function element(group, id, vr, value) {
 
 function phantom(slice, options = {}) {
   const { sagittal, series = 1, scaled, descending, signed, position, orientation } = options;
-  const bits = options.bits ?? 16;
+  const allocated = options.allocated ?? 16;
+  const bits = options.bits ?? allocated;
+  const base = options.base ?? (signed ? -1000 : 1000 * series);
   const uid = "2.25.154473825454133622542510213835185469967";
   const sopClass = "1.2.840.10008.5.1.4.1.1.2";
   const sop = uid + ".1." + series + "." + (slice + 1);
@@ -36,11 +38,13 @@ function phantom(slice, options = {}) {
   ]);
   const pos = position || (sagittal ? [10 + 4 * slice, 20, 30] : [10, 20, 30 + 4 * slice]);
   const cosines = orientation || (sagittal ? [0, 1, 0, 0, 0, 1] : [1, 0, 0, 0, 1, 0]);
-  const pixels = Buffer.alloc(5 * 7 * 2);
+  const width = allocated / 8;
+  const length = 5 * 7 * width;
+  const pixels = Buffer.alloc(length + length % 2);
   for (let row = 0; row < 7; row++) {
     for (let col = 0; col < 5; col++) {
-      const raw = (signed ? -1000 : 1000 * series) + 100 * slice + 10 * row + col;
-      pixels.writeUInt16LE(raw & (2 ** bits - 1), 2 * (5 * row + col));
+      const raw = base + 100 * slice + 10 * row + col;
+      pixels.writeUIntLE(raw & (2 ** bits - 1), width * (5 * row + col), width);
     }
   }
   return Buffer.concat([
@@ -57,18 +61,20 @@ function phantom(slice, options = {}) {
     element(0x20, 0x32, "DS", pos.join("\\")),
     element(0x20, 0x37, "DS", cosines.join("\\")),
     element(0x20, 0x52, "UI", uid + ".5"),
+    ...(options.time ? [element(0x20, 0x100, "IS", options.time)] : []),
     element(0x28, 2, "US", 1),
     element(0x28, 4, "CS", options.photometric ?? "MONOCHROME2"),
+    ...(options.frames ? [element(0x28, 8, "IS", options.frames)] : []),
     element(0x28, 0x10, "US", 7),
     element(0x28, 0x11, "US", 5),
     element(0x28, 0x30, "DS", (options.spacing ?? [3, 2]).join("\\")),
-    element(0x28, 0x100, "US", 16),
+    element(0x28, 0x100, "US", allocated),
     element(0x28, 0x101, "US", bits),
-    element(0x28, 0x102, "US", bits - 1),
-    element(0x28, 0x103, "US", 1),
+    element(0x28, 0x102, "US", options.highBit ?? bits - 1),
+    element(0x28, 0x103, "US", options.unsigned ? 0 : 1),
     element(0x28, 0x1052, "DS", scaled ? -7 : 0),
     element(0x28, 0x1053, "DS", scaled ? 2 : 1),
-    element(0x7fe0, 0x10, "OW", pixels)
+    element(0x7fe0, 0x10, allocated === 8 ? "OB" : "OW", pixels)
   ]);
 }
 

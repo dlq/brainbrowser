@@ -39,7 +39,8 @@ const invalid = {
   columnSpacing: { spacing: [3, 5] },
   inconsistent: { orientation: [-1, 0, 0, 0, 1, 0] },
   degenerate: { orientation: [1, 0, 0, 1, 0, 0] },
-  missing: { position: [] }
+  missing: { position: [] },
+  multiframe: { frames: 2 }
 };
 
 async function verifyVolume({ name, input, axes, signs, invalid }) {
@@ -147,7 +148,8 @@ async function verifyVolume({ name, input, axes, signs, invalid }) {
 }
 
 async function verifyInputs(buffers) {
-  const [a, b, scaled, unsupported] = buffers.map(bytes => new Uint8Array(bytes).buffer);
+  const [a, b, scaled, unsupported, shifted, timed, unsignedByte, signedByte] =
+    buffers.map(bytes => new Uint8Array(bytes).buffer);
   const loader = BrainBrowser.VolumeViewer.volume_loaders.dicom;
   async function reject(description, code) {
     try {
@@ -162,6 +164,15 @@ async function verifyInputs(buffers) {
   await reject({ dicom_source: [b, a] }, "DICOM_SERIES");
   await reject({ dicom_source: [] }, "DICOM_INPUT");
   await reject({ dicom_source: unsupported }, "DICOM_UNSUPPORTED");
+  await reject({ dicom_source: shifted }, "DICOM_UNSUPPORTED");
+  await reject({ dicom_source: [a, timed] }, "DICOM_SERIES");
+  for (const [source, base] of [[unsignedByte, 180], [signedByte, -40]]) {
+    const volume = await loader({ dicom_source: source });
+    if (volume.data.length !== 35 || volume.getIntensityValue(0, 0, 0) !== base ||
+        volume.getIntensityValue(4, 6, 0) !== base + 64) {
+      throw new Error("Incorrect 8-bit samples or odd-length padding");
+    }
+  }
   await reject({ dicom_source: a, maxBytes: a.byteLength - 1 }, "DICOM_LIMIT");
   const images = [daikon.Series.parseImage(new DataView(scaled))];
   await reject({ dicom_source: { images }, maxBytes: 5 * 7 * 8 - 1 }, "DICOM_LIMIT");
@@ -201,7 +212,9 @@ module.exports = async function verifyDicom(page) {
   await page.addScriptTag({ path: join(__dirname, "../../src/plugins/dicom.js") });
   await page.evaluate(verifyInputs,
     [phantom(0), phantom(1, { series: 2 }), phantom(0, { bits: 12, signed: true, scaled: true }),
-      phantom(0, { photometric: "MONOCHROME1" })].map(bytes => Array.from(bytes)));
+      phantom(0, { photometric: "MONOCHROME1" }), phantom(0, { bits: 12, highBit: 15 }),
+      phantom(1, { time: 2 }), phantom(0, { allocated: 8, unsigned: true, base: 180 }),
+      phantom(0, { allocated: 8, base: -40 })].map(bytes => Array.from(bytes)));
   let points = 0;
   for (const [name, config] of Object.entries(cases)) {
     // Shuffle files and reverse Instance Numbers to test physical ordering.
