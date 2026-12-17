@@ -1,9 +1,10 @@
 # Reading NIfTI images within a memory budget
 
 Both [readers](../../src/geometry/progressive.mts) accept the same uncompressed
-[single-file NIfTI-1 and NIfTI-2 encodings](nifti-codec.md). They require a
-usable spatial transform with known units. Use the in-memory decoder for
-index-only data. The classic viewer has a separate NIfTI-1 loader.
+[single-file NIfTI-1 and NIfTI-2 encodings](nifti-codec.md). By default they require a
+usable spatial transform with known units. Set `allowIndexOnly: true`
+for stored-index inspection when a physical location is unavailable.
+The typed viewer enables this mode. It leaves missing coordinates null. The classic viewer has a separate NIfTI-1 loader.
 
 | What you need | Use | What stays in memory |
 | --- | --- | --- |
@@ -47,7 +48,10 @@ try {
 
 Opening reads only the header. Frames and stored Z slices are zero-based.
 One slice and a transfer must fit. Use `loadFrame(t)` when a whole frame
-fits in `capacityBytes`. Requests run one at a time. Explicit loads refresh
+fits in `capacityBytes`. To abandon a single seek, pass an optional
+signal to `loadFrame(t, signal)` or `loadSlice(t, k, signal)`. Combine it
+with the lifetime signal if the provider must stop on either event.
+Requests run one at a time. Explicit loads refresh
 the least-recently-used page order. Sampling is synchronous and never starts
 I/O. A missing page or an outside point returns `null`. Use
 `isResident(t, k)` to check availability before interpreting a gap.
@@ -103,7 +107,8 @@ Nonfinite values become `null`. Uniform sampling can miss short spikes.
 Use all frames and the [temporal envelope](../guides/inspection.md) when
 extrema matter. A cache miss normally costs one scalar range per selected
 frame. If even one scalar exceeds the allowed transfer size, the reader
-loads the corresponding page in smaller ranges. Budget the returned list
+assembles just that scalar in smaller ranges. It refuses an insufficient
+scratch budget before evicting a displayed page. Budget the returned list
 separately from the cache and allow for request latency.
 
 ## Preview a sequential transfer

@@ -214,10 +214,13 @@ test("a capped signal reads missing scalars only and retains the displayed frame
 test("one-byte transfers preserve frame indices and zero in a complete signal", async () => {
   const { open, requests } = fixture();
   const series = await open({ chunkBytes: 1, maxBytes: 353 });
+  await series.loadFrame(0);
   requests.length = 0;
   const samples = await series.sampleSignal({ ...point, xyz: [0, 0, 0] }, { maxSamples: 8 });
   assert.deepEqual(samples, [0, 1, 2, 3].map(frame => ({ frame, value: 1000 * frame })));
   assert.ok(requests.every(([, length]) => length === 1));
+  assert.equal(requests.length, 6);
+  assert.equal(series.sample(point, 0), 321);
   assert.ok(series.cachedBytes <= series.capacityBytes);
   series.dispose();
 });

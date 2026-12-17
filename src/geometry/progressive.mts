@@ -357,14 +357,19 @@ export async function openNiftiSeries<S extends CancellationSignal>(
         io.check();
         if (request.aborted) throw abortReason(request);
         const page = pageFor(frame, k);
-        if (!cache.has(page) && staging >= width) {
-          const bytes = await io.range(offset + frame * frameBytes + within * width, width, request);
-          return createNiftiSampler(header, bytes)(0);
+        const resident = cache.get(page);
+        if (resident) return resident.sample(within % pageVoxels);
+        const start = offset + frame * frameBytes + within * width;
+        if (staging >= width) return createNiftiSampler(header, await io.range(start, width, request))(0);
+        // Assemble one scalar from short transfers. Never evict the current
+        // image to satisfy an optional signal request.
+        spare = undefined;
+        if (cache.size * pageBytes + width + staging > maxBytes) {
+          throw new RangeError("Insufficient staging space for a nonresident scalar");
         }
-        // Even one scalar can span multiple ranges with very small staging.
-        if (!cache.has(page)) await ensure(page, request);
-        io.check();
-        return cache.get(page)!.sample(within % pageVoxels);
+        const bytes = new Uint8Array(width);
+        await io.fill(bytes, start, staging, request);
+        return createNiftiSampler(header, bytes)(0);
       }, request);
       io.check();
       if (request.aborted) throw abortReason(request);
