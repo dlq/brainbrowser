@@ -96,9 +96,12 @@ async function sessions(page) {
     check(await abandonedSeek === "AbortError" && stalledSignal.aborted, "supersede blocked frame navigation");
     check((await viewer.sampleSeries({ maxSamples: 2 }))[0].value === 321, "nonresident signal");
     check(viewer.selection.value === 3321, "resident frame survives probe");
-    viewer.setDisplay({ layout: "lightbox" });
+    const tiles = { ...viewer.display.lightbox, path: "private-host-path" };
+    viewer.setDisplay({ layout: "lightbox", lightbox: tiles });
     const ref = { id: "phantom", revision: "1" };
     const saved = JSON.parse(JSON.stringify(viewer.capture(ref)));
+    check(!Object.hasOwn(saved.lightbox, "path") && !Object.hasOwn(viewer.display.lightbox, "path"),
+      "Lightbox settings keep host metadata out of captured sessions");
     const blob = await viewer.exportPNG(512);
     check(blob.type === "image/png" && blob.size > 50, "slice composition");
     await viewer.reset();

@@ -55,7 +55,8 @@ export function normalizeSliceDisplay(overrides: Partial<SliceDisplay> = {}): Sl
   return Object.freeze({
     layout, convention, zoom, colorMap, cursor,
     window: window && Object.freeze([window[0], window[1]] as const),
-    lightbox: Object.freeze({ ...lightbox })
+    // Session exports must never inherit unrelated host fields.
+    lightbox: Object.freeze({ plane: lightbox.plane, first: lightbox.first, count: lightbox.count, step: lightbox.step })
   });
 }
 
