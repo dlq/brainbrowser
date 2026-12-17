@@ -9,6 +9,16 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Load a surface before its overlays. [Classic surface workers](docs/guides/classic.md#surface-input-limits)
+  reject malformed faces and scalar data. The viewer preserves its current
+  overlay on a size mismatch and ignores late replies for a replaced mesh.
+- Choose stored voxels, RAS voxels or RAS millimetres in the example
+  viewer. Use the arrow keys, Home and End to navigate a signal plot.
+- Pausing a paged series preserves the displayed frame. Edits during
+  a delayed reset or session restore survive completion and read errors.
+- Apply the same colour map to slices and the 3D raycaster. Pass
+  `{ panels: "visible" }` to [exportPNG](src/viewer/README.md) to include
+  the volume and optional captions. Numeric calls still export slices.
 - Load [MGH or MGZ](docs/formats/mgh.md) with `format: "mgh"`. Link native
   FreeSurfer vertices through the reconstruction's surface-to-scanner matrix.
 - Pass [decoded scalar images](src/geometry/README.md#other-scalar-sources)
@@ -29,7 +39,7 @@ when comparing builds. Keep related scripts and workers together.
   frame or slice. A normal gzip download is sequential and previews can fail
   later if a trailer or the expected payload is missing.
 - View linked slices, Lightbox, 4D signals and WebGL2 volume cutaways.
-  Export slice compositions to PNG. Preserve the slice backend for systems
+  Preserve the slice backend for systems
   without WebGL2. An optional host-supplied Three.js adapter displays
   indexed meshes and disconnected line segments.
 - Save and replay versioned selections and findings. Compare registered

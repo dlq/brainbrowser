@@ -55,6 +55,24 @@ settings and supports linked voxel volume rendering.
 
 ## Surface input limits
 
+Load the mesh before applying a dense scalar overlay. Each original vertex
+needs one value, including vertices shared by several faces. Splitting
+hemispheres or expanding a mesh for rendering does not change that count.
+The viewer rejects a different length before it applies the colour map or
+replaces an earlier overlay. Replacing the model also invalidates pending
+downloads and parser replies for the previous instance.
+
+[Text and FreeSurfer ASCII overlays](../../test/worker-intensity.test.mjs)
+accept finite Float32 values. Plain text follows vertex order. FreeSurfer
+rows supply the zero-based vertex ID, three coordinates and one value.
+The reader uses the ID even if rows arrive out of order. Sparse, repeated
+and missing IDs are unsupported.
+
+FreeSurfer ASCII, Wavefront OBJ and JSON surface workers check indices
+before unsigned conversion. FreeSurfer counts must agree with the number
+of vertex and triangle rows. Wavefront negative indices are relative to the
+records available at the face. JSON defaults to zero-based indices.
+
 The FreeSurfer binary workers check declared counts against the supplied
 bytes before allocating output arrays. The triangle reader also rejects
 nonfinite coordinates and indices outside the vertex array. Limit file
