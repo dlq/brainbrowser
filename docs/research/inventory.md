@@ -2,6 +2,9 @@
 
 [Baseline tree](https://github.com/aces/brainbrowser/tree/671e08bf3581ed72bcf68114ee867dde4fe713c4) · 2.5.6 · first pass
 
+See the [provenance review](provenance.md) for the 39 example assets,
+recovered vendor revisions and open questions about redistribution.
+
 **Fork update.** The [current build](../../scripts/build-classic.mjs)
 checks for SAX, three.js and pako credits. The [GIFTI worker](../guides/classic.md#surface-input-limits)
 now uses a locked SAX build in place of the original bundled reader. The locked
