@@ -45,7 +45,8 @@ The [external browser checks](../.github/workflows/reference-browsers.yml)
 run on pushes that change those checks or the viewer manifest, and by manual
 dispatch. They [rehearse an upgrade](../docs/guides/migration.md#rehearse-an-upgrade-and-rollback), replay
 [pinned CBRAIN scripts](../docs/guides/portal.md) with synthetic responses
-and controller-rendered QC templates and compare licensed [physical phantoms](dicom/scanner/README.md)
+and controller-rendered QC templates, run [Explorer controls](explorer/README.md)
+and compare licensed [physical phantoms](dicom/scanner/README.md)
 with SimpleITK. They also [test live HTTPS](../docs/guides/benchmark-remote.md#live-https-transfer)
 on one pinned public diffusion series. The [indexed range trial](registration/ranges.md)
 seeks within a trusted host's copy. No deployed portal or scanner access is required.
@@ -81,7 +82,7 @@ to check paired measurements, tissue surface probes, nonlinear reslicing
 and landmark distances against independent tools. It uses public reference
 files in a temporary directory. The [paired browser benchmark](../docs/guides/benchmark-baseline.md)
 and [offline raster comparison](../docs/guides/migration.md#rehearse-an-upgrade-and-rollback)
-exercise the historical viewer and four typed package versions respectively.
+exercise the historical viewer and five typed package versions respectively.
 
 The runner visits each local *-test.html page in a fresh browser context and
 exits nonzero on failed requests, uncaught page errors, missing results or

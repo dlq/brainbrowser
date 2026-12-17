@@ -35,7 +35,9 @@ Hosts resolve source IDs and revisions, authorize access, read archives, interpr
 
 ## Reading the evidence
 
-The [Explorer replay](../../test/explorer/README.md) tests the host’s real controls, coordinate entry, signal plot and delayed readers with a synthetic scan. The [milestone table](../../PLANS.md#milestone-status) tracks these gates.
+The [Explorer replay](../../test/explorer/README.md) tests the host’s real controls, coordinate entry, signal plot and delayed readers with a synthetic scan. Its [native sidebar](../../test/explorer/README.md#native-imaging-sidebar)
+uses a message bridge to check reset centres, Lightbox, saved cut directions,
+playback and screenshot delivery in isolation. The [milestone table](../../PLANS.md#milestone-status) tracks these gates.
 For P0, compare the [historical QUnit replay](../research/test-runner.md)
 with [NiBabel landmarks](../../test/nifti-reference/README.md) and
 [NiBabel GIFTI output](../../test/gifti-reference/README.md). For P1,
@@ -58,7 +60,7 @@ WebGL2. Keep disposed handles and detach callbacks alive in the
 [collection test](../../test/surface-retention.test.mjs) and verify that
 they release geometry, markers and texture data. For R1 check the [private inventory](../guides/candidate-inventory.md)
 and [rollback procedure](../guides/migration.md). The [upgrade check](../../test/verify-upgrade.mjs)
-rebuilds three pinned previous archives and compares rendered slices and saved
+rebuilds four pinned previous archives and compares rendered slices and saved
 sessions in each browser. Compare installed outputs and archive bytes with
 a clean compilation of the matching sources. The
 [decision records](decisions.md) document the preview's constraints.

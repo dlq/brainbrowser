@@ -9,6 +9,17 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Viewer dev.12 adds [RAS centering](src/viewer/README.md#choose-a-centre-on-load-and-reset)
+  for hosts with oriented voxel controls. Storage order remains the default.
+  The [Explorer sidebar replay](test/explorer/README.md#native-imaging-sidebar)
+  checks both the initial position and reset on a reflected image.
+- Geometry dev.13 bounds the number of cached pages and allows a short
+  final page per frame. Long sequences of immediately resolved reads yield
+  to cancellation on hosts with timers. See [paged access](docs/formats/progressive.md).
+- Playback from the end shows frame zero even after a delayed first tick.
+  Probing while a new voxel awaits a paged read rejects with `AbortError`.
+  Wait for the new selection before sampling again. Saved Lightbox options
+  omit unrelated fields supplied by the host.
 - Viewer dev.11 releases mesh buffers and annotation references even if
   the host keeps a disposed handle or cleanup callback. Three.js adapters
   need `deleteAttribute` and `setIndex(null)` for teardown. See the
@@ -98,6 +109,9 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Fixes and compatibility
 
+- Both classic bundles include the Zlib notice from the locked pako source.
+  The classic directory includes the project license. The build checks
+  the full vendor notices against their expected hashes.
 - The [private package checks](docs/guides/candidate-inventory.md) rebuild
   runtime code, declarations and source maps from source to detect stale
   output even when the archive matches the local build directory.
