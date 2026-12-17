@@ -30,7 +30,7 @@ This example limits local maps to 64 MiB and 256³ voxels.
 `npm run pack:local` produces two tarballs. Install the viewer alone in a host.
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.9.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.10.tgz
 ```
 
 ## Mount and unmount
@@ -256,8 +256,10 @@ Scalar overlays use their own window, palette and polarity. Include the
 3D panel in a PNG with `exportPNG({ panels: "visible" })`.
 
 The first 3D draw samples the complete registered layer synchronously.
-Allow one extra texture and a temporary upload buffer of the same size.
-At 256³ each is 16 MiB for labels or 64 MiB for scalars. The renderer
+Allow one extra texture, 16 MiB for labels or 64 MiB for scalars at 256³.
+Each volume view reuses one CPU upload buffer of at most 4 MiB across the
+base image, overlay and subsequent frames. Source arrays, GPU textures and
+browser or driver allocations are separate. The renderer
 reuses the texture on camera and cutaway changes. An unchanged same-world
 label mask also survives colour and opacity edits. A linked frame change
 requires new samples. If an upload fails, the viewer reports a volume

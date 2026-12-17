@@ -34,7 +34,7 @@ function install(file, id) {
   return { digest, dist: join(pkg, "dist"), version: manifest.version };
 }
 
-async function check({ dist }, record, overlay = null, addLayer = false, tinted = null) {
+async function check({ dist, version }, record, overlay = null, addLayer = false, tinted = null) {
   const url = "https://rollback.test/app/";
   const assets = embeddingAssets(dist, url);
   assets.get(url).body = '<!doctype html><title>Rollback</title><main></main>';
@@ -45,7 +45,7 @@ async function check({ dist }, record, overlay = null, addLayer = false, tinted 
       return file ? route.fulfill(file) : route.abort();
     });
     await page.goto(url);
-    return await page.evaluate(async ({ saved, overlay, addLayer, tinted }) => {
+    return await page.evaluate(async ({ saved, overlay, addLayer, tinted, refuseTint }) => {
       const { createViewer, readScalarImage } = await import("./vendor/viewer/index.mjs");
       const host = document.querySelector("main");
       const viewer = createViewer(host);
@@ -64,10 +64,15 @@ async function check({ dist }, record, overlay = null, addLayer = false, tinted 
           if (binding) {
             await viewer.restore(source, overlay, binding);
             if (viewer.selection.overlay?.value !== 121) throw Error("Lost slice label during rollback");
-            if (tinted) {
+            if (tinted && refuseTint) {
               rejected = false;
               try { await viewer.restore(source, tinted, binding); } catch { rejected = true; }
-              if (!rejected || viewer.selection.overlay?.value !== 121) throw Error("Ignored 3D setting");
+              if (!rejected || JSON.stringify(viewer.capture(source)) !== JSON.stringify(overlay)) {
+                throw Error("Ignored 3D setting or changed state");
+              }
+            } else if (tinted) {
+              await viewer.restore(source, tinted, binding);
+              if (JSON.stringify(viewer.capture(source)) !== JSON.stringify(tinted)) throw Error("Lost 3D tint");
             }
           }
         }
@@ -108,7 +113,7 @@ async function check({ dist }, record, overlay = null, addLayer = false, tinted 
         viewer.dispose();
         if (host.childElementCount) throw Error("Stale DOM after rollback");
       }
-    }, { saved: record, overlay, addLayer, tinted });
+    }, { saved: record, overlay, addLayer, tinted, refuseTint: version === "0.0.0-dev.8" });
   } finally {
     await page.close();
   }
@@ -126,11 +131,11 @@ try {
   assert.deepEqual(upgraded, first);
   if (layered) assert.equal(layered.overlay.value, 121);
   if (process.env.BB_REQUIRE_TINT === "1") assert.equal(withTint?.overlay.volume, "tint");
-  const tinted = prior.version === "0.0.0-dev.8" && withTint?.overlay.volume ? withTint : null;
+  const tinted = withTint?.overlay.volume ? withTint : null;
   assert.deepEqual(await check(prior, upgraded.session, layered, false, tinted), first);
   console.log(engine, "verified upgrade and plain session rollback" +
     (layered ? ", layer replay and unresolved overlay refusal" : "") +
-    (tinted ? ", dev.8 slice replay and 3D tint refusal" : ""));
+    (tinted ? (prior.version === "0.0.0-dev.8" ? ", 3D tint refusal" : ", 3D tint replay") : ""));
 } finally {
   await browser?.close();
   rmSync(root, { recursive: true, force: true });

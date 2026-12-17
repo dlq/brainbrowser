@@ -72,9 +72,15 @@ registration. It rejects a saved `volume: "tint"` field. Dev.7 reads plain
 sessions only. Retain the original record for rollback. Installing or
 removing a layer emits a selection with origin `"overlay"`.
 
+Viewer dev.10 includes geometry dev.12. At a translated half-voxel boundary,
+nearest sampling can now recover an exact tie lost during inversion. Check
+old paired findings against the original inputs. If verification fails,
+review the selected partner voxel before recording a new measurement.
+
 From a full checkout of the fork after setup, run both browser checks
-against the [pinned dev.8 build](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7).
-The [upgrade script](../../test/verify-upgrade.mjs) rebuilds that revision
+against [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
+and [dev.9](https://github.com/dlq/brainbrowser/commit/93161a4dc76f9db8828a672b9d49a45d59a89887).
+The [upgrade script](../../test/verify-upgrade.mjs) rebuilds each revision
 from local Git objects in a temporary directory, verifies its archive
 SHA-256 and packs the current viewer. This requires `tar` and the installed
 browser engines. A shallow checkout may lack the reference commit.
@@ -88,8 +94,8 @@ inventory before running the [rollback test](../../test/verify-rollback.mjs).
 
 ```sh
 node test/verify-rollback.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.8.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.9.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.9.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.10.tgz
 ```
 
 The check installs each archive offline, runs three isolated pages in
@@ -98,8 +104,9 @@ and back. It verifies a paged signal of 3121 at stored voxel (1, 2, 1) on
 frame 3, display settings, PNG output, removal of all owned DOM and
 rejection of mismatched source revisions. It also installs a fixed-frame
 overlay with value 121 in the candidate, restores it using a trusted
-binding and checks that dev.8 reads that layer with the same binding.
-It must refuse both an unresolved source and an unsupported tint setting.
+binding and checks that the earlier build reads that layer with the same
+binding. Both older versions must refuse an unresolved source. Dev.8 must
+reject a tint setting without changing the view. Dev.9 must restore it.
 Use `BROWSER_ENGINE=webkit`
 for a second engine. Repeat in the real host before switching any default.
 
@@ -109,8 +116,8 @@ read individual modules from each archive.
 
 ```sh
 node test/verify-raster.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.8.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.9.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.9.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.10.tgz
 ```
 
 Both versions draw in the same browser with identical fonts, inputs
