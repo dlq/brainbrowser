@@ -53,6 +53,113 @@ async function verifyIsolation(page, primary) {
   }
 }
 
+// Exercise the actual viewer's synchronous selection and redraw. Drive focus
+// through the host with Tab, without programmatically focusing any canvas.
+async function verifyKeyboard(page) {
+  await page.evaluate(async () => {
+    const { createViewer } = await import("/viewer/index.mjs");
+    const host = document.createElement("section");
+    host.id = "keyboard-test";
+    host.style.width = "520px";
+    document.body.prepend(host);
+    const before = host.appendChild(document.createElement("input"));
+    const viewer = createViewer(host.appendChild(document.createElement("div")));
+    host.appendChild(document.createElement("input")).id = "exit";
+    await viewer.load(window.sliceTest.image);
+    viewer.setPosition({ space: "storedVoxel", xyz: [2, 3, 1] });
+    await viewer.setFrame(1);
+    window.keyboardTest = { host, viewer };
+    before.focus();
+  });
+  const host = page.locator("#keyboard-test");
+  const panels = host.getByRole("application");
+  const status = host.getByRole("status");
+  const key = name => page.keyboard.press(name);
+  const active = () => host.locator("canvas:focus").getAttribute("aria-label", { timeout: 1500 });
+  const voxel = () => page.evaluate(() => window.keyboardTest.viewer.selection.storedVoxel);
+  try {
+    assert.equal(await host.getByRole("group", { name: "Volume slices" }).count(), 1);
+    assert.equal(await panels.count(), 3);
+    assert.equal(await status.count(), 1);
+    await key("Tab");
+    assert.match(await active(), /^axial slice 1\. Left L, right R, top A, bottom P/);
+    assert.match(await panels.first().getAttribute("aria-description"), /Stored voxel 2, 3, 1\. Frame 1\. Value 1132/);
+    await key("Shift+ArrowRight");
+    assert.deepEqual(await voxel(), [2, 3, 1]);
+    assert.equal(await status.textContent(), "");
+    await key("PageDown");
+    assert.deepEqual(await voxel(), [2, 3, 2]);
+    assert.equal(await status.textContent(), "Stored voxel 2, 3, 2. Frame 1. Value 1232.");
+    await key("Tab");
+    assert.match(await active(), /^coronal slice 2/);
+    await key("PageDown");
+    assert.deepEqual(await voxel(), [3, 3, 2]);
+    await key("Tab");
+    assert.match(await active(), /^sagittal slice 3/);
+    await key("PageDown");
+    assert.deepEqual(await voxel(), [3, 2, 2]); // Stored j decreases towards +R.
+    await key("Home");
+    assert.deepEqual(await voxel(), [3, 6, 2]);
+    await key("End");
+    assert.deepEqual(await voxel(), [3, 0, 2]);
+    await page.evaluate(() => window.keyboardTest.viewer.setDisplay({ layout: "axial" }));
+    assert.match(await active(), /^axial slice 2/); // Previously focused canvas was removed.
+    await key("PageUp");
+    assert.deepEqual(await voxel(), [3, 0, 1]);
+
+    // Leave the original selection between two noncontiguous tiles.
+    await page.evaluate(() => window.keyboardTest.viewer.setDisplay({
+      layout: "lightbox", cursor: false, lightbox: { plane: "axial", first: 0, count: 24, step: 2 }
+    }));
+    assert.match(await active(), /^Lightbox 1 of 2\. axial slice 0/);
+    assert.equal(await host.locator("canvas[tabindex='0']").count(), 1);
+    assert.equal(await host.locator("canvas[aria-current]").count(), 0);
+    await key("Enter");
+    assert.deepEqual(await voxel(), [3, 0, 0]);
+    await key("PageDown");
+    assert.match(await active(), /^Lightbox 2 of 2\. axial slice 2/);
+    assert.deepEqual(await voxel(), [3, 0, 2]);
+    assert.equal(await panels.nth(1).getAttribute("aria-current"), "true");
+    assert.match(await panels.nth(1).getAttribute("aria-description"), /Value 1203/);
+    await key("Tab");
+    assert.equal(await host.locator("#exit:focus").count(), 1);
+    await key("Shift+Tab");
+    assert.match(await active(), /^Lightbox 2 of 2/);
+    await key("Home");
+    await key("ArrowLeft");
+    assert.deepEqual(await voxel(), [3, 1, 0]);
+    await key("End");
+    assert.deepEqual(await voxel(), [3, 1, 2]);
+    await key("PageUp");
+    await page.evaluate(() => window.keyboardTest.viewer.setPosition({ space: "storedVoxel", xyz: [0, 0, 1] }));
+    await key("Space");
+    assert.deepEqual(await voxel(), [0, 0, 0]);
+
+    // Time changes refresh the description. They must never enqueue a
+    // polite announcement per frame or change a focused panel's name.
+    assert.equal(await page.evaluate(async () => {
+      const { viewer, host } = window.keyboardTest;
+      await viewer.setFrame(0);
+      const changes = [];
+      const watch = new MutationObserver(entries => changes.push(...entries));
+      watch.observe(host.querySelector('[role="status"]'), { childList: true });
+      watch.observe(host.querySelector("canvas:focus"), { attributeFilter: ["aria-label"] });
+      await viewer.setFrame(1);
+      await viewer.setFrame(0);
+      watch.disconnect();
+      return changes.length;
+    }), 0);
+    assert.equal(await status.textContent(), "");
+    assert.match(await panels.first().getAttribute("aria-description"), /Frame 0\. Value 0\./);
+  } finally {
+    await page.evaluate(() => {
+      window.keyboardTest.viewer.dispose();
+      window.keyboardTest.host.remove();
+      delete window.keyboardTest;
+    });
+  }
+}
+
 async function verifyExportErrors(page) {
   // The normal host has a same-origin CSP. Give only this separate page
   // a cross-origin image, intercepted locally without any network access.
@@ -128,7 +235,7 @@ export async function verifySlices(page) {
       ...defaultSliceDisplay, cursor: false, window: [1000, 1400], ...settings
     });
     draw();
-    window.sliceTest = { host, view, picks, draw, fixture, normalizeSliceDisplay };
+    window.sliceTest = { host, view, picks, draw, fixture, image, normalizeSliceDisplay };
   });
   const tiles = page.locator("#slice-test canvas");
   const tile = tiles.first();
@@ -189,6 +296,7 @@ export async function verifySlices(page) {
     assert.deepEqual(png.slice(0, 3), ["image/png", 768, 256]);
     assert.ok(png[4] > png[3], "export includes cursor overlay");
     await verifyIsolation(page, tile);
+    await verifyKeyboard(page);
     await verifyExportErrors(page);
     const failures = await page.evaluate(async () => {
       const { view, draw, normalizeSliceDisplay } = window.sliceTest;
@@ -232,13 +340,19 @@ export async function verifySlices(page) {
       await tile.press("ArrowRight");
       assert.deepEqual((await picks()).at(-1), [3, 3, 1]);
     }
+    await page.evaluate(() => {
+      const { view, image, normalizeSliceDisplay } = window.sliceTest;
+      view.draw({ ...image, sample: () => null }, { space: "storedVoxel", xyz: [2, 3, 1] }, 0,
+        normalizeSliceDisplay({ layout: "axial" }));
+    });
+    assert.match(await tile.getAttribute("aria-description"), /Value unavailable/);
     assert.equal(await page.evaluate(() => {
       const { view, host } = window.sliceTest;
       view.dispose();
       view.dispose();
       return host.childElementCount;
     }), 0);
-    console.log("Slices passed three planes, hidden mounts, focused input, radiological picks, zoom, maps, lightbox, PNG errors and unknown orientation");
+    console.log("Slices passed three planes, keyboard focus and readouts, hidden mounts, radiological picks, zoom, maps, lightbox, PNG errors and unknown orientation");
   } finally {
     await page.evaluate(() => {
       window.sliceTest.view.dispose();

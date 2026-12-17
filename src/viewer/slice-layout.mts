@@ -26,6 +26,15 @@ export const defaultSliceDisplay: SliceDisplay = Object.freeze({
 const planes: SlicePlane[] = ["axial", "coronal", "sagittal"];
 const axes = { axial: [0, 1, 2], coronal: [0, 2, 1], sagittal: [1, 2, 0] };
 
+// A single plane steps through slice indices. A lightbox steps through the
+// displayed tiles, whose indices can be noncontiguous.
+export function pageIndex(current: number, count: number, key: string) {
+  if (key === "Home") return 0;
+  if (key === "End") return count - 1;
+  const step = Number(key === "PageDown") - Number(key === "PageUp");
+  return Math.max(0, Math.min(count - 1, current + step));
+}
+
 export function normalizeSliceDisplay(overrides: Partial<SliceDisplay> = {}): SliceDisplay {
   const { layout, convention, window, zoom, colorMap, cursor, lightbox } = { ...defaultSliceDisplay, ...overrides };
   if (!["three", "lightbox", ...planes].includes(layout) ||
@@ -83,10 +92,11 @@ function tile(image: NiftiGeometry, grid: ReturnType<typeof sliceGrid>, display:
   const dx = flip ? -col.sign : col.sign;
   const dy = -row.sign;
 
-  function voxel(x: number, y: number): Position {
+  function voxel(x: number, y: number, z = slice): Position {
     const xyz = [...start] as [number, number, number];
     xyz[col.index] += dx * x;
     xyz[row.index] += dy * y;
+    xyz[depth.index] += depth.sign * (z - slice);
     return { space: "storedVoxel", xyz };
   }
 
@@ -129,15 +139,17 @@ function tile(image: NiftiGeometry, grid: ReturnType<typeof sliceGrid>, display:
   function move(key: string) {
     const nextX = x + Number(key === "ArrowRight") - Number(key === "ArrowLeft");
     const nextY = y + Number(key === "ArrowDown") - Number(key === "ArrowUp");
-    return voxel(Math.max(0, Math.min(width - 1, nextX)), Math.max(0, Math.min(height - 1, nextY)));
+    return voxel(Math.max(0, Math.min(width - 1, nextX)), Math.max(0, Math.min(height - 1, nextY)),
+      pageIndex(slice, grid.dimensions[k], key));
   }
 
   const ends = grid.oriented ? [["L", "R"], ["P", "A"], ["I", "S"]] :
     [["i−", "i+"], ["j−", "j+"], ["k−", "k+"]];
   const labels = [ends[i][Number(flip)], ends[i][Number(!flip)], ends[j][1], ends[j][0]];
   const name = grid.oriented ? plane : "Stored " + "ijk"[k];
-  const cursor = display.cursor && grid.cursor[k] === slice ? [cx + x0, cy + y0] : null;
-  return { plane, slice, name, size, inset, cursor, labels, indexAt, position, move };
+  const selected = grid.cursor[k] === slice;
+  const cursor = display.cursor && selected ? [cx + x0, cy + y0] : null;
+  return { plane, slice, name, size, inset, cursor, selected, anchor: voxel(x, y), labels, indexAt, position, move };
 }
 
 export type SliceTile = ReturnType<typeof tile>;

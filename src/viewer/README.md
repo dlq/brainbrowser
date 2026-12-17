@@ -97,6 +97,18 @@ for gzip. WebGL2 and ResizeObserver are needed for the optional 3D view.
   Handle rejected operations, including AbortError on supersession.
   Call `dispose()` on removal, even after a failed load. Repeated disposal is safe.
 
+## Keyboard controls
+
+Tab enters each plane in a three-panel layout. Lightbox uses one Tab stop.
+Use the arrow keys to move within the focused plane. Page Up and Page Down
+move to the previous and next displayed slice. Home and End move to the
+first and last. In Lightbox, Enter or Space selects the focused tile at
+the same in-plane position. Modified keys stay available to the host.
+
+The focused canvas describes its plane, slice, directions, stored voxel,
+zero-based frame and value. Keyboard picks update a polite status region.
+Playback does not announce every frame.
+
 ## Frame timing
 
 `viewer.timing` gives the file's regular `stepSeconds` and `offsetSeconds`
