@@ -117,6 +117,41 @@
     assert.strictEqual(Object.keys(frames).length, 0, "last remount also stopped");
   });
 
+  QUnit.test("replacing a note releases only the previous marker at that model and vertex", function(assert) {
+    var viewer = mount();
+    var notes = viewer.annotations;
+    var left = { model_name: "left" }, right = { model_name: "right" };
+    viewer.model_data.add("left", { vertices: new Float32Array([1, 2, 3]) });
+    viewer.model_data.add("right", { vertices: new Float32Array([4, 5, 6]) });
+    var released = [];
+    function add(options, value) {
+      notes.add(0, value, options);
+      var marker = notes.get(0, options).marker;
+      marker.geometry.addEventListener("dispose", function() { released.push(value + " geometry"); });
+      marker.material.addEventListener("dispose", function() { released.push(value + " material"); });
+      return marker;
+    }
+    var original = add(left, "old");
+    var other = add(right, "other");
+    var replacement = add(left, "new");
+    assert.strictEqual(viewer.model.children.length, 2);
+    assert.strictEqual(original.parent, undefined);
+    assert.deepEqual(released, ["old geometry", "old material"]);
+    assert.strictEqual(notes.remove(0, left).data, "new");
+    assert.strictEqual(notes.remove(0, left), null);
+    assert.strictEqual(replacement.parent, undefined);
+    assert.strictEqual(notes.get(0, right).marker, other);
+    var remaining = [];
+    notes.forEach(function(note) { remaining.push(note.data); });
+    assert.deepEqual(remaining, ["other"]);
+    notes.reset();
+    notes.reset();
+    assert.strictEqual(viewer.model.children.length, 0);
+    viewer.dispose();
+    assert.deepEqual(released, ["old geometry", "old material", "new geometry", "new material",
+      "other geometry", "other material"], "each geometry and material released once");
+  });
+
   QUnit.test("worker setup can be interrupted without losing another viewer's URLs", function(assert) {
     var ready = 0, created = 0;
     URL.createObjectURL = function() { return "blob:owned-" + ++created; };

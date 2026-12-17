@@ -163,6 +163,16 @@ export async function verifyMesh(page) {
           await draw();
           const marker = viewer.pick(128, 128);
           check(marker?.index === 2 && marker.object.userData.annotation_info?.vertex === 2, "Annotation anchor");
+          viewer.annotations.add(2, { note: "revised" }, { model_name: "patch.asc" });
+          await draw();
+          const revised = viewer.pick(128, 128);
+          check(revised?.index === 2 && revised.object !== marker.object &&
+            revised.object.userData.annotation_info?.data.note === "revised", "Only the revised note is pickable");
+          viewer.annotations.reset();
+          await draw();
+          check(viewer.model.children.length === 1 && viewer.model.children[0] === patch &&
+            !viewer.pick(128, 128)?.object.userData.annotation_info, "Reset leaves only the original surface");
+          viewer.annotations.add(2, { note: "after reset" });
           viewer.clearScreen();
           check(!viewer.annotations.get(2, { model_name: "patch.asc" }), "Annotation released");
           check(viewer.pick(128, 128) === null, "No hits in cleared scene");

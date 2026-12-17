@@ -43,7 +43,7 @@ BrainBrowser.SurfaceViewer.modules.annotations = function(viewer) {
     * @param {object} options Other options.
     *
     * @description
-    * Add an annotation to be associated with the provided vertex.
+    * Add an annotation or replace the existing one at this model and vertex.
     * ```js
     * viewer.annotations.add(1234, { hello: true });
     * ```
@@ -64,10 +64,10 @@ BrainBrowser.SurfaceViewer.modules.annotations = function(viewer) {
       var annotation, position;
 
       if (model_name) {
-        position = viewer.getVertex(vertex, {
-          model_name: options.model_name
-        });
-        
+        position = viewer.getVertex(vertex, { model_name: model_name });
+        // Overwriting the store alone leaves the original sphere pickable.
+        viewer.annotations.remove(vertex, { model_name: model_name });
+
         annotation = {
           data: data,
           model_name: model_name,
@@ -157,7 +157,9 @@ BrainBrowser.SurfaceViewer.modules.annotations = function(viewer) {
 
       if (model_name) {
         annotation = annotations.remove(model_name, vertex);
+        if (!annotation) return null;
         viewer.model.remove(annotation.marker);
+        delete annotation.marker.userData.annotation_info;
         annotation.marker.geometry.dispose();
         annotation.marker.material.dispose();
         annotation.marker = null;
@@ -183,6 +185,7 @@ BrainBrowser.SurfaceViewer.modules.annotations = function(viewer) {
       viewer.annotations.forEach(function(annotation) {
         viewer.annotations.remove(annotation.vertex, { model_name: annotation.model_name });
       });
+      annotations.reset();
     },
 
     /**
@@ -244,7 +247,10 @@ BrainBrowser.SurfaceViewer.modules.annotations = function(viewer) {
     * ```
     */
     forEach: function(callback) {
-      annotations.forEach(2, callback);
+      // TreeStore.remove leaves an undefined leaf until the next reset.
+      annotations.forEach(2, function(annotation) {
+        if (annotation) callback(annotation);
+      });
     },
 
     /**
