@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { validateAffine, type MatrixInput } from "./affine.mjs";
 import type { ComparisonVolume } from "./comparison.mjs";
+import { copyLocation } from "./sampling.mjs";
 import type { Location, Point, Position } from "./voxel-geometry.mjs";
 
 /** Packed XYZ triples in original vertex order, before any display transformations. */
@@ -197,7 +198,7 @@ export function createSurfaceLink(
       return result("invalid-position");
     }
     try {
-      location = volume.locate(position);
+      location = copyLocation(volume.locate(position));
     } catch (error) {
       if (!(error instanceof RangeError)) throw error;
       return result(position.space === "worldMM" ? "missing-world" : "invalid-position");

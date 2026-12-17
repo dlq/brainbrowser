@@ -50,6 +50,43 @@ test("FreeSurfer vertex, scalar and volume sample agree on a reflected and permu
   assert.equal(reverse.label, "landmark");
 });
 
+test("host cursor reuse preserves the original off-centre vertex and volume probes", () => {
+  const location = { decoderCache: "host-only" };
+  const host = { ...image, locate(position) {
+    Object.assign(location, structuredClone(image.locate(position)));
+    return location;
+  } };
+  const link = createSurfaceLink({ vertices: [1.5, 24, 34] }, host, {
+    registration: "same-world", maxDistanceMM: .5
+  });
+  // The second lookup for distance uses the voxel centre at x=1.
+  const vertex = link.probeVertex(0, 1);
+  assert.equal(vertex.value, 94);
+  assert.equal(vertex.distanceMM, .5);
+  assert.deepEqual(vertex.location.worldMM, [1.5, 24, 34]);
+  const volume = link.probeVolume(point);
+  host.locate({ space: "storedVoxel", xyz: [0, 0, 0] });
+  assert.deepEqual(volume.location, image.locate(point));
+  assert.deepEqual(vertex.location, image.locate({ space: "worldMM", xyz: [1.5, 24, 34] }));
+  for (const hit of [volume, vertex]) {
+    assert.ok(Object.isFrozen(hit.location));
+    assert.ok(Object.isFrozen(hit.location.worldMM));
+  }
+});
+
+test("surface probes retain index-only locations when world geometry is unavailable", () => {
+  const host = { ...image, locate(position) {
+    return { ...image.locate(position), worldMM: null, rasVoxel: null };
+  } };
+  const hit = createSurfaceLink(mesh, host, { registration, maxDistanceMM: 1 })
+    .probeVolume({ space: "storedVoxel", xyz: [2, 3, 1] });
+  assert.equal(hit.reason, "missing-world");
+  assert.equal(hit.location.worldMM, null);
+  assert.equal(hit.location.rasVoxel, null);
+  assert.deepEqual(hit.location.nearestStoredVoxel, [2, 3, 1]);
+  assert.equal(hit.value, null);
+});
+
 test("registration is explicit and incompatible geometry does not select unrelated tissue", () => {
   for (const [input, reason] of [
     [undefined, "missing-registration"],

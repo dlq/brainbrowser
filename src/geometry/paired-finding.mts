@@ -3,6 +3,7 @@ import { validateAffine, type Matrix } from "./affine.mjs";
 import { checkedRegistration, mapRegisteredPoint, type Registration } from "./comparison.mjs";
 import { checkedDeformation } from "./deformation.mjs";
 import { captureFinding, parseFinding, plainText, verifyFinding, type Finding } from "./finding.mjs";
+import { copyPoint } from "./sampling.mjs";
 import type { ScalarImage } from "./scalar-image.mjs";
 import { sourceRef, type SourceRef, type ViewerState } from "./viewer-state.mjs";
 import { createVoxelGeometry } from "./voxel-geometry.mjs";
@@ -98,10 +99,10 @@ function checkAnchor(
   const to = from === "a" ? "b" : "a";
   const anchor = pair[from].state;
   const partner = pair[to].state;
-  const world = live ? live[from].locate({ space: "storedVoxel", xyz: anchor.storedVoxel }).worldMM : anchor.worldMM;
   const mapping = checkedRegistration(registration);
+  const world = live ? live[from].locate({ space: "storedVoxel", xyz: anchor.storedVoxel }).worldMM : anchor.worldMM;
   if (!world || !mapping) throw new RangeError("Unavailable registered anchor");
-  const xyz = mapRegisteredPoint(mapping, from, world);
+  const xyz = mapRegisteredPoint(mapping, from, live ? copyPoint(world) : world);
   if (typeof xyz === "string") throw new RangeError("Unavailable registered anchor: " + xyz);
   const target = live?.[to] ?? createVoxelGeometry(partner.grid.dimensions, partner.grid);
   const voxel = target.locate({ space: "worldMM", xyz }).nearestStoredVoxel;
@@ -155,9 +156,9 @@ export function capturePairedFinding(
     b: captureFinding(b, options.b.source, options.b),
     note
   });
-  if (pair.registration !== "same-world" && "deformation" in pair.registration) {
-    checkAnchor(pair, registration, { a, b });
-  }
+  // The portable grid and the host can agree within the world tolerance
+  // yet select different partners at a half voxel. Require both to replay.
+  checkAnchor(pair, registration, { a, b });
   return pair;
 }
 

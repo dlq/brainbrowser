@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createNiftiGeometry } from "../build/geometry/nifti-volume.mjs";
+import { captureFinding, verifyFinding } from "../build/geometry/finding.mjs";
 import {
   captureViewerState, parseViewerState, restoreViewerState
 } from "../build/geometry/viewer-state.mjs";
@@ -79,6 +80,64 @@ test("display choices are isolated from sampling and JSON snapshots are deeply i
   }
 });
 
+test("a host reusing cursor and grid buffers cannot move a saved observation", () => {
+  const image = fixture();
+  const dimensions = [...image.dimensions];
+  const affine = json(image.transform.affine);
+  const stored = [], world = [];
+  const host = {
+    ...image, dimensions, transform: { ...image.transform, affine },
+    locate(position) {
+      const result = image.locate(position);
+      Object.assign(stored, result.nearestStoredVoxel);
+      Object.assign(world, result.worldMM);
+      return { ...result, nearestStoredVoxel: stored, worldMM: world };
+    }
+  };
+  const state = captureViewerState(host, { source, position, frame: 1 });
+  host.locate({ space: "storedVoxel", xyz: [3, 3, 1] });
+  const finding = captureFinding(host, source, state);
+  assert.equal(finding.value, 94);
+  assert.deepEqual(state.storedVoxel, [2, 3, 1]);
+  assert.deepEqual(state.worldMM, [1, 24, 34]);
+
+  dimensions[0] = 7;
+  affine[0][3] = 70;
+  assert.deepEqual(state.grid.dimensions, [4, 5, 3]);
+  assert.equal(state.grid.affine[0][3], 10);
+  for (const part of [state.storedVoxel, state.worldMM, state.grid.dimensions,
+    state.grid.affine, ...state.grid.affine]) assert.ok(Object.isFrozen(part));
+  assert.throws(() => restoreViewerState(host, source, state), /geometry/);
+  assert.deepEqual(verifyFinding(fixture(), source, json(finding)), finding);
+});
+
+test("capture rejects a host world position inconsistent with its declared grid", () => {
+  const image = fixture();
+  const host = { ...image, locate(p) { return { ...image.locate(p), worldMM: [1, 24, 35] }; } };
+  assert.throws(() => captureViewerState(host, { source, position }), /world/i);
+});
+
+test("replay checks the live voxel centre before sampling a host with matching grid metadata", () => {
+  const image = fixture();
+  const state = captureViewerState(image, { source, position });
+  const finding = captureFinding(image, source, state);
+  const withLocation = fields => ({
+    ...image,
+    locate(p) { return { ...image.locate(p), ...fields }; },
+    sample() { assert.fail("sampled before validating the live centre"); }
+  });
+  for (const changed of [
+    { worldMM: [1, 24, 35] }, { worldMM: null }, { worldMM: [NaN, 24, 34] },
+    { nearestStoredVoxel: null }, { nearestStoredVoxel: [3, 3, 1] }, { storedVoxel: [2.25, 3, 1] }
+  ]) {
+    const host = withLocation(changed);
+    assert.throws(() => restoreViewerState(host, source, state), /world|coordinates|voxel/i);
+    assert.throws(() => verifyFinding(host, source, finding), /world|coordinates|voxel/i);
+  }
+  const withinTolerance = withLocation({ worldMM: [1 + 1e-7, 24, 34] });
+  assert.deepEqual(restoreViewerState(withinTolerance, source, state), state);
+});
+
 test("restore requires the same source revision, grid and transform selection", () => {
   const image = fixture();
   const saved = json(captureViewerState(image, { source, position }));
@@ -104,6 +163,8 @@ test("without spatial units or a valid form, restore retains indices and never i
     assert.equal(state.worldMM, null);
     assert.deepEqual(state.storedVoxel, position.xyz);
     assert.deepEqual(restoreViewerState(image, source, json(state)), state);
+    const invented = { ...image, locate(p) { return { ...image.locate(p), worldMM: [1, 24, 34] }; } };
+    assert.throws(() => restoreViewerState(invented, source, state), /world/i);
     assert.throws(() => parseViewerState({ ...state, worldMM: [0, 0, 0] }), /world/i);
     assert.throws(() => captureViewerState(image, {
       source, position: { space: "worldMM", xyz: [1, 24, 34] }

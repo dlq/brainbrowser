@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { validateAffine, type MatrixInput } from "./affine.mjs";
 import { checkedDeformation, type DeformationRegistration } from "./deformation.mjs";
+import { copyLocation } from "./sampling.mjs";
 import type { Location, Point, Position, VoxelGeometry } from "./voxel-geometry.mjs";
 
 export interface ComparisonVolume extends VoxelGeometry {
@@ -94,7 +95,7 @@ function locate(volume: ComparisonVolume | null, position: Position, frame: numb
   }
   let location;
   try {
-    location = volume.locate(position);
+    location = copyLocation(volume.locate(position));
   } catch (error) {
     if (!(error instanceof RangeError)) throw error;
     return unavailable(frame, position.space === "worldMM" ? "missing-world" : "invalid-position");

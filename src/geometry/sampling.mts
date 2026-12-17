@@ -1,6 +1,25 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Matrix } from "./affine.mjs";
-import type { Point } from "./voxel-geometry.mjs";
+import type { Location, Point } from "./voxel-geometry.mjs";
+
+// A host can reuse the same three numbers for every location it reports.
+// Copy before another host call, including when capturing a portable record.
+export function copyPoint(input: unknown): Point {
+  if (!Array.isArray(input) || input.length !== 3) throw new TypeError("Expected three finite coordinates");
+  const point: Point = [input[0], input[1], input[2]];
+  if (!point.every(Number.isFinite)) throw new TypeError("Expected three finite coordinates");
+  return Object.freeze(point);
+}
+
+/** Snapshot only public coordinates before a host can reuse its scratch arrays. */
+export function copyLocation({ storedVoxel, nearestStoredVoxel, rasVoxel, worldMM }: Location): Location {
+  return Object.freeze({
+    storedVoxel: copyPoint(storedVoxel),
+    nearestStoredVoxel: nearestStoredVoxel && copyPoint(nearestStoredVoxel),
+    rasVoxel: rasVoxel && copyPoint(rasVoxel),
+    worldMM: worldMM && copyPoint(worldMM)
+  });
+}
 
 // A translated grid can lose many voxel ulps when mapping world back to
 // stored coordinates. For nearest sampling only, recover a half tie if its

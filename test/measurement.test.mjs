@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createNiftiGeometry, measureVoxel } from "../build/geometry/index.mjs";
+import { createNiftiGeometry, createScalarImage, measureVoxel } from "../build/geometry/index.mjs";
 import { headlessReport } from "./report.mjs";
 
 test("measure the known NIfTI from bytes in Node without a renderer", async () => {
@@ -9,6 +9,35 @@ test("measure the known NIfTI from bytes in Node without a renderer", async () =
     storedVoxel: [1, 2, 3], worldMM: [12, 26, 42], form: "sform", diagnostics: [],
     samples: [{ frame: 0, value: 321 }, { frame: 3, value: 3321 }]
   });
+});
+
+test("measure the same voxel in every frame even when the decoder reuses its location buffers", () => {
+  const image = createScalarImage({
+    dimensions: [3, 1, 1], frames: 2,
+    affineMM: [[2, 0, 0, 10], [0, 1, 0, 0], [0, 0, 1, 0]],
+    read: index => index
+  });
+  const stored = [], world = [];
+  const host = {
+    ...image,
+    locate(position) {
+      const result = image.locate(position);
+      Object.assign(stored, result.nearestStoredVoxel);
+      Object.assign(world, result.worldMM);
+      return { ...result, nearestStoredVoxel: stored, worldMM: world };
+    },
+    sample(position, frame) {
+      const value = image.sample(position, frame);
+      this.locate({ space: "storedVoxel", xyz: [2, 0, 0] });
+      return value;
+    }
+  };
+  const report = measureVoxel(host, { space: "storedVoxel", xyz: [1, 0, 0] }, [0, 1]);
+  host.locate({ space: "storedVoxel", xyz: [0, 0, 0] });
+  assert.deepEqual(report.samples, [{ frame: 0, value: 1 }, { frame: 1, value: 4 }]);
+  assert.deepEqual(report.storedVoxel, [1, 0, 0]);
+  assert.deepEqual(report.worldMM, [12, 0, 0]);
+  assert.ok(Object.isFrozen(report.storedVoxel) && Object.isFrozen(report.worldMM));
 });
 
 test("report snapped centres, missing samples and unavailable coordinates explicitly", () => {

@@ -74,6 +74,28 @@ test("map fractional cursor first, then sample each grid independently", () => {
   assert.deepEqual(result.b.location.storedVoxel, [0.5, 0, 0]);
 });
 
+test("sampling a host volume cannot move the registered cursor or expose decoder fields", () => {
+  const a = image();
+  const b = image([[.5, 0, 0, 0], identity[1], identity[2]]);
+  const position = { space: "worldMM", xyz: [.25, 0, 0] };
+  const location = structuredClone(a.locate(position));
+  const host = {
+    ...a,
+    locate() { return { ...location, decoderCache: "host-only" }; },
+    sample(point, frame) {
+      const value = a.sample(point, frame);
+      for (const coords of Object.values(location)) coords[0] = 1;
+      return value;
+    }
+  };
+  const result = createComparison(host, b, shared).probe({ ...cursor, position });
+  assert.equal(result.b.value, 1);
+  assert.equal(result.difference, 1);
+  assert.deepEqual(result.a.location, a.locate(position));
+  assert.ok(Object.isFrozen(result.a.location));
+  for (const coords of Object.values(result.a.location)) assert.ok(Object.isFrozen(coords));
+});
+
 test("reject malformed, singular, nonfinite and ill-conditioned registrations", () => {
   for (const scale of [0, NaN, Infinity, 1e-14]) {
     const aToB = [[scale, 0, 0, 0], identity[1], identity[2]];

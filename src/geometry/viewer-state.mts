@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { validateAffine, type Matrix, type SpatialUnits } from "./affine.mjs";
+import { copyPoint } from "./sampling.mjs";
 import type { ScalarImage } from "./scalar-image.mjs";
 import { createVoxelGeometry, type Point, type Position } from "./voxel-geometry.mjs";
 
@@ -76,17 +77,10 @@ function displayState(input: unknown): DisplayState {
   return Object.freeze({ layout, convention, window: range, zoom });
 }
 
-function point(input: unknown): Point {
-  if (!Array.isArray(input) || input.length !== 3 || !Array.from(input).every(Number.isFinite)) {
-    throw new TypeError("Expected three finite coordinates");
-  }
-  return Object.freeze([input[0], input[1], input[2]] as const);
-}
-
 function parseGrid(input: unknown): Grid {
   const raw = fields(input, ["dimensions", "frames", "form", "code", "units", "affine"]);
   const { frames, form, code, units } = raw;
-  const dimensions = point(raw.dimensions);
+  const dimensions = copyPoint(raw.dimensions);
   if (!dimensions.every(n => Number.isSafeInteger(n) && n > 0) ||
       typeof frames !== "number" || !Number.isSafeInteger(frames) || frames < 1 ||
       !Number.isSafeInteger(dimensions.reduce((n, size) => n * size, frames))) {
@@ -111,10 +105,25 @@ function parseGrid(input: unknown): Grid {
 
 function gridOf(image: ScalarImage): Grid {
   const { selected: form, units, affine } = image.transform;
-  return Object.freeze({
+  return parseGrid({
     dimensions: image.dimensions, frames: image.frames, form,
     code: form && form !== "affine" ? image.transform[form].code : null, units, affine
   });
+}
+
+function liveWorld(image: ScalarImage, xyz: Point): Point | null {
+  const { storedVoxel, nearestStoredVoxel, worldMM } = image.locate({ space: "storedVoxel", xyz });
+  if (storedVoxel?.length !== 3 || nearestStoredVoxel?.length !== 3 ||
+      xyz.some((v, i) => v !== storedVoxel[i] || v !== nearestStoredVoxel[i])) {
+    throw new RangeError("Image does not resolve the selected voxel centre");
+  }
+  return worldMM === null ? null : copyPoint(worldMM);
+}
+
+function checkWorld(expected: Point | null, actual: Point | null) {
+  if (expected && actual ? expected.some((v, i) => Math.abs(v - actual[i]) > 1e-6) : expected !== actual) {
+    throw new RangeError("World position disagrees with stored voxel");
+  }
 }
 
 function snapshot(source: SourceRef, grid: Grid, storedVoxel: Point, worldMM: Point | null,
@@ -122,8 +131,13 @@ function snapshot(source: SourceRef, grid: Grid, storedVoxel: Point, worldMM: Po
   if (typeof frame !== "number" || !Number.isSafeInteger(frame) || frame < 0 || frame >= grid.frames) {
     throw new RangeError("Frame outside the image");
   }
+  const location = createVoxelGeometry(grid.dimensions, grid).locate({ space: "storedVoxel", xyz: storedVoxel });
+  if (!storedVoxel.every(Number.isInteger) || !location.nearestStoredVoxel) {
+    throw new RangeError("Invalid stored voxel");
+  }
+  checkWorld(location.worldMM, worldMM);
   return Object.freeze({
-    kind: "brainbrowser.viewer-state", version: 1, source, grid, storedVoxel, worldMM, frame, display
+    kind: "brainbrowser.viewer-state", version: 1, source, grid, storedVoxel, worldMM: location.worldMM, frame, display
   });
 }
 
@@ -133,10 +147,12 @@ export function captureViewerState(image: ScalarImage, selection: ViewerSelectio
   if (!display || typeof display !== "object" || Array.isArray(display)) {
     throw new TypeError("Expected display settings");
   }
-  const xyz = image.locate(position).nearestStoredVoxel;
-  if (!xyz) throw new RangeError("Selection outside the image");
-  const { worldMM } = image.locate({ space: "storedVoxel", xyz });
-  return snapshot(sourceRef(source), gridOf(image), xyz, worldMM, frame, displayState({
+  const nearest = image.locate(position).nearestStoredVoxel;
+  if (!nearest) throw new RangeError("Selection outside the image");
+  // A host decoder can reuse its coordinate buffers on the next locate() call.
+  const xyz = copyPoint(nearest);
+  const world = liveWorld(image, xyz);
+  return snapshot(sourceRef(source), gridOf(image), xyz, world, frame, displayState({
     layout: "three", convention: "neurological", window: null, zoom: 1, ...display
   }));
 }
@@ -148,17 +164,9 @@ export function parseViewerState(input: unknown): ViewerState {
     throw new TypeError("Unsupported viewer state kind or version");
   }
   const grid = parseGrid(raw.grid);
-  const xyz = point(raw.storedVoxel);
-  const location = createVoxelGeometry(grid.dimensions, grid).locate({ space: "storedVoxel", xyz });
-  if (!xyz.every(Number.isInteger) || !location.nearestStoredVoxel) {
-    throw new RangeError("Invalid stored voxel");
-  }
-  const world = raw.worldMM === null ? null : point(raw.worldMM);
-  const actual = location.worldMM;
-  if (world && actual ? world.some((v, i) => Math.abs(v - actual[i]) > 1e-6) : world !== actual) {
-    throw new RangeError("World position disagrees with stored voxel");
-  }
-  return snapshot(sourceRef(raw.source), grid, xyz, actual, raw.frame, displayState(raw.display));
+  const xyz = copyPoint(raw.storedVoxel);
+  const world = raw.worldMM === null ? null : copyPoint(raw.worldMM);
+  return snapshot(sourceRef(raw.source), grid, xyz, world, raw.frame, displayState(raw.display));
 }
 
 /** Validate before the host applies any cursor, frame or display changes. */
@@ -175,5 +183,7 @@ export function restoreViewerState(image: ScalarImage, source: SourceRef, input:
       a.affine?.some((row, i) => row.some((v, j) => v !== b.affine?.[i][j]))) {
     throw new RangeError("Image geometry or selected transform has changed");
   }
+  // A host decoder's live coordinate mapping can differ from its metadata.
+  checkWorld(state.worldMM, liveWorld(image, state.storedVoxel));
   return state;
 }

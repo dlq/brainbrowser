@@ -85,6 +85,58 @@ test("paired record, probe and overlay agree at a half voxel with equal and diff
   checkTranslatedTie(99.3, 3);
 });
 
+test("capture checks the live partner even within the portable world-coordinate tolerance", () => {
+  const host = {
+    ...a,
+    locate(position) {
+      const result = a.locate(position);
+      const [x, y, z] = result.worldMM;
+      return { ...result, worldMM: [x - 1e-7, y, z] };
+    }
+  };
+  // The canonical 3 mm rounds up to B(2). The live 2.9999999 mm selects B(1).
+  const anchor = state(host, sourceA, 3, 1);
+  assert.deepEqual(anchor.worldMM, [3, 0, 0]);
+  for (const registration of ["same-world", { aToB: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]] }]) {
+    const saved = capturePairedFinding(a, b, { ...options, registration });
+    assert.throws(() => verifyPairedFinding(host, b, { ...expected, registration }, saved), /anchor/);
+    assert.throws(() => capturePairedFinding(host, b, { ...options, a: anchor, registration }), /anchor/);
+  }
+});
+
+test("a host cursor move before saving the pair cannot silently select another valid pair", () => {
+  const left = structuredClone(a.locate({ space: "storedVoxel", xyz: [3, 0, 0] }));
+  const right = structuredClone(b.locate({ space: "storedVoxel", xyz: [2, 0, 0] }));
+  const selected = {
+    ...options,
+    a: state({ ...a, locate: () => left }, sourceA, 3, 1),
+    b: state({ ...b, locate: () => right }, sourceB, 2, 0)
+  };
+  for (const cursor of [left, right]) {
+    cursor.nearestStoredVoxel[0] = 0;
+    cursor.worldMM[0] = 0;
+  }
+  const pair = capturePairedFinding(a, b, selected);
+  assert.deepEqual([pair.a.value, pair.b.value], [9, 102]);
+  assert.deepEqual(verifyPairedFinding(a, b, expected, JSON.parse(JSON.stringify(pair))), pair);
+});
+
+test("the live partner can reuse the host's world buffer without overwriting its input", () => {
+  const world = [];
+  const left = { ...a, locate(position) {
+    const location = a.locate(position);
+    Object.assign(world, location.worldMM);
+    return { ...location, worldMM: world };
+  } };
+  const right = { ...b, locate(position) {
+    world.fill(0);
+    return b.locate(position);
+  } };
+  const pair = capturePairedFinding(left, right, options);
+  assert.deepEqual([pair.a.value, pair.b.value], [9, 102]);
+  assert.deepEqual(verifyPairedFinding(left, right, expected, pair), pair);
+});
+
 test("reverse anchor uses the inverse registration and retains a static boundary view", () => {
   const aToB = [[1, 0, 0, 1], [0, 1, 0, 0], [0, 0, 1, 0]];
   const pair = capturePairedFinding(a, b, {
