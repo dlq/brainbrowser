@@ -178,11 +178,24 @@ export function createGridSampler(target: Pick<ResliceVolume, "dimensions" | "tr
   const { origin, column, row, depth, warp } = storedBasis(image, {
     origin: axis(3), column: axis(0), row: axis(1), depth: axis(2)
   }, options);
+  // Common for native segmentations. Keep exact centres exact, avoid
+  // computing another affine and nearest neighbours at every voxel.
+  const aligned = options.registration === "same-world" &&
+    target.dimensions.every((v, i) => v === image.dimensions[i]) &&
+    m.slice(0, 3).every((axis, r) => axis.every((v, c) => v === image.transform.affineMM![r][c]));
+  function supported(p: Point) {
+    return p?.length === 3 && Number.isInteger(p[0]) && Number.isInteger(p[1]) && Number.isInteger(p[2]) &&
+      p[0] >= 0 && p[0] < nx && p[1] >= 0 && p[1] < ny && p[2] >= 0 && p[2] < nz;
+  }
+  const frame = options.frame;
+  if (aligned) return (point: Point): number | null => {
+    if (!supported(point)) return null;
+    const value = image.sample({ space: "storedVoxel", xyz: point }, frame);
+    return Number.isFinite(value) ? value : null;
+  };
   return (point: Point): number | null => {
-    if (point?.length !== 3) return null;
-    const [x, y, z] = point;
-    if (!Number.isInteger(x) || !Number.isInteger(y) || !Number.isInteger(z) ||
-        x < 0 || x >= nx || y < 0 || y >= ny || z < 0 || z >= nz) return null;
+    if (!supported(point)) return null;
+    const x = point[0], y = point[1], z = point[2];
     const i = origin[0] + z * depth[0] + y * row[0] + x * column[0];
     const j = origin[1] + z * depth[1] + y * row[1] + x * column[1];
     const k = origin[2] + z * depth[2] + y * row[2] + x * column[2];

@@ -67,7 +67,9 @@ export function sampledImage<T extends ScalarImage["transform"]>(
       Number.isInteger(point[0]) && Number.isInteger(point[1]) && Number.isInteger(point[2]);
     const voxel = integer ? point : geometry.locate(position).nearestStoredVoxel;
     if (!voxel) return null;
-    const [i, j, k] = voxel;
+    // Native texture uploads mix mutable loop counters with frozen
+    // selection coordinates. Avoid invoking the array iterator per voxel.
+    const i = voxel[0], j = voxel[1], k = voxel[2];
     if (i < 0 || i >= nx || j < 0 || j >= ny || k < 0 || k >= nz) return null;
     return read(i + nx * (j + ny * (k + nz * frame)));
   }

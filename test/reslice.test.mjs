@@ -10,6 +10,22 @@ const axial = { origin: [0, 0, 0], column: [1, 0, 0], row: [0, 1, 0], width: 3, 
 const nearest = { frame: 0, registration: "same-world", interpolation: "nearest" };
 const linear = { ...nearest, interpolation: "linear" };
 
+test("exact grids preserve zero, null, frame, padding and stored centres for both interpolation modes", () => {
+  const affineMM = [[0, -1, 0.2, 100], [0.8, 0, 0, -40], [0, 0, 2, 200]];
+  const grid = { dimensions: [5,1,1], transform: { affineMM }, frames: 2,
+    sample: ({ xyz: [x] }, frame) => frame === 1 ? [0, null, NaN, Infinity, 65537][x] : -1 };
+  for (const type of [linear, nearest]) {
+    const options = { ...type, frame: 1 };
+    const sample = createGridSampler(structuredClone({ dimensions: grid.dimensions, transform: grid.transform }),
+      grid, options);
+    options.frame = 0;
+    assert.deepEqual([0,1,2,3,4,5].map(x => sample([x,0,0])), [0,null,null,null,65537,null]);
+    const moved = createGridSampler(grid, grid, { ...type, frame: 1,
+      registration: { aToB: [[1,0,0,0],[0,1,0,3.2],[0,0,1,0]] } });
+    assert.equal(moved([0,0,0]), 65537);
+  }
+});
+
 test("a format-independent sampler receives only in-bounds stored voxel centres", () => {
   const volume = {
     frames: 1, dimensions: [2, 2, 1], transform: { affineMM: identity },
