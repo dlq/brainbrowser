@@ -146,3 +146,36 @@ test("aborting an indexed request settles even when the host stalls", { timeout:
   assert.equal(signal.aborted, true);
   await assert.rejects(task, { name: "AbortError" });
 });
+
+test("the native decoder receives small writes even for a single large transport read", async t => {
+  const upstream = globalThis.DecompressionStream;
+  const sizes = [];
+  // Observe the browser adapter at the native codec boundary, then verify
+  // the output using the real decoder, including its trailer handling.
+  class ObservedDecoder {
+    constructor(format) {
+      const tap = new TransformStream({
+        transform(chunk, controller) {
+          sizes.push(chunk.length);
+          controller.enqueue(chunk);
+        }
+      });
+      this.writable = tap.writable;
+      this.readable = tap.readable.pipeThrough(new upstream(format));
+    }
+  }
+  t.after(() => { globalThis.DecompressionStream = upstream; });
+  globalThis.DecompressionStream = ObservedDecoder;
+  const raw = new Uint8Array(64000);
+  let seed = 19;
+  for (let n = 0; n < raw.length; n++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    raw[n] = seed >>> 24;
+  }
+  const { source, members, requests } = packed([raw]);
+  const reader = createIndexedGzipReader(source, members, { chunkBytes: 128 * 1024 });
+  assert.deepEqual(await reader.read(0, raw.length, t.signal), raw);
+  assert.equal(requests.length, 1);
+  assert.ok(sizes.length > 10 && sizes.every(size => size <= 4096));
+  assert.equal(sizes.reduce((n, size) => n + size, 0), source.size);
+});

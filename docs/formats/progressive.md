@@ -222,7 +222,9 @@ through their trailers and verifies the output lengths. Untouched members
 remain unchecked. A bad trusted index can mislocate an untouched boundary.
 Validate provenance before opening. Default limits are 8 MiB for each
 encoded member, decoded member and requested range, with 64 KiB chunks.
-Decoder overhead and tables are additional to the series budget. Align
+The browser adapter splits native gzip writes at 4 KiB even when a
+transport read is larger. Native decoder overhead and index tables
+are additional to the series budget. Align
 members with the expected access pattern to avoid repeated work.
 
 An ordinary single-member `.nii.gz` remains sequential. The

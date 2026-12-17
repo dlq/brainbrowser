@@ -83,7 +83,17 @@ async function consumeBody(source: ReadableStream<Uint8Array>, gzip: boolean, co
 
 export function gzipDecoder(chunkBytes: number) {
   return async function* decode(input: AsyncIterable<Uint8Array>, signal: AbortSignal) {
-    const iterator = input[Symbol.asyncIterator]();
+    // A single native transform write can synchronously enqueue its entire
+    // expansion. Bound writes independently of the transport request size.
+    async function* blocks() {
+      for await (const bytes of input) {
+        for (let at = 0; at < bytes.length; at += 4096) {
+          signal.throwIfAborted();
+          yield bytes.subarray(at, at + 4096);
+        }
+      }
+    }
+    const iterator = blocks();
     const compressed = new ReadableStream<Uint8Array<ArrayBuffer>>({
       async pull(controller) {
         const { value, done } = await iterator.next();
