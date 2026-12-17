@@ -47,9 +47,20 @@ async completion handles. The transition retained all 3,384 assertions
 across 252 tests including repeats. Real HTTP demos use ephemeral loopback
 ports. CI runs each browser in its own job.
 
-Run `npm audit`, `npm audit --prefix test` and
-`npm audit --prefix src/geometry` for the three lockfiles. Vendored code,
-historical archives and deployment-specific risks need independent review.
+The [advisory job](../../.github/workflows/geometry-package.yml) queries
+the npm registry for all three lockfiles on pushes and pull requests.
+It checks development tools too. A reported advisory or a registry error
+fails that job independently of the offline candidate checks. To repeat it
+locally, run the following from the repository root.
+
+```sh
+for project in . test src/geometry; do
+  npm audit --prefix "$project" --include=dev --package-lock-only --audit-level=low
+done
+```
+
+Vendored code, historical archives and deployment-specific risks need
+independent review.
 
 ## 2. Runtime and examples
 

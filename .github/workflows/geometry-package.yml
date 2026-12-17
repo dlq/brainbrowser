@@ -6,6 +6,26 @@ permissions:
   contents: read
 
 jobs:
+  advisories:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: test/.nvmrc
+      - run: npm install --global npm@11.21.3
+      - name: Check all three lockfiles including development tools
+        run: |
+          status=0
+          for project in . test src/geometry; do
+            echo "Auditing $project/package-lock.json"
+            npm audit --prefix "$project" --include=dev --package-lock-only --audit-level=low || status=1
+          done
+          exit "$status"
+
   install-and-test:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
