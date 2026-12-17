@@ -19,7 +19,7 @@ In a separate host project, install the resulting archive. Adjust the
 checkout path and package version for the build you want to test.
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.1.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.2.tgz
 ```
 
 Bundlers can import `createViewer` from `@brainbrowser/viewer`. For plain
@@ -53,8 +53,8 @@ Save the following as `index.html`.
 <label>Uncompressed NIfTI <input type="file" id="file" accept=".nii"></label>
 <button id="close" type="button">Close scan</button>
 <p role="status" id="status"></p>
-<section id="left" aria-label="Neurological"><output></output></section>
-<section id="right" aria-label="Radiological"><output></output></section>
+<section id="left" aria-label="Neurological"><output aria-live="off"></output></section>
+<section id="right" aria-label="Radiological"><output aria-live="off"></output></section>
 <script type="module" src="./host.mjs"></script>
 </html>
 ```
@@ -122,6 +122,15 @@ show stored axes. In that case the display convention cannot establish
 anatomical left and right. Paged access requires an uncompressed source
 and enough memory for a frame. Use sequential loading for gzip.
 
+Each mount has a polite status region for keyboard selections. The example
+sets `aria-live="off"` on host outputs so a changed value doesn't trigger a
+second announcement or queue one per frame during playback. Keep each
+host section's accessible name stable. The optional 3D panel also supports
+[keyboard picks](../../src/viewer/README.md#keyboard-controls). If a mode
+change hides the focused slice, focus moves to the volume. Turning 3D off
+or losing its graphics context returns focus to a visible slice. A host
+control outside the viewer keeps focus during a mode change.
+
 ## Verify the package in a browser
 
 The [embedding test](../../test/verify-embedding.mjs) packs the current
@@ -131,6 +140,29 @@ request handler. It checks keyboard focus, touch, 1× and 2× display scales,
 reduced motion, two colour maps, simultaneous playback, cancellation and
 remounting while a stale read is still pending. A 5 × 5 × 3 ramp gives a
 centre value of 122 in frame zero and 3122 in frame three.
+
+The tests check named regions, keyboard focus and the selected voxel
+readout in all three Playwright engines. In Chromium they also query
+the browser accessibility tree for the computed names, descriptions,
+shortcuts, focus, live region properties and announcement text.
+
+For a physical screen reader trial, open the [viewer demo](http://127.0.0.1:8011/viewer/)
+with the synthetic sample and record the browser, operating system and
+assistive software versions.
+
+1. Tab to the axial plane. Check that its name, directions and controls are
+   readable. The initial zero-based stored voxel is 40, 48, 36 with value
+   136. Press Right once and check that only the focus view reports the
+   new voxel, 41, 48, 36.
+2. Tab across the remaining planes. If 3D is available, press Enter on the
+   volume, move the ring with arrows, press Escape and check that Tab exits.
+3. Change to Lightbox and confirm one Tab stop. Use Page Down to reach the
+   next tile. Play several frames and check for unwanted announcements.
+   Confirm the frame slider still reports the displayed frame on focus.
+
+Record what was actually spoken, including missing or duplicate messages.
+The automated checks cannot establish that a particular screen reader
+speaks every update or passes each shortcut to the canvas.
 
 Run the [browser tests](../../test/README.md#command-line) for Chromium,
 Firefox or WebKit. To check the installed Safari browser separately on a

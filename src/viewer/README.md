@@ -20,7 +20,7 @@ Advance to frame 11. Its location stays fixed and its intensity changes.
 `npm run pack:local` produces two tarballs. Install the viewer alone in a host.
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.1.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.2.tgz
 ```
 
 ## Mount and unmount
@@ -109,6 +109,14 @@ The focused canvas describes its plane, slice, directions, stored voxel,
 zero-based frame and value. Keyboard picks update a polite status region.
 Playback does not announce every frame.
 
+In 3D, arrows rotate and plus or minus changes zoom. Press Enter or Space
+to show a ring at the centre. Move it with the arrows by one rendered pixel,
+or hold Shift for steps of about a tenth of the panel. Home recentres the
+ring. Press Enter or Space again to select the voxel that contributes most
+to that ray. An empty ray leaves the selection unchanged. Escape cancels.
+Tab leaves the panel even while aiming. The focused canvas describes the
+current selection, camera or ring position and active cutaway.
+
 ## Frame timing
 
 `viewer.timing` gives the file's regular `stepSeconds` and `offsetSeconds`
@@ -135,8 +143,8 @@ speed has no effect on these measurements.
 
 3D uses a single float32 texture, grayscale compositing and nearest-neighbour
 samples. The frame limit is 128 MiB and each dimension must fit both 2048
-and the device limit. Drag or use arrows to rotate, scroll or use +/− to
-zoom and click to select. A cutaway removes one world-space octant relative
+and the device limit. Drag to rotate, scroll to zoom and click to select.
+Keyboard and pointer picks use the same ray. A cutaway removes one world-space octant relative
 to the selected voxel. Positive components mean right, anterior and superior.
 Boundary samples stay visible. Set `cutaway: null` for the full volume or
 use `faceOctant` from `@brainbrowser/viewer/volume3d` to orient the camera.
@@ -191,6 +199,48 @@ native line support. The host owns the renderer, scene, lights, camera,
 transforms and marker geometry and materials. `annotate(index, marker)`
 returns a detach function. Each adapter releases its own geometry and
 materials on disposal, including the wireframe for triangles.
+
+### Whole and split surface views
+
+Use `createSurfaceModel` for the six classic camera-facing presets. Supply
+`{ whole: { vertices, indices } }` or identify both hemispheres explicitly.
+Each can use independent buffers or index the same file-wide array.
+
+```js
+import { createSurfaceModel } from "@brainbrowser/viewer/surface";
+
+const model = createSurfaceModel(THREE, {
+  left: { vertices, indices: leftIndices },
+  right: { vertices, indices: rightIndices }
+});
+scene.add(model.object);
+model.setView("medial");
+model.separateHalves(5);
+model.shape("right").setOpacity(0.6);
+scene.updateMatrixWorld(true);
+const hit = model.pick(raycaster.intersectObject(model.object, true));
+if (hit) showVertex(hit.part, hit.index, hit.point, hit.scalar);
+// On teardown, release both meshes and detach any host markers.
+model.dispose();
+```
+
+`setView` accepts `superior` (reset), `inferior`, `anterior`, `posterior`,
+`medial` and `lateral`. Each call resets shape opacity and separation.
+Medial and lateral split views rotate each half about its indexed bounds
+centre and move it outward by 100 file units, as in the classic viewer.
+`separateHalves(delta)` adds a signed offset per half before model rotation.
+The host owns the camera and controls. Start with the camera on positive Z
+looking at the origin, with positive Y up. To rotate around an off-origin
+model centre, use `model.setView("inferior", model.center)` and aim the
+camera at the same point. These are display transforms in file coordinates.
+The host must establish anatomical axes and registration separately.
+
+`model.shape(part)` returns the named mesh handle or null. Use the handle
+for visibility, wireframe, scalars and markers. With shared vertex buffers,
+supply one scalar per original vertex. Only vertices indexed by that part
+can be queried or annotated through its handle. `model.pick` takes depth-sorted
+intersections across the model and returns the closest qualifying part and
+original vertex. Keep these results in file coordinates when linking slices.
 
 Use `@brainbrowser/viewer/geometry` for measurement, sampling and review
 functions without importing a second copy of the core. The separate
