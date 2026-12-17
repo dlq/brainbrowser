@@ -9,6 +9,9 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Geometry dev.15 and viewer dev.14 reuse axis indices when reslicing
+  diagonal grids. Sampling still respects changing values and host masks.
+  See the [regression tests](test/reslice.test.mjs).
 - Viewer dev.13 exposes [read-only image sampling](src/viewer/README.md#measure-the-loaded-image).
   Preview promotion, replacement and disposal revoke earlier views.
   A retained unsubscribe function releases the listener and its data.
