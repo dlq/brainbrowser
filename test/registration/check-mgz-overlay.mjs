@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 
 // Exercise the public viewer on a blank page. Neither scan is served over HTTP.
-export async function checkMgzOverlay(page, brain, ribbon, ref, volume) {
+export async function checkMgzOverlay(page, brain, ribbon, ref, volume, entry = "/viewer/index.mjs") {
   assert.deepEqual(ref.overlay.map(p => p.label), [0, 2, 3, 41, 42]);
   assert.ok(ref.overlay.every(p => p.value > 0));
   await page.evaluate(() => {
@@ -14,8 +14,8 @@ export async function checkMgzOverlay(page, brain, ribbon, ref, volume) {
     { name: "brain.mgz", mimeType: "application/octet-stream", buffer: brain },
     { name: "ribbon.mgz", mimeType: "application/octet-stream", buffer: ribbon }
   ]);
-  return page.evaluate(async ({ points, revisions, rays }) => {
-    const { createViewer, readScalarImage } = await import("/viewer/index.mjs");
+  return page.evaluate(async ({ entry, points, revisions, rays }) => {
+    const { createViewer, readScalarImage } = await import(entry);
     const [anatomy, labels] = document.querySelector("input").files;
     const image = await readScalarImage(labels, { format: "mgh", maxBytes: 32 * 1024 ** 2 });
     const source = { id: "brain", revision: revisions[0] };
@@ -103,6 +103,6 @@ export async function checkMgzOverlay(page, brain, ribbon, ref, volume) {
       host.remove();
       document.querySelector("input").remove();
     }
-  }, { points: ref.overlay, revisions: [ref.sources["brain.mgz"], ref.sources["ribbon.mgz"]],
+  }, { entry, points: ref.overlay, revisions: [ref.sources["brain.mgz"], ref.sources["ribbon.mgz"]],
     rays: volume ? ref.volumeRays : null });
 }

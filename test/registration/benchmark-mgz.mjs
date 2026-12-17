@@ -26,11 +26,13 @@ const report = {
   archiveSHA256: files.map(file => hash(readFileSync(file))),
   inputs: { reference: hash(reference), brain: hash(scans[0]), ribbon: hash(scans[1]) },
   machine: { engine, os: process.platform, release: release(), cpu: cpus()[0]?.model, node: process.version },
-  viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1, warmup: [], samples: [], failures: []
+  pageLayout: "shared", viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1, warmup: [], samples: [], failures: []
 };
 assert.notEqual(...report.archiveSHA256, "Pass distinct archives");
 
-async function install(browser, path) {
+// A page per build can put one renderer in the background throughout
+// the run. Give both module trees the same page and scheduling conditions.
+async function install(browser) {
   const page = await browser.newPage({ viewport: report.viewport, deviceScaleFactor: 1, serviceWorkers: "block" });
   const origin = "https://mgz.test";
   page.on("pageerror", e => report.failures.push(e.message));
@@ -38,8 +40,9 @@ async function install(browser, path) {
     const url = new URL(route.request().url());
     if (url.origin !== origin || route.request().method() !== "GET") return route.abort();
     if (url.pathname === "/") return route.fulfill({ contentType: "text/html", body: "<!doctype html><body>" });
-    if (!/^\/(viewer|geometry)\/[a-z0-9-]+\.mjs$/.test(url.pathname)) return route.abort();
-    const body = execFileSync("tar", ["-xOf", resolve(path), "package/dist" + url.pathname]);
+    const match = /^\/([01])(\/(?:viewer|geometry)\/[a-z0-9-]+\.mjs)$/.exec(url.pathname);
+    if (!match) return route.abort();
+    const body = execFileSync("tar", ["-xOf", resolve(files[Number(match[1])]), "package/dist" + match[2]]);
     return route.fulfill({ contentType: "text/javascript", body });
   });
   await page.goto(origin);
@@ -73,13 +76,17 @@ let browser;
 try {
   browser = await launchGraphicsBrowser(engine);
   report.machine.browser = browser.version();
-  const pages = [];
-  for (const file of files) pages.push(await install(browser, file));
+  const page = await install(browser);
+  const entries = files.map((_, side) => "/" + side + "/viewer/index.mjs");
+  const distinct = await page.evaluate(async paths => {
+    const [a, b] = await Promise.all(paths.map(path => import(path)));
+    return a.createViewer !== b.createViewer;
+  }, entries);
+  assert.ok(distinct, "Expected separate viewer modules");
   for (let pair = -3; pair < 24; pair++) {
     for (const side of pair % 2 ? [1, 0] : [0, 1]) {
-      const page = pages[side];
       await page.evaluate(() => { window.upload = { bytes: 0, transfers: 0 }; });
-      const trial = await checkMgzOverlay(page, scans[0], scans[1], ref, true);
+      const trial = await checkMgzOverlay(page, scans[0], scans[1], ref, true, entries[side]);
       const { bytes, transfers, renderer } = await page.evaluate(() => window.upload);
       validateMetal(renderer);
       report.machine.renderer ??= renderer;

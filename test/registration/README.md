@@ -141,17 +141,24 @@ the archives with `tar` through a local browser route. No scan is served.
 
 ```sh
 BB_REQUIRE_METAL=1 node test/registration/benchmark-mgz.mjs "$scratch/cortex" \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.9.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.15.tgz \
   build/viewer/brainbrowser-viewer-0.0.0-dev.16.tgz > comparison.json 2> device.log
 ```
 
-Omit `BB_REQUIRE_METAL` to use Playwright's default device. Both viewers
-share the same browser version and have separate pages. Each trial starts
+Omit `BB_REQUIRE_METAL` to use Playwright's default device. Both archives
+load under separate module paths in a single browser page. The benchmark
+checks that the two viewer factories are distinct. Each trial starts
 a fresh mount with a new GL context, decodes both scans, checks the slice
 landmarks and finishes the base render. The timed interval starts when the
 host attaches the tint and ends after reading and checking all 256 posterior
 rays. Each trial also checks the 256 cutaway rays before disposal. The
 reports exclude decompression and physical display latency from that interval.
+
+For performance comparisons require `pageLayout: "shared"` in the report.
+Earlier runs with a separate page per build showed a timing difference
+that followed the page when we reversed the archives on an Apple M3.
+Their pixel checks still apply. Repeat with the archive arguments reversed
+before attributing any timing difference to a code change.
 
 After three warmup pairs the test alternates which archive goes first for
 24 pairs. Side 0 is the first argument after the directory. Read the median
