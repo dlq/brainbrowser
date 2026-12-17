@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Both the raw archive inspector and the offline installation tests use
+// the same file list. Derive it from sources, never from generated dist.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, posix } from "node:path";
+
+export function packageFiles(root, id, manifest) {
+  assert(["geometry", "viewer"].includes(id));
+  assert.equal(manifest.name, "@brainbrowser/" + id);
+  assert(/^[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+$/.test(manifest.version), "Expected private candidate version");
+  assert.equal(manifest.private, true);
+  assert.equal(manifest.license, "AGPL-3.0-or-later");
+  for (const key of ["dependencies", "optionalDependencies", "bundleDependencies", "bundledDependencies", "peerDependencies"]) {
+    assert.equal(manifest[key], undefined, "Unexpected runtime dependency field " + key);
+  }
+  for (const key of ["preinstall", "install", "postinstall"]) {
+    assert.equal(manifest.scripts?.[key], undefined, "Unexpected " + key);
+  }
+  const dir = "src/" + id;
+  const expected = new Map([["LICENSE", "LICENSE"], ["README.md", dir + "/README.md"],
+    ["package.json", dir + "/package.json"]]);
+  const viewer = id === "viewer";
+  for (const group of viewer ? ["geometry", "viewer"] : ["geometry"]) {
+    const input = viewer ? "dist/source/" + group + "/" : "";
+    const output = viewer ? "dist/" + group + "/" : "dist/";
+    for (const file of readdirSync(join(root, "src", group))) {
+      if (!file.endsWith(".mts") && file !== "tsconfig.json") continue;
+      expected.set(input + file, "src/" + group + "/" + file);
+      if (!file.endsWith(".mts")) continue;
+      for (const ext of [".mjs", ".mjs.map", ".d.mts", ".d.mts.map"]) {
+        const target = output + file.slice(0, -4) + ext;
+        expected.set(target, dir + "/" + target);
+      }
+    }
+  }
+  for (const target of [manifest.types, ...Object.values(manifest.exports)]) {
+    assert(target.startsWith("./dist/") && expected.has(target.slice(2)), "Unknown export " + target);
+  }
+  return expected;
+}
+
+// Dist and the tarball can agree even when both contain stale outputs.
+// Recompile just the matching source and config files in a new directory.
+// Never execute a package script or unpack archive content here.
+export function verifyBuild(root, id, expected) {
+  const viewer = id === "viewer";
+  const compiler = join(root, viewer ? "test" : "src/geometry", "node_modules/typescript/bin/tsc");
+  const project = "src/" + id;
+  const scratch = mkdtempSync(join(tmpdir(), "brainbrowser-rebuild-"));
+  try {
+    for (const source of expected.values()) {
+      if (source.startsWith(project + "/dist/")) continue;
+      const target = join(scratch, source);
+      mkdirSync(dirname(target), { recursive: true });
+      copyFileSync(join(root, source), target);
+    }
+    const args = [compiler, "-p", ".", "--outDir", "dist"];
+    if (viewer) args.push("--sourceRoot", "../source");
+    execFileSync(process.execPath, args, { cwd: join(scratch, project), stdio: ["ignore", "inherit", "inherit"] });
+    for (const [file, source] of expected) {
+      if (!source.startsWith(project + "/dist/")) continue;
+      const output = readFileSync(join(scratch, source));
+      assert(output.equals(readFileSync(join(root, source))), "Independent TypeScript build differs at " + source);
+      if (file.endsWith(".map")) {
+        const map = JSON.parse(output);
+        const input = file.replace(/^dist\//, viewer ? "dist/source/" : "").replace(/(?:\.mjs|\.d\.mts)\.map$/, ".mts");
+        assert.deepEqual(map.sources.map(path => posix.join(posix.dirname(file), map.sourceRoot ?? "", path)), [input]);
+      }
+    }
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}

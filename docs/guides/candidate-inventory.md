@@ -15,10 +15,19 @@ From a clean committed revision, `npm run test:candidate` repeats the
 classic and pack steps and requires all covered inputs to match Git HEAD.
 It prints the content digest and both archive hashes. CI runs the same check.
 
+The `--check` step also runs the installed TypeScript compiler in a clean
+temporary directory for each package. It copies the source files and
+configuration from the checkout, then compares every emitted JavaScript
+module, declaration and source map byte for byte with the corresponding
+`dist` file. This catches stale generated files even if the same bytes
+also appear in the archive. To check existing local builds and archives
+without repacking, run `node scripts/candidate-inventory.mjs --check`.
+
 A nonzero exit means the report is incomplete. Repack after editing
 package sources, manifests or documentation. Run the classic check again
-after edits to the classic viewer. The inventory does not compile code,
-install packages, extract archives or contact a registry.
+after edits to the classic viewer. Without `--check`, the inventory only
+reads existing files and Git metadata. Neither mode installs packages,
+extracts archives or contacts a registry.
 
 ## Reading the report
 
@@ -37,6 +46,9 @@ install packages, extract archives or contact a registry.
   SHA-256. Each member has its own path, size and SHA-256. The checker
   compares every member with its intended source, licence or compiled
   output and checks that public entry points exist.
+  The [offline consumer tests](../../scripts/check-tarball.mjs) use the
+  same [file list and independent build](../../scripts/package-contents.mjs)
+  and compare all installed bytes before running an import.
 - `contentSha256` binds those inputs and outputs. It hashes compact
   UTF-8 JSON of `[source.files, classic, demo, packages.map(p => p.sha256)]`.
   The same files yield the same content digest across checkouts. Git
@@ -49,6 +61,10 @@ symlinks, checksum failures, invalid padding, extra payloads, executable
 modes and unapproved dependency or installation hooks. A 32 MiB ceiling
 applies per input file and per decompressed archive. A packaging change
 that crosses these limits needs a corresponding checker review.
+
+Run `node --test test/package-contents.test.mjs` after installing the test
+dependencies to repeat the [rejection checks](../../test/package-contents.test.mjs)
+with a temporary two-module fixture.
 
 ## Remaining review
 

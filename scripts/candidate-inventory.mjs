@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Inspect the current private candidates in place. Never extract or execute
-// archive members. Only the optional revision lookup invokes an external tool.
+// archive members. --check also verifies a clean TypeScript build.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { gunzipSync } from "node:zlib";
+import { packageFiles, verifyBuild } from "./package-contents.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const maxBytes = 32 * 1024 * 1024;
@@ -119,38 +120,15 @@ function candidate(id) {
   const dir = "src/" + id;
   const manifest = json(dir + "/package.json");
   const { name, version, license } = manifest;
-  assert.equal(name, "@brainbrowser/" + id);
-  assert(/^[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+$/.test(version), "Expected private candidate version");
-  assert.equal(manifest.private, true);
-  assert.equal(license, "AGPL-3.0-or-later");
-  for (const key of ["dependencies", "optionalDependencies", "bundleDependencies", "bundledDependencies", "peerDependencies"]) {
-    assert(!manifest[key], "Unexpected runtime dependency field " + key);
-  }
-  for (const key of ["preinstall", "install", "postinstall"]) assert(!manifest.scripts?.[key], "Unexpected " + key);
-  const expected = new Map([["package/LICENSE", "LICENSE"]]);
-  for (const file of ["package.json", "README.md"]) {
-    inputs.push(dir + "/" + file);
-    expected.set("package/" + file, dir + "/" + file);
-  }
-  const viewer = id === "viewer";
-  for (const group of viewer ? ["geometry", "viewer"] : ["geometry"]) {
-    for (const file of files("src/" + group)) {
-      if (!file.endsWith(".mts") && !file.endsWith("/tsconfig.json")) continue;
-      inputs.push(file);
-      const base = file.split("/").at(-1);
-      expected.set("package/" + (viewer ? "dist/source/" + group + "/" : "") + base, file);
-      if (!base.endsWith(".mts")) continue;
-      const output = "dist/" + (viewer ? group + "/" : "") + base.slice(0, -4);
-      for (const ext of [".mjs", ".mjs.map", ".d.mts", ".d.mts.map"]) {
-        expected.set("package/" + output + ext, dir + "/" + output + ext);
-      }
-    }
-  }
-  for (const target of [manifest.types, ...Object.values(manifest.exports)]) {
-    assert(target.startsWith("./dist/") && expected.has("package/" + target.slice(2)), "Unknown export " + target);
+  const files = packageFiles(root, id, manifest);
+  const expected = new Map();
+  for (const [name, source] of files) {
+    expected.set("package/" + name, source);
+    if (!source.startsWith(dir + "/dist/")) inputs.push(source);
   }
   const path = "build/" + id + "/brainbrowser-" + id + "-" + version + ".tgz";
   const members = inspectArchive(path, expected);
+  if (process.argv.includes("--check")) verifyBuild(root, id, files);
   return { name, version, license, private: true, ...record(path), members };
 }
 
