@@ -21,31 +21,39 @@ detailed P0–P3, surface, DICOM and release checks.
   aligned comparisons, segmentation outlines, temporal inspection, dense
   surface picks and host-supplied displacement fields. Its fixtures are synthetic.
 - [DICOM](docs/formats/dicom.md) is an optional regular-stack pilot. The
-  classic Surface Viewer renders geometry. GPU volume rendering and
-  crosshair-linked octant cutaways remain open.
+  classic Surface Viewer renders meshes. The [typed DOM viewer](src/viewer/README.md)
+  supports linked slices, playback and optional WebGL2 volume rendering.
+  Try [the local viewer](http://127.0.0.1:8011/viewer/) with `npm run review`.
 
-## Next changes in priority order
+## Milestone status
 
-Each row should produce one independently testable result. Work on fixtures
-and maintenance can proceed alongside the viewer work.
+The identifiers refer to the [acceptance checks](docs/design/acceptance.md).
+These results cover the fork's test inputs. Keep the release gates open
+until their independent evidence is available.
 
-| Priority | Deliverable | How to decide it is done |
+| Workstream | Implemented and checked | Remaining validation or work |
 | --- | --- | --- |
-| 1 · Correctness | Close outstanding classic transform gaps and characterize unfamiliar files | A sheared NIfTI and a nonorthogonal MINC grid map known world landmarks correctly or report explicit lack of support. Include cross-format checks with independently produced files. |
-| 2 · Lifecycle | Give each classic viewer a scoped event owner and an idempotent dispose operation | Mount twice, focus one, abort a load, remove both during playback, then remount. Count callbacks, workers, object URLs and live render loops. |
-| 3 · Embedding | Extract a typed, independently installable slice viewer alongside the geometry package | A plain web page and an offline webview use the same public methods, local worker URLs and documented cleanup under a restrictive content policy. |
-| 4 · Large scans | Add cancellable sampling across nonresident frames, bounded gzip expansion and revision-aware remote reads | Exercise cancellation, changing content, late corruption and rapid scrolling. Report bytes to first display, peak and retained bytes, and p95 interaction latency. |
-| 5 · Formats | Validate real MINC conversion, HDF5 and NetCDF data, MGH, PNG and additional DICOM cases | Compare samples and spacings with independent readers. Reject unsupported pixel formats or inconsistent geometry. Add fixtures only with known redistribution terms. |
-| 6 · Review | Validate anatomical cortical data and external displacement fields. Connect the indexed probe to classic mesh picking | Recover original vertex IDs, known distances, labels and paired samples in both directions. Test absent inverse fields and invalid support. |
-| 7 · Slice and time controls | Finish three-plane and single-plane layouts, radiological labels, Lightbox, windowing, screenshots, playback and signal selection | Keep the same selected sample through rotation, layout changes, 4D navigation, export and restore. Support keyboard operation and test focus order. |
-| 8 · GPU and surfaces | Prototype optional WebGL2 scalar raycasting, then linked octant cuts and picking. Upgrade the mesh renderer separately | Use known phantoms, all eight cutaways, context loss, texture budgets and a 2D fallback. Preserve FreeSurfer, GIFTI and OBJ picks. |
-| 9 · Distribution | Resolve asset provenance, dependency upgrades, versioning, ownership and migration support | Rebuild and install from a clean checkout, document unsupported cases, agree on maintainers and review release contents. |
+| P0 · Correctness | All 48 signed axis permutations, known shear and nonorthogonal landmarks, [inverse and format checks](test/README.md#inverse-transforms-and-loader-compatibility), independent MINC and SciPy references | Review real scanner geometry and outstanding [asset provenance](docs/research/inventory.md). Reconcile #374 separately if upstream work resumes. |
+| P1 · Lifecycle | [Classic teardown](docs/guides/classic.md) covers workers, parser queues, URLs, events and draw loops. [Typed mounts](test/verify-viewer.mjs) cover two instances, supersession, abort, error, remount and nested CSP. | Measure multiple concurrent viewers in real hosts and audit host-owned listeners. |
+| P1 · Toolchain and embedding | Locked classic build, QUnit 3, Playwright, strict TypeScript 7, two offline packages, checks of declarations and maps | Validate a real restricted webview, actual Safari, keyboard and assistive technology. |
+| P2.1–5 · Large scans | [Sequential and paged NIfTI-1/2](docs/formats/progressive.md), native bounded gzip, snapshot ranges, sparse signals, provisional display, late corruption tests | Exercise deployment-specific transfer limits and seekable compression via host adapters. |
+| S1 and D1–6 · Formats | MINC 1/2, MGH, PNG, overlays and regular [DICOM](docs/formats/dicom.md) with known sample values, refusal and privacy tests | Expand independent real-world coverage. Compressed and enhanced DICOM remain outside the supported pilot. |
+| Review | Paired findings, [nonlinear registration](docs/guides/deformation.md), reslicing, QC and temporal inspection. Original indexed and expanded FreeSurfer picks on a 137,720-vertex mesh. | Obtain a shareable registered anatomical pair, expert-reviewed landmarks and motion transforms. |
+| P2.6–11 · Slices and time | [Slices, Lightbox, PNG](test/verify-slices.mjs), orientation, labels, zoom, session restore, signal and [playback](test/playback.test.mjs). [Benchmark](docs/guides/benchmark-viewer.md) covers 100 small cycles and a separate 256³ case. | Measure throttled remote latency, playback cadence and retained memory on target hardware. |
+| P3 · Volume rendering | WebGL2 scalar raycasting, camera, crosshair-linked cutaways, [analytical rays and picking](test/verify-volume3d.mjs), texture limits and slice fallback | Validate integrated and discrete GPUs, large frames and oblique cuts in hosts. No full equivalence claim. |
+| S2–3 · Surfaces | [Worker disposal](test/surface-lifecycle-test.js), original pick IDs, opacity, wireframe and annotation checks | Keep modified r69 until the replacement covers every supported loader, transform and interaction. Audit embedded GIFTI code. |
+| R1 · Distribution | [Private builds and rollback](docs/guides/migration.md), matching package hashes, offline clients and preserved bundle credits | Resolve notices, maintainers, support windows, release signing, registry rights and host-specific license review. No public release. |
 
-Start the GPU feasibility experiment once the coordinate contract is stable.
-Evaluate migration in each host only after its [adoption checks](docs/research/README.md#bids-explorer-adoption-criteria)
-pass. Keep public package names and stable API promises provisional.
+## Next decisions
+
+1. Validate candidate files and real hardware using the [benchmark protocol](docs/design/acceptance.md#testing-and-benchmarking). Keep synthetic numerical regressions mandatory.
+2. Migrate remaining legacy rendering and demo dependencies in isolated steps with parity checks. Preserve known working paths for all formats.
+3. Check [host adoption](docs/research/README.md#bids-explorer-adoption-criteria) with each host team and agree on distribution responsibilities. Host defaults stay unchanged.
 
 ## Upstream contributions
+
+**Deferred.** Keep this work on the personal fork. The queue below records
+the proposed sequence if upstream work resumes.
 
 The [upstream queue](https://github.com/aces/brainbrowser/pulls) was checked
 on 16 December 2026. The upstream default was `master` and the fork default

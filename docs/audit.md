@@ -2,10 +2,12 @@
 
 16 December 2026 · [Code snapshot](https://github.com/dlq/brainbrowser/tree/a4835b2e4b6becd8b55f2c8f16530b359246bc6f) · [Active plan](../PLANS.md) · [Baseline assessment](research/README.md)
 
-**The numerical APIs can be tested independently today. The classic viewers
-still need explicit ownership of events, workers and rendering before
-repeated embedding.** The synthetic review example is useful for checking
-measurements. It is not evidence of clinical accuracy or full host parity.
+**Historical snapshot.** This audit describes the linked commit. Since then
+the fork has added scoped teardown, independent MINC and registration checks,
+locked builds, and a [typed viewer](../src/viewer/README.md) with optional
+GPU volume rendering. See the [active plan](../PLANS.md) for current
+coverage and open validation. Synthetic results cannot establish clinical
+accuracy or full host parity.
 
 ## Scope and method
 

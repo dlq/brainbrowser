@@ -1,0 +1,76 @@
+# Embedding, migration and release checks
+
+This fork provides private development artifacts. Existing hosts can keep
+their backend selection while trying the viewer on synthetic inputs. Keep
+a record of the previous artifact hash and settings in the host.
+
+## Pick the smallest entry point
+
+| Existing use | Candidate | Compatibility check |
+| --- | --- | --- |
+| Read measurements without a browser | [Geometry](../../src/geometry/README.md) | Compare raw indices, displayed sample, position in mm, transform diagnostics and frame at an asymmetric landmark. |
+| `BrainBrowser.VolumeViewer.start` with scalar NIfTI | [Typed viewer](../../src/viewer/README.md) | Call `createViewer` once per element. Await `load`, subscribe with `on` and dispose on unmount. Compare labelled orientations, keyboard picks, playback, frame and export. |
+| `getVoxelCoords` or `worldToVoxel` | `selection` and `setPosition` | Classic i,j,k use header order. Map through the file geometry before sending a stored or RAS point. Do not copy three numbers between APIs without checking their space. |
+| NIfTI-1 callback volume | [Decoded volume bridge](../formats/nifti-volume.md) | Keep the underlying data alive while borrowed. Geometry reads do not move the classic cursor. |
+| Overlays, labels and registration | [Comparison and findings](review.md) | The host resolves compatible source revisions and supplies explicit transforms. Validate both samples before saving. |
+| MINC, PNG, MGH and surface file loading | [Classic scripts and workers](classic.md) | Deploy the viewer and matching worker directory together. Preserve the original files and compare picks by vertex ID. |
+| Local DICOM series | [Optional pilot](../formats/dicom.md) | Check input limits, regularity, transfer syntax and pixel policy. Use synthetic data until the host has reviewed privacy. |
+
+## Ownership and fallback
+
+- The host selects the backend, authorizes data, routes requests and keeps
+  registration, file paths, notes and authentication out of telemetry. An
+  opaque ID alone does not authorize a saved finding. Images and screenshots
+  may contain sensitive pixels even after metadata removal.
+- The viewer owns its mount, input callbacks, subscriptions, playback,
+  cache and optional GPU resources. The host owns the parent, surrounding
+  controls, borrowed inputs and signal source. Missing physical units or
+  ambiguous orientation can restrict spatial operations. Keep unavailable
+  samples separate from zero. Treat previews as provisional.
+- Keep a working slice view when 3D fails. On an unsupported format, abort
+  and dispose the new session before remounting the previous backend with
+  the same authorized input. Recompute the selection from explicit coordinates
+  and recheck the scalar. Preserve the original saved record if it cannot be
+  validated. Roll back both the viewer and associated assets together.
+
+## Build a local candidate
+
+Use a clean Git checkout, Node 24.24.0, npm 11.21.3 and Python 3. These
+commands install development tools and generate local files only.
+
+```sh
+npm run setup
+npm run browsers -- chromium firefox webkit
+npm test
+BROWSER_ENGINE=firefox node test/run-qunit.cjs
+BROWSER_ENGINE=webkit node test/run-qunit.cjs
+npm run pack:local
+python3 docs/research/inventory.py HEAD > /tmp/brainbrowser-candidate.json
+```
+
+The [package audit](../../scripts/check-tarball.mjs) builds each archive
+twice, compares SHA-256 digests, installs offline in a fresh directory,
+checks the exact file list and verifies the source maps against the included
+sources. Each package ships the root license. The viewer contains its own
+core. Examples, scans, workers, vendored classic scripts and Daikon stay
+outside both tarballs. The [classic build](../../scripts/build-classic.mjs)
+has its own byte-for-byte check and preserved attribution blocks. Pin an
+exact commit when deploying classic assets because the directory retains
+the historical 2.5.6 name.
+
+## Release decisions still required
+
+1. Record the commit, package and deployment hashes, tested browser builds,
+   GPU and fallback results. Run the [benchmark protocol](../design/acceptance.md#testing-and-benchmarking).
+   Confirm actual Safari, target hardware, keyboard and assistive technology.
+2. Have maintainers review the [asset inventory](../research/inventory.md)
+   and unresolved embedded modules and example licenses. Check modified
+   source, notices, source availability and intended network deployments
+   with the appropriate reviewers. Avoid shipping historical models with a
+   library release.
+3. Confirm the package scope, release signer, support policy, change log,
+   migration window, security contact and maintenance ownership. Keep
+   private manifest flags until those decisions have been made.
+4. Ask each host team to verify its [adoption criteria](../research/README.md#bids-explorer-adoption-criteria),
+   including local and remote webviews. A loopback CSP test covers the
+   browser contract only. It cannot certify a host integration.

@@ -16,25 +16,27 @@ npm run browsers -- chromium
 npm test
 ```
 
-Setup uses the two project lockfiles. The historical root dependencies
-are needed only for Grunt tasks. On Linux, Playwright may also need system
+Setup installs the root build tools, browser tests and geometry compiler
+from three lockfiles with lifecycle scripts disabled. On Linux, Playwright may also need system
 libraries. CI shows its [browser installation](.github/workflows/browser-tests.yml).
 
 | Command | What it exercises |
 | --- | --- |
-| `npm run review` | Synthetic review demo at [port 8011](http://127.0.0.1:8011/) |
+| `npm run build` | Rebuild classic scripts and workers plus both ESM packages |
+| `npm run test:classic` | Compare both tracked bundles, pako and every worker against a build in memory |
+| `npm run review` | [Volume viewer](http://127.0.0.1:8011/viewer/) and synthetic comparison demo at [port 8011](http://127.0.0.1:8011/) |
 | `npm run classic` | [Original viewers](http://127.0.0.1:8000/) including workers and gzip assets |
 | `npm run report --silent` | A headless measurement as JSON |
 | `npm run test:unit` | Strict TypeScript, Node geometry tests and converter checks |
 | `npm run test:docs` | Local Markdown links and section references |
-| `npm run test:package` | Install the actual tarball offline and run JavaScript and TypeScript clients |
+| `npm run test:package` | Rebuild twice, compare hashes, install both tarballs offline and run JavaScript and TypeScript clients |
 | `npm test` | All the checks above plus browser QUnit, navigation and review workflows |
 
 Install more engines with `npm run browsers -- firefox webkit`, then set
 `BROWSER_ENGINE=firefox` or `BROWSER_ENGINE=webkit` when running `npm test`.
 See the [test guide](test/README.md) for targeted checks and benchmarks.
-The legacy Grunt test remains available as `npm run test:classic` in an
-environment with the old plugins.
+Run `npm run pack:local` for private tarballs. See the
+[migration and release checklist](docs/guides/migration.md) before sharing them.
 
 ## Work in the right layer
 
@@ -42,6 +44,10 @@ environment with the old plugins.
   in [src/geometry](src/geometry/). Match existing files, including explicit
   coordinate spaces, frame indices, units, invalid samples and ownership.
   Exercise exports in both the package and consumer tests.
+- Put DOM and graphics code in [src/viewer](src/viewer/). Keep optional
+  renderers separate. Verify selections numerically and exercise failure,
+  cancellation and disposal in a browser. Both ESM packages use strict
+  NodeNext TypeScript, explicit .mjs import paths and two-space indentation.
 - Follow the [classic style guide](STYLE.md) inside [src/brainbrowser](src/brainbrowser/).
   Keep the callback and script-global APIs working. Optional format plugins
   live in [src/plugins](src/plugins/). Keep host policy in the host.

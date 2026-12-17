@@ -6,10 +6,10 @@ surface vertex. Save a finding and check it against the same source revisions.
 
 This is a [development fork](https://github.com/dlq/brainbrowser) of
 [aces/brainbrowser](https://github.com/aces/brainbrowser). The classic
-viewers remain available. The ESM and TypeScript package and research
+viewers remain available. The ESM and TypeScript packages and research
 workflows are experimental. No new public package has been released.
 
-## Try a comparison
+## Try the viewer and compare scans
 
 With Git, Node 24 and npm 11, run these commands from the repository root.
 
@@ -17,6 +17,10 @@ With Git, Node 24 and npm 11, run these commands from the repository root.
 npm run setup
 npm run review
 ```
+
+Open [the volume viewer](http://127.0.0.1:8011/viewer/). Pick the bright
+sphere, play the series or try another cutaway. **Open NIfTI** reads a local
+file in the tab. If WebGL2 is unavailable the slices remain interactive.
 
 Open [the local review example](http://127.0.0.1:8011/). Select **Difference**
 at the initial point. The two synthetic scans should differ by 80 on frame
@@ -31,8 +35,9 @@ on frame zero and 3321 on frame three.
 
 | I want to… | Start here |
 | --- | --- |
+| Embed linked slices, playback and optional WebGL2 | [Install the typed viewer and mount it in a host](src/viewer/README.md). |
 | Open the original volume or surface viewer | Run `npm run classic` and open [the examples](http://127.0.0.1:8000/). See [embedding and MINC conversion](docs/guides/classic.md). |
-| Use JavaScript or TypeScript in a host | [Install the private package locally](src/geometry/README.md) and [read NIfTI-1 or NIfTI-2](docs/formats/nifti-codec.md). |
+| Measure an image without a DOM | [Install the private package locally](src/geometry/README.md) and [read NIfTI-1 or NIfTI-2](docs/formats/nifti-codec.md). |
 | Inspect a large scan | [Read selected slices or preview a stream](docs/formats/progressive.md). |
 | Evaluate other formats or registered data | See [formats, workflows and limitations](docs/README.md). |
 | Run the tests or propose a change | Read [Contributing](CONTRIBUTING.md), the [current audit](docs/audit.md) and [roadmap](PLANS.md). |

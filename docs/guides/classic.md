@@ -34,8 +34,23 @@ container and start the matching viewer.
 For the classic APIs see the [Volume Viewer](https://brainbrowser.cbrain.mcgill.ca/documentation/brainbrowser/volume-viewer/index)
 and [Surface Viewer](https://brainbrowser.cbrain.mcgill.ca/documentation/brainbrowser/surface-viewer/index).
 The latter renders meshes with three.js. It does not raycast scalar images.
-Both viewers share global configuration and lack complete teardown. See
-the [audit](../audit.md) before embedding repeated mounts in a portal.
+Both `start` calls return an instance immediately. Use the callback for
+initialization and call `viewer.dispose()` on unmount, even during loading
+or after removing the container. Dispose is idempotent. `clearVolumes()`
+and `clearScreen()` keep their respective viewers reusable. Store the
+unsubscribe function returned from `viewer.addEventListener` if a host
+callback should end sooner. The host owns any intervals, external UI
+handlers and data caches it creates.
+
+The classic viewers retain shared script configuration. Set
+`BrainBrowser.config.set("worker_dir", "/assets/brainbrowser/workers/")`
+before the surface mount. Copy all twelve files, including the GIFTI
+reader, from the matching build. Pass `{ inline_workers: false }` as the
+third argument to `SurfaceViewer.start` to use same-origin worker URLs when
+Blob workers are disallowed. Allow the directory in your worker and
+script policies. Check the legacy examples separately for inline scripts.
+The [typed viewer](../../src/viewer/README.md) uses independent mount
+settings and supports linked voxel volume rendering.
 
 ## Convert MINC files
 
@@ -52,5 +67,7 @@ python3 scripts/minc2volume-viewer.py -T int16 /path/to/scan.mnc
 
 The default output type is uint8. Supply `scan.mnc.header` and
 `scan.mnc.raw` together to the viewer. The [converter tests](../../test/minc-converter.test.mjs)
-use stand-in executables and check timing, arguments and error handling.
-A comparison with independent MINC binaries remains a release check.
+cover argument handling and failures with stand-ins. When both tools
+are on PATH, the suite also checks the JavaScript and Python converters
+against four independently generated MINC 1 and 2 inputs. Force this
+check with `BB_REQUIRE_MINC_TOOLS=1 node --test test/minc-converter.test.mjs`.

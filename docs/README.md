@@ -1,6 +1,6 @@
 # Documentation
 
-Start with [a five-minute comparison](guides/review.md), [the classic
+Start with [the typed viewer](../src/viewer/README.md), [a five-minute comparison](guides/review.md), [the classic
 viewers](guides/classic.md) or [the JavaScript and TypeScript package](../src/geometry/README.md).
 The [roadmap](../PLANS.md) tracks active work.
 
@@ -32,7 +32,8 @@ and saved measurements as sensitive.
 
 - [Contributing](../CONTRIBUTING.md), [test guide](../test/README.md) and [current code audit](audit.md)
 - [Product direction](design/positioning.md), [target architecture](design/architecture.md), [dependency migration](design/dependencies.md) and [acceptance criteria](design/acceptance.md)
+- [Viewer lifecycle and latency benchmark](guides/benchmark-viewer.md), [compatibility, migration and release checks](guides/migration.md)
 - [Historical 2.5.6 assessment](research/README.md), [experiment record](research/evidence.md), [asset inventory](research/inventory.md) and [DICOM evaluation](../test/dicom/README.md)
 
-The old Docular build uses [its own home page](docular_brainbrowser_home.html).
+The archived Docular build used [its own home page](docular_brainbrowser_home.html).
 The module README and test instructions stay next to the code they describe.

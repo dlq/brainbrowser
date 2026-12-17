@@ -2,6 +2,13 @@
 
 [Baseline tree](https://github.com/aces/brainbrowser/tree/671e08bf3581ed72bcf68114ee867dde4fe713c4) · 2.5.6 · first pass
 
+**Fork update.** The [current build](../../scripts/build-classic.mjs)
+checks for the original GIFTI, three.js and pako credits. The locked
+[QUnit runner](../../test/run-qunit.cjs) uses an npm install. The
+[package checker](../../scripts/check-tarball.mjs) rejects extra files,
+compares license and source bytes and resolves source maps. The provenance
+questions in the baseline remain relevant for redistribution.
+
 **Review bundled notices before publishing.** The source GIFTI reader contains Daniel Guerrero and Joyent notices absent from the minified reader. The source three.js MIT permission text is also absent from the built surface viewer. The Grunt banner includes a three.js attribution. Compare all accompanying files and assembled notices before deciding whether a distribution covers each component.
 
 ## Reproduce the inventory
@@ -27,6 +34,6 @@ At baseline, 143 tracked paths account for 177,779,107 bytes. The scan includes 
 | NIfTI conversion | [Quaternion conversion](../../src/brainbrowser/volume-viewer/volume-loaders/nifti1.js#L317) describes a direct translation from nifti1_io.c. | Identify the translated revision and retain applicable credits. |
 | Demo interface | [jQuery 1.6.4 and custom UI 1.8.10](../../examples/js) plus [two UI theme stylesheets and 15 images](../../examples/css/ui-darkness). UI headers identify MIT/GPL options. | Recover exact plugin selection, theme image provenance and license texts. Keep demo code outside core exports. |
 | Example content | [25 model files](../../examples/models) total 174,072,510 bytes. There are also [six colour maps](../../examples/color-maps) and [eight icons](../../examples/img). | Record source URL or contributor, transformation history, attribution and redistribution approval for each. Keep the default library package free of these datasets. |
-| Test UI | [QUnit 1.14.0 JS and CSS](../../test/lib) identify MIT in both headers. | Keep test-only. Reconcile with the test runner migration. |
+| Test UI | [QUnit 1.14.0 JS and CSS](https://github.com/aces/brainbrowser/tree/671e08bf3581ed72bcf68114ee867dde4fe713c4/test/lib) identify MIT in both headers. | Keep test-only. Reconcile with the test runner migration. |
 
 Before retiring this inventory task, assign each reviewed path a supplier, upstream version or source revision, applicable terms and notice destination. Include dependency lockfile and actual package contents once a release candidate exists. Review distribution gaps with maintainers before publishing.

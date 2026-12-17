@@ -1,15 +1,15 @@
 # BrainBrowser tests
 
-Open [source](nifti1-source-test.html) or [2.5.6 bundle](nifti1-bundle-test.html)
-directly in a browser. Both run the same local QUnit suite with synthetic data.
-The source page uses the existing test/brainbrowser symlink. The bundle page
-deliberately targets the checked-in 2.5.6 artifact. No build or download is
-required for either page. Grunt also discovers both through test/*.html.
+After installing the locked test dependencies, open
+[source](nifti1-source-test.html) or [bundle](nifti1-bundle-test.html)
+directly in a browser. Both run QUnit 3 with synthetic data. The source
+page uses the test/brainbrowser symlink. The bundle page uses the
+checked-in development build. The automated runner serves just the
+declared scripts and styles through Playwright interception.
 
 ## Command line
 
-The test directory has its own locked dependencies so the legacy Grunt
-plugins are not needed. From the repository root, use Node 24.24.0 and
+The test directory has its own locked dependencies. From the repository root, use Node 24.24.0 and
 npm 11.21.3. The default engine is Chromium.
 
 ```sh
@@ -37,8 +37,12 @@ qfac, conflicting transforms, tied oblique axes and unavailable spatial units.
 The runner visits each local *-test.html page in a fresh browser context and
 exits nonzero on failed requests, uncaught page errors, missing results or
 failed assertions. Each volume loader callback has a three-second deadline.
-The two imaging pages each run 1,517 assertions. The legacy event and tree
-pages add 83 and 7 respectively.
+The two imaging pages each run 1,535 assertions. The runner repeats
+loader and lifecycle checks against the generated bundles and verifies
+the [standalone viewer](verify-viewer.mjs), [classic demos](verify-classic.mjs),
+[GPU rays](verify-volume3d.mjs) and [mesh picks](verify-mesh.mjs).
+A browser without WebGL exercises fallback and skips hardware-dependent
+checks. The [viewer benchmark](../docs/guides/benchmark-viewer.md) is opt-in.
 
 ## What is checked
 
@@ -63,40 +67,27 @@ in the permuted fixture. The inverse must return (3, 1, 2) in header order.
 The [shared volume tests](volume-coordinates-test.js) also verify cursor
 placement and intensity lookup using all six MINC axis orders, a two-layer
 overlay, a big-endian MGH image with Y varying fastest and a single-slice
-PNG. The MINC inputs use JSON headers and raw bytes, independently of
-HDF5 or NetCDF decoding.
+PNG. Some MINC inputs use JSON headers and raw bytes. A second
+[format check](verify-formats.mjs) exercises 120 samples on each of two
+reads of four [independently generated files](formats/generate-minc.py)
+through HDF5 and NetCDF. The expected values were also checked in NiBabel.
 
 Additional tests exercise mixed static and dynamic layers, navigation at the last
 pixel, overlay playback, truncated MINC frames, anisotropic zoom and known
 oblique NIfTI and MGH positions. Repeated big-endian decodes must preserve
 the input. The [converter tests](minc-converter.test.mjs) use Python 3 and
-a POSIX shell with mock MINC executables. They skip Windows.
+a POSIX shell with mock MINC executables. The real converter test uses
+`mincinfo` and `minctoraw` on PATH. CI requires the binaries in a dedicated
+Ubuntu job. To require them locally use `BB_REQUIRE_MINC_TOOLS=1`.
 
 ## Classic volume bundle
 
-The checked-in volume bundle was regenerated with Grunt's
-`concat:volume uglify:volume` tasks. The historical 2.5.6 bundle used in the
-original comparison is available at commit 671e08b. Its checksum differs
-from this development build.
-
-To compare the committed sources with the checked-in bundle, use this
-isolated build on macOS or Linux. The unused Grunt plugins will report
-missing-module notices. Only the two requested tasks should run. The
-legacy transitive dependencies are unlocked. Record the installed versions
-when investigating a mismatch. Keep generated changes in their own commit.
-
-```sh
-work=$(mktemp -d)
-git archive HEAD Gruntfile.js license-header.txt package.json src/brainbrowser | tar -x -C "$work"
-(
-  cd "$work" || exit 1
-  npm pkg delete devDependencies
-  npm install --ignore-scripts --legacy-peer-deps --no-fund --no-audit grunt@1.6.3 grunt-contrib-uglify@0.2.7 grunt-contrib-concat@0.3.0
-  node_modules/.bin/grunt concat:volume uglify:volume
-)
-bundle=build/brainbrowser-2.5.6/brainbrowser.volume-viewer.min.js
-cmp "$bundle" "$work/$bundle"
-```
+From the repository root after `npm run setup`, run `npm run test:classic`
+for a read-only byte comparison. `npm run build:classic` regenerates pako,
+both viewers and twelve worker files with [locked tools](../scripts/build-classic.mjs).
+Commit the matching artifacts after changing classic source. Preserve
+the [historical baseline](https://github.com/aces/brainbrowser/tree/671e08bf3581ed72bcf68114ee867dde4fe713c4/build/brainbrowser-2.5.6)
+for comparisons. Both trees retain the 2.5.6 directory name.
 
 ## DICOM
 

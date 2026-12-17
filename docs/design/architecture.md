@@ -1,12 +1,13 @@
-# Proposed architecture and public contracts
+# Architecture and public contracts
 
 [Current status](../../PLANS.md) · [Baseline assessment](../research/README.md)
 
-This is a target design. The [private geometry package](../../src/geometry/README.md)
-and [review example](../guides/review.md) implement parts of it. The mount,
-lifecycle and GPU interfaces below are proposals.
-
-Adopt a small typed façade around working engines. Extract only the parts that need isolated tests or replacement. Start with one package and explicit subpath exports. Keep the package name provisional until publisher rights are confirmed. A plain DOM mount is sufficient for the first release. A custom element can delegate to it later.
+The [headless geometry package](../../src/geometry/README.md) and
+[DOM viewer](../../src/viewer/README.md) are private, separately installable
+ES modules. The viewer contains the core and exposes it under `./geometry`.
+Use the [review example](../guides/review.md) for multi-source workflows.
+The classic scripts and workers remain available. The table records
+ownership boundaries for both implemented and planned features.
 
 ## Ownership and dependencies
 
@@ -24,36 +25,40 @@ The [measurement workflow](positioning.md) guides these boundaries. A host shoul
 
 A host supplies authorized data, budgets, optional worker URLs and a target element. BIDS indexing, metadata inheritance, archives, credentials, remote access, patient identity, UI text, save destinations and plot timing policy remain with the host. Support CBRAIN, plain pages and webviews through the same contract. Never infer registration from shared names. Require an explicit spatial relationship before linking layers.
 
-## Coordinate decision to settle first
+## Coordinate contract
 
 Keep stored indices zero-based at voxel centres. Preserve dimensions, strides and the original 4 × 4 affine A. World points use a declared anatomical frame and units. Normalize convertible units to mm and retain source units and provenance. Expose both forms, codes, selected form and disagreement. Prefer valid sform, then valid qform by default, allow explicit selection and disclose fallback. With missing units or no valid transform, permit index inspection and disable unsupported physical navigation. Do not label arbitrary scanner space as registered template space.
 
 Define a signed permutation P from oriented RAS indices to stored indices. For each reversed stored axis use dimension − 1 − index. Map orientation with a one-to-one axis assignment over the normalized basis, report ambiguous ties, and keep the original oblique/sheared transform for physical positions. An orientation permutation alone does not resample oblique data into anatomical planes. Document native versus resliced planes. Use world = A P ras and ras = inverse(P) inverse(A) world. Retain fractional coordinates through transformation. Round only for nearest-voxel sampling, specify half ties toward increasing index and return out-of-bounds explicitly. Reject nonfinite or ill-conditioned inverses with diagnostics.
 
-Keep one continuous stored point per image plus frame. Derive world, oriented readout, display pixels and 3D planes from that snapshot. Display mirroring changes the forward and inverse screen transforms only. Test the inverse for picking at every zoom and device scale. Preserve legacy header-order operations unchanged. Introduce space-tagged commands for new consumers. Keep world selection across different images only with compatible frames and units.
+Keep continuous coordinates through transformation. The viewer selects the nearest stored voxel and a frame. Derive world, oriented readout, display pixels and 3D planes from that snapshot. Display mirroring changes the forward and inverse screen transforms only. Test the inverse for picking at every zoom and device scale. Preserve legacy header-order operations unchanged. Introduce space-tagged commands for new consumers. Keep world selection across different images only with compatible frames and units.
 
-## Proposed use
-
-Illustrative TypeScript. The names below are design candidates.
+## Embedding
 
 ```ts
-const viewer = createViewer(element, { workerURL, limits });
+import { createViewer } from "@brainbrowser/viewer";
+
+const viewer = createViewer(element);
 const off = viewer.on("selection", snapshot => updatePanel(snapshot));
 try {
-  await viewer.load(source, { signal, onPreview });
+  await viewer.load(source, { signal });
   viewer.setPosition({ space: "rasVoxel", xyz: [9, 17, 8] });
-  viewer.setFrame(3);
+  await viewer.setFrame(3);
   viewer.setDisplay({ layout: "three", convention: "neurological" });
-  const samples = await viewer.sampleSeries({ signal, maxSamples: 4096 });
-  showPlot(samples);
+  showPlot(await viewer.sampleSeries({ signal, maxSamples: 4096 }));
 } finally {
   // In a persistent UI, run this on unmount.
   off();
-  await viewer.dispose();
+  viewer.dispose();
 }
 ```
 
-Define versioned types for capabilities, progress, preview, ready, selection, frame and error. Each event carries a load ID. Selection snapshots include stored and oriented indices, optional world position, validity, frame, value and origin of change. Coalesce pointer updates per paint and prevent event feedback between linked views. Expose resize, reset, export and cancellation. Distinguish unsupported, invalid, budget exceeded, aborted and GPU unavailable. State which commands are valid during preview. Avoid silent clipping or blank views.
+The [session API](../../src/viewer/index.mts) tags events with a load ID.
+Display options, position and frame are independent of camera orientation.
+The [state codec](../../src/viewer/state.mts) validates the saved selection,
+Lightbox configuration and camera before attempting a restore. During preview,
+use the available first frame and wait for readiness before capturing state.
+Keep private paths and host error details out of exported records.
 
 ## Resource and data flow
 
@@ -67,6 +72,6 @@ Define versioned types for capabilities, progress, preview, ready, selection, fr
 
 Prototype WebGL2 first. Query texture limits, supported scalar formats and filtering before allocation. Upload one frame initially. Maintain a CPU reference sampler for values, a documented precision policy and explicit fallback when capacity is exceeded. Intersect rays with the image box, transform sample points using the same affine, apply window and transfer function, and composite front to back with physical step size. Test against a small CPU reference before optimizing. Restore resources after context loss or revert to slices.
 
-For corner signs s in anatomical RAS and crosshair c, skip a sample p only when **all three** signed differences sᵢ(pᵢ − cᵢ) are positive. Retain the boundary planes. Default to right/anterior/superior. Compare anatomical world axes with the reference's oriented texture axes on oblique images before declaring equivalence. Rotating the camera or mirroring slices cannot change the selected anatomy. Provide a separate face-corner camera command. Test all eight asymmetric corner labels, moving crosshair and frame changes.
+For corner signs s in anatomical RAS and crosshair c, skip a sample p only when **all three** signed differences sᵢ(pᵢ − cᵢ) are positive. Retain the boundary planes. The renderer defaults to an uncut view. The example opens on right/posterior/superior. Compare anatomical world axes with the reference's oriented texture axes on oblique images before declaring equivalence. Rotating the camera or mirroring slices cannot change the selected anatomy. Provide a separate face-corner camera command. Test all eight asymmetric corner labels, moving crosshair and frame changes.
 
 Keep surface rendering independent. Capture the r69 patch diff, mesh transforms, vertex/scalar associations and image baselines first. Replace one dependency seam at a time behind the same scene contract. Avoid coupling the first voxel renderer milestone to a three.js upgrade.
