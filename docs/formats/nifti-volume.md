@@ -29,7 +29,10 @@ its data buffer. Older bundles that omit the metadata fail explicitly.
 - `volume.header.nifti` contains the three stored file dimensions, original
   `xyztUnits` byte, sform and qform codes and decoded matrices when present.
   `qform.qfac` retains the file value. The expansion includes the sign of
-  qfac, spatial spacing and offsets even if sform is also present.
+  qfac, spatial spacing and offsets even if sform is also present. Both
+  readers accept qfac −1, 0 (treated as +1) and +1. They leave the qform
+  unavailable if the quaternion vector is nonfinite or its squared length
+  exceeds 1 by more than 10⁻⁶.
 - Inspect `image.transform` for [selection and validity](nifti-affine.md).
   The default preference is `"auto"`. Use `createNiftiGeometry(volume, "qform")`
   or `"sform"` to require one transform. Explicit selection affects only
@@ -44,7 +47,13 @@ its data buffer. Older bundles that omit the metadata fail explicitly.
   null outside the spatial bounds. A zero signal remains a valid value.
   Frames are zero-based. The default is frame 0, independent of the legacy
   viewer's current frame. Noninteger or out-of-range indices throw RangeError.
-  Values already include the loader's intensity scaling.
+  Values already include the loader's intensity scaling. A zero slope
+  disables scaling and ignores the intercept. Active scaling requires
+  finite fields. The classic loader keeps the source type for identity
+  scaling. For other active transforms it uses a `Float32Array` when all
+  finite scaled values fit exactly, otherwise a `Float64Array`. Allow for
+  up to eight bytes per sample in addition to the source bytes, or use
+  the [typed reader](nifti-codec.md) to scale on demand.
 - `volume.header.nifti.displayTransform` reports the legacy display choice
   (`"sform"`, `"qform"` or `"spacing"`). When a form produces
   duplicate panel axes or a nonfinite origin, the loader tries the next

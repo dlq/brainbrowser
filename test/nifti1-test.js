@@ -188,6 +188,67 @@
     assert.strictEqual(decode(unsigned.buffer).data[0], 4294967295, "uint32 maximum");
   });
 
+  QUnit.test("Scaling preserves distinct samples, slice values and finite range", function(assert) {
+    assert.expect(10);
+    [true, false].forEach(function(little) {
+      var unsigned = scalarFile(little, 768, 32, 0);
+      var doubles = scalarFile(little, 64, 64, 0);
+      unsigned.setFloat32(112, -0.5, little);
+      unsigned.setUint32(368, 4294967295, little);
+      unsigned.setUint32(372, 4294967294, little);
+      var volume = decode(unsigned.buffer);
+      assert.strictEqual(volume.intensity_min, -2147483647.5, "scaled uint32 minimum");
+      assert.strictEqual(volume.getIntensityValue(0, 0, 1, 0), -2147483647, "neighbour");
+      assert.deepEqual(Array.from(volume.slice("zspace", 0, 0).data), [-2147483647.5, -2147483647],
+        "adjacent values remain distinguishable");
+
+      doubles.setFloat32(112, 2, little);
+      doubles.setFloat64(384, 1 + Math.pow(2, -40), little);
+      doubles.setFloat64(392, 1e40, little);
+      volume = decode(doubles.buffer);
+      assert.strictEqual(volume.getIntensityValue(0, 0, 0, 1), 2 + Math.pow(2, -39), "scaled double");
+      assert.strictEqual(volume.intensity_max, 2e40, "finite value outside float32 range");
+    });
+  });
+
+  QUnit.test("Active scaling requires finite fields and keeps exact float32 samples compact", function(assert) {
+    assert.expect(6);
+    var view = scalarFile(true, 4, 16, 0);
+    view.setInt16(368, 7, true);
+    view.setFloat32(112, 0.5, true);
+    view.setFloat32(116, 1, true);
+    var volume = decode(view.buffer);
+    assert.ok(volume.data instanceof Float32Array, "exact results need only four bytes each");
+    assert.strictEqual(volume.data[0], 4.5, "scaled sample");
+    view.setFloat32(116, NaN, true);
+    assert.throws(function() { decode(view.buffer); }, RangeError, "invalid active intercept");
+    view.setFloat32(112, 0, true);
+    assert.strictEqual(decode(view.buffer).data[0], 7, "zero slope disables the intercept");
+    view.setFloat32(116, 0, true);
+    [NaN, Infinity].forEach(function(slope) {
+      view.setFloat32(112, slope, true);
+      assert.throws(function() { decode(view.buffer); }, RangeError, "invalid slope");
+    });
+  });
+
+  QUnit.test("Reject invalid qforms without granting display spacing a physical transform", function(assert) {
+    assert.expect(12);
+    [[-2, 0], [2, 0], [1, 2], [1, NaN], [1, Infinity]].forEach(function(pair) {
+      var view = scalarFile(true, 4, 16, 0);
+      view.setFloat32(76, pair[0], true);
+      view.setFloat32(256, pair[1], true);
+      var nifti = decode(view.buffer).header.nifti;
+      assert.strictEqual(nifti.qform.matrix, undefined, "no qform matrix for " + pair);
+      assert.strictEqual(nifti.displayTransform, "spacing", "display fallback for " + pair);
+    });
+    var view = scalarFile(false, 4, 16, 0);
+    view.setFloat32(76, 0, false);
+    view.setFloat32(256, 1 + Math.pow(2, -23), false);
+    var valid = decode(view.buffer).header.nifti;
+    assert.strictEqual(valid.displayTransform, "qform", "tolerate float32 error at a half-turn");
+    assert.strictEqual(valid.qform.matrix[2][2], -1, "zero qfac acts as positive");
+  });
+
   QUnit.test("Only declared samples contribute to data, scaling and range", function(assert) {
     assert.expect(6);
     [2, 3].forEach(function(padding) {

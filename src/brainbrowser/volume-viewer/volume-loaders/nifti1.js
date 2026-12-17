@@ -203,6 +203,9 @@
 
     var scl_slope = dview.getFloat32(112, littleEndian);
     var scl_inter = dview.getFloat32(116, littleEndian);
+    if (scl_slope !== 0 && (!isFinite(scl_slope) || !isFinite(scl_inter))) {
+      throw new RangeError("Invalid NIfTI intensity scaling");
+    }
 
     // Keep both decoded transforms in file order. The legacy MINC header
     // below describes one display mapping and cannot reconstruct either form.
@@ -242,17 +245,21 @@
       });
       nifti.sform.matrix.push([0, 0, 0, 1]);
     }
-    if (nifti.qform.code > 0 && isFinite(nifti.qform.qfac) &&
+    if (nifti.qform.code > 0 && [-1, 0, 1].indexOf(nifti.qform.qfac) !== -1 &&
         [xstep, ystep, zstep].every(function(step) { return isFinite(step) && step > 0; })) {
       var quatern_b = dview.getFloat32(256, littleEndian);
       var quatern_c = dview.getFloat32(260, littleEndian);
       var quatern_d = dview.getFloat32(264, littleEndian);
-      var qoffset_x = dview.getFloat32(268, littleEndian);
-      var qoffset_y = dview.getFloat32(272, littleEndian);
-      var qoffset_z = dview.getFloat32(276, littleEndian);
-      nifti.qform.matrix = niftiQuaternToMat44(quatern_b, quatern_c, quatern_d,
-                                               qoffset_x, qoffset_y, qoffset_z,
-                                               xstep, ystep, zstep, nifti.qform.qfac);
+      // Allow the same float32 rounding at a half-turn as the typed reader.
+      // Normalizing an arbitrary vector would invent a physical rotation.
+      if (quatern_b * quatern_b + quatern_c * quatern_c + quatern_d * quatern_d <= 1 + 1e-6) {
+        var qoffset_x = dview.getFloat32(268, littleEndian);
+        var qoffset_y = dview.getFloat32(272, littleEndian);
+        var qoffset_z = dview.getFloat32(276, littleEndian);
+        nifti.qform.matrix = niftiQuaternToMat44(quatern_b, quatern_c, quatern_d,
+                                                 qoffset_x, qoffset_y, qoffset_z,
+                                                 xstep, ystep, zstep, nifti.qform.qfac);
+      }
     }
 
     // Keep sform precedence for the legacy panels. A display-only fallback
@@ -424,6 +431,25 @@
     }
   };
 
+  // Choose the smallest lossless floating-point representation before
+  // allocating, so promotion never needs two full scaled volumes at once.
+  function scaleData(data, slope, inter) {
+    var FloatType = Float32Array;
+    var d, value, scaled;
+    for (d = 0; d < data.length; d++) {
+      value = data[d] * slope + inter;
+      if (isFinite(value) && Math.fround(value) !== value) {
+        FloatType = Float64Array;
+        break;
+      }
+    }
+    scaled = new FloatType(data.length);
+    for (d = 0; d < data.length; d++) {
+      scaled[d] = data[d] * slope + inter;
+    }
+    return scaled;
+  }
+
   function createNifti1Data(header, raw_data) {
     var DataType = {
       2: Uint8Array, 4: Int16Array, 8: Int32Array, 16: Float32Array,
@@ -457,19 +483,13 @@
     }
     native_data = new DataType(raw_data, offset, count);
 
-    var d = 0;                  // Generic loop counter.
     var slope = header.scl_slope;
     var inter = header.scl_inter;
 
     // Zero disables scaling. Identity scaling also preserves the original
     // representation, including doubles and full-width integer samples.
     if (slope !== 0.0 && (slope !== 1.0 || inter !== 0.0)) {
-      var float_data = new Float32Array(native_data.length);
-
-      for (d = 0; d < native_data.length; d++) {
-        float_data[d] = native_data[d] * slope + inter;
-      }
-      native_data = float_data; // Return the new float buffer.
+      native_data = scaleData(native_data, slope, inter);
     }
 
     VolumeViewer.utils.scanDataRange(native_data, header);
