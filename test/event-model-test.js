@@ -1013,3 +1013,67 @@ QUnit.test("Should not propagate unpropagated events", function(assert) {
 
   assert.strictEqual(triggered, false);
 });
+
+QUnit.test("Unsubscribing is independent and safe during dispatch", function(assert) {
+  var owner = {};
+  var result = [];
+  BrainBrowser.events.addEventModel(owner);
+  function twice() { result.push("same"); }
+  var first = owner.addEventListener("constructor", twice);
+  owner.addEventListener("constructor", function() { last(); });
+  var last = owner.addEventListener("constructor", twice);
+  owner.addEventListener("constructor", function() { result.push("next"); });
+  owner.triggerEvent("constructor");
+  first();
+  first();
+  owner.triggerEvent("constructor");
+  assert.deepEqual(result, ["same", "next", "next"]);
+});
+
+QUnit.test("Permanent disposal releases local and incoming and outgoing subscriptions", function(assert) {
+  var source = {}, middle = {}, target = {};
+  [source, middle, target].forEach(BrainBrowser.events.addEventModel);
+  source.propagateEventTo("*", middle);
+  middle.propagateEventTo("*", target);
+  var calls = 0;
+  middle.addEventListener("ping", function() { calls++; });
+  target.addEventListener("ping", function() { calls++; });
+  middle.addEventListener("eventmodelcleanup", function() {
+    calls++;
+    middle.disposeEventModel();
+  });
+  source.triggerEvent("ping");
+  middle.disposeEventModel();
+  middle.disposeEventModel();
+  source.triggerEvent("ping");
+  middle.triggerEvent("ping");
+  assert.strictEqual(calls, 3);
+  assert.deepEqual(source.directPropagationTargets(), []);
+  assert.deepEqual(middle.directPropagationTargets(), []);
+});
+
+QUnit.test("Pointer trackers and temporary DOM listeners have independent lifetimes", function(assert) {
+  var owner = {};
+  BrainBrowser.events.addEventModel(owner);
+  var canvas = document.createElement("canvas");
+  var mouse = BrainBrowser.utils.captureMouse(canvas, owner);
+  var touches = BrainBrowser.utils.captureTouch(canvas, owner);
+  var calls = 0;
+  var stop = BrainBrowser.utils.listen(owner, canvas, "test", function() { calls++; }, true);
+  canvas.dispatchEvent(new Event("test"));
+  stop();
+  stop();
+  canvas.dispatchEvent(new Event("test"));
+  document.dispatchEvent(new MouseEvent("mousemove", { clientX: 12 }));
+  assert.strictEqual(mouse.x, 12);
+  owner.disposeEventModel();
+  var touch = new Event("touchstart");
+  Object.defineProperty(touch, "touches", { value: [{ pageX: 4, pageY: 1 }] });
+  canvas.dispatchEvent(touch);
+  document.dispatchEvent(new MouseEvent("mousemove", { clientX: 25 }));
+  mouse.dispose();
+  touches.dispose();
+  assert.strictEqual(mouse.x, 12);
+  assert.strictEqual(touches.length, 0);
+  assert.strictEqual(calls, 1);
+});

@@ -62,14 +62,17 @@
     *
     */
     addEventModel: function(object) {
-      var event_listeners = [];
-      var propagated_events = {};
+      var event_listeners = Object.create(null);
+      var propagated_events = Object.create(null);
+      var detach = new Map();
+      var disposed = false;
 
       /**
       * @doc function
       * @name BrainBrowser.Event Model:addEventListener
       * @param {string} event\_name The event name.
-      * @param {function} callback The event handler. 
+      * @param {function} callback The event handler.
+      * @returns {function} Unsubscribe this registration, safe to call repeatedly.
       *
       * @description
       * Add an event handler to handle event **event\_name**.
@@ -90,11 +93,40 @@
       * will be passed in **event.name**.
       */
       object.addEventListener = function(event_name, callback) {
-        if (!event_listeners[event_name]) {
-          event_listeners[event_name] = [];
-        }
-        
-        event_listeners[event_name].push(callback);
+        if (disposed) return function() {};
+        var list = event_listeners[event_name] || (event_listeners[event_name] = []);
+        var entry = { callback: callback };
+        list.push(entry);
+        return function unsubscribe() {
+          if (!entry.callback) return;
+          entry.callback = null;
+          list.splice(list.indexOf(entry), 1);
+          if (!list.length) delete event_listeners[event_name];
+        };
+      };
+
+      // A snapshot defers new subscriptions until the next dispatch.
+      // Clearing an entry takes effect even inside the current dispatch.
+      function dispatch(name, event) {
+        var list = event_listeners[name];
+        if (list) list.slice().forEach(function(entry) {
+          if (entry.callback) callHandler(entry.callback, event);
+        });
+      }
+
+      // Plain eventmodelcleanup historically leaves the object reusable.
+      // Permanent disposal additionally releases outgoing and local handlers.
+      object.disposeEventModel = function() {
+        if (disposed) return;
+        disposed = true;
+        object.triggerEvent("eventmodelcleanup");
+        detach.forEach(function(unsubscribe) { unsubscribe(); });
+        detach.clear();
+        propagated_events = Object.create(null);
+        Object.keys(event_listeners).forEach(function(name) {
+          event_listeners[name].forEach(function(entry) { entry.callback = null; });
+          delete event_listeners[name];
+        });
       };
 
       /**
@@ -111,6 +143,7 @@
       * ```
       */
       object.triggerEvent = function(event_name, event) {
+        if (disposed && event_name !== "eventmodelcleanup") return;
         var target = this;
         var propagate_to = object.directPropagationTargets(event_name);
 
@@ -118,18 +151,10 @@
         event.name = event_name;
         event.target = target;
 
-        if (event_listeners[event_name]) {
-          event_listeners[event_name].forEach(function(callback) {
-            callHandler(callback, event);
-          });
-        }
+        dispatch(event_name, event);
+        if (event_name !== "*") dispatch("*", event);
 
-        if (event_listeners["*"]) {
-          event_listeners["*"].forEach(function(callback) {
-            callHandler(callback, event);
-          });
-        }
-
+        if (disposed) return;
         if (unpropagated_events.indexOf(event_name) === -1) {
 
           propagate_to.forEach(function(other) {
@@ -172,18 +197,17 @@
           throw new Error("Propagation target doesn't seem to have an event model.");
         }
 
-        if (object === BrainBrowser.events || other.allPropagationTargets(event_name).indexOf(object) !== -1) {
+        if (disposed) return;
+        if (other === object || object === BrainBrowser.events || other.allPropagationTargets(event_name).indexOf(object) !== -1) {
           throw new Error("Propagating event '" + event_name + "' would cause a cycle.");
         }
 
         propagated_events[event_name] = propagated_events[event_name] || [];
 
-        if (object.directPropagationTargets().indexOf(other) === -1) {
-          other.addEventListener("eventmodelcleanup", function() {
-            if (this === other) {
-              object.stopPropagatingTo(other);
-            }
-          });
+        if (!detach.has(other)) {
+          detach.set(other, other.addEventListener("eventmodelcleanup", function() {
+            object.stopPropagatingTo(other);
+          }));
         }
 
         if (propagated_events[event_name].indexOf(other) === -1) {
@@ -234,6 +258,9 @@
       * ```
       */
       object.stopPropagatingTo = function(other) {
+        var unsubscribe = detach.get(other);
+        if (unsubscribe) unsubscribe();
+        detach.delete(other);
         Object.keys(propagated_events).forEach(function(event_name) {
           propagated_events[event_name] = propagated_events[event_name].filter(function(target) { return target !== other; });
         });

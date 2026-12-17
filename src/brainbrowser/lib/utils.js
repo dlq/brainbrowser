@@ -27,7 +27,36 @@
 (function() {
   "use strict";
 
+  // Tie a group of listeners to both the tracker's and the owner's lifetime.
+  function tracker(state, owner) {
+    var removers = [];
+    var detach = owner && owner.addEventListener("eventmodelcleanup", dispose);
+    function dispose() {
+      if (detach) detach();
+      detach = null;
+      removers.splice(0).forEach(function(remove) { remove(); });
+    }
+    Object.defineProperty(state, "dispose", { value: dispose });
+    return function(target, type, fn) {
+      removers.push(BrainBrowser.utils.listen(null, target, type, fn, false));
+    };
+  }
+
   BrainBrowser.utils = {
+    // Unsubscribing early also releases the owner's hook, including for
+    // temporary drag handlers whose targets outlive the viewer.
+    listen: function(owner, target, type, fn, options) {
+      target.addEventListener(type, fn, options);
+      var detach = owner && owner.addEventListener("eventmodelcleanup", remove);
+      function remove() {
+        if (!target) return;
+        target.removeEventListener(type, fn, options);
+        if (detach) detach();
+        target = fn = detach = null;
+      }
+      return remove;
+    },
+
 
     /**
     * @doc function
@@ -239,10 +268,11 @@
     * BrainBrowser.utils.captureMouse(dom_element);
     * ```
     */
-    captureMouse: function(element) {
+    captureMouse: function(element, owner) {
       var mouse = { x: 0, y: 0, left: false, middle: false, right: false};
 
-      document.addEventListener("mousemove", function(event) {
+      var listen = tracker(mouse, owner);
+      listen(document, "mousemove", function(event) {
         var offset = BrainBrowser.utils.getOffset(element);
         var x, y;
 
@@ -256,9 +286,9 @@
 
         mouse.x = x - offset.left;
         mouse.y = y - offset.top;
-      }, false);
+      });
 
-      element.addEventListener("mousedown", function(event) {
+      listen(element, "mousedown", function(event) {
         event.preventDefault();
 
         if (event.button === 0) {
@@ -270,9 +300,9 @@
         if (event.button === 2) {
           mouse.right = true;
         }
-      }, false);
+      });
 
-      element.addEventListener("mouseup", function(event) {
+      listen(element, "mouseup", function(event) {
         event.preventDefault();
 
         if (event.button === 0) {
@@ -285,17 +315,17 @@
           mouse.right = false;
         }
 
-      }, false);
+      });
 
-      element.addEventListener("mouseleave", function(event) {
+      listen(element, "mouseleave", function(event) {
         event.preventDefault();
 
         mouse.left = mouse.middle = mouse.right = false;
-      }, false);
+      });
 
-      element.addEventListener("contextmenu", function(event) {
+      listen(element, "contextmenu", function(event) {
         event.preventDefault();
-      }, false);
+      });
 
       return mouse;
     },
@@ -313,8 +343,9 @@
     * BrainBrowser.utils.captureTouch(dom_element);
     * ```
     */
-    captureTouch: function(element) {
+    captureTouch: function(element, owner) {
       var touches = [];
+      var listen = tracker(touches, owner);
 
       function updateTouches(event) {
         var offset = BrainBrowser.utils.getOffset(element);
@@ -342,9 +373,10 @@
         }
       }
       
-      element.addEventListener("touchstart", updateTouches, false);
-      element.addEventListener("touchmove", updateTouches, false);
-      element.addEventListener("touchend", updateTouches, false);
+      listen(element, "touchstart", updateTouches);
+      listen(element, "touchmove", updateTouches);
+      listen(element, "touchend", updateTouches);
+      listen(element, "touchcancel", updateTouches);
       
       return touches;
     }
