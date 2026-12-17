@@ -34,6 +34,20 @@ export function createSnapshotReader<S extends CancellationSignal = Cancellation
     if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(length) ||
         offset < 0 || length < 1 || offset > size - length) throw new RangeError("Invalid snapshot range");
     if (signal.aborted) throw abortReason(signal);
+    // A host may ignore abort while obtaining the response headers. Reject
+    // immediately and let the transfer close any body that arrives later.
+    let stop!: () => void;
+    try {
+      return await new Promise<Uint8Array>((resolve, reject) => {
+        stop = () => reject(abortReason(signal));
+        signal.addEventListener("abort", stop);
+        transfer(offset, length, signal).then(resolve, reject);
+      });
+    } finally {
+      signal.removeEventListener("abort", stop);
+    }
+  }
+  async function transfer(offset: number, length: number, signal: S) {
     const span = offset + "-" + (offset + length - 1);
     const response = await request({ Range: "bytes=" + span, "If-Match": etag }, signal);
     const reader = response.body?.getReader();

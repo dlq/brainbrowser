@@ -92,6 +92,31 @@ test("snapshot cancellation closes a stalled body even if the host ignores the s
     assert.equal(cancelled, true);
   });
 
+test("snapshot cancellation settles before headers arrive and closes the late response", async () => {
+  const controller = new AbortController();
+  const response = Promise.withResolvers();
+  const snapshot = createSnapshotReader({
+    size: 1, etag, request() { return response.promise; }
+  });
+  const reason = new Error("superseded transfer");
+  let rejected = false;
+  const read = snapshot.read(0, 1, controller.signal);
+  const check = assert.rejects(read, error => {
+    rejected = true;
+    return error === reason;
+  });
+  controller.abort(reason);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(rejected, true);
+  let cancelled = false;
+  const body = new ReadableStream({ cancel() { cancelled = true; } });
+  response.resolve(new Response(body, { status: 206 }));
+  await check;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(cancelled, true);
+  assert.equal(body.locked, false);
+});
+
 function options(signal) {
   return {
     signal, maxBytes: 8192, chunkBytes: 2048, maxPreviewBytes: 632,
