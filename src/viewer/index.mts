@@ -369,11 +369,13 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     stop.throwIfAborted();
     if (owned) return owned.sampleSignal(point, { maxSamples, signal: stop });
     const count = Math.min(maxSamples, image.frames);
+    // Match paged signals even when the product exceeds Number's integer precision.
+    const span = BigInt(image.frames - 1), intervals = BigInt(Math.max(1, count - 1));
     const values = [];
     for (let n = 0; n < count; n++) {
       if (n && n % 1024 === 0) await new Promise(resolve => setTimeout(resolve, 0));
       stop.throwIfAborted();
-      const frame = count === 1 ? 0 : Math.round(n * (image.frames - 1) / (count - 1));
+      const frame = count === image.frames ? n : Number((BigInt(n) * span + intervals / 2n) / intervals);
       const value = image.sample(point, frame);
       values.push(Object.freeze({ frame, value: Number.isFinite(value) ? value : null }));
     }
@@ -440,8 +442,8 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       const target = seek?.target;
       const staged = target && normalizeSliceDisplay({ ...target.display, ...update });
       if (target && staged) layoutSlices(loaded().image, target.position, staged);
-      // Validate the layout now even if drawing must wait for a complete frame.
-      if (current && !frameResident()) layoutSlices(current.image, position, next);
+      // Hidden slices must be ready to draw on a mode switch or WebGL fallback.
+      if (current && (mode === "only" || !frameResident())) layoutSlices(current.image, position, next);
       const previous = display, previousVolume = volumeDisplay;
       if (volumeDisplay && "window" in update) volumeDisplay = { ...volumeDisplay, window: next.window };
       display = next;

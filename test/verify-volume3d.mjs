@@ -24,6 +24,13 @@ async function verifyEmbeddedFocus(page) {
       slice.focus();
       await viewer.setVolume("only");
       active(host.querySelector(".brainbrowser-volume canvas"));
+      const before = viewer.display;
+      try {
+        viewer.setDisplay({ layout: "lightbox", lightbox: { ...before.lightbox, first: 3 } });
+        throw new Error("Accepted an out-of-bounds Lightbox slice while slices were hidden");
+      } catch (error) {
+        if (!(error instanceof RangeError) || viewer.display !== before) throw error;
+      }
       await viewer.setVolume("off");
       active(slice);
       viewer.setDisplay({ layout: "lightbox", lightbox: { plane: "axial", first: 0, step: 1, count: 3 } });

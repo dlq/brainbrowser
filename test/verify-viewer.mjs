@@ -18,6 +18,7 @@ async function sessions(page) {
   const raw = reportFixture();
   await page.evaluate(async ({ raw, gzip }) => {
     const { createViewer } = await import("./lib/viewer/index.mjs");
+    const { createScalarImage } = await import("./lib/geometry/index.mjs");
     const check = (test, name) => { if (!test) throw new Error(name); };
     const node = document.body.appendChild(document.createElement("div"));
     const sentinel = node.appendChild(document.createElement("span"));
@@ -51,6 +52,14 @@ async function sessions(page) {
     check(viewer.selection.value === 3321 && sibling.selection.frame === 0, "independent frames");
     const trace = await viewer.sampleSeries({ maxSamples: 3 });
     check(trace.map(p => p.value).join() === "321,2321,3321", "signal");
+    // A lazy, one-voxel image exercises large frame indices without buffering any frames.
+    await sibling.load(createScalarImage({ dimensions: [1, 1, 1], frames: 9_007_199_254_740_987,
+      affineMM: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]], read: i => i }));
+    const expected = [0, 3_002_399_751_580_329, 6_004_799_503_160_657, 9_007_199_254_740_986];
+    const sparse = await sibling.sampleSeries({ maxSamples: 4 });
+    check(sparse.length === expected.length && sparse.every(({ frame, value }, i) =>
+      frame === expected[i] && value === frame), "large signal uses exact frame indices including both endpoints");
+    check((await sibling.sampleSeries({ maxSamples: 1 }))[0].frame === 0, "single sample uses first frame");
     await viewer.load(new Blob([Uint8Array.from(gzip)]), { chunkBytes: 64 });
     check(viewer.selection.value === 321 && calls === 1, "gzip selection and unsubscribe");
 
