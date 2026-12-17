@@ -28,7 +28,13 @@
   "use strict";
       
   self.addEventListener("message", function(e) {
-    var result = parse(e.data.data);
+    var result;
+    try {
+      result = parse(e.data.data);
+    } catch (error) {
+      self.postMessage({ error: true, error_message: "Invalid FreeSurfer ASCII mesh." });
+      return;
+    }
     var transfer = [
       result.vertices.buffer,
       result.shapes[0].indices.buffer
@@ -37,21 +43,31 @@
     self.postMessage(result, transfer);
   });
   
+  function integer(token) {
+    var value = Number(token);
+    if (!Number.isSafeInteger(value) || !/^\+?\d+$/.test(token)) throw new Error("Invalid integer.");
+    return value;
+  }
+
   function parse(data) {
     var vertices, indices;
     var counts;
     var vertex_count;
     var face_count;
     var line;
-    var i, ci;
+    var i, j, index;
     
     var result = {};
 
-    data = data.split("\n");
+    data = data.trimEnd().split("\n");
     
     counts = data[1].trim().split(/\s+/);
-    vertex_count = parseInt(counts[0], 10);
-    face_count = parseInt(counts[1], 10);
+    vertex_count = integer(counts[0]);
+    face_count = integer(counts[1]);
+    // Each vertex and triangle occupies one row, with an optional fourth field.
+    if (vertex_count < 1 || face_count < 1 || vertex_count + face_count !== data.length - 2) {
+      throw new Error("Invalid vertex or triangle count.");
+    }
 
     vertices = new Float32Array(vertex_count * 3);
     indices = new Uint32Array(face_count * 3);
@@ -59,19 +75,24 @@
     for (i = 0; i < vertex_count; i++) {
       line = data[i+2].trim().split(/\s+/);
 
-      ci = i * 3;
-      vertices[ci]     = parseFloat(line[0]);
-      vertices[ci + 1] = parseFloat(line[1]);
-      vertices[ci + 2] = parseFloat(line[2]);
+      for (j = 0; j < 3; j++) {
+        vertices[i * 3 + j] = Number(line[j]);
+        if (!Number.isFinite(vertices[i * 3 + j]) || !/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(line[j])) {
+          throw new Error("Invalid vertex.");
+        }
+      }
     }
     
     for (i = 0; i < face_count; i++) {
       line = data[i + vertex_count + 2].trim().split(/\s+/);
       
-      ci = i * 3;
-      indices[ci]     = parseInt(line[0], 10);
-      indices[ci + 1] = parseInt(line[1], 10);
-      indices[ci + 2] = parseInt(line[2], 10);
+      for (j = 0; j < 3; j++) {
+        index = integer(line[j]);
+        if (index >= vertex_count) {
+          throw new Error("Invalid triangle index.");
+        }
+        indices[i * 3 + j] = index;
+      }
     }
     
     result.type = "polygon";

@@ -29,97 +29,99 @@
   "use strict";
 
   self.addEventListener("message", function(e) {
-    var parsed = parse(e.data.data);
-    var result = parsed.result;
-    var transfer = parsed.transfer;
-
-    self.postMessage(result, transfer);
+    var parsed;
+    try {
+      parsed = parse(e.data.data);
+    } catch (error) {
+      self.postMessage({ error: true, error_message: "Invalid Wavefront OBJ mesh." });
+      return;
+    }
+    self.postMessage(parsed.result, parsed.transfer);
   });
-  
+
+  function coordinate(token) {
+    var value = Math.fround(Number(token));
+    if (!Number.isFinite(value) || !/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(token)) {
+      throw new Error("Invalid coordinate.");
+    }
+    return value;
+  }
+
+  function index(token, count) {
+    var value = Number(token);
+    if (!Number.isSafeInteger(value) || !/^[+-]?\d+$/.test(token) || value === 0 || value < -count) {
+      throw new Error("Invalid OBJ index.");
+    }
+    // Negative references are relative to the records at this face.
+    // Check positive references once the full object has been read.
+    return value < 0 ? count + value : value - 1;
+  }
+
   function parse(data) {
     var current_shape;
     var vertices = [];
     var texture_coords = [];
+    var texture_count = 0;
     var wavefront_normals = [];
     var wavefront_shapes = [];
-    var normals, indices, texture_indices, normal_indices;
+    var normals;
     var line;
     var line_marker;
     var line_length;
     var i, n, k, count;
-    var elem, first_elem;
    
     var result = {};
     var transfer = [];
     result.shapes = [];
 
 
+    function corner(token) {
+      var fields = token.split("/");
+      if (fields.length > 3) throw new Error("Invalid face element.");
+      current_shape.indices.push(index(fields[0], vertices.length / 3));
+      current_shape.texture_indices.push(fields[1] ? index(fields[1], texture_count) : null);
+      current_shape.normal_indices.push(fields[2] ? index(fields[2], wavefront_normals.length / 3) : null);
+    }
+
     data = data.split("\n");
     current_shape = {indices: [], texture_indices:[], normal_indices: []};
     wavefront_shapes.push(current_shape);
     for(i = 0, count = data.length; i < count; i++) {
-      line = data[i].replace(/^\s+/, "").replace(/\s+$/, "").split(/\s+/);
+      line = data[i].split("#", 1)[0].trim().split(/\s+/);
       line_marker = line[0];
       line_length = line.length;
   
-      if(!(line_marker.match("#")) || line === "") {
-        switch(line_marker) {
+      switch(line_marker) {
         case "o":
         case "g":
           current_shape = {name: line[1], indices: [], texture_indices:[], normal_indices: []};
           wavefront_shapes.push(current_shape);
           break;
         case "v":
-          vertices.push(
-            parseFloat(line[1]),
-            parseFloat(line[2]),
-            parseFloat(line[3])
-          );
+          vertices.push(coordinate(line[1]), coordinate(line[2]), coordinate(line[3]));
           break;
         case "vt":
+          if (line_length < 2) throw new Error("Missing texture coordinates.");
+          texture_count++;
           for(n = 1; n < line_length; n++){
-            texture_coords.push(parseFloat(line[n]));
+            texture_coords.push(coordinate(line[n]));
           }
           break;
         case "vn":
-          wavefront_normals.push(
-            parseFloat(line[1]),
-            parseFloat(line[2]),
-            parseFloat(line[3])
-          );
+          wavefront_normals.push(coordinate(line[1]), coordinate(line[2]), coordinate(line[3]));
           break;
         case "f":
-          indices = current_shape.indices;
-          normal_indices = current_shape.normal_indices;
-          texture_indices = current_shape.texture_indices;
-          
-          first_elem = line[1].split("/");
-          
+          if (line_length < 4) throw new Error("Incomplete face.");
           for (k = 2; k < line_length - 1; k++){
-            indices.push(parseInt(first_elem[0], 10) - 1);
-            texture_indices.push(parseInt(first_elem[1], 10) - 1);
-            if (first_elem[2]) {
-              normal_indices.push(parseInt(first_elem[2], 10) - 1);
-            }
-            elem = line[k].split("/");
-            indices.push(parseInt(elem[0], 10) - 1);
-            texture_indices.push(parseInt(elem[1], 10) - 1);
-            if (elem[2]) {
-              normal_indices.push(parseInt(elem[2], 10) - 1);
-            }
-            elem = line[k+1].split("/");
-            indices.push(parseInt(elem[0], 10) - 1);
-            texture_indices.push(parseInt(elem[1], 10) - 1);
-            if (elem[2]) {
-              normal_indices.push(parseInt(elem[2], 10) - 1);
-            }
+            corner(line[1]);
+            corner(line[k]);
+            corner(line[k + 1]);
           }
-
           break;
-        }
       }
     }
   
+    if (!vertices.length) throw new Error("Missing vertices.");
     result.type = "polygon";
     result.vertices = new Float32Array(vertices);
     transfer.push(result.vertices.buffer);
@@ -132,11 +134,17 @@
       var shape = {};
       var vi, ni;
 
+      if (wavefront_shape.indices.some(function(id) { return id >= vertices.length / 3; }) ||
+          wavefront_shape.normal_indices.some(function(id) { return id !== null && id >= wavefront_normals.length / 3; }) ||
+          wavefront_shape.texture_indices.some(function(id) { return id !== null && id >= texture_count; })) {
+        throw new Error("OBJ index outside its attribute array.");
+      }
       shape.indices = new Uint32Array(wavefront_shape.indices);
       transfer.push(shape.indices.buffer);
 
-      if (wavefront_shape.normal_indices.length > 0) {
+      if (normals) {
         for (i = 0, count = wavefront_shape.normal_indices.length; i < count; i++) {
+          if (wavefront_shape.normal_indices[i] === null) continue;
           vi = wavefront_shape.indices[i] * 3;
           ni = wavefront_shape.normal_indices[i] * 3;
           normals[vi] = wavefront_normals[ni];
@@ -145,7 +153,7 @@
         }
       }
 
-      if (wavefront_shape.texture_indices.length > 0) {
+      if (wavefront_shape.texture_indices.some(function(id) { return id !== null; })) {
         shape.texture_indices = new Uint32Array(wavefront_shape.texture_indices);
         transfer.push(shape.texture_indices.buffer);
       }
@@ -154,7 +162,7 @@
     });
 
     if (normals) {
-      result.normals = new Float32Array(normals);
+      result.normals = normals;
       transfer.push(result.normals.buffer);
     }
 

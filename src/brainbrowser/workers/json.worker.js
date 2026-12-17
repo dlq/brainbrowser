@@ -28,36 +28,66 @@
   "use strict";
 
   self.addEventListener("message", function(e) {
-    var parsed = parseData(JSON.parse(e.data.data));
-    var result = parsed.result;
-    var transfer = parsed.transfer;
-
-    self.postMessage(result, transfer);
+    var parsed;
+    try {
+      parsed = parseData(JSON.parse(e.data.data));
+    } catch (error) {
+      self.postMessage({ error: true, error_message: "Invalid JSON mesh." });
+      return;
+    }
+    self.postMessage(parsed.result, parsed.transfer);
   });
+
+  function vectors(data, normals) {
+    var values = data.flat(Infinity);
+    var i, result;
+    // The legacy DBS mesh encodes missing normals as three "_NaN_" strings.
+    if (normals) {
+      for (i = 0; i < values.length; i += 3) {
+        if (values[i] === "_NaN_" && values[i + 1] === "_NaN_" && values[i + 2] === "_NaN_") {
+          values.fill(0, i, i + 3);
+        }
+      }
+    }
+    if (!values.length || values.length % 3 || !values.every(Number.isFinite)) {
+      throw new Error("Invalid mesh coordinates.");
+    }
+    result = new Float32Array(values);
+    if (!result.every(Number.isFinite)) throw new Error("Coordinate outside Float32 range.");
+    return result;
+  }
+
+  function colors(data, vertices, corners) {
+    var values = data.flat(Infinity);
+    var result;
+    if (values.length === 3 || (!corners && values.length === 3 * vertices)) {
+      result = insertColorAlpha(values);
+    } else if (values.length === 4 || values.length === 4 * vertices || values.length === 4 * corners) {
+      result = new Float32Array(values);
+    } else {
+      throw new Error("Invalid colour count.");
+    }
+    if (!values.every(Number.isFinite) || !result.every(Number.isFinite)) throw new Error("Invalid colour.");
+    return result;
+  }
 
   function parseData(data) {
     var result = { name: data.name, type: data.type, shapes: [] };
     var transfer = [];
 
-    result.vertices = new Float32Array(flatten(data.vertices));
+    result.vertices = vectors(data.vertices);
     transfer.push(result.vertices.buffer);
 
     data.colors = data.colors || data.color;
 
     if (data.colors) {
-      result.colors = flatten(data.colors);
-
-      if (result.vertices.length === result.colors.length || result.colors.length === 3) {
-        result.colors = insertColorAlpha(result.colors);
-      } else {
-        result.colors = new Float32Array(result.colors);
-      }
-
+      result.colors = colors(data.colors, result.vertices.length / 3);
       transfer.push(result.colors.buffer);
     }
 
     if (data.normals) {
-      result.normals = new Float32Array(flatten(data.normals));
+      result.normals = vectors(data.normals, true);
+      if (result.normals.length !== result.vertices.length) throw new Error("Invalid normal count.");
       transfer.push(result.normals.buffer);
     }
 
@@ -66,26 +96,30 @@
     }
 
     if (data.indices) {
-      data.shapes.push({ indices: data.indices });
+      data.shapes.push({ indices: data.indices, one_indexed: data.one_indexed });
     }
 
     data.shapes.forEach(function(shape) {
-      var indices = new Uint32Array(flatten(shape.indices));
-      
-      if (shape.one_indexed) {
-        adjustIndices(indices);
+      var values = shape.indices.flat(Infinity);
+      var base = shape.one_indexed ? 1 : 0;
+      var size = data.type === "line" ? 2 : 3;
+      var i, indices;
+
+      if (values.length % size) throw new Error("Incomplete mesh element.");
+      for (i = 0; i < values.length; i++) {
+        // Validate before Uint32 conversion can wrap or truncate the index.
+        if (!Number.isSafeInteger(values[i]) || values[i] < base || values[i] >= result.vertices.length / 3 + base) {
+          throw new Error("Invalid mesh index.");
+        }
+        values[i] -= base;
       }
-      
+      indices = new Uint32Array(values);
       transfer.push(indices.buffer);
 
       shape.color = shape.color || shape.colors;
 
-      if (Array.isArray(shape.color) && shape.color.length === 3) {
-        shape.color.push(1);
-      }
-
       if (shape.color) {
-        shape.color = new Float32Array(shape.color);
+        shape.color = colors(shape.color, result.vertices.length / 3, indices.length);
         transfer.push(shape.color.buffer);
       }
       
@@ -96,27 +130,6 @@
       result: result,
       transfer: transfer
     };
-  }
-
-  function flatten(array, index) {
-    if (!Array.isArray(array)) {
-      return [array];
-    }
-
-    index = index || 0;
-
-    if (index === array.length) {
-      return [];
-    }
-
-    var result = [];
-    var i, count;
-
-    for (i = 0, count = array.length; i < count; i++) {
-      result.push.apply(result, flatten(array[i]));
-    }
-
-    return result;
   }
 
   function insertColorAlpha(data_colors) {
@@ -137,13 +150,5 @@
     return colors;
   }
 
-  function adjustIndices(indices) {
-    var i, count;
-
-    for (i = 0, count = indices.length; i < count; i++) {
-      indices[i] = indices[i] - 1;
-    }
-  }
-  
 })();
 
