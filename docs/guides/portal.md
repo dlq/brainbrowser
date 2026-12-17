@@ -2,7 +2,8 @@
 
 The [portal check](../../test/portal/check.mjs) exercises an installed viewer
 with the original [CBRAIN browser script](https://github.com/aces/cbrain/blob/d47750c02b71b5d318296af33ef7c7cf9bb30e15/BrainPortal/app/assets/javascripts/cbrain.js).
-It uses synthetic fragments representing two portal screens on the same page.
+It can replay synthetic fragments or render the pinned portal's QC responses
+with in-memory records. Both modes put two portal screens on the same page.
 The application can replace a panel without unloading the surrounding document.
 A mount that relies on `pagehide` alone would keep its listeners and reads alive.
 
@@ -63,12 +64,52 @@ requests locally and rejects any unexpected URL.
 4. Empty a panel silently, then stop the watcher twice. Subsequent updates
    must leave zero canvases and zero page-wide pause callbacks.
 
-Each passing engine prints a JSON record with 103 mounts, 103 disposals,
+This mode prints a JSON record with 103 mounts, 103 disposals,
 208 pause callbacks and zero stale writes. Chromium also samples heap,
 backing storage, DOM nodes and listeners after forced collection every ten
 updates. The measurements include page and test instrumentation. Other
 engines report an empty memory array.
 
-This checks the JavaScript replacement path. The Rails forms, UJS transport,
-asset pipeline, authentication, actual file plugins, network and deployed
-portal policies still require an integration trial.
+## Replay the QC controller and templates
+
+For the second mode, add Ruby with ERB and JSON to the test environment.
+The CBRAIN checkout must also contain the pinned controller, helper and
+userfile view blobs. No Rails installation or application boot is needed.
+
+```sh
+node test/portal/check.mjs ../cbrain --templates chromium webkit firefox
+```
+
+The [offline renderer](../../test/portal/responses.rb) verifies the Git
+object IDs before running the original
+[quality_control_panel action](https://github.com/aces/cbrain/blob/d47750c02b71b5d318296af33ef7c7cf9bb30e15/BrainPortal/app/controllers/userfiles_controller.rb#L932-L993),
+`submit_button`, `data_link` and `on_click_ajax_replace`. It runs the complete
+[QC panel](https://github.com/aces/cbrain/blob/d47750c02b71b5d318296af33ef7c7cf9bb30e15/BrainPortal/app/views/userfiles/_quality_control_panel.html.erb),
+default QC and display templates. Models, file status, Rails helpers and
+plugin content are stand-ins. Each distinct response is generated once.
+The test serves the generated activation script as a same-origin asset
+after inserting the fragment and removes the empty inline click handler
+and inline style to keep the viewer fixture's strict content security policy.
+
+The browser checks the hidden file IDs, index and navigation buttons
+before each of 100 alternating Next and Previous transitions. It simulates
+the UJS response event and verifies the resulting display requests in
+order. An unsynced third file must show a warning and release its mount.
+The final totals are 105 display requests, 105 mounts and disposals,
+211 pause callbacks and zero stale writes.
+
+### Same file in both panels
+
+The pinned default partial uses a document-wide `sub_viewer_1` ID for
+file 1. With file 1 open on the left, selecting it on the right creates
+two elements with that ID. The right panel's script targets the first
+element, leaving a link on the right with no canvas or display request.
+The test reproduces this failure and retries with a panel-specific ID.
+For a custom QC partial use the controller's `@target` and file ID, for
+example `sub_viewer_qc_right_panel_1`, consistently for the element ID,
+the replacement target and the activation selector. The retry must open
+two independently navigable viewers and preserve the first mount.
+
+The scoped ID is a host-side trial in the fixture. CBRAIN is unchanged.
+The outer Rails form, UJS transport, asset pipeline, authentication, real
+file plugins, network and deployed policies still need a portal trial.

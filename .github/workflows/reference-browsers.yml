@@ -36,6 +36,9 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             BrainPortal/app/assets/javascripts
+            BrainPortal/app/controllers
+            BrainPortal/app/helpers
+            BrainPortal/app/views/userfiles
             BrainPortal/public/swagger/lib
       - uses: actions/setup-node@v7
         with:
@@ -51,6 +54,8 @@ jobs:
         run: node test/verify-upgrade.mjs chromium firefox webkit
       - name: Replay pinned CBRAIN scripts with synthetic fragments
         run: node test/portal/check.mjs portal-source chromium firefox webkit
+      - name: Render the pinned CBRAIN quality control action and ERB templates
+        run: node test/portal/check.mjs portal-source --templates chromium firefox webkit
       - name: Verify licensed physical phantom acquisitions
         run: |
           python -m pip install --only-binary=:all: -r test/dicom/scanner/requirements.txt

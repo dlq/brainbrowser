@@ -10,11 +10,13 @@ import { embeddingAssets } from "../verify-embedding.mjs";
 
 const base = "https://portal.test/brain/";
 const [checkout, ...engines] = process.argv.slice(2);
-if (!checkout) throw new Error("Usage: node test/portal/check.mjs /path/to/cbrain [chromium webkit firefox]");
+if (!checkout) throw new Error("Usage: node test/portal/check.mjs /path/to/cbrain [--templates] [chromium webkit firefox]");
+const templates = engines[0] === "--templates";
+if (templates) engines.shift();
 if (!engines.length) engines.push("chromium");
 assert.ok(engines.every(engine => ["chromium", "firefox", "webkit"].includes(engine)));
 
-function files(dist) {
+function files(dist, responses) {
   const assets = embeddingAssets(dist, base);
   function script(name, body) {
     assets.set(base + name, { contentType: "text/javascript", body });
@@ -28,11 +30,31 @@ function files(dist) {
   script("ui.js", pinned("7d4ff1cec10c7258403b0777b27436db5a822ba0", import.meta.dirname));
   script("chosen.js", pinned("4ad164751dee339cadedd33813e5ddebe02543e6"));
   script("cbrain.js", pinned("bc117dcc0f5dcad4351a88746351ce971e672b61"));
+  if (responses) {
+    // A host can include @target when constructing its sub-viewer ID. Model
+    // that single change to the div, data-replace and activation selector.
+    responses.scoped = responses.duplicate.replaceAll("sub_viewer_1", "sub_viewer_qc_right_panel_1");
+    // Keep the strict policy. Serve each generated activation body as a
+    // same-origin script after insertion. Discard the legacy iOS no-op
+    // onclick and the form's inline style, both blocked under this CSP.
+    for (const name of Object.keys(responses).filter(name => name !== "viewer")) {
+      const body = responses[name];
+      const inline = /<script type="application\/javascript" defer>([^<]+)<\/script>/;
+      const activation = body.match(inline);
+      if (name === "unsynced") assert.equal(activation, null);
+      else {
+        assert.ok(activation, "Expected default QC activation for " + name);
+        script(name + ".js", activation[1]);
+      }
+      responses[name] = body.replace(inline, "").replace(' onclick="&quot;&quot;"', "")
+        .replace(' style="width: 15em"', "");
+    }
+  }
   for (const name of ["panels.mjs", "host.mjs"]) script(name, readFileSync(new URL(name, import.meta.url)));
   const qc = (side, index) => `<div class="qc_panel qc_${side}_panel">
     <form class="ajax_form" data-target="#qc_${side}_panel" data-type="html">
       <div class="ajax_element" id="qc_${side}_panel" data-method="POST"
-        data-url="./userfiles/quality_control_panel" data-data='{"index":${index},"target":"qc_${side}_panel"}'></div>
+        data-url="./userfiles/quality_control_panel" data-data='{"file_ids":[1,2,3],"index":${index},"target":"qc_${side}_panel"}'></div>
     </form></div>`;
   assets.get(base).body = `<!doctype html><meta charset="utf-8">
     <link rel="icon" href="./icon.svg"><link rel="stylesheet" href="./host.css">
@@ -55,12 +77,13 @@ function panel(id) {
     <span class="sub_viewable_link">Synthetic ${id}</span></div></div>`;
 }
 
-async function verify(engine, assets) {
+async function verify(engine, assets, responses) {
   const browser = await playwright[engine].launch();
   try {
     const page = await browser.newPage({ serviceWorkers: "block" });
     page.setDefaultTimeout(8000);
     const errors = [];
+    const displays = [];
     page.on("pageerror", e => errors.push(e.message));
     page.on("console", e => { if (e.type() === "error") errors.push(e.text()); });
     page.on("requestfailed", request => errors.push(request.url()));
@@ -71,20 +94,35 @@ async function verify(engine, assets) {
       const html = body => route.fulfill({ contentType: "text/html", body });
       if (url === base + "userfiles/quality_control_panel" && request.method() === "POST") {
         const params = new URLSearchParams(request.postData());
-        if (params.get("index") === "-1" && params.get("target") === "qc_left_panel") return html(panel(1));
-        if (params.get("index") === "0" && params.get("target") === "qc_right_panel") return html(panel(2));
+        const ids = params.getAll("file_ids[]");
+        if (ids.join() === "1,2,3") {
+          if (params.get("index") === "-1" && params.get("target") === "qc_left_panel") return html(responses?.left ?? panel(1));
+          if (params.get("index") === "0" && params.get("target") === "qc_right_panel") return html(responses?.right ?? panel(2));
+        }
       }
-      if ([1, 2, 7].some(id => url === base + "userfiles/" + id + "/display?viewer=scan")) return html(viewer);
+      const id = [1, 2, 7].find(id => url === base + "userfiles/" + id + "/display?viewer=scan");
+      if (id && request.method() === "GET") {
+        displays.push(id);
+        return html(responses?.viewer ?? viewer);
+      }
       if (url === base + "userfiles/7/display?viewer=summary") return html("<p>Summary</p>");
       errors.push(url);
       return route.abort();
     });
     await page.goto(base);
-    // Perform the clicks normally issued by the inline default QC partial.
-    for (const id of [1, 2]) await page.locator("#link" + id).click();
+    // The generated inline script targets the ID produced by the controller.
+    async function activate(name, host, id) {
+      if (!responses) return page.locator("#link" + id).click();
+      await host.locator("#sub_viewer_" + id + " .ajax_onclick_show_element").waitFor();
+      const tag = await page.addScriptTag({ url: base + name + ".js" });
+      try { await tag.evaluate(node => node.remove()); }
+      finally { await tag.dispose(); }
+    }
     const countCallbacks = () => page.evaluate(() => portal.pauseAll());
     const left = page.locator("#qc_left_panel");
     const right = page.locator("#qc_right_panel");
+    await activate("left", left, 1);
+    await activate("right", right, 2);
     const ready = async host => host.getByText("122", { exact: true }).waitFor();
     const pixel = host => host.locator("canvas").evaluate(c => [...c.getContext("2d").getImageData(64, 64, 1, 1).data]);
     await ready(left);
@@ -101,7 +139,7 @@ async function verify(engine, assets) {
 
     // The real delegated change handler requests and installs a viewer, then
     // replaces it with a non-viewer fragment. The QC mounts must survive.
-    const dropdown = page.locator("select");
+    const dropdown = page.locator('select[name="viewer"]');
     await dropdown.selectOption("scan", { force: true });
     await ready(page.locator("#userfile_viewer"));
     assert.equal(await countCallbacks(), 3);
@@ -119,16 +157,27 @@ async function verify(engine, assets) {
     await page.waitForFunction(() => !!portal.old.release);
     // Simulate the jQuery UJS response at the boundary where cbrain.js
     // consumes the fragment. Repeat a notification on its parent as well.
-    const replace = body => page.evaluate(html => {
-      const target = jQuery("#qc_left_panel");
+    const replace = (body, side = "left") => page.evaluate(([html, side]) => {
+      const target = jQuery("#qc_" + side + "_panel");
       target.closest("form").trigger("ajax:success", [html]);
       target.trigger("new_content");
-    }, body);
+    }, [body, side]);
+    async function navigate(host, index, action, name = action) {
+      const state = await host.evaluate((element, action) => {
+        const data = new FormData(element.closest("form"));
+        const submit = element.querySelector('input[type="submit"][name="' + action + '"]');
+        return [data.getAll("file_ids[]"), data.get("index"), submit?.name];
+      }, action);
+      assert.deepEqual(state, [["1", "2", "3"], String(index), action]);
+      await replace(responses[name], host === left ? "left" : "right");
+      if (name !== "unsynced") await activate(name, host, index === 0 ? 2 : 1);
+    }
     const cdp = engine === "chromium" ? await page.context().newCDPSession(page) : null;
     const memory = [];
     const updates = 100;
     for (let i = 1; i <= updates; i++) {
-      await replace(viewer);
+      if (responses) await navigate(left, (i - 1) % 2, i % 2 ? "next" : "previous");
+      else await replace(viewer);
       await ready(left);
       if (i === 1) {
         assert.deepEqual(await page.evaluate(() => {
@@ -151,17 +200,43 @@ async function verify(engine, assets) {
     await right.locator("canvas").press("ArrowRight");
     assert.deepEqual(await page.locator("output").allTextContents(), ["122", "123"]);
 
-    // An error or empty response may never trigger new_content.
-    await page.evaluate(() => jQuery("#qc_left_panel").empty().length);
+    if (responses) {
+      // In the pinned default partial, the global ID selector resolves to
+      // the first panel. The second copy keeps a link but gets no viewer.
+      await page.evaluate(() => { portal.first = portal.get("qc_left_panel"); });
+      await navigate(right, 1, "previous", "duplicate");
+      assert.equal(await page.evaluate(() => subViewerDiv[0].closest(".ajax_element").id), "qc_left_panel");
+      assert.equal(await right.locator(".ajax_onclick_show_element").count(), 1);
+      assert.equal(await right.locator("canvas").count(), 0);
+      assert.equal(await countCallbacks(), 1);
+      // Replay the same response with a panel-specific viewer ID.
+      await replace(responses.scoped, "right");
+      await activate("scoped", right, "qc_right_panel_1");
+      await ready(right);
+      await right.locator("canvas").press("ArrowRight");
+      assert.deepEqual(await page.locator("output").allTextContents(), ["122", "123"]);
+      assert.equal(await page.evaluate(() => portal.first === portal.get("qc_left_panel")), true);
+      assert.equal(await countCallbacks(), 2);
+      await navigate(right, 0, "next", "forward");
+      await ready(right);
+      await navigate(right, 1, "next", "unsynced");
+      await right.getByText(".not_synced", { exact: true }).waitFor();
+      assert.equal(await right.locator("canvas").count(), 0);
+      assert.deepEqual(displays, [1, 2, 7, ...Array.from({ length: updates }, (_, n) => n % 2 ? 1 : 2), 1, 2]);
+    } else {
+      // An error or empty response may never trigger new_content.
+      await page.evaluate(() => jQuery("#qc_left_panel").empty().length);
+    }
     assert.equal(await countCallbacks(), 1);
     await page.evaluate(() => { portal.stop(); portal.stop(); });
     await replace(viewer);
     assert.equal(await countCallbacks(), 0);
     assert.equal(await page.locator(".brainbrowser-viewer").count(), 0);
     const stats = await page.evaluate(() => portal.stats);
-    assert.deepEqual(stats, { mounts: 3 + updates, disposed: 3 + updates, callbacks: 8 + 2 * updates, stale: 0, errors: [] });
+    const mounts = updates + (templates ? 5 : 3);
+    assert.deepEqual(stats, { mounts, disposed: mounts, callbacks: (templates ? 11 : 8) + 2 * updates, stale: 0, errors: [] });
     assert.deepEqual(errors, []);
-    console.log(JSON.stringify({ engine, version: browser.version(), updates, stats, memory }));
+    console.log(JSON.stringify({ engine, version: browser.version(), templates, displays: displays.length, updates, stats, memory }));
   } finally {
     await browser.close();
   }
@@ -169,8 +244,10 @@ async function verify(engine, assets) {
 
 const temp = mkdtempSync(join(tmpdir(), "brainbrowser-portal-"));
 try {
-  const assets = files(installViewer(temp));
-  for (const engine of engines) await verify(engine, assets);
+  const responses = templates && JSON.parse(execFileSync("ruby",
+    [join(import.meta.dirname, "responses.rb"), checkout], { encoding: "utf8" }));
+  const assets = files(installViewer(temp), responses);
+  for (const engine of engines) await verify(engine, assets, responses);
 } finally {
   rmSync(temp, { recursive: true, force: true });
 }
