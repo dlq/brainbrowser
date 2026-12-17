@@ -145,6 +145,16 @@ function rejected(result) {
   assert.equal(result.values, undefined);
 }
 
+test("GIFTI refuses ambiguous layout and malformed label colours", async () => {
+  const shape = array("SHAPE", [1], { big: true, encoding: "Base64Binary" });
+  const labels = '<LabelTable><Label Key="1" Red="1" Green="0" Blue="0" Alpha="1">Test</Label></LabelTable>';
+  for (const bad of [
+    shape.replace("BigEndian", "bigendian"), shape.replace("RowMajorOrder", "row-major"),
+    "<MetaData>" + labels + "</MetaData>" + shape,
+    labels.replace('Red="1"', 'Red=""') + shape, labels.replace('Alpha="1"', 'Alpha=" "') + shape
+  ]) rejected(await gifti(bad));
+});
+
 test("GIFTI budgets cover both arrays before geometry allocation", async () => {
   const points = array("POINTSET", vertices, { encoding: "GZipBase64Binary" });
   const faces = array("TRIANGLE", triangles);

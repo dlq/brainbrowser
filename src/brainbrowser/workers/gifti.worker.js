@@ -73,6 +73,8 @@
       } else if (name === "Data") {
         if (parent !== "DataArray" || array.data !== null) invalid();
         array.data = "";
+      } else if (name === "LabelTable") {
+        if (parent !== "GIFTI") invalid();
       } else if (name === "Label") {
         if (parent !== "LabelTable" || labels.size >= 65536) invalid();
         var id = attributes.Key ?? attributes.Index;
@@ -83,6 +85,7 @@
         if (channels.every(value => value === undefined)) {
           labels.set(key, "");
         } else {
+          if (channels.some(value => value !== undefined && !value.trim())) invalid();
           var rgba = channels.map((value, i) => Number(i === 3 ? value ?? 1 : value));
           if (rgba.some(value => !Number.isFinite(value) || value < 0 || value > 1)) invalid();
           labels.set(key, [key, ...rgba].join(" ") + "\n");
@@ -110,6 +113,10 @@
 
   function describe(array, width, budget) {
     var attr = array.attributes;
+    if (attr.Endian !== undefined && !["BigEndian", "LittleEndian"].includes(attr.Endian) ||
+        attr.ArrayIndexingOrder !== undefined && !["RowMajorOrder", "ColumnMajorOrder"].includes(attr.ArrayIndexingOrder)) {
+      throw new Error("Invalid GIFTI byte or index order.");
+    }
     var rows = Number(attr.Dim0);
     var count = rows * width;
     var shape = Number(attr.Dimensionality);
