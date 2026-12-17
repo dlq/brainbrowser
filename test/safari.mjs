@@ -82,6 +82,23 @@ async function checkHost() {
   const restored = !a.viewer.selection.overlay && a.viewer.selection.value === center &&
     !canvas.getAttribute("aria-description").includes("Overlay") && ctx.getImageData(166, 256, 1, 1).data[0] === 121;
 
+  // Round-trip a paged measurement between mounts. The receiving
+  // viewer must not publish the wrong scalar, even when a seek evicts
+  // pages that held the previous frame.
+  document.title = "verify finding";
+  const record = JSON.parse(JSON.stringify(b.viewer.captureFinding(source, "synthetic")));
+  const frames = [];
+  const stop = a.viewer.on("selection", selection => frames.push(selection.frame));
+  const rejected = await a.viewer.restoreFinding(source, { ...record, value: record.value + 1 })
+    .then(() => false, error => error.name === "RangeError");
+  const unchanged = rejected && a.viewer.selection.value === center && !frames.length;
+  const verified = await a.viewer.restoreFinding(source, record);
+  stop();
+  const finding = unchanged && frames.join() === "3" && verified.note === "synthetic" &&
+    a.viewer.selection.value === 3121 && a.viewer.display.convention === "radiological" &&
+    a.viewer.display.colorMap === "gray" && !document.body.textContent.includes(verified.note);
+  await a.viewer.restore(source, plain);
+
   // A hosted browser may allocate a WebGL2 context without a working
   // shader compiler. Distinguish that from a bug in the volume program
   // with an independent vertex and fragment shader on a fresh canvas.
@@ -155,7 +172,7 @@ async function checkHost() {
   a.viewer.dispose();
   b.viewer.dispose();
   const remaining = document.querySelectorAll(".brainbrowser-viewer, canvas, input[type=range]").length;
-  return { pixel, center, values, readout, slider, png, restored, gpu, unavailable, remaining, errors };
+  return { pixel, center, values, readout, slider, png, restored, finding, gpu, unavailable, remaining, errors };
 }
 
 async function test(command) {
@@ -193,7 +210,7 @@ async function test(command) {
     const gpu = result.gpu === true;
     assert.deepEqual(result, {
       pixel: 140, center: 122, values: [121, 124, 3121], readout: true, slider: "Frame 4 of 4",
-      png: ["image/png", 255, 0, 0, 255, 122, 122, 122, 255], restored: true, gpu,
+      png: ["image/png", 255, 0, 0, 255, 122, 122, 122, 255], restored: true, finding: true, gpu,
       remaining: 0, errors: gpu ? [] : ["volume"]
     });
     if (gpu) assert.equal(unavailable, null);
@@ -248,7 +265,7 @@ async function run() {
     console.log("Testing Safari", started.capabilities.browserVersion);
     session = "session/" + encodeURIComponent(started.sessionId);
     await test((path, body, method) => request(session + "/" + path, body, method));
-    console.log("Safari", started.capabilities.browserVersion, "passed registered picks, readouts, PNG, restore and disposal");
+    console.log("Safari", started.capabilities.browserVersion, "passed registered picks, readouts, PNG, restore, paged findings and disposal");
   } finally {
     try {
       if (session) await request(session, undefined, "DELETE");
