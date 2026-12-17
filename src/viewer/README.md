@@ -30,7 +30,7 @@ This example limits local maps to 64 MiB and 256³ voxels.
 `npm run pack:local` produces two tarballs. Install the viewer alone in a host.
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.10.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.11.tgz
 ```
 
 ## Mount and unmount
@@ -335,7 +335,16 @@ argument to `pick` sets a threshold for the shape's `setOpacity` value
 native line support. The host owns the renderer, scene, lights, camera,
 transforms and marker geometry and materials. `annotate(index, marker)`
 returns a detach function. Each adapter releases its own geometry and
-materials on disposal, including the wireframe for triangles.
+materials on disposal, including the wireframe for triangles. Retaining a
+disposed handle or detach callback is safe. It no longer keeps the vertex,
+index, normal or colour arrays or the detached marker alive. A second model
+can keep using the same inputs. The host releases its marker resources
+after all consumers have finished with them.
+
+Custom Three.js adapters must support `BufferGeometry.setIndex(null)` and
+`deleteAttribute(name)`. Three.js r187 provides both. The viewer first
+dispatches geometry disposal so the renderer can free its GL buffers,
+then removes its attribute references.
 
 ### Whole and split surface views
 
