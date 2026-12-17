@@ -11,6 +11,8 @@ The typed viewer enables this mode. It leaves missing coordinates null. The clas
 | Jump to a frame or inspect slices in a large scan | `openNiftiSeries` | Requested raw pages up to a fixed limit |
 | Read a voxel trace through a long scan | `series.sampleSignal` | The page cache and a capped list of frame/value pairs |
 | Show a preview and finish a forward-only transfer | `loadProgressiveNifti` | All raw image bytes by completion |
+| Consume plain bytes without a known size | `loadNiftiStream` | Sequential image blocks and bounded chunks |
+| Seek across independently compressed gzip members | `createIndexedGzipReader` and `openNiftiSeries` | Size index, requested range, decoder and page cache |
 | Stream a gzip member without a known decoded size | `loadGzipNifti` | Sequential image blocks, transfer buffers and the host decoder |
 | Sample a file the host already has in memory | `decodeNifti` | A borrowed view of the original bytes |
 
@@ -170,6 +172,63 @@ end. The [stream tests](../../test/progressive-stream.test.mjs) cover
 one-byte input, withheld tails, abort, changed revisions, overlong ranges
 and a bad checksum after preview. Random access still requires an
 uncompressed snapshot or an indexed host adapter.
+
+## One HTTP response
+
+A browser host can pass a response body to the viewer without buffering
+the entire download. Keep the controller alive for the lifetime of the image.
+The following example assumes the body still contains gzip file bytes.
+
+```js
+const response = await fetch(url, { signal });
+if (!response.ok || !response.body) throw new Error("Missing image body");
+await viewer.load(response.body, { compression: "gzip", signal,
+  maxCompressedBytes: 64 * 1024 ** 2, maxBytes: 260 * 1024 ** 2 });
+```
+
+If the bytes arriving at the application are already uncompressed, omit
+`compression`. This includes transparent HTTP content decoding. Use a
+[host-controlled transfer cap](../guides/benchmark-remote.md) as needed.
+The viewer cannot limit host read-ahead or measure compressed wire bytes
+after transparent decoding. The request body is consumed once and its lock
+released even if the load fails. Pass only unused bodies. In a headless
+client feed an async iterable of nonempty chunks up to `chunkBytes` to
+`loadNiftiStream` for plain bytes or `loadGzipNifti` for gzip.
+
+## Seek across independent gzip members
+
+For a host that stores complete, separately gzipped blocks of one NIfTI
+file, supply a trusted size index in storage order. Each member must decode
+independently. The uncompressed concatenation must be exactly one image.
+Bind the index and every compressed byte range to the same revision.
+
+```js
+import { createIndexedGzipReader } from "@brainbrowser/viewer";
+import { createSnapshotReader } from "@brainbrowser/viewer/geometry";
+
+const compressed = createSnapshotReader({
+  size: index.compressedSize, etag: index.etag,
+  request: (headers, signal) => fetch(url, { headers, signal })
+});
+const decoded = createIndexedGzipReader(compressed, index.members);
+await viewer.load(decoded, { mode: "paged", signal, maxBytes: 4 * 1024 ** 2 });
+```
+
+Each entry is `{ compressedBytes, decodedBytes }`, with the gzip header and
+trailer included in the first count. The adapter copies offsets into two
+tables of 8-byte numbers, at most 1,000,001 entries each. It checks encoded
+coverage at construction. Each read decodes just the contributing members
+through their trailers and verifies the output lengths. Untouched members
+remain unchecked. A bad trusted index can mislocate an untouched boundary.
+Validate provenance before opening. Default limits are 8 MiB for each
+encoded member, decoded member and requested range, with 64 KiB chunks.
+Decoder overhead and tables are additional to the series budget. Align
+members with the expected access pattern to avoid repeated work.
+
+An ordinary single-member `.nii.gz` remains sequential. The
+[reader tests](../../test/viewer-input.test.mjs) verify a direct jump
+from frame zero to frame three with only one frame resident and check
+cancellation, inconsistent lengths and corrupt partial reads.
 
 ## Reproduce the measurements
 

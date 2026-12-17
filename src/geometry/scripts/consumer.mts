@@ -3,8 +3,8 @@ import type { Point, Position } from "@brainbrowser/geometry";
 import { createVoxelGeometry } from "@brainbrowser/geometry/voxel-geometry";
 import { selectNiftiAffine } from "@brainbrowser/geometry/nifti-affine";
 import { loadProgressiveNifti, type CancellationSignal, type RangeReader } from "@brainbrowser/geometry/progressive";
-import { createSnapshotReader, loadGzipNifti } from "@brainbrowser/geometry/stream";
-import type { GzipOptions, SignalOptions, SnapshotResponse } from "@brainbrowser/geometry";
+import { createSnapshotReader, loadGzipNifti, loadNiftiStream } from "@brainbrowser/geometry/stream";
+import type { GzipOptions, StreamOptions, SignalOptions, SnapshotResponse } from "@brainbrowser/geometry";
 import type { PairedFindingView } from "@brainbrowser/geometry/paired-finding";
 import {
   createDisplacementField, decodeNifti, openNiftiSeries, parseNiftiHeader,
@@ -50,6 +50,9 @@ const snapshot: RangeReader = createSnapshotReader({
 declare const compressed: AsyncIterable<Uint8Array>;
 declare const limits: GzipOptions;
 loadGzipNifti(compressed, limits);
+declare const raw: AsyncIterable<Uint8Array>;
+declare const streamLimits: StreamOptions;
+loadNiftiStream(raw, streamLimits);
 if (series.isResident(0, 0)) series.sample(position, header.info.frames - 1);
 series.dispose();
 // @ts-expect-error The decoder accepts a byte view with explicit bounds.

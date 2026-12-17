@@ -10,6 +10,7 @@ import { playback, type PlaybackClock } from "./playback.mjs";
 import type { SourceRef } from "../geometry/viewer-state.mjs";
 import { captureSession, normalizeVolumeDisplay, restoreSession } from "./state.mjs";
 export type { SessionState } from "./state.mjs";
+export { createIndexedGzipReader, type GzipMember, type IndexedGzipOptions } from "./indexed-gzip.mjs";
 
 export type { ImageSource, LoadOptions, PlaybackClock, SliceDisplay, VolumeDisplay };
 export type { Octant, VolumeCamera } from "./volume3d.mjs";

@@ -78,9 +78,12 @@ export function createSnapshotReader<S extends CancellationSignal = Cancellation
   return Object.freeze({ size, read });
 }
 
-export interface GzipOptions<S extends CancellationSignal = CancellationSignal> extends ProgressiveOptions<S> {
-  readonly maxCompressedBytes: number;
+export interface StreamOptions<S extends CancellationSignal = CancellationSignal> extends ProgressiveOptions<S> {
   readonly maxDecodedBytes: number;
+}
+
+export interface GzipOptions<S extends CancellationSignal = CancellationSignal> extends StreamOptions<S> {
+  readonly maxCompressedBytes: number;
   /** Strict streaming gzip decoder. Verify the trailer before EOF. */
   decompress(input: AsyncIterable<Uint8Array>, signal: S): AsyncIterable<Uint8Array>;
 }
@@ -115,20 +118,42 @@ export async function loadGzipNifti<S extends CancellationSignal>(
     }
   }
 
-  let output: AsyncIterator<Uint8Array> | undefined;
+  try {
+    const image = await loadNiftiStream(options.decompress(boundedInput(), signal), options);
+    if (!inputEnded) throw new Error("Gzip decoder stopped before input EOF");
+    return image;
+  } finally {
+    closed = true;
+    void input.return?.().catch(() => {});
+  }
+}
+
+/** Consume a forward-only uncompressed stream of chunks up to chunkBytes
+ * each. No Content-Length is required. Verify exact EOF after the payload. */
+export async function loadNiftiStream<S extends CancellationSignal>(
+  source: AsyncIterable<Uint8Array>, options: StreamOptions<S>
+) {
+  const { signal, maxBytes, chunkBytes, maxDecodedBytes } = options;
+  if (![maxBytes, chunkBytes, maxDecodedBytes].every(Number.isSafeInteger) ||
+      chunkBytes < 1 || maxBytes <= chunkBytes || maxDecodedBytes < 352) {
+    throw new RangeError("Invalid stream output or memory limit");
+  }
+  if (signal.aborted) throw abortReason(signal);
+  const output = source[Symbol.asyncIterator]();
+  let closed = false;
   let pending: Uint8Array | undefined;
   let received = 0;
   async function read(offset: number, length: number) {
-    if (offset !== received || length > maxDecodedBytes - offset) throw new RangeError("Invalid gzip range");
+    if (offset !== received || length > maxDecodedBytes - offset) throw new RangeError("Invalid stream range");
     const bytes = new Uint8Array(length);
     for (let n = 0; n < length;) {
       if (closed || signal.aborted) throw abortReason(signal);
       if (!pending) {
-        const { done, value } = await output!.next();
-        if (done) throw new RangeError("Truncated gzip image");
+        const { done, value } = await output.next();
+        if (done) throw new RangeError("Truncated image stream");
         if (!(value instanceof Uint8Array) || !value.length || value.length > chunkBytes ||
             value.length > maxDecodedBytes - received) {
-          throw new RangeError("Invalid or excessive decoded gzip chunk");
+          throw new RangeError("Invalid or excessive decoded stream chunk");
         }
         pending = value;
       }
@@ -141,19 +166,16 @@ export async function loadGzipNifti<S extends CancellationSignal>(
     return bytes;
   }
   async function finish() {
-    if (pending || !(await output!.next()).done) throw new RangeError("Trailing gzip image data");
-    if (!inputEnded) throw new Error("Gzip decoder stopped before input EOF");
+    if (pending || !(await output.next()).done) throw new RangeError("Trailing image data");
   }
   try {
-    output = options.decompress(boundedInput(), signal)[Symbol.asyncIterator]();
-    // Allow one decoder output chunk alongside the sequential reader's staging range.
+    // Reserve one decoded chunk alongside the sequential reader's staging range.
     return await loadSequentialNifti({ size: maxDecodedBytes, read },
       { ...options, maxBytes: maxBytes - chunkBytes }, finish);
   } finally {
     closed = true;
     // An uncooperative host may still have a pending next(). Never block
     // cancellation waiting for it to acknowledge iterator cleanup.
-    void output?.return?.().catch(() => {});
-    void input.return?.().catch(() => {});
+    void output.return?.().catch(() => {});
   }
 }

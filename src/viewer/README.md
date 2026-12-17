@@ -20,7 +20,7 @@ Advance to frame 11. Its location stays fixed and its intensity changes.
 `npm run pack:local` produces two tarballs. Install the viewer alone in a host.
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.0.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.1.tgz
 ```
 
 ## Mount and unmount
@@ -63,20 +63,29 @@ for gzip. WebGL2 and ResizeObserver are needed for the optional 3D view.
 ## Input and ownership
 
 - `await viewer.load(input, options)` accepts a borrowed Uint8Array, Blob,
-  File, decoded NIfTI geometry or a host range reader. Keep borrowed bytes
+  File, decoded NIfTI geometry, response body or a host range reader. Keep borrowed bytes
   immutable. Replacing a load stops playback, cancels its owned reads,
   clears the previous image and drops its 3D resources. Display settings
   persist. A signal supplied at load time governs that image's lifetime.
 - Sequential reads can emit a first-frame `preview`. The selected voxel
   carries forward to `ready`. Wait for readiness before saving or measuring
   a whole series. Corrupt input invalidates the preview. Raw byte arrays
-  decode directly. Local gzip is detected by magic bytes. For remote gzip
-  use the geometry stream API with a bounded decompressor.
+  decode directly. Local gzip is detected by magic bytes. Pass a successful
+  fetch's `response.body` directly for a single forward transfer. Specify
+  `compression: "gzip"` for streams or range readers delivering gzip bytes.
+  Use `"none"` (the default for remote sources) if the browser already
+  decoded HTTP content encoding. The viewer consumes the stream once,
+  cancels unfinished reads on failure and releases its lock.
 - `mode: "paged"` reads an uncompressed frame at a time from a seekable
   source. A new seek aborts a superseded range. Without a usable physical
   transform, the viewer permits index inspection and keeps unavailable
-  coordinates null. It cannot seek in a gzip stream. Use geometry's slice reader if
-  one frame will not fit. Default limits are 256 MiB for `maxBytes`,
+  coordinates null. A single gzip stream is sequential. For independently
+  compressed blocks, pass `createIndexedGzipReader(source, members)`
+  as the uncompressed range source. Supply the exact compressed and
+  decoded byte counts per member from the same trusted revision. The
+  adapter checks each touched member to EOF. It defaults to 8 MiB per
+  member (encoded or decoded), 8 MiB per requested range and 64 KiB
+  input chunks. Use geometry's slice reader if one frame will not fit. Default limits are 256 MiB for `maxBytes`,
   16 MiB for `maxPreviewBytes`, 256 KiB for `chunkBytes` and `maxBytes`
   for `maxCompressedBytes`. These bound loader operations. Browser,
   host buffers, decoder scratch space and renderer allocations are extra.
