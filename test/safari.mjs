@@ -23,8 +23,11 @@ async function checkHost() {
   document.title = "mounted";
   const { a, b, errors } = window.embedding;
   const canvas = document.querySelector("#a canvas");
-  document.title = "read pixel";
-  const pixel = canvas.getContext("2d").getImageData(64, 64, 1, 1).data[0];
+  // Wait for a paint after both mounts, including in a fresh automation window.
+  await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  const ctx = canvas.getContext("2d");
+  document.title = "read pixel " + canvas.width + "x" + canvas.height + " lost=" + ctx.isContextLost?.();
+  const pixel = ctx.getImageData(64, 64, 1, 1).data[0];
   const center = a.viewer.selection.value;
   document.title = "set selection";
   a.viewer.setPosition({ space: "storedVoxel", xyz: [1, 2, 1] });
@@ -114,6 +117,7 @@ async function run() {
       return unavailable(error.message);
     }
     assert.ok(started.sessionId, "Expected a WebDriver session ID");
+    console.log("Testing Safari", started.capabilities.browserVersion);
     session = "session/" + encodeURIComponent(started.sessionId);
     await test((path, body, method) => request(session + "/" + path, body, method));
     console.log("Safari", started.capabilities.browserVersion, "passed packaged viewer, landmarks, PNG and disposal");
