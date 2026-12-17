@@ -19,14 +19,5 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
-
-/*
-* BrainBrowser v2.5.6
-*
-* Author: Tarek Sherif  <tsherif@gmail.com> (http://tareksherif.ca/)
-* Author: Nicolas Kassis
-* Author: Paul Mougel
-*
-* three.js (c) 2010-2014 three.js authors, used under the MIT license
-*/
-!function(){"use strict";function a(a){var b,c,d,e,f,g,h,i,j={};for(a=a.split("\n"),d=a[1].trim().split(/\s+/),e=parseInt(d[0],10),f=parseInt(d[1],10),b=new Float32Array(3*e),c=new Uint32Array(3*f),h=0;e>h;h++)g=a[h+2].trim().split(/\s+/),i=3*h,b[i]=parseFloat(g[0]),b[i+1]=parseFloat(g[1]),b[i+2]=parseFloat(g[2]);for(h=0;f>h;h++)g=a[h+e+2].trim().split(/\s+/),i=3*h,c[i]=parseInt(g[0],10),c[i+1]=parseInt(g[1],10),c[i+2]=parseInt(g[2],10);return j.type="polygon",j.vertices=b,j.shapes=[{indices:c}],j}self.addEventListener("message",function(b){var c=a(b.data.data),d=[c.vertices.buffer,c.shapes[0].indices.buffer];self.postMessage(c,d)})}();
+/* BrainBrowser v2.5.6 · Tarek Sherif, Nicolas Kassis, Paul Mougel and contributors */
+(function(){"use strict";self.addEventListener("message",function(s){var a=r(s.data.data);var e=[a.vertices.buffer,a.shapes[0].indices.buffer];self.postMessage(a,e)});function r(r){var s,a;var e;var t;var n;var i;var p,o;var v={};r=r.split("\n");e=r[1].trim().split(/\s+/);t=parseInt(e[0],10);n=parseInt(e[1],10);s=new Float32Array(t*3);a=new Uint32Array(n*3);for(p=0;p<t;p++){i=r[p+2].trim().split(/\s+/);o=p*3;s[o]=parseFloat(i[0]);s[o+1]=parseFloat(i[1]);s[o+2]=parseFloat(i[2])}for(p=0;p<n;p++){i=r[p+t+2].trim().split(/\s+/);o=p*3;a[o]=parseInt(i[0],10);a[o+1]=parseInt(i[1],10);a[o+2]=parseInt(i[2],10)}v.type="polygon";v.vertices=s;v.shapes=[{indices:a}];return v}})();

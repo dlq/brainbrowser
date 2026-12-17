@@ -19,14 +19,5 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
-
-/*
-* BrainBrowser v2.5.6
-*
-* Author: Tarek Sherif  <tsherif@gmail.com> (http://tareksherif.ca/)
-* Author: Nicolas Kassis
-* Author: Paul Mougel
-*
-* three.js (c) 2010-2014 three.js authors, used under the MIT license
-*/
-!function(){"use strict";function a(a){var b,c,d,e,f,g,h;for(a=a.trim(),c=a.split("\n"),f=c.length,b=new Float32Array(f),d=parseFloat(c[0].trim().split(/\s+/)[4]),b[0]=d,g=d,h=d,e=1;f>e;e++)d=parseFloat(c[e].trim().split(/\s+/)[4]),b[e]=d,g=Math.min(g,d),h=Math.max(h,d);return{values:new Float32Array(b),min:g,max:h}}self.addEventListener("message",function(b){var c=a(b.data.data);self.postMessage(c,[c.values.buffer])})}();
+/* BrainBrowser v2.5.6 · Tarek Sherif, Nicolas Kassis, Paul Mougel and contributors */
+(function(){"use strict";self.addEventListener("message",function(t){var e=a(t.data.data);self.postMessage(e,[e.values.buffer])});function a(a){var t;var e,r;var s,n,i,l;a=a.trim();e=a.split("\n");n=e.length;t=new Float32Array(n);r=parseFloat(e[0].trim().split(/\s+/)[4]);t[0]=r;i=r;l=r;for(s=1;s<n;s++){r=parseFloat(e[s].trim().split(/\s+/)[4]);t[s]=r;i=Math.min(i,r);l=Math.max(l,r)}return{values:new Float32Array(t),min:i,max:l}}})();

@@ -19,14 +19,5 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
-
-/*
-* BrainBrowser v2.5.6
-*
-* Author: Tarek Sherif  <tsherif@gmail.com> (http://tareksherif.ca/)
-* Author: Nicolas Kassis
-* Author: Paul Mougel
-*
-* three.js (c) 2010-2014 three.js authors, used under the MIT license
-*/
-!function(){"use strict";function a(a){var b={},c=gifti.parse(a),d=c.getNumPoints(),e=c.getNumTriangles();if(e>0&&d>0)b.type="polygon",b.vertices=c.getPointsDataArray().getData(),b.shapes=[{indices:c.getTrianglesDataArray().getData()}];else if(c.dataArrays.length>0){var f,g,h,i=c.dataArrays[0].getData(),j=i.length;for(f=+Number.MAX_VALUE,g=-Number.MAX_VALUE,h=0;j>h;h++)f=Math.min(f,i[h]),g=Math.max(g,i[h]);b.values=i,b.min=f,b.max=g;var k="";Object.keys(c.labelTable).forEach(function(a){var b=c.labelTable[a];k+=b.key+" ",k+=b.r+" ",k+=b.g+" ",k+=b.b+" ",k+=b.a+"\n"}),k.length>0&&(b.colors=k)}return b}self.addEventListener("message",function(b){var c=b.data;importScripts(c.url+"gifti-reader.js");var d=a(c.data)||{error:!0,error_message:"Error parsing data."},e=[];d.vertices&&d.shapes[0].indices?(e.push(d.vertices.buffer,d.shapes[0].indices.buffer),self.postMessage(d,e)):(e.push(d.values.buffer),self.postMessage(d,e))})}();
+/* BrainBrowser v2.5.6 · Tarek Sherif, Nicolas Kassis, Paul Mougel and contributors */
+(function(){"use strict";self.addEventListener("message",function(a){var r=a.data;importScripts(r.url+"gifti-reader.js");var s=e(r.data)||{error:true,error_message:"Error parsing data."};var t=[];if(s.vertices&&s.shapes[0].indices){t.push(s.vertices.buffer,s.shapes[0].indices.buffer);self.postMessage(s,t)}else{t.push(s.values.buffer);self.postMessage(s,t)}});function e(e){var a={};var r=gifti.parse(e);var s=r.getNumPoints();var t=r.getNumTriangles();if(t>0&&s>0){a.type="polygon";a.vertices=r.getPointsDataArray().getData();a.shapes=[{indices:r.getTrianglesDataArray().getData()}]}else if(r.dataArrays.length>0){var i=r.dataArrays[0].getData();var n,f;var g;var l=i.length;n=+Number.MAX_VALUE;f=-Number.MAX_VALUE;for(g=0;g<l;g++){n=Math.min(n,i[g]);f=Math.max(f,i[g])}a.values=i;a.min=n;a.max=f;var u="";Object.keys(r.labelTable).forEach(function(e){var a=r.labelTable[e];u+=a.key+" ";u+=a.r+" ";u+=a.g+" ";u+=a.b+" ";u+=a.a+"\n"});if(u.length>0){a.colors=u}}return a}})();

@@ -19,14 +19,5 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
-
-/*
-* BrainBrowser v2.5.6
-*
-* Author: Tarek Sherif  <tsherif@gmail.com> (http://tareksherif.ca/)
-* Author: Nicolas Kassis
-* Author: Paul Mougel
-*
-* three.js (c) 2010-2014 three.js authors, used under the MIT license
-*/
-!function(){"use strict";function a(a){var c,d,e,f,g,h,i=new DataView(a),j=0,k=b(i);if(j+=3,16777214!==k)return{error:!0,error_message:"Only triangle meshes supported."};for(;10!==i.getUint8(j)||10!==i.getUint8(j+1);)j++;for(j+=2,d=i.getUint32(j),j+=4,f=3*i.getUint32(j),j+=4,c=new Float32Array(3*d),e=new Uint32Array(f),g=0;d>g;g++)h=3*g,c[h]=i.getFloat32(j),j+=4,c[h+1]=i.getFloat32(j),j+=4,c[h+2]=i.getFloat32(j),j+=4;for(g=0;f>g;g++)e[g]=i.getUint32(j),j+=4;return{vertices:c,shapes:[{indices:e}]}}function b(a){var b,c=0;for(b=0;3>b;b++)c+=a.getUint8(b)<<8*(3-b-1);return c}self.addEventListener("message",function(b){var c=a(b.data.data),d=[c.vertices.buffer,c.shapes[0].indices.buffer];self.postMessage(c,d)})}();
+/* BrainBrowser v2.5.6 · Tarek Sherif, Nicolas Kassis, Paul Mougel and contributors */
+(function(){"use strict";self.addEventListener("message",function(t){var r=e(t.data.data);var a=[r.vertices.buffer,r.shapes[0].indices.buffer];self.postMessage(r,a)});function e(e){var r=new DataView(e);var a=0;var n,i;var s,o;var f,g;var v=t(r);a+=3;if(v!==(-2&16777215)){return{error:true,error_message:"Only triangle meshes supported."}}while(r.getUint8(a)!==10||r.getUint8(a+1)!==10){a++}a+=2;i=r.getUint32(a);a+=4;o=r.getUint32(a)*3;a+=4;n=new Float32Array(i*3);s=new Uint32Array(o);for(f=0;f<i;f++){g=f*3;n[g]=r.getFloat32(a);a+=4;n[g+1]=r.getFloat32(a);a+=4;n[g+2]=r.getFloat32(a);a+=4}for(f=0;f<o;f++){s[f]=r.getUint32(a);a+=4}return{vertices:n,shapes:[{indices:s}]}}function t(e){var t=0;var r;for(r=0;r<3;r++){t+=e.getUint8(r)<<(3-r-1)*8}return t}})();

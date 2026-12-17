@@ -19,14 +19,5 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
-
-/*
-* BrainBrowser v2.5.6
-*
-* Author: Tarek Sherif  <tsherif@gmail.com> (http://tareksherif.ca/)
-* Author: Nicolas Kassis
-* Author: Paul Mougel
-*
-* three.js (c) 2010-2014 three.js authors, used under the MIT license
-*/
-!function(){"use strict";function a(a){var e={name:a.name,type:a.type,shapes:[]},f=[];return e.vertices=new Float32Array(b(a.vertices)),f.push(e.vertices.buffer),a.colors=a.colors||a.color,a.colors&&(e.colors=b(a.colors),e.vertices.length===e.colors.length||3===e.colors.length?e.colors=c(e.colors):e.colors=new Float32Array(e.colors),f.push(e.colors.buffer)),a.normals&&(e.normals=new Float32Array(b(a.normals)),f.push(e.normals.buffer)),void 0===a.shapes&&(a.shapes=[]),a.indices&&a.shapes.push({indices:a.indices}),a.shapes.forEach(function(a){var c=new Uint32Array(b(a.indices));a.one_indexed&&d(c),f.push(c.buffer),a.color=a.color||a.colors,Array.isArray(a.color)&&3===a.color.length&&a.color.push(1),a.color&&(a.color=new Float32Array(a.color),f.push(a.color.buffer)),e.shapes.push({name:a.name,indices:c,color:a.color})}),{result:e,transfer:f}}function b(a,c){if(!Array.isArray(a))return[a];if(c=c||0,c===a.length)return[];var d,e,f=[];for(d=0,e=a.length;e>d;d++)f.push.apply(f,b(a[d]));return f}function c(a){var b,c,d,e;for(b=new Float32Array(4*a.length/3),c=d=0,e=a.length;e>c;)b[d++]=a[c++],b[d++]=a[c++],b[d++]=a[c++],b[d++]=1;return b}function d(a){var b,c;for(b=0,c=a.length;c>b;b++)a[b]=a[b]-1}self.addEventListener("message",function(b){var c=a(JSON.parse(b.data.data)),d=c.result,e=c.transfer;self.postMessage(d,e)})}();
+/* BrainBrowser v2.5.6 · Tarek Sherif, Nicolas Kassis, Paul Mougel and contributors */
+(function(){"use strict";self.addEventListener("message",function(e){var o=r(JSON.parse(e.data.data));var s=o.result;var n=o.transfer;self.postMessage(s,n)});function r(r){var n={name:r.name,type:r.type,shapes:[]};var a=[];n.vertices=new Float32Array(e(r.vertices));a.push(n.vertices.buffer);r.colors=r.colors||r.color;if(r.colors){n.colors=e(r.colors);if(n.vertices.length===n.colors.length||n.colors.length===3){n.colors=o(n.colors)}else{n.colors=new Float32Array(n.colors)}a.push(n.colors.buffer)}if(r.normals){n.normals=new Float32Array(e(r.normals));a.push(n.normals.buffer)}if(r.shapes===undefined){r.shapes=[]}if(r.indices){r.shapes.push({indices:r.indices})}r.shapes.forEach(function(r){var o=new Uint32Array(e(r.indices));if(r.one_indexed){s(o)}a.push(o.buffer);r.color=r.color||r.colors;if(Array.isArray(r.color)&&r.color.length===3){r.color.push(1)}if(r.color){r.color=new Float32Array(r.color);a.push(r.color.buffer)}n.shapes.push({name:r.name,indices:o,color:r.color})});return{result:n,transfer:a}}function e(r,o){if(!Array.isArray(r)){return[r]}o=o||0;if(o===r.length){return[]}var s=[];var n,a;for(n=0,a=r.length;n<a;n++){s.push.apply(s,e(r[n]))}return s}function o(r){var e;var o,s,n;e=new Float32Array(r.length*4/3);o=s=0;n=r.length;while(o<n){e[s++]=r[o++];e[s++]=r[o++];e[s++]=r[o++];e[s++]=1}return e}function s(r){var e,o;for(e=0,o=r.length;e<o;e++){r[e]=r[e]-1}}})();
