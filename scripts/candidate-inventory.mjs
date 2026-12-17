@@ -6,7 +6,8 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
-import { gunzipSync } from "node:zlib";
+import { inspectArchive } from "./archive-contents.mjs";
+import { lockedDependencies } from "./locked-dependencies.mjs";
 import { packageFiles, verifyBuild } from "./package-contents.mjs";
 
 const root = resolve(import.meta.dirname, "..");
@@ -72,45 +73,6 @@ function revision(inputs) {
   return { commit, differingPaths: differingPaths.sort() };
 }
 
-// npm currently emits short USTAR paths and regular files. Fail closed on
-// other tar types, PAX extensions, duplicates, invalid checksums and tails.
-function inspectArchive(path, expected) {
-  const tar = gunzipSync(read(path), { maxOutputLength: maxBytes });
-  const block = 512;
-  const names = new Set();
-  const members = [];
-  let offset = 0;
-  while (offset < tar.length && tar[offset]) {
-    const header = tar.subarray(offset, offset + block);
-    const octal = (start, size) => {
-      const field = header.toString("latin1", start, start + size).replace(/[\0 ]+$/, "").trimStart();
-      assert(/^[0-7]+$/.test(field), "Invalid tar number in " + path);
-      return Number.parseInt(field, 8);
-    };
-    const checksum = header.reduce((sum, byte, i) => sum + (i >= 148 && i < 156 ? 32 : byte), 0);
-    assert.equal(checksum, octal(148, 8), "Invalid tar checksum in " + path);
-    assert.equal(header.toString("latin1", 257, 263), "ustar\0");
-    assert.equal(octal(100, 8), 0o644, "Unexpected package file permissions");
-    assert(header[156] === 48 && !header.subarray(345, 500).some(Boolean), "Expected short regular files");
-    const name = header.toString("latin1", 0, 100).replace(/\0+$/, "");
-    assert(expected.has(name) && !names.has(name), "Unexpected or duplicate member in " + path);
-    names.add(name);
-    const size = octal(124, 12);
-    offset += block;
-    const data = tar.subarray(offset, offset + size);
-    const next = offset + Math.ceil(size / block) * block;
-    assert(data.length === size && !tar.subarray(offset + size, next).some(Boolean), "Invalid tar payload");
-    const local = record(expected.get(name));
-    assert.equal(sha256(data), local.sha256, "Stale or modified " + path + " member " + name);
-    members.push({ path: name, bytes: size, sha256: local.sha256 });
-    offset = next;
-  }
-  assert.equal(names.size, expected.size, "Missing package files in " + path);
-  assert(tar.length % block === 0 && tar.length - offset >= 2 * block &&
-    !tar.subarray(offset).some(Boolean), "Invalid end of tar in " + path);
-  return members.sort((a, b) => a.path < b.path ? -1 : 1);
-}
-
 const inputs = ["LICENSE", "license-header.txt", "package.json", "package-lock.json",
   "src/geometry/package-lock.json", "test/package.json", "test/package-lock.json",
   "scripts/build-classic.mjs", "src/geometry/scripts/prepare-dist.mjs", "scripts/prepare-viewer.mjs",
@@ -123,11 +85,11 @@ function candidate(id) {
   const files = packageFiles(root, id, manifest);
   const expected = new Map();
   for (const [name, source] of files) {
-    expected.set("package/" + name, source);
+    expected.set("package/" + name, record(source).sha256);
     if (!source.startsWith(dir + "/dist/")) inputs.push(source);
   }
   const path = "build/" + id + "/brainbrowser-" + id + "-" + version + ".tgz";
-  const members = inspectArchive(path, expected);
+  const members = inspectArchive(path, read(path), expected, maxBytes);
   if (process.argv.includes("--check")) verifyBuild(root, id, files);
   return { name, version, license, private: true, ...record(path), members };
 }
@@ -181,6 +143,11 @@ notices.push(
     paths: xmlPaths, status: "notice markers present" }
 );
 
+const dependencies = ["", "src/geometry/", "test/"].flatMap(dir => {
+  const path = dir + "package-lock.json";
+  return lockedDependencies(path, json(path), json(dir + "package.json"),
+    process.argv.includes("--check") ? file => sha256(read(file)) : undefined);
+});
 const packages = ["geometry", "viewer"].map(candidate);
 const source = catalog(inputs);
 const content = digest([source, classic, demo, packages.map(pkg => pkg.sha256)]);
@@ -191,7 +158,7 @@ const report = {
   scope: "private candidates only",
   contentSha256: content,
   source: { ...revision([...source, ...classic, ...demo]), sha256: digest(source), files: source },
-  classic, demo, packages, notices,
+  classic, demo, packages, notices, dependencies,
   historical: { ...record(baseline), commit: historical.commit, guide: "docs/research/inventory.md" },
   outstanding: [
     "Confirm source attribution and redistribution terms for translated NIfTI routines and vendored worker code.",
@@ -201,6 +168,7 @@ const report = {
 };
 if (process.argv.includes("--check")) {
   assert.deepEqual(report.source.differingPaths, [], "Expected candidate inputs to match the current Git commit");
+  console.log("Verified", dependencies.length, "locked dependency entries and corresponding license evidence");
   console.log("Verified private candidate", content, "at", report.source.commit);
   for (const pkg of packages) console.log(pkg.name, pkg.version, pkg.sha256);
 } else {

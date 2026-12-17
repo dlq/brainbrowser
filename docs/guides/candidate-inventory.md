@@ -49,6 +49,17 @@ extracts archives or contacts a registry.
   The [offline consumer tests](../../scripts/check-tarball.mjs) use the
   same [file list and independent build](../../scripts/package-contents.mjs)
   and compare all installed bytes before running an import.
+- `dependencies` lists all three npm lockfiles by installation path,
+  including optional binaries for other platforms. Each row records
+  version, source, SHA-512 integrity, direct or transitive status and
+  the observed license expression. Roles distinguish the classic viewer,
+  demo, build tools and tests. The two private packages have no runtime
+  dependencies. A role describes use here and conveys no licensing decision.
+  Daikon's test dependency `xss@0.0.9` lacks an expression, so the row
+  keeps `license: null` and gives the expected path and SHA-256 of its
+  MIT notice. `--check` verifies that notice in the installed test tree.
+  [Lockfile tests](../../test/locked-dependencies.test.mjs) reject new
+  metadata gaps, unexpected registry paths and invalid integrity fields.
 - `contentSha256` binds those inputs and outputs. It hashes compact
   UTF-8 JSON of `[source.files, classic, demo, packages.map(p => p.sha256)]`.
   The same files yield the same content digest across checkouts. Git
@@ -62,9 +73,10 @@ modes and unapproved dependency or installation hooks. A 32 MiB ceiling
 applies per input file and per decompressed archive. A packaging change
 that crosses these limits needs a corresponding checker review.
 
-Run `node --test test/package-contents.test.mjs` after installing the test
+Run `node --test test/package-contents.test.mjs test/archive-contents.test.mjs` after installing the test
 dependencies to repeat the [rejection checks](../../test/package-contents.test.mjs)
-with a temporary two-module fixture.
+with a temporary two-module fixture and [malformed archives](../../test/archive-contents.test.mjs)
+constructed in memory.
 
 ## Remaining review
 
