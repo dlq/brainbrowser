@@ -28,7 +28,11 @@ async function verifyMinc({ name, bytes }) {
           const x = pos % 4, y = Math.floor(pos / 4);
           const ramp = pos === 11 ? 15 : pos;
           let expected = (z ? 10 + 2 * ramp : ramp - 5) + 100 * t;
-          if (name.startsWith("limits") || name === "chunks2") {
+          if (name === "missing2") {
+            expected = pos === 11 ? (z ? 4 : 12) : NaN;
+          } else if (name === "sparse2") {
+            expected = pos === 11 ? (z ? 8 : 24) : -4;
+          } else if (name.startsWith("limits") || name === "chunks2") {
             expected = (z ? 1 : -1) * 2 ** 30 + Math.max(0, Math.min(8, ramp - 1)) / 2;
           } else if (name.startsWith("double")) {
             if (!z && pos === 0) expected = 1 + 2 ** -40;
@@ -40,8 +44,8 @@ async function verifyMinc({ name, bytes }) {
           const sample = volume.getIntensityValue();
           const world = { space: "worldMM", xyz: [11 - 2 * x, -20 + 3 * y, 30 + 4 * z] };
           if (image.locate(world).nearestStoredVoxel.join() !== [z, y, x].join() ||
-              image.sample(world, t) !== expected) throw Error(name + " typed MINC grid or sample");
-          if (i !== z || j !== y || k !== x || sample !== expected) {
+              !Object.is(image.sample(world, t), expected)) throw Error(name + " typed MINC grid or sample");
+          if (i !== z || j !== y || k !== x || !Object.is(sample, expected)) {
             throw Error(name + " at " + [x, y, z, t] + " expected " + expected + ", got " + sample);
           }
         }
@@ -57,10 +61,10 @@ export async function verifyFormats(page) {
       await page.addScriptTag({ path: fileURLToPath(src) });
     }
   }
-  for (const name of ["signed32", "unsigned32", "float32", "records",
+  for (const name of ["signed32", "unsigned32", "float32", "records", "sparse2", "missing2",
                       "double1", "double2", "limits1", "limits2", "chunks2", "byte", "ushort", "uint"]) {
     const file = await readFile(new URL("./formats/" + name + ".mnc", import.meta.url));
     await page.evaluate(verifyMinc, { name, bytes: Array.from(file) });
   }
-  console.log("MINC 1 and 2: 312 analytical samples on each of two reads");
+  console.log("MINC 1 and 2: 360 analytical samples on each of two reads");
 }

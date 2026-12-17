@@ -142,8 +142,10 @@ tables raise an error.
 For chunked MINC 2 the loader places blocks by their stored coordinates,
 including partial rows and planes at the image edges. It accepts unfiltered
 blocks and DEFLATE. Numeric datasets and attributes can have different byte
-orders. The loader also applies `maxDecodedBytes` to chunked dataset storage
-before calibration (default 1 GiB). Budget separately for the file, temporary
+orders. Missing blocks and unallocated datasets use their declared fill
+values, including NaN. Integer fills follow the same calibration as stored
+codes. The loader also applies `maxDecodedBytes` to chunked and unallocated
+dataset storage before calibration (default 1 GiB). Budget separately for the file, temporary
 blocks and converted samples.
 
 Use the returned `datatype` to interpret the buffer. Calibrated integers

@@ -32,17 +32,21 @@ def raw(dtype):
     return np.stack((values, values)).astype(dtype)
 
 
+def image_group(f, big_start=False):
+    root = f.create_group("minc-2.0")
+    root.create_group("info")
+    dims = root.create_group("dimensions")
+    for name, (size, start, step) in AXES.items():
+        axis = dims.create_dataset(name, data=np.int32(0), track_times=False)
+        axis.attrs["length"] = np.uint32(size)
+        axis.attrs.create("start", start, dtype=">f8" if big_start else np.float64)
+        axis.attrs["step"] = np.float64(step)
+    return root.create_group("image/0")
+
+
 def minc2(path, samples, calibrated, *, chunked=False):
     with h5py.File(path, "w", libver="earliest") as f:
-        root = f.create_group("minc-2.0")
-        root.create_group("info")
-        dims = root.create_group("dimensions")
-        for name, (size, start, step) in AXES.items():
-            axis = dims.create_dataset(name, data=np.int32(0), track_times=False)
-            axis.attrs["length"] = np.uint32(size)
-            axis.attrs.create("start", start, dtype=">f8" if chunked else np.float64)
-            axis.attrs["step"] = np.float64(step)
-        group = root.create_group("image/0")
+        group = image_group(f, big_start=chunked)
         # Vary the byte order independently of the container and test
         # two int16 bounds followed by four bytes of attribute padding.
         if chunked:
@@ -63,6 +67,32 @@ def minc2(path, samples, calibrated, *, chunked=False):
         with h5py.File(path, "r+") as f:
             image = f["minc-2.0/image/0/image"]
             image.id.write_direct_chunk((0, 0, 0), samples[:, :2, :3].tobytes(), filter_mask=1)
+
+
+def sparse_minc2(path, floating):
+    # Exercise both generations of fill messages. Only the final edge
+    # block exists, and its two samples are separated by padding on disk.
+    with h5py.File(path, "w", libver="v108" if floating else "earliest") as f:
+        group = image_group(f)
+        image = group.create_dataset("image", shape=(2, 3, 4), chunks=(2, 2, 3), compression="gzip",
+                                     dtype=">f4" if floating else ">i2", fillvalue=np.nan if floating else -2)
+        image.attrs["dimorder"] = np.bytes_(",".join(AXES))
+        if not floating:
+            image.attrs["valid_range"] = np.array([-4, 12], dtype=">i2")
+        image[:, 2, 3] = [12, 4]
+        assert image.id.get_num_chunks() == 1
+        # The scale tables have no allocated storage.
+        for name, fill, chunks in [("image-min", -8, None), ("image-max", 24, (2,))]:
+            table = group.create_dataset(name, (2,), dtype=">f8", chunks=chunks, fillvalue=fill)
+            table.attrs["dimorder"] = np.bytes_("zspace")
+            assert table.id.get_storage_size() == 0
+    expected = np.full((2, 3, 4), np.nan if floating else -4.)
+    expected[:, 2, 3] = [12, 4] if floating else [24, 8]
+    np.testing.assert_array_equal(nib.load(path).get_fdata(), expected)
+
+
+sparse_minc2(ROOT / "sparse2.mnc", False)
+sparse_minc2(ROOT / "missing2.mnc", True)
 
 
 def scale_tables(calibrated):

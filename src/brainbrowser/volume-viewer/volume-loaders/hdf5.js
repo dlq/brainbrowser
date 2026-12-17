@@ -199,6 +199,7 @@
       offsz = offsz || superblk.offsz;
       if (offsz === 4) {
         v = dv.getUint32(dv_offset, little_endian);
+        if (v === 0xffffffff) v = Infinity;
       } else if (offsz === 8) {
         v = dv.getUint64(dv_offset, little_endian);
       } else {
@@ -286,18 +287,13 @@
       return v;
     }
 
-    /* Patch in the missing function to get 64-bit integers.
-     * Note: this won't really quite work b/c Javascript doesn't
-     * have support for 64-bit integers.
-     */
+    // HDF5 uses all-one addresses for storage that has never been
+    // allocated. Keep this distinct from corrupt out-of-file addresses.
     dv.getUint64 = function (off, little_endian) {
-      var l4 = dv.getUint32(off + 0, little_endian);
-      var u4 = dv.getUint32(off + 4, little_endian);
-      if (little_endian) {
-        return (u4 << 32) + l4;
-      } else {
-        return (l4 << 32) + u4;
-      }
+      var low = dv.getUint32(off + (little_endian ? 0 : 4), little_endian);
+      var high = dv.getUint32(off + (little_endian ? 4 : 0), little_endian);
+      if (high === 0xffffffff && low === 0xffffffff) return Infinity;
+      return high * 4294967296 + low;
     };
 
     /* Verify that the expected signature is found at this offset.
@@ -1535,6 +1531,26 @@
       seek(spp);
     }
 
+    // Store one scalar's original bytes. The datatype may appear later in
+    // the object header, and uncompressed blocks still use file byte order.
+    function hdf5MsgFill(msg, link) {
+      var end = tell() + msg.hm_size;
+      if (msg.hm_type === 5) {
+        var version = getU8();
+        if (version === 1 || version === 2) {
+          skip(2); // allocation and write times
+          if (!getU8()) return;
+        } else if (version === 3) {
+          if (!(getU8() & 0x20)) return;
+        } else {
+          throw new Error("Unsupported HDF5 fill version");
+        }
+      }
+      var size = getU32();
+      if (size > end - tell()) throw new RangeError("Incomplete HDF5 fill value");
+      if (size) link.fill = new Uint8Array(abuf, tell(), size);
+    }
+
     /* Process a single message, given a message header. Assumes that
      * the data view offset is pointing to the remainder of the
      * message.
@@ -1561,6 +1577,10 @@
           link.type = val_type.typ_type;
           link.swap = val_type.swap;
         }
+        break;
+      case 4:
+      case 5:
+        hdf5MsgFill(msg, link);
         break;
       case 6:
         hdf5MsgLink(link);
@@ -1604,8 +1624,6 @@
         hdf5MsgAttrInfo(link);
         break;
       case 0:
-      case 4:
-      case 5:
       case 7:
       case 18:
       case 19:
@@ -1721,11 +1739,9 @@
     }
 
     function loadData(link) {
-      if (link.chunk_size !== 0 &&
-          link.data_offset > 0 && link.data_offset < superblk.eof_addr) {
-        seek(link.data_offset);
-
-        var Type = array_types[link.type];
+      var Type = array_types[link.type];
+      var stored = link.data_offset > 0 && link.data_offset < superblk.eof_addr;
+      if ((link.chunk_size && stored) || (Type && link.data_offset === Infinity)) {
         if (!Type) throw new Error("Illegal type: " + link.type);
         var count = link.dims.reduce(function(n, size) { return n * size; }, 1);
         var length = count * Type.BYTES_PER_ELEMENT;
@@ -1734,21 +1750,22 @@
         }
         remaining -= length;
         link.array = new Type(count);
-        hdf5V1BtreeNode(link);
+        if (link.fill && count) {
+          var width = Type.BYTES_PER_ELEMENT;
+          if (link.fill.length !== width) throw new RangeError("Invalid HDF5 fill width");
+          var bytes = new Uint8Array(link.array.buffer);
+          bytes.set(link.fill);
+          for (var n = width; n < length; n *= 2) bytes.copyWithin(n, 0, n);
+        }
+        if (stored) {
+          seek(link.data_offset);
+          hdf5V1BtreeNode(link);
+        }
         if (link.swap) {
           VolumeViewer.utils.swapn(new Uint8Array(link.array.buffer), Type.BYTES_PER_ELEMENT);
         }
-      } else {
-        if (link.data_offset > 0 && link.data_offset < superblk.eof_addr) {
-          if (debug) {
-            console.log('loading ' + link.data_length + ' bytes from ' + link.data_offset + ' to ' + link.name);
-          }
-          link.array = getArray(link.type, link.data_length, link.swap, link.data_offset);
-        } else {
-          if (debug) {
-            console.log('data not present for /' + link.name + '/');
-          }
-        }
+      } else if (stored) {
+        link.array = getArray(link.type, link.data_length, link.swap, link.data_offset);
       }
 
       link.children.forEach(function (child) {

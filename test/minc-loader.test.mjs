@@ -55,6 +55,24 @@ for (const [name, files] of Object.entries({ source, bundle })) {
     assert.equal(decode("chunks2", 96).raw_data.byteLength, 24 * 8);
   });
 
+  test(name + " fills missing MINC 2 blocks in storage order before calibration", () => {
+    const { decode } = load(files);
+    for (const floating of [true, false]) {
+      const image = decode(floating ? "missing2" : "sparse2");
+      assert.equal(JSON.parse(image.header_text).datatype, "float32");
+      // Only the last column of the last row in each plane was written.
+      // A signed fill code of -2 in [-4,12] scales to -4 in [-8,24].
+      const expected = new Float32Array(24).fill(floating ? NaN : -4);
+      expected[11] = floating ? 12 : 24;
+      expected[23] = floating ? 4 : 8;
+      // NaN payloads can differ while representing the same missing value.
+      assert.deepEqual(Array.from(new Float32Array(image.raw_data)), Array.from(expected));
+    }
+    // 48 stored bytes plus two unallocated 16-byte calibration tables.
+    assert.throws(() => decode("sparse2", 79), /HDF5 data exceeds byte limit/);
+    assert.equal(decode("sparse2", 80).raw_data.byteLength, 24 * 4);
+  });
+
   test(name + " interprets integer range attributes with MINC 1 signedness", () => {
     const { decode } = load(files);
     for (const fixture of ["byte", "ushort", "uint"]) {
