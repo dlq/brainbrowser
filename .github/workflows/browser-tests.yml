@@ -33,7 +33,8 @@ jobs:
           BROWSER_ENGINE: ${{ matrix.engine }}
 
   safari:
-    runs-on: macos-15
+    # The ARM VM rejected getImageData even on a standalone 4x4 canvas.
+    runs-on: macos-15-intel
     timeout-minutes: 6
     defaults:
       run:
