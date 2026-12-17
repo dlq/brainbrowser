@@ -74,6 +74,20 @@
       QUnit.strictEqual(volume.getIntensityValue(), 2243, "frame 2 landmark");
     });
 
+  loadTest("Sheared sform with a reflected X axis",
+    [[-2, 1, 0, 10], [0, 3, 1, 20], z], 4, function(volume) {
+      // World coordinates are (10 - 2i + j, 20 + 3j + k, 30 + 4k).
+      // Stored (3,4,2) therefore lies at (8,34,38) mm.
+      var world = volume.voxelToWorld(2, 4, 3);
+      QUnit.ok(Math.abs(world.x - 8) < 1e-5 && Math.abs(world.y - 34) < 1e-5 &&
+        Math.abs(world.z - 38) < 1e-5, "known world landmark");
+      volume.setWorldCoords(8, 34, 38);
+      QUnit.deepEqual(volume.getVoxelCoords(), { i: 2, j: 4, k: 3 }, "stored point in header order");
+      volume.current_time = 2;
+      QUnit.strictEqual(volume.getIntensityValue(), 2243, "frame 2 landmark");
+      QUnit.deepEqual(volume.worldToVoxel(10, 20, 30), { i: 0, j: 0, k: 0 }, "origin");
+    });
+
   QUnit.module("Signed axis permutations");
   // order maps each world axis to its stored axis. Compute the oracle from
   // the fixture definition without reading geometry from the loaded image.

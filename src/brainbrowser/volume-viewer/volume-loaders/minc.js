@@ -194,41 +194,48 @@
         return slice;
       },
 
-      // Calculate the world to voxel transform and save it, so we
-      // can access it efficiently. The transform is:
-      // cxx / stepx | cxy / stepx | cxz / stepx | (-o.x * cxx - o.y * cxy - o.z * cxz) / stepx
-      // cyx / stepy | cyy / stepy | cyz / stepy | (-o.x * cyx - o.y * cyy - o.z * cyz) / stepy
-      // czx / stepz | czy / stepz | czz / stepz | (-o.x * czx - o.y * czy - o.z * czz) / stepz
-      // 0           | 0           | 0           | 1
-
-      // Origin equation taken from (http://www.bic.mni.mcgill.ca/software/minc/minc2_format/node4.html)
-
+      // With direction columns C, world = C * (start + step * voxel).
+      // Recover each axis as (C^-1 * world - start) / step. The transpose
+      // only works for orthonormal columns, which excludes sheared grids.
       saveOriginAndTransform: function(header) {
-        var startx = header.xspace.start;
-        var starty = header.yspace.start;
-        var startz = header.zspace.start;
-        var cx = header.xspace.direction_cosines;
-        var cy = header.yspace.direction_cosines;
-        var cz = header.zspace.direction_cosines;
-        var stepx = header.xspace.step;
-        var stepy = header.yspace.step;
-        var stepz = header.zspace.step;
-        header.voxel_origin = {
-          x: startx * cx[0] + starty * cy[0] + startz * cz[0],
-          y: startx * cx[1] + starty * cy[1] + startz * cz[1],
-          z: startx * cx[2] + starty * cy[2] + startz * cz[2]
-        };
-        var o = header.voxel_origin;
+        function cross(a, b) {
+          return [a[1] * b[2] - a[2] * b[1],
+                  a[2] * b[0] - a[0] * b[2],
+                  a[0] * b[1] - a[1] * b[0]];
+        }
 
-        var tx = (-o.x * cx[0] - o.y * cx[1] - o.z * cx[2]) / stepx;
-        var ty = (-o.x * cy[0] - o.y * cy[1] - o.z * cy[2]) / stepy;
-        var tz = (-o.x * cz[0] - o.y * cz[1] - o.z * cz[2]) / stepz;
+        var x = header.xspace, y = header.yspace, z = header.zspace;
+        var cx = x.direction_cosines, cy = y.direction_cosines, cz = z.direction_cosines;
+        var rows = [cross(cy, cz), cross(cz, cx), cross(cx, cy)];
+        var det = cx[0] * rows[0][0] + cx[1] * rows[0][1] + cx[2] * rows[0][2];
+        if (!isFinite(det) || det === 0) {
+          throw new RangeError("Invalid or singular volume directions");
+        }
 
-        header.w2v = [
-          [cx[0] / stepx, cx[1] / stepx, cx[2] / stepx, tx],
-          [cy[0] / stepy, cy[1] / stepy, cy[2] / stepy, ty],
-          [cz[0] / stepz, cz[1] / stepz, cz[2] / stepz, tz]
-        ];
+        var origin = [];
+        var norm = 0, inverse_norm = 0;
+        [x, y, z].forEach(function(axis, i) {
+          var row = rows[i];
+          origin[i] = x.start * cx[i] + y.start * cy[i] + z.start * cz[i];
+          row[3] = -axis.start / axis.step;
+          if (!isFinite(origin[i]) || !isFinite(row[3])) {
+            throw new RangeError("Invalid volume origin or step");
+          }
+          for (var j = 0; j < 3; j++) {
+            row[j] = row[j] / det / axis.step;
+          }
+          norm = Math.max(norm, Math.abs(x.step * cx[i]) + Math.abs(y.step * cy[i]) + Math.abs(z.step * cz[i]));
+          inverse_norm = Math.max(inverse_norm, Math.abs(row[0]) + Math.abs(row[1]) + Math.abs(row[2]));
+        });
+
+        // Use the same unit-independent infinity-norm condition limit as the
+        // geometry API. Never cache an inverse that cannot resolve a voxel.
+        var condition = norm * inverse_norm;
+        if (!isFinite(condition) || condition > 1e12) {
+          throw new RangeError("Ill-conditioned volume transform");
+        }
+        header.voxel_origin = { x: origin[0], y: origin[1], z: origin[2] };
+        header.w2v = rows;
       },
 
       getSliceImage: function(slice, zoom, contrast, brightness) {

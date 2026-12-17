@@ -49,6 +49,49 @@
     });
   });
 
+  QUnit.test("MINC nonorthogonal axes with negative steps and ZXY storage", 5, function() {
+    var header = {
+      order: ["zspace", "xspace", "yspace"],
+      xspace: { space_length: 6, start: 10, step: -2 },
+      yspace: { space_length: 7, start: -5, step: 5, direction_cosines: [0.6, 0.8, 0] },
+      zspace: { space_length: 5, start: 15, step: -5, direction_cosines: [0, 0.6, 0.8] }
+    };
+    // At ZXY (1,3,2) the axis distances are X=4, Y=5, Z=10.
+    // Their world vectors are (4,0,0), (3,4,0) and (0,6,8).
+    var samples = new Uint8Array(5 * 6 * 7);
+    samples[(1 * 6 + 3) * 7 + 2] = 93;
+    loaders.minc({ header_source: JSON.stringify(header), raw_data_source: samples.buffer }, function(volume) {
+      checkPoint(volume, [1, 3, 2], [7, 10, 8], 93);
+    });
+  });
+
+  QUnit.test("MINC rejects unusable physical coordinates before reporting a loaded volume", 5, function() {
+    function load(yspace) {
+      var header = {
+        order: ["zspace", "yspace", "xspace"],
+        xspace: { space_length: 1, start: 0, step: 1 },
+        yspace: yspace,
+        zspace: { space_length: 1, start: 0, step: 1 }
+      };
+      loaders.minc({ header_source: JSON.stringify(header), raw_data_source: new ArrayBuffer(1) });
+    }
+    QUnit.throws(function() {
+      load({ space_length: 1, start: 0, step: 1, direction_cosines: [1, 0, 0] });
+    }, RangeError, "collinear directions");
+    QUnit.throws(function() {
+      load({ space_length: 1, start: 0, step: 1, direction_cosines: [1, 1e-15, 0] });
+    }, RangeError, "ill-conditioned directions");
+    QUnit.throws(function() {
+      load({ space_length: 1, start: 0, step: 0 });
+    }, RangeError, "zero step");
+    QUnit.throws(function() {
+      load({ space_length: 1, start: 0, step: "NaN" });
+    }, RangeError, "nonfinite step");
+    QUnit.throws(function() {
+      load({ space_length: 1, start: "Infinity", step: 1 });
+    }, RangeError, "nonfinite start");
+  });
+
   QUnit.test("MINC preferred zoom fits the full Z extent", 1, function() {
     minc(["zspace", "yspace", "xspace"], 91, function(volume) {
       // The 28 mm through-plane extent limits the 140 pixel panel height.

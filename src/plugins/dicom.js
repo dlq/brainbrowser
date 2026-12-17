@@ -88,8 +88,8 @@
   }
 
   // The two orientation triplets give the directions of increasing column
-  // and row indices. Remove small rounding errors before using the transpose
-  // as the inverse of the orientation matrix in saveOriginAndTransform.
+  // and row indices. Remove small rounding errors so the two pixel axes
+  // and the inferred slice normal form an orthonormal patient basis.
   function imageBasis(image) {
     var orientation = vector(image.getImageDirections(), 6, "Image Orientation Patient");
     var u = unit(ras(orientation.slice(0, 3)));
