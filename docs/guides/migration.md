@@ -73,8 +73,8 @@ builds the current version.
 
 ```sh
 node test/verify-rollback.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.1.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.2.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.2.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.3.tgz
 ```
 
 The check installs each archive offline, runs three isolated pages in
