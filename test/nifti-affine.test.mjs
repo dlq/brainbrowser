@@ -133,6 +133,19 @@ test("conditioning ignores absolute scale but rejects unrepresentable inverses",
   assert.deepEqual(overflow.diagnostics, ["invalid-mm-transform"]);
 });
 
+test("nearly parallel rows retain distinct coordinates when the grid has full rank", () => {
+  const step = 2 ** -20;
+  const rows = [[1, 1, 1, 0], [1, 1 + step, 1 + 2 * step, 0], [1, 1 + 2 * step, 1 + 5 * step, 0]];
+  for (const scale of [2 ** -500, 1, 2 ** 500]) {
+    const grid = rows.map(row => row.map(v => v * scale));
+    const result = validateAffine(grid);
+    assert.equal(result.valid, true);
+    const point = [100, 2048, 512];
+    const recovered = transform(result.inverse, transform(grid, point));
+    recovered.forEach((v, i) => assert.ok(Math.abs(v - point[i]) < 1e-5, String(recovered)));
+  }
+});
+
 test("geometry snapshots are independent of inputs and immutable", () => {
   const copy = rows.map(row => [...row]);
   const result = selectNiftiAffine({ sform: { code: 1, matrix: copy }, xyztUnits: 2 });

@@ -37,27 +37,40 @@ export function validateAffine(rows: unknown): CheckedAffine {
   if (matrix.length === 3) matrix.push(lastRow);
   if (lastRow.some((v, n) => matrix[3][n] !== v)) return invalid("non-affine");
 
-  // A uniform change of units must not change the conditioning decision.
-  // Normalize the linear block before computing the adjugate and determinant.
+  // Scale by a power of two to keep the significands intact. A change
+  // of spatial units must not affect the conditioning decision.
   const linear = matrix.slice(0, 3).map(row => row.slice(0, 3));
-  const scale = Math.max(...linear.flat().map(Math.abs));
-  if (scale === 0) return invalid("singular");
+  const largest = Math.max(...linear.flat().map(Math.abs));
+  if (largest === 0) return invalid("singular");
+  const scale = 2 ** Math.min(1023, Math.floor(Math.log2(largest)));
   const normalized = linear.map(row => row.map(value => value / scale));
-  const [[a, b, c], [d, e, f], [g, h, i]] = normalized;
-  const adjugate = [
-    [e * i - f * h, c * h - b * i, b * f - c * e],
-    [f * g - d * i, a * i - c * g, c * d - a * f],
-    [d * h - e * g, b * g - a * h, a * e - b * d]
-  ];
-  const det = a * adjugate[0][0] + b * adjugate[1][0] + c * adjugate[2][0];
-  if (det === 0) return invalid("singular");
-  const condition = infinityNorm(normalized) * infinityNorm(adjugate) / Math.abs(det);
-  if (condition > 1e12) return invalid("ill-conditioned");
+  // Reduce [L | I] to [I | L^-1] with partial pivoting. A cofactor
+  // expansion can lose both the determinant and the condition estimate
+  // to cancellation when the three measured directions nearly coincide.
+  const augmented = normalized.map((row, i) => [...row, Number(i === 0), Number(i === 1), Number(i === 2)]);
+  for (let c = 0; c < 3; c++) {
+    let pivot = c;
+    for (let r = c + 1; r < 3; r++) {
+      if (Math.abs(augmented[r][c]) > Math.abs(augmented[pivot][c])) pivot = r;
+    }
+    [augmented[c], augmented[pivot]] = [augmented[pivot], augmented[c]];
+    const divisor = augmented[c][c];
+    if (divisor === 0) return invalid("singular");
+    for (let j = c; j < 6; j++) augmented[c][j] /= divisor;
+    for (let r = 0; r < 3; r++) {
+      if (r === c) continue;
+      const factor = augmented[r][c];
+      for (let j = c; j < 6; j++) augmented[r][j] -= factor * augmented[c][j];
+    }
+  }
+  const inverseBlock = augmented.map(row => row.slice(3));
+  const condition = infinityNorm(normalized) * infinityNorm(inverseBlock);
+  if (!Number.isFinite(condition) || condition > 1e12) return invalid("ill-conditioned");
 
   // Invert [L | t] as [L^-1 | -L^-1 t]. A transpose would fail for shear.
   const inverse: Row[] = [];
-  for (const row of adjugate) {
-    const result = row.map(value => value / det / scale);
+  for (const row of inverseBlock) {
+    const result = row.map(value => value / scale);
     result.push(result.reduce((sum, value, n) => sum - value * matrix[n][3], 0));
     if (!result.every(Number.isFinite)) return invalid("nonfinite-inverse");
     inverse.push(Object.freeze(result) as Row);

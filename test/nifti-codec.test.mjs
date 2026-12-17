@@ -65,6 +65,27 @@ test("NIfTI-2 preserves rotations close to a half-turn at double precision", () 
 for (const version of [1, 2]) {
   for (const little of [true, false]) {
     const name = `NIfTI-${version} ${little ? "little" : "big"}-endian`;
+    test(`${name} rejects a dependent sform even when the three rows look different`, () => {
+      const { bytes, view, offset } = fixture({ version, little });
+      // All entries are exact in binary32. Row 2 is twice row 1 minus row 0.
+      const step = 2 ** -20;
+      for (let i = 0; i < 3; i++) {
+        [1, 1 + i * step, 1 + 2 * i * step, 0].forEach((v, j) => {
+          const index = 4 * i + j;
+          if (version === 1) view.setFloat32(280 + 4 * index, v, little);
+          else view.setFloat64(400 + 8 * index, v, little);
+        });
+      }
+      view.setInt16(offset + 8, 20, little); // [0, 2, 0] on a 2 × 3 × 4 grid
+      const image = decodeNifti(bytes);
+      assert.equal(image.transform.sform.valid, false);
+      assert.equal(image.transform.selected, "qform");
+      assert.equal(image.sample(world(10, 20, 36)), 20);
+      const strict = decodeNifti(bytes, "sform");
+      assert.equal(strict.transform.selected, null);
+      assert.equal(strict.sample(stored(0, 2, 0)), 20);
+      assert.throws(() => strict.locate(world(10, 20, 36)), RangeError);
+    });
     test(`${name} maps all stored centres through independent qform and sform, skipping extensions`, () => {
       const { bytes, view, prefix, offset } = fixture({ version, little, extra: 32 });
       if (version === 2) {
