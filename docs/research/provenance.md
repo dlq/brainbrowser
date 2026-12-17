@@ -75,11 +75,6 @@ without PNG text chunks. These are `3Dglasses_icon.png`, `axes_icon.png`,
   [RII-UTHSCSA notice](https://github.com/rii-mango/GIFTI-Reader-JS/blob/791b5f4badf0c9be3b0c1cd398b4f5ed3b400a3c/LICENSE)
   and embedded notices for historical builds. The [current build](../../scripts/build-classic.mjs)
   replaces both dependencies and copies the jQuery and jQuery UI notices.
-- [Vincent's NIfTI loader](https://github.com/aces/brainbrowser/blob/5b51d70b45f94ec125c6da9068f2814ad8cf7e52/src/brainbrowser/volume-viewer/volume-loaders/nifti1.js#L234-L237)
-  identifies `nifti1_io.c` as the source of its quaternion routine.
-  A [later C implementation](https://github.com/NIFTI-Imaging/nifti_clib/blob/8f72d1165aa62320cc6982d6ddd71a7f6b9924c5/niftilib/nifti1_io.c#L1479)
-  and [its project notice](https://github.com/NIFTI-Imaging/nifti_clib/blob/8f72d1165aa62320cc6982d6ddd71a7f6b9924c5/LICENSE)
-  provide comparison points. The exact 2015 source revision remains unknown.
 
 To reproduce the Git comparisons, run the [inventory procedure](inventory.md#reproduce-the-inventory)
 from a full checkout. For example, these two commands yield the same blob ID.
@@ -87,4 +82,54 @@ from a full checkout. For example, these two commands yield the same blob ID.
 ```sh
 gzip -dc examples/models/atlas-labels.txt.gz | git hash-object --stdin
 git rev-parse 156cb045350d6577f3c186188d867221e531dd25:public/assets/aal_label.txt
+```
+
+## NIfTI quaternion translation
+
+Robert D. Vincent identified `nifti1_io.c` in his [17 February 2015
+translation](https://github.com/aces/brainbrowser/blob/5b51d70b45f94ec125c6da9068f2814ad8cf7e52/src/brainbrowser/volume-viewer/volume-loaders/nifti1.js#L234-L291).
+The calculation matches `nifti_quatern_to_mat44` from the [20 July 2010
+nifticlib 2.0.0 release](https://sourceforge.net/projects/niftilib/files/nifticlib/nifticlib_2_0_0/).
+Several revisions could share this calculation. Vincent's exact source
+revision remains unknown.
+
+The C file's first 24 lines credit Robert W. Cox and revisions by Mark
+Jenkinson, Rick Reynolds and Kate Fissell. They include a public-domain
+statement and an NIH disclaimer. The archive also includes a project
+`LICENSE`. The [classic loader](../../src/brainbrowser/volume-viewer/volume-loaders/nifti1.js#L349)
+and minified volume bundle carry a [checked attribution](../../scripts/classic-notices.mjs).
+This comparison covers the translated routine in the classic loader only.
+
+The [original tarball](https://downloads.sourceforge.net/project/niftilib/nifticlib/nifticlib_2_0_0/nifticlib-2.0.0.tar.gz)
+and [Debian's upstream copy](https://archive.debian.org/debian/pool/main/n/nifticlib/nifticlib_2.0.0.orig.tar.gz)
+matched the 258,491 bytes and SHA-256 in the [Debian manifest](https://archive.debian.org/debian/pool/main/n/nifticlib/nifticlib_2.0.0-2.dsc).
+To reproduce the comparison, save the original archive in `/tmp` and run
+this Python snippet from the repository root. It compares the calculation
+from the first quaternion expression through all three offsets. It omits
+declarations, matrix initialization and the return statement.
+
+```python
+import hashlib, io, re, subprocess, tarfile
+from pathlib import Path
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+archive = Path("/tmp/nifticlib-2.0.0.tar.gz").read_bytes()
+assert digest(archive) == "a3e988e6a32ec57833056f6b09f940c69e79829028da121ff2c5c6f7f94a7f88"
+with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as files:
+    c = files.extractfile("nifticlib-2.0.0/niftilib/nifti1_io.c").read()
+assert digest(c) == "0064f6d73f7f180b3ea598e4726c1b7c8cdc5c019166d4177628305c73106ff5"
+
+def calculation(source, first, last):
+    body = b"\n".join(source.splitlines()[first - 1:last])
+    body = re.sub(rb"/\*.*?\*/|//[^\n]*|\s+", b"", body, flags=re.S)
+    body = re.sub(rb"(?<=\d)l\b", b"", body)
+    return body.replace(b"R.m[", b"m[").replace(b"Math.sqrt(", b"sqrt(")
+
+path = "src/brainbrowser/volume-viewer/volume-loaders/nifti1.js"
+original = subprocess.check_output(["git", "show", "5b51d70b:" + path])
+reference = calculation(c, 1479, 1508)
+assert digest(reference) == "304d5fa5df2150dd6ba8315119ec98715c33d5f281112981d1451b42dc125045"
+assert reference == calculation(original, 254, 288) == calculation(Path(path).read_bytes(), 372, 406)
 ```

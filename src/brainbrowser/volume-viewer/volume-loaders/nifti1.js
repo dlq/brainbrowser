@@ -346,8 +346,11 @@
            isFinite(header.zspace.start);
   }
 
-  /* This function is a direct translation of the identical function
-   * found in the standard NIfTI-1 library (nifti1_io.c).
+  /*! NIfTI-1 quaternion conversion
+   * Robert D. Vincent translated nifti_quatern_to_mat44 from nifti1_io.c.
+   * The C file credits Robert W. Cox and revisions by Mark Jenkinson,
+   * Rick Reynolds and Kate Fissell. See the notice in nifticlib 2.0.0
+   * https://sourceforge.net/projects/niftilib/files/nifticlib/nifticlib_2_0_0/
    */
   function niftiQuaternToMat44( qb, qc, qd,
                                 qx, qy, qz,

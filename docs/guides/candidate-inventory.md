@@ -81,8 +81,9 @@ constructed in memory.
 ## Remaining review
 
 `notices` records the [checked hashes](../../scripts/classic-notices.mjs)
-of complete pako, SAX and Three.js comment blocks and standalone jQuery
-and jQuery UI notices. The Three.js comparison ignores trailing spaces
+of complete pako, SAX and Three.js comment blocks, the
+[NIfTI translation credit](../research/provenance.md#nifti-quaternion-translation)
+and standalone jQuery and jQuery UI notices. The Three.js comparison ignores trailing spaces
 stripped by the minifier. The classic build copies the project license
 with one final newline.
 

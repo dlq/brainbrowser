@@ -19,9 +19,14 @@ test("classic notices reach each generated file and cannot be shortened", () => 
   for (const path of pako.paths) {
     assert.match(read(path), /Jean-loup Gailly and Mark Adler/);
   }
+  const translation = notices.find(n => n.name === "nifticlib");
+  assert.equal(translation.version, null);
+  assert.deepEqual(translation.paths, ["src/brainbrowser/volume-viewer/volume-loaders/nifti1.js",
+    target + "/brainbrowser.volume-viewer.min.js"]);
+  const phrases = { "three.js": "* Permission is hereby granted", nifticlib: "Robert W. Cox" };
   for (const { name, paths } of notices) {
     for (const file of paths) {
-      const phrase = name === "three.js" ? "* Permission is hereby granted" : /permission/i;
+      const phrase = phrases[name] ?? /permission/i;
       const corrupt = read(file).replace(phrase, "shortened");
       assert.throws(() => inspect(path => path === file ? corrupt : read(path)),
         { message: new RegExp("Changed " + name + " notice") });

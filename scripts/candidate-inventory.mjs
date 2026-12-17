@@ -142,7 +142,7 @@ const report = {
   classic, demo, packages, notices, dependencies,
   historical: { ...record(baseline), commit: historical.commit, guide: "docs/research/inventory.md" },
   outstanding: [
-    "Confirm source attribution and redistribution terms for translated NIfTI routines and vendored worker code.",
+    "Verify the original NIfTI revision if available and review redistribution terms for the translation and vendored worker code.",
     "Review matching source, local changes and notice delivery for each proposed distribution.",
     "Review example datasets, icons, colour maps, host libraries and optional codecs separately. They are outside this candidate."
   ]
