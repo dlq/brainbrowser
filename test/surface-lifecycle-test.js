@@ -170,6 +170,58 @@
     assert.strictEqual(requests.length, 5, "disposed viewer cannot load another model");
   });
 
+  QUnit.test("dense overlays must match the original model before changing colours", function(assert) {
+    var v = mount();
+    var errors = [], loaded = 0, applied = 0;
+    v.addEventListener("error", function(event) { errors.push(event.message); });
+    v.addEventListener("loadintensitydata", function() { loaded++; });
+    v.updateColors = v.blend = function() { applied++; };
+    var name = "scan.obj";
+    var model = { name: name, vertices: new Float32Array(9) };
+    v.model_data.add(name, model);
+    var original = { values: new Float32Array([2, 4, 6]) };
+    model.intensity_data.push(original);
+    var map = v.color_map;
+    function request(blend) {
+      v.loadIntensityDataFromURL("private.txt", { model_name: name, blend: blend });
+      return requests[requests.length - 1];
+    }
+    function reply(count) {
+      workers[workers.length - 1].onmessage({ data: {
+        values: new Float32Array(count), min: 0, max: 1, colors: "0 0 0 1"
+      } });
+    }
+    respond(request(false));
+    reply(2);
+    respond(request(true));
+    reply(4);
+    assert.strictEqual(errors.length, 2, "both short and long arrays fail");
+    assert.ok(errors.every(function(message) { return /vertex/.test(message) && !/private/.test(message); }));
+    assert.strictEqual(v.color_map, map, "embedded colour map was ignored");
+    assert.strictEqual(model.intensity_data.length, 1);
+    assert.strictEqual(model.intensity_data[0], original);
+    assert.strictEqual(applied, 0);
+    assert.strictEqual(loaded, 0);
+
+    respond(request(false));
+    var pending = request(false);
+    var replacement = { name: name, vertices: new Float32Array(9) };
+    v.model_data.add(name, replacement);
+    reply(3);
+    respond(pending);
+    assert.strictEqual(workers.length, 3, "a stale download cannot launch another worker");
+    assert.strictEqual(model.intensity_data[0], original, "stale parser ignored");
+    assert.strictEqual(replacement.intensity_data.length, 0);
+    assert.strictEqual(loaded, 0);
+    assert.strictEqual(applied, 0);
+    respond(request(false));
+    reply(3);
+    assert.strictEqual(replacement.intensity_data[0].values.length, 3);
+    assert.strictEqual(loaded, 1);
+    assert.strictEqual(applied, 1);
+    assert.strictEqual(errors.length, 2);
+  });
+
   QUnit.test("a failed wireframe frees its slot, retry works and clear cancels the queue", function(assert) {
     var v = mount();
     var errors = 0;

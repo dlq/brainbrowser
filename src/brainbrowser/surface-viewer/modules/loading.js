@@ -32,7 +32,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
   var THREE = SurfaceViewer.THREE;
   var loader = BrainBrowser.loader;
 
-  var model_data_store = {};
+  var model_data_store = Object.create(null);
   var model_loads = new window.AbortController();
   viewer.model_signal = model_loads.signal;
   viewer.addEventListener("eventmodelcleanup", function() {
@@ -157,7 +157,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
     * ```
     */
     clear: function() {
-      model_data_store = {};
+      model_data_store = Object.create(null);
     },
 
     /**
@@ -264,7 +264,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
   * ```
   */
   viewer.loadIntensityDataFromURL = function(url, options) {
-    load(loader.loadFromURL, url, loadIntensityData, options, "intensity_data_types");
+    loadIntensity(loader.loadFromURL, url, options);
   };
 
 
@@ -295,7 +295,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
   * ```
   */
   viewer.loadIntensityDataFromFile = function(file_input, options) {
-    load(loader.loadFromFile, file_input, loadIntensityData, options, "intensity_data_types");
+    loadIntensity(loader.loadFromFile, file_input, options);
   };
 
   /**
@@ -370,18 +370,29 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
     });
   }
 
-  function loadIntensityData(text, filename, options) {
-    options            = options        || {};
+  function loadIntensity(read, source, options) {
+    if (viewer.disposed || options && options.signal && options.signal.aborted) return;
+    var model = viewer.model_data.get(options && options.model_name);
+    if (!model) {
+      viewer.triggerEvent("error", { message: "Load a surface before applying vertex data." });
+      return;
+    }
+    load(read, source, function(text, filename, settings) {
+      // A later model may reuse the same name during either asynchronous step.
+      if (viewer.model_data.get(settings.model_name) === model) {
+        loadIntensityData(model, text, filename, settings);
+      }
+    }, options, "intensity_data_types");
+  }
+
+  function loadIntensityData(model_data, text, filename, options) {
     var name           = options.name   || filename;
     var type           = options.format || "text";
     var blend          = options.blend;
-    var model_name     = options.model_name;
-    var model_data     = viewer.model_data.get(model_name);
+    var model_name     = options.model_name || model_data.name;
     var intensity_data = model_data.intensity_data[0];
 
     var old_range = {};
-
-    model_name = model_name || model_data.name;
 
     if (viewer.getAttribute("fix_color_range") && intensity_data) {
       old_range = {
@@ -393,6 +404,13 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
     SurfaceViewer.parseIntensityData(text, type, function(intensity_data) {
       var min;
       var max;
+
+      if (viewer.model_data.get(options.model_name) !== model_data) return;
+      if (!intensity_data.values || !model_data.vertices ||
+          intensity_data.values.length !== model_data.vertices.length / 3) {
+        viewer.triggerEvent("error", { message: "Expected one intensity value per surface vertex." });
+        return;
+      }
 
       if (intensity_data.colors) {
         loadColorMap(BrainBrowser.createColorMap(intensity_data.colors));
