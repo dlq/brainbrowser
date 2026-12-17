@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Run a temporary test extension, without opening a project or the user's profile.
+import { downloadAndUnzipVSCode } from "@vscode/test-electron";
+import { execFileSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { installViewer } from "../embedding/install.mjs";
+import niftiFixture from "../nifti1-fixture.js";
+
+const version = process.env.BB_VSCODE_VERSION;
+const installed = process.env.BB_VSCODE_EXECUTABLE;
+if (version && !/^(stable|\d+\.\d+\.\d+)$/.test(version)) throw new Error("Expected stable or a VS Code version");
+if (version && installed) throw new Error("Specify one of BB_VSCODE_VERSION and BB_VSCODE_EXECUTABLE");
+if (!version && !installed) throw new Error("Specify a VS Code executable or set BB_VSCODE_VERSION=stable to download");
+// macOS limits Unix socket paths to 103 bytes including the VS Code suffix.
+const temp = realpathSync(mkdtempSync(join(tmpdir(), "bb-")));
+try {
+  installViewer(temp);
+  const extension = join(temp, "extension");
+  mkdirSync(extension);
+  writeFileSync(join(extension, "package.json"), JSON.stringify({
+    name: "brainbrowser-smoke", publisher: "local", version: "0.0.0", private: true,
+    engines: { vscode: "^1.96.0" }, main: "./extension.cjs", activationEvents: []
+  }));
+  writeFileSync(join(extension, "extension.cjs"), "exports.activate = () => {};\n");
+  for (const file of ["tests.cjs", "web.js"]) copyFileSync(join(import.meta.dirname, file), join(extension, file));
+  const data = niftiFixture([5, 7, 4], [2, 3, 4], 4, [[0,-3,0,10], [2,0,0,20], [0,0,4,30]],
+    (i,j,k,t) => 1000 * t + 100 * k + 10 * j + i);
+  writeFileSync(join(extension, "fixture.nii"), new Uint8Array(data));
+  const profile = join(temp, "profile");
+  mkdirSync(join(profile, "User"), { recursive: true });
+  writeFileSync(join(profile, "User/settings.json"), JSON.stringify({
+    "telemetry.telemetryLevel": "off", "update.mode": "none", "extensions.autoCheckUpdates": false,
+    "extensions.autoUpdate": false, "workbench.startupEditor": "none", "chat.disableAIFeatures": true
+  }));
+  const executable = installed ?? await downloadAndUnzipVSCode({ version, cachePath: join(temp, "bin") });
+  // Keep Electron's default sandboxing in effect. Require the test result
+  // file as well as exit code zero to catch silent launcher failures.
+  execFileSync(executable, [
+    "--user-data-dir=" + profile, "--extensions-dir=" + join(temp, "extensions"),
+    "--disable-extensions", "--skip-welcome", "--skip-release-notes", "--disable-updates",
+    "--extensionDevelopmentPath=" + extension, "--extensionTestsPath=" + join(extension, "tests.cjs")
+  ], { cwd: temp, stdio: "inherit", timeout: 120_000 });
+  const report = JSON.parse(readFileSync(join(extension, "verified.json"), "utf8"));
+  if (version && version !== "stable" && report.version !== version) throw new Error("Unexpected VS Code version");
+  console.log("Verified packaged viewer in VS Code webview", report);
+} finally {
+  rmSync(temp, { recursive: true, force: true });
+}
