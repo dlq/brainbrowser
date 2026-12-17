@@ -3,17 +3,19 @@ import assert from "node:assert/strict";
 
 // Host integration only. OrbitControls owns the input handlers and the host
 // projects its own camera rays into the adapter's indexed surface.
-export async function verifySurfaceControls(page) {
-  const host = await page.evaluateHandle(async () => {
+export async function verifySurfaceControls(page, mode) {
+  const host = await page.evaluateHandle(async mode => {
     const THREE = await import("/surface-test/three.module.js");
     const { OrbitControls } = await import("/surface-test/controls/OrbitControls.js");
     const { createSurface } = await import("/viewer/surface.mjs");
-    const canvas = document.body.appendChild(document.createElement("canvas"));
+    const canvas = document.createElement("canvas");
     canvas.width = canvas.height = 256;
     canvas.style.position = "fixed";
     canvas.style.left = canvas.style.top = "0";
-    const context = canvas.getContext("webgl2", { antialias: false });
+    const context = mode === "cpu" ? null : canvas.getContext("webgl2", { antialias: false });
+    if (mode === "required" && !context) throw new Error("Expected WebGL2 for OrbitControls projection pixels");
     const renderer = context && new THREE.WebGLRenderer({ canvas, context });
+    document.body.appendChild(canvas);
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(30, 1, 1, 1000);
     camera.position.z = 500;
@@ -64,7 +66,7 @@ export async function verifySurfaceControls(page) {
         canvas.remove();
       }
     };
-  });
+  }, mode);
   async function checkPick() {
     const state = await host.evaluate(h => h.project());
     await page.mouse.click(state.x, state.y);
@@ -111,7 +113,7 @@ export async function verifySurfaceControls(page) {
     const remounted = await checkPick();
     assert.equal(remounted.x, rotated.x, "Remounted controls reproduce the rotation");
     assert.equal(remounted.y, rotated.y);
-    console.log("Surface OrbitControls drag, zoom, pan, reset, picks and remount passed");
+    console.log("Surface OrbitControls drag, zoom, pan, reset, picks and remount passed (" + mode + ")");
   } finally {
     await host.evaluate(h => h.dispose());
     await host.dispose();

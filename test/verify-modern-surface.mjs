@@ -44,7 +44,7 @@ export async function verifyModernSurface(page) {
     return handler.fulfill({ status: 404 });
   });
   try {
-    const result = await page.evaluate(async () => {
+    async function exercise(mode) {
       const { createSurface, createLineSegments, createSurfaceModel } = await import("/viewer/surface.mjs");
       const THREE = await import("/surface-test/three.module.js");
       const { AnaglyphEffect } = await import("/surface-test/effects/AnaglyphEffect.js");
@@ -87,7 +87,8 @@ export async function verifyModernSurface(page) {
         ray.setFromCamera({ x: x / 128 - 1, y: 1 - y / 128 }, camera);
         return ray.intersectObject(surface.object);
       }
-      const context = document.createElement("canvas").getContext("webgl2", { antialias: false });
+      const context = mode === "cpu" ? null : document.createElement("canvas").getContext("webgl2", { antialias: false });
+      check(mode !== "required" || context, "Expected WebGL2 for surface pixels and stereo projections");
       const renderer = context && new THREE.WebGLRenderer({ canvas: context.canvas, context });
       if (renderer) {
         renderer.setSize(256, 256);
@@ -626,16 +627,25 @@ export async function verifyModernSurface(page) {
         verifyPresets(false);
         verifyPresets(true);
         verifyStereo(points, values);
-        return renderer ? "WebGL2 and CPU, including anaglyph disparity and return to mono" :
-          "CPU only (WebGL2 unavailable, stereo pixels skipped)";
+        return !!renderer;
       } finally {
         renderer?.dispose();
         renderer?.forceContextLoss();
       }
-    });
+    }
+    // Run the same meshes, picks and teardown without a renderer even on
+    // GPU-enabled runners. Only the native pass may satisfy the WebGL2 gate.
+    const mode = process.env.BB_REQUIRE_WEBGL2 === "1" ? "required" : "auto";
+    const rendered = await page.evaluate(exercise, mode);
+    await verifySurfaceControls(page, mode);
+    if (rendered) {
+      await page.evaluate(exercise, "cpu");
+      await verifySurfaceControls(page, "cpu");
+    }
+    const result = rendered ? "WebGL2 (including stereo and return to mono) and CPU-only" :
+      "CPU only (WebGL2 unavailable, stereo pixels skipped)";
     console.log("Three.js r187 matched r69 triangles and depth across six mesh formats. " +
       "Whole and split presets, disjoint lines, picks, scalars, annotations and 100 mesh replacements passed on " + result);
-    await verifySurfaceControls(page);
   } finally {
     await page.unroute(route);
   }

@@ -92,15 +92,19 @@ exercise the historical viewer and the pinned private package versions respectiv
 The runner visits each local *-test.html page in a fresh browser context and
 exits nonzero on failed requests, uncaught page errors, missing results or
 failed assertions. Each volume loader callback has a three-second deadline.
-The two imaging pages each run 1,539 assertions. The runner repeats
+The two imaging pages each run 1,567 assertions. The runner repeats
 loader and lifecycle checks against the generated bundles and verifies
 the [standalone viewer](verify-viewer.mjs), [classic demos](verify-classic.mjs),
 [GPU rays](verify-volume3d.mjs) and [mesh picks](verify-mesh.mjs).
 The [review example](verify-surface.mjs) exports an exact dense vertex,
 reopens it from JSON and rejects a stale surface before applying UI changes.
 The [headless checks](surface-finding.test.mjs) cover both anchor directions,
-including ambiguous nearest vertices. A browser without WebGL exercises fallback and skips hardware-dependent
-checks. The [viewer benchmark](../docs/guides/benchmark-viewer.md) is opt-in.
+including ambiguous nearest vertices. The [slice checks](slice-layout.test.mjs)
+cover half-voxel picks in all 48 signed permutations. [Browser tests](verify-slices.mjs)
+also check the rendered intensity, segmentation label and readout.
+The [surface tests](verify-modern-surface.mjs) always exercise CPU-only picks
+and controls. Set `BB_REQUIRE_WEBGL2=1` to require stereo and projected
+pixels as well. The [viewer benchmark](../docs/guides/benchmark-viewer.md) is opt-in.
 
 The default command also runs the correctness cases from the
 [HTTP benchmark](../docs/guides/benchmark-remote.md). A real loopback
