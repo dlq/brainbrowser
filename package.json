@@ -23,6 +23,7 @@
     "build:classic": "node scripts/build-classic.mjs",
     "docs:api": "npm run build --prefix src/geometry && npm run build --prefix src/viewer && node scripts/api-reference.mjs",
     "build": "npm run build:classic && npm run docs:api",
+    "test:candidate": "npm run test:classic && npm run pack:local && node scripts/candidate-inventory.mjs --check",
     "pack:local": "npm run pack:local --prefix src/geometry && npm run pack:local --prefix src/viewer"
   },
   "private": true,

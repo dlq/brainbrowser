@@ -1,0 +1,68 @@
+# Inspect a private distribution candidate
+
+Run these commands from the repository root after [setup](../../README.md).
+The classic check compares tracked assets with a clean build in memory.
+Packing builds both private packages. The [inventory](../../scripts/candidate-inventory.mjs)
+reads the resulting files and writes one JSON document to standard output.
+
+```sh
+npm run test:classic
+npm run pack:local
+node scripts/candidate-inventory.mjs > /tmp/brainbrowser-candidate.json
+```
+
+From a clean committed revision, `npm run test:candidate` repeats the
+classic and pack steps and requires all covered inputs to match Git HEAD.
+It prints the content digest and both archive hashes. CI runs the same check.
+
+A nonzero exit means the report is incomplete. Repack after editing
+package sources, manifests or documentation. Run the classic check again
+after edits to the classic viewer. The inventory does not compile code,
+install packages, extract archives or contact a registry.
+
+## Reading the report
+
+- `source.commit` records Git HEAD when available. `source.differingPaths`
+  lists covered inputs whose bytes differ from that tree, including new
+  files. Both fields are null outside a Git checkout. For handoff, use a
+  clean revision and check that the list is empty.
+- `source.files` records byte lengths and SHA-256 hashes for classic scripts,
+  TypeScript sources, package metadata, locks, licences and build inputs.
+  Paths are relative to the repository root. `source.sha256` hashes their
+  sorted JSON array.
+- `classic` includes both viewer bundles and all workers in the current
+  version directory. `demo` covers generated jQuery and jQuery UI assets,
+  their notices, the theme stylesheet and its local images.
+- `packages` identifies each private archive by name, version, size and
+  SHA-256. Each member has its own path, size and SHA-256. The checker
+  compares every member with its intended source, licence or compiled
+  output and checks that public entry points exist.
+- `contentSha256` binds those inputs and outputs. It hashes compact
+  UTF-8 JSON of `[source.files, classic, demo, packages.map(p => p.sha256)]`.
+  The same files yield the same content digest across checkouts. Git
+  metadata and review notes are excluded. Store the full report alongside
+  the exact archives when comparing candidates.
+
+The checker accepts the regular, short-path USTAR files produced by the
+current npm build. It rejects unexpected names, duplicate members,
+symlinks, checksum failures, invalid padding, extra payloads, executable
+modes and unapproved dependency or installation hooks. A 32 MiB ceiling
+applies per input file and per decompressed archive. A packaging change
+that crosses these limits needs a corresponding checker review.
+
+## Remaining review
+
+`notices` identifies observed attribution text and locked versions.
+Check the full terms, upstream revisions and local patches before
+redistribution. A matching digest alone cannot establish authorship,
+permission or code safety. The [historical inventory](../research/inventory.md)
+and [baseline manifest](../research/baseline.json) cover a broader set of
+assets at the upstream research revision. Their findings about old bundles
+must be rechecked on the current files.
+
+The replacement SAX dependency ships with its full license. The historical
+GIFTI reader, modified Three.js r69 and translated NIfTI routines still
+require review wherever they are distributed. Example datasets,
+icons, colour maps, optional decoders such as Daikon, host-supplied libraries
+and older builds are outside this candidate. See the
+[dependency review](../design/dependencies.md) before adding them.

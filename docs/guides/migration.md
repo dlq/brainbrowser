@@ -44,9 +44,14 @@ npm run browsers -- chromium firefox webkit
 npm test
 BROWSER_ENGINE=firefox node test/run-qunit.cjs
 BROWSER_ENGINE=webkit node test/run-qunit.cjs
-npm run pack:local
-python3 docs/research/inventory.py HEAD > /tmp/brainbrowser-candidate.json
+npm run test:candidate
+node scripts/candidate-inventory.mjs > build/viewer/candidate.json
+python3 docs/research/inventory.py HEAD > build/viewer/assets.json
 ```
+
+Compare the [candidate inventory](candidate-inventory.md) with the CI
+digest for the same revision. The separate assets report catalogues the
+Git tree. Keep generated reports with the archives.
 
 The [package audit](../../scripts/check-tarball.mjs) builds each archive
 twice, compares SHA-256 digests, installs offline in a fresh directory,
@@ -72,5 +77,6 @@ the historical 2.5.6 name.
    migration window, security contact and maintenance ownership. Keep
    private manifest flags until those decisions have been made.
 4. Ask each host team to verify its [adoption criteria](../research/README.md#bids-explorer-adoption-criteria),
-   including local and remote webviews. A loopback CSP test covers the
-   browser contract only. It cannot certify a host integration.
+   including local and remote webviews. The [isolated webview](webview.md)
+   and [plain browser embedding](embedding.md) cover the library boundary.
+   Check application access policy and resource cleanup separately.
