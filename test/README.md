@@ -47,7 +47,8 @@ dispatch. They [rehearse an upgrade](../docs/guides/migration.md#rehearse-an-upg
 [pinned CBRAIN scripts](../docs/guides/portal.md) against local synthetic
 responses and compare licensed [physical phantoms](dicom/scanner/README.md)
 with SimpleITK. They also [test live HTTPS](../docs/guides/benchmark-remote.md#live-https-transfer)
-on one pinned public diffusion series. No deployed portal or scanner access is required.
+on one pinned public diffusion series. The [indexed range trial](registration/ranges.md)
+seeks within a trusted host's copy. No deployed portal or scanner access is required.
 The [registration checks](registration/README.md) include a separate
 FreeSurfer reconstruction. None of these downloads run in `npm test`.
 

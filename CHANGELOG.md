@@ -9,6 +9,16 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Attach [registered scalar and segmentation overlays](src/viewer/README.md#registered-slice-overlays)
+  to slices and Lightbox. Fixed or linked frames keep a separate sample.
+  Reopen a layered session with its trusted image and registration.
+  Older clients can still open plain sessions. The [migration guide](docs/guides/migration.md)
+  covers rollback.
+- Use `readScalarImage` for bounded sequential decoding without mounting
+  a viewer. Use `createGridSampler` to probe a second image at registered
+  voxel centres without allocating a resampled volume.
+- Both frame sliders in the example now start at 1. Frame indices in
+  code and saved sessions still start at 0.
 - Load a surface before its overlays. [Classic surface workers](docs/guides/classic.md#surface-input-limits)
   reject malformed faces and scalar data. The viewer preserves its current
   overlay on a size mismatch and ignores late replies for a replaced mesh.
