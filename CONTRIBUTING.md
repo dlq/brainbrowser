@@ -29,6 +29,7 @@ libraries. CI shows its [browser installation](.github/workflows/browser-tests.y
 | `npm run classic` | [Original viewers](http://127.0.0.1:8000/) including workers and gzip assets |
 | `npm run report --silent` | A headless measurement as JSON |
 | `npm run test:unit` | Strict TypeScript, Node geometry tests and converter checks |
+| `npm run test:candidate` | Check the classic outputs, repack both private modules and verify their [inventory](docs/guides/candidate-inventory.md) against the committed inputs |
 | `npm run test:docs` | Local Markdown links and section references |
 | `npm run test:package` | Rebuild twice, compare hashes, install both tarballs offline and run JavaScript and TypeScript clients |
 | `npm test` | All the checks above plus browser QUnit, navigation and review workflows |

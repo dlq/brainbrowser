@@ -36,10 +36,12 @@ on frame zero and 3321 on frame three.
 | I want to… | Start here |
 | --- | --- |
 | Embed linked slices, playback and optional WebGL2 | [Install the typed viewer and mount it in a host](src/viewer/README.md). |
+| Embed under a strict content security policy | Try the [plain HTML host](docs/guides/embedding.md) or the [VS Code webview](docs/guides/webview.md). |
 | Open the original volume or surface viewer | Run `npm run classic` and open [the examples](http://127.0.0.1:8000/). See [embedding and MINC conversion](docs/guides/classic.md). |
 | Measure an image without a DOM | [Install the private package locally](src/geometry/README.md) and [read NIfTI-1 or NIfTI-2](docs/formats/nifti-codec.md). |
 | Inspect a large scan | [Read selected slices or preview a stream](docs/formats/progressive.md). |
 | Evaluate other formats or registered data | See [formats, workflows and limitations](docs/README.md). |
+| Review compatibility or prepare a local build | See the [changelog](CHANGELOG.md), [migration guide](docs/guides/migration.md) and [private candidate inventory](docs/guides/candidate-inventory.md). |
 | Run the tests or propose a change | Read [Contributing](CONTRIBUTING.md), the [current audit](docs/audit.md) and [roadmap](PLANS.md). |
 
 The [BrainBrowser project website](https://brainbrowser.cbrain.mcgill.ca/)

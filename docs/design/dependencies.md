@@ -7,9 +7,11 @@
 ## What runs today on the fork
 
 Node 24.24.0 and npm 11.21.3 run three locked installations.
-[Root tools](../../package.json) use Terser 5.51.4 and pako 3.0.3 plus the demo-only UI dependencies.
+[Root tools](../../package.json) use Terser 5.51.4, pako 3.0.3, sax 1.8.1 and the demo-only UI dependencies.
 The [test project](../../test/package.json) uses Playwright 1.66.0 and
-QUnit 3.0.0. It installs Daikon 1.2.45 for optional DICOM tests only.
+QUnit 3.0.0. It installs Daikon 1.2.45 for optional DICOM tests,
+Three.js and its declarations for surface tests, and
+`@vscode/test-electron` for [isolated editor checks](../guides/webview.md).
 Both [geometry](../../src/geometry/README.md) and [viewer](../../src/viewer/README.md)
 compile with strict TypeScript 7.0.2, ES2022, NodeNext and declarations.
 Their private tarballs are installed offline in isolated consumers.
@@ -54,7 +56,7 @@ historical archives and deployment-specific risks need independent review.
 | Priority and component | Migration and acceptance gate |
 | --- | --- |
 | Current shared decoder · [pako 3.0.3](https://registry.npmjs.org/pako/3.0.3) | The source, examples and bundles now share a locked build with license text. The GIFTI worker now uses native decompression with declared length checks. Native streaming gzip in the typed viewer has independent compressed and decoded limits. |
-| Optional [Three.js 0.187.0](https://registry.npmjs.org/three/0.187.0) | The [indexed adapter](../../src/viewer/surface.mts) accepts a host module. Tests cover six polygon worker formats, four scalar loaders, original IDs, depth, colours, transparency, annotations, wireframe and disposal. Preserve r69 until the remaining rendering features and formats pass, including the demo's AnaglyphEffect. Track [#372](https://github.com/aces/brainbrowser/issues/372). |
+| Optional [Three.js 0.187.0](https://registry.npmjs.org/three/0.187.0) | The [indexed adapter](../../src/viewer/surface.mts) accepts a host module. Tests cover six polygon worker formats, four scalar loaders, original IDs, depth, colours, transparency, annotations, wireframe and disposal. The optional r187 AnaglyphEffect has independent stereo checks. Preserve r69 until classic demo controls, effects and host code can migrate. Track [#372](https://github.com/aces/brainbrowser/issues/372). |
 | GIFTI XML · [sax 1.8.1](https://registry.npmjs.org/sax/1.8.1) | Replaced the embedded reader, compression and Node shims. A locked SAX browser script occupies the same private worker URL with its full license. [Independent NiBabel fixtures](../../test/gifti-reference/README.md) preserve winding, scalars and label colours. The old bundle still needs review if redistributed. |
 | Demo-only · [jQuery 4.1.0](https://registry.npmjs.org/jquery/4.1.0) and [jQuery UI 1.14.2](https://registry.npmjs.org/jquery-ui/1.14.2) | The three classic pages use these pinned packages offline. The build checks both scripts, license files, CSS and twelve theme images. Browser tests cover keyboard, sliders, dialogs, files, playback and atlas controls. Both packages remain outside the library. |
 

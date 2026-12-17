@@ -44,6 +44,30 @@ the [standalone viewer](verify-viewer.mjs), [classic demos](verify-classic.mjs),
 A browser without WebGL exercises fallback and skips hardware-dependent
 checks. The [viewer benchmark](../docs/guides/benchmark-viewer.md) is opt-in.
 
+The default command also runs the correctness cases from the
+[HTTP benchmark](../docs/guides/benchmark-remote.md). A real loopback
+response holds its gzip tail until a pixel and selection are verified.
+It also tests changed ETags, cancellation and invalid trailers.
+Full timing runs remain opt-in.
+
+### Installed package and editor
+
+The [offline browser test](verify-embedding.mjs) installs a clean tarball
+under a nested path with CSP, keyboard, touch, cancellation, two independent
+mounts and remounting. Run `npm run test:package` from the repository root
+to test packed JS imports, strict TypeScript clients and
+[Three.js declaration emission](surface-types.mts). Use the
+[webview guide](../docs/guides/webview.md) for isolated VS Code checks and
+the [embedding guide](../docs/guides/embedding.md) for Safari. The
+[historical runner comparison](../docs/research/test-runner.md) is separate
+from the current suite.
+
+The [NiBabel volume reference](nifti-reference/README.md) pins both
+tracked scans and checks qform, sform, units, frame time and values at
+known indices. The [GIFTI reference](gifti-reference/README.md) covers
+mesh, shape and label files. Regeneration needs Python. The normal test
+run uses the recorded references.
+
 ## What is checked
 
 The 5 × 7 × 4 × 4 little-endian int16 phantom encodes each stored voxel as

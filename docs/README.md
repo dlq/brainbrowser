@@ -6,6 +6,12 @@ The [roadmap](../PLANS.md) tracks active work. Run `npm run docs:api`
 after setup to generate a browsable offline reference from the emitted
 TypeScript declarations in `build/viewer/api.html`.
 
+## Embed and distribute
+
+- [Mount two viewers, replace a load and dispose under a strict CSP](guides/embedding.md)
+- [Check the installed package in a VS Code webview](guides/webview.md)
+- [Review compatibility changes](../CHANGELOG.md), [migration and rollback](guides/migration.md) and [verify the private candidate](guides/candidate-inventory.md)
+
 ## Research workflows
 
 | Task | Guide |
@@ -33,9 +39,9 @@ and saved measurements as sensitive.
 ## Development and evidence
 
 - [Contributing](../CONTRIBUTING.md), [test guide](../test/README.md) and [current code audit](audit.md)
-- [Product direction](design/positioning.md), [target architecture](design/architecture.md), [dependency migration](design/dependencies.md) and [acceptance criteria](design/acceptance.md)
-- [Viewer lifecycle and latency benchmark](guides/benchmark-viewer.md), [compatibility, migration and release checks](guides/migration.md)
-- [Historical 2.5.6 assessment](research/README.md), [experiment record](research/evidence.md), [asset inventory](research/inventory.md) and [DICOM evaluation](../test/dicom/README.md)
+- [Product direction](design/positioning.md), [target architecture](design/architecture.md), [decision records](design/decisions.md), [dependency migration](design/dependencies.md) and [acceptance criteria](design/acceptance.md)
+- [Viewer lifecycle and GPU benchmark](guides/benchmark-viewer.md) and [HTTP loading and playback benchmark](guides/benchmark-remote.md)
+- [Historical 2.5.6 assessment](research/README.md), [experiment record](research/evidence.md), [runner comparison](research/test-runner.md), [asset inventory](research/inventory.md) and [DICOM evaluation](../test/dicom/README.md)
 
 The archived Docular build used [its own home page](docular_brainbrowser_home.html).
 The module README and test instructions stay next to the code they describe.

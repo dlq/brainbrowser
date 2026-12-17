@@ -76,8 +76,9 @@ The default and maximum decoded budget is 512 MiB across the selected
 arrays. A model's `parse.maxDecodedBytes` can lower it. The worker rejects
 XML over 536,870,912 UTF-16 code units. Apply a smaller transfer limit at
 the host as appropriate. XML, strings, decoder scratch space and array
-transposition require additional memory. The vendored XML parser still
-needs separate provenance and dependency review.
+transposition require additional memory. This worker reads a subset of
+GIFTI. It does not validate the full XML schema. For example, the SAX
+parser can retain the first of two duplicate attributes.
 
 The [MNI OBJ worker](../../src/brainbrowser/workers/mniobj.worker.js)
 handles triangles and polylines. It validates indices and preserves line

@@ -19,8 +19,8 @@ gates below still apply. CBRAIN and BIDS Explorer remain independent hosts.
 | 1a. Portable viewer state | [Versioned JSON](../guides/review.md#version-1-contract) preserves source ID and revision, stored voxel, available world coordinates, form, frame, window, zoom and convention. Changed geometry or revisions fail validation. | The [viewer session](../../src/viewer/state.mts) also carries camera, octant and Lightbox. Validate host sharing independently. |
 | 1b. Reproducible findings | [Single and paired records](../guides/review.md#save-and-verify-the-pair) resample both sides, preserve zero and reject changed values, mapping or visible label revisions before display. Browser checks keep private notes out of logs and require explicit export. | Validate host authorization, retention and sharing in each embedding. |
 | 2. Registered comparison and QC | [Reslicing](../guides/review.md#reslice-onto-a-shared-plane) handles reflected, permuted, oblique and unequal grids. The demo pins A, cycles cases by keyboard, links crosshairs and zoom, and checks four modes plus boundaries against a 6 mm shift and coarser labels. | [Supplied displacement fields](../guides/deformation.md) work on analytical fixtures. Independent SciPy forward and inverse references now cover rotated and reflected grids. Validate anatomical fields at scale. |
-| 3. Progressive remote viewing | [Bounded reader](../formats/progressive.md) accepts a host provider, aborts reads and presents a first frame before the delayed HTTP or gzip tail. The browser retains selection. A benchmark records transferred bytes and process memory. | Both NIfTI versions support incremental preview and on-demand reads. Strong ETag checks and bounded gzip are covered. Seekable compression needs a host index. |
-| 4a. Temporal QC | [Frame inspection](../guides/inspection.md) aligns motion, events and confounds. The browser recovers a spike and dip at frames 4099 and 4101 from a single bin over 8,193 frames. | Cancellable bounded series sampling retains original frame indices. Profile remote latency in hosts. |
+| 3. Progressive remote viewing | [Bounded reader](../formats/progressive.md) accepts a host provider, aborts reads and presents a first frame before the delayed HTTP or gzip tail. The browser retains selection. A benchmark records transferred bytes and process memory. | Both NIfTI versions support incremental preview and on-demand reads. Strong ETag checks and bounded gzip are covered. [Seekable gzip members](../formats/progressive.md#seek-across-independent-gzip-members) require a trusted host index. Validate deployment budgets separately. |
+| 4a. Temporal QC | [Frame inspection](../guides/inspection.md) aligns motion, events and confounds. The browser recovers a spike and dip at frames 4099 and 4101 from a single bin over 8,193 frames. | Cancellable bounded series sampling retains original frame indices. [Header timing](../formats/nifti-codec.md#frame-times) and [throttled loopback measurements](../guides/benchmark-remote.md) are available. Profile remote latency in hosts. |
 | 4b. Multi-contrast inspection | [Variant sampling](../../test/acquisition.test.mjs) keeps values, parameters, units and missing reasons with their original IDs after shuffling. | Evaluate host-specific acquisition metadata adapters separately. |
 | 4c. Diffusion inspection | Explicit gradient spaces, original frame IDs, baseline checks, reordering and a known rotation pass synthetic checks. Invalid counts and duplicate frame IDs are rejected. | Validate supplied motion transforms against independently reviewed data. |
 | 5. Linked surfaces and volumes | [Bidirectional probing](../guides/surface-link.md) uses original vertices with a supplied registration and distance cutoff. A FreeSurfer ASCII worker fixture verifies a labelled sample. The interactive patch supports independent navigation when linking is off. | A folded 163,330-vertex mesh has an exact-search benchmark and interactive picks. Indexed and expanded classic FreeSurfer picks are covered. Verify anatomical registration against an independently reviewed pair. |
@@ -32,6 +32,23 @@ They must report 321 and 3321 at (12, 26, 42) mm on frames 0 and 3, with the
 same transform choice and geometry diagnostics.
 
 Hosts resolve source IDs and revisions, authorize access, read archives, interpret dataset metadata, supply registrations and manage case lists, notes and report sharing. BrainBrowser owns the geometry, sampling and display contracts.
+
+## Reading the evidence
+
+The [milestone table](../../PLANS.md#milestone-status) tracks these gates.
+For P0, compare the [historical QUnit replay](../research/test-runner.md)
+with [NiBabel landmarks](../../test/nifti-reference/README.md) and
+[NiBabel GIFTI output](../../test/gifti-reference/README.md). For P1,
+use the [installed browser package](../guides/embedding.md) and
+[VS Code extension fixture](../guides/webview.md). A passing synthetic
+webview does not establish host acceptance.
+
+For P2–P3 use the [remote](../guides/benchmark-remote.md) and
+[viewer](../guides/benchmark-viewer.md) protocols. For S3 run the
+[renderer checks](../../test/verify-modern-surface.mjs) with and without
+WebGL2. For R1 check the [private inventory](../guides/candidate-inventory.md)
+and [rollback procedure](../guides/migration.md). The
+[decision records](decisions.md) document the preview's constraints.
 
 ## Independently reviewable work
 

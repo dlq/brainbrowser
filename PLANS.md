@@ -5,9 +5,9 @@ images and surfaces, then reproduce the measurement in another application.
 CBRAIN and BIDS Explorer are independent hosts. They own navigation, access,
 archives, registration pipelines and persistence.
 
-This is the active plan for the fork. See the [audit](docs/audit.md) for
-evidence and the [acceptance criteria](docs/design/acceptance.md) for the
-detailed P0–P3, surface, DICOM and release checks.
+This is the active plan for the fork. See the [changelog](CHANGELOG.md),
+[decision records](docs/design/decisions.md), [audit](docs/audit.md) and
+[acceptance criteria](docs/design/acceptance.md).
 
 ## What works on the fork
 
@@ -33,21 +33,21 @@ until their independent evidence is available.
 
 | Workstream | Implemented and checked | Remaining validation or work |
 | --- | --- | --- |
-| P0 · Correctness | All 48 signed axis permutations, known shear and nonorthogonal landmarks, [inverse and format checks](test/README.md#inverse-transforms-and-loader-compatibility), independent MINC and SciPy references | Review real scanner geometry and outstanding [asset provenance](docs/research/inventory.md). Reconcile #374 separately if upstream work resumes. |
-| P1 · Lifecycle | [Classic teardown](docs/guides/classic.md) covers workers, parser queues, URLs, events and draw loops. [Typed mounts](test/verify-viewer.mjs) cover two instances, supersession, abort, error, remount and nested CSP. | Measure multiple concurrent viewers in real hosts and audit host-owned listeners. |
-| P1 · Toolchain and embedding | Locked classic build and offline jQuery 4 demo assets, QUnit 3, Playwright, strict TypeScript 7, two offline packages, checks of declarations and maps | Validate a real restricted webview, actual Safari, keyboard and assistive technology. |
-| P2.1–5 · Large scans | [Sequential and paged NIfTI-1/2](docs/formats/progressive.md), native bounded gzip, snapshot ranges, cancellable seeks and sparse signals, provisional display, late corruption tests | Exercise deployment-specific transfer limits and seekable compression via host adapters. |
-| S1 and D1–6 · Formats | MINC 1/2, MGH, PNG, overlays and regular [DICOM](docs/formats/dicom.md) with known sample values, refusal and privacy tests | Expand independent real-world coverage. Compressed and enhanced DICOM remain outside the supported pilot. |
-| Review | Paired findings, [nonlinear registration](docs/guides/deformation.md), reslicing, QC and temporal inspection. Original indexed and expanded FreeSurfer picks on a 137,720-vertex mesh. | Obtain a shareable registered anatomical pair, expert-reviewed landmarks and motion transforms. |
-| P2.6–11 · Slices and time | [Slices, Lightbox, PNG and export failure recovery](test/verify-slices.mjs), orientation, labels, zoom, session restore, signal and [playback](test/playback.test.mjs). [Benchmark](docs/guides/benchmark-viewer.md) covers 100 small cycles and a separate 256³ case. | Measure throttled remote latency, playback cadence and retained memory on target hardware. |
-| P3 · Volume rendering | WebGL2 scalar raycasting, camera, crosshair-linked cutaways, [analytical rays and picking](test/verify-volume3d.mjs), texture limits and slice fallback | Validate integrated and discrete GPUs, large frames and oblique cuts in hosts. No full equivalence claim. |
-| S2–3 · Surfaces | [Worker disposal](test/surface-lifecycle-test.js), GIFTI and MNI OBJ fixtures. [Optional r187 adapter](test/verify-modern-surface.mjs) matches original pick IDs and verifies opacity, wireframe and annotations. | Keep modified r69 until the replacement covers every supported loader, transform and interaction. Audit embedded GIFTI code. |
-| R1 · Distribution | [Private builds and rollback](docs/guides/migration.md), matching package hashes, offline clients and preserved bundle credits | Resolve notices, maintainers, support windows, release signing, registry rights and host-specific license review. No public release. |
+| P0 · Correctness | All 48 signed permutations, shear and [loader inverses](test/README.md#inverse-transforms-and-loader-compatibility). [NiBabel](test/nifti-reference/README.md), MINC and SciPy references. [Historical tests](docs/research/test-runner.md) pass on both pinned trees. | Check independent scanner landmarks and review [asset provenance](docs/research/inventory.md). |
+| P1 · Lifecycle | [Classic teardown](docs/guides/classic.md) covers workers, parser queues, URLs, events and draw loops. [Two installed mounts](docs/guides/embedding.md) cover playback, cancellation, stale reads, disposal and remount under CSP. | Measure multiple viewers and host-owned listeners in the intended portals. |
+| P1 · Toolchain and embedding | Locked classic builds, QUnit 3, Playwright, strict TypeScript 7 and two private packages. [VS Code](docs/guides/webview.md) 1.96.0 and stable in isolated macOS, Linux and Windows editors. Keyboard, touch and reduced-motion checks. | Verify a remote editor session, physical assistive technology and host-specific policies. |
+| P2.1–5 · Large scans | [NIfTI-1/2](docs/formats/progressive.md), single-response preview, strong ETag ranges, bounded paging, sparse probes and indexed gzip members. Corrupt tails invalidate previews. | Measure deployment-specific transport and decoder budgets. Ordinary gzip remains sequential. |
+| S1 and D1–6 · Formats | MINC 1/2, MGH, PNG, overlays, [NiBabel GIFTI](test/gifti-reference/README.md) and regular [DICOM](docs/formats/dicom.md). Group selection, oblique positions, MONOCHROME polarity, windowing, padding, size limits and cancellation. | Expand independently reviewed scanner coverage. Compressed and enhanced DICOM stay outside the pilot. |
+| Review | Paired findings, [nonlinear registration](docs/guides/deformation.md), reslicing, QC and temporal inspection. Indexed and expanded FreeSurfer picks on a 137,720-vertex mesh. | Obtain a shareable registered anatomical pair, expert-reviewed landmarks and motion transforms. |
+| P2.6–11 · Slices and time | [Keyboard navigation, linked slices, Lightbox, PNG](test/verify-slices.mjs), session restore, [header timing](docs/formats/nifti-codec.md#frame-times), voxel plots and playback. [Throttled HTTP](docs/guides/benchmark-remote.md) with withheld tails and measured cadence. | Verify end-to-end latency and retained memory on host hardware and real networks. |
+| P3 · Volume rendering | WebGL2 scalar raycasting, camera, linked cutaways and [analytical rays](test/verify-volume3d.mjs) on oblique, reflected and sheared grids. [256³ benchmark](docs/guides/benchmark-viewer.md#measure-the-webgl2-volume-renderer), context recovery and slice fallback. | Compare integrated and discrete target GPUs, physical display latency and host-specific octant semantics. |
+| S2–3 · Surfaces | [Worker disposal](test/surface-lifecycle-test.js), locked SAX replacing the old GIFTI bundle. [Three r187](test/verify-modern-surface.mjs) covers six polygon worker formats, four scalar loaders, disconnected lines, colours, normals, picks, transparency, wireframe, annotations and stereo. | Preserve r69 until classic camera controls, scene interactions and dependent applications pass migration tests. |
+| R1 · Distribution | [Clean private build and rollback](docs/guides/migration.md). Matching archive and [inventory hashes](docs/guides/candidate-inventory.md), notices and offline consumers. | Resolve example permissions, ownership, support windows, signing, registry control and deployment-specific licensing. No public release. |
 
 ## Next decisions
 
 1. Validate candidate files and real hardware using the [benchmark protocol](docs/design/acceptance.md#testing-and-benchmarking). Keep synthetic numerical regressions mandatory.
-2. Migrate remaining legacy rendering and demo dependencies in isolated steps with parity checks. Preserve known working paths for all formats.
+2. Exercise accessible navigation with a screen reader and verify the remaining classic scene interactions before changing defaults.
 3. Check [host adoption](docs/research/README.md#bids-explorer-adoption-criteria) with each host team and agree on distribution responsibilities. Host defaults stay unchanged.
 
 ## Upstream contributions
