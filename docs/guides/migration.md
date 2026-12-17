@@ -66,8 +66,15 @@ the historical 2.5.6 name.
 
 ## Rehearse an upgrade and rollback
 
+Viewer dev.8 adds [registered slice overlays](../../src/viewer/README.md#registered-slice-overlays).
+Dev.7 can reopen sessions captured without an overlay. A session containing
+an overlay requires a compatible reader and the host's authorized source.
+Retain the original record if a host needs to roll back. Earlier builds
+reject the additional field. Selection events can now report origin
+`"overlay"` when a layer is installed or removed.
+
 From a full checkout of the fork after setup, run both browser checks
-against the [pinned dev.6 build](https://github.com/dlq/brainbrowser/commit/85eb6d3e407113a850d0875625a7fe302c150925).
+against the [pinned dev.7 build](https://github.com/dlq/brainbrowser/commit/9a23239d81244e3b8725351faf83c3f51b82a065).
 The [upgrade script](../../test/verify-upgrade.mjs) rebuilds that revision
 from local Git objects in a temporary directory, verifies its archive
 SHA-256 and packs the current viewer. This requires `tar` and the installed
@@ -82,15 +89,18 @@ inventory before running the [rollback test](../../test/verify-rollback.mjs).
 
 ```sh
 node test/verify-rollback.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.6.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.7.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.7.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.8.tgz
 ```
 
 The check installs each archive offline, runs three isolated pages in
 sequence and passes JSON state from the previous build to the candidate
 and back. It verifies a paged signal of 3121 at stored voxel (1, 2, 1) on
 frame 3, display settings, PNG output, removal of all owned DOM and
-rejection of mismatched source revisions. Use `BROWSER_ENGINE=webkit`
+rejection of mismatched source revisions. It also installs a fixed-frame
+overlay with value 121 in the candidate, restores it using a trusted
+binding and checks that the earlier build refuses the layered state.
+Use `BROWSER_ENGINE=webkit`
 for a second engine. Repeat in the real host before switching any default.
 
 To compare a renderer change, also run the [raster check](../../test/verify-raster.mjs)
@@ -99,8 +109,8 @@ read individual modules from each archive.
 
 ```sh
 node test/verify-raster.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.6.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.7.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.7.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.8.tgz
 ```
 
 Both versions draw in the same browser with identical fonts, inputs

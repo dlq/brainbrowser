@@ -8,6 +8,13 @@ export const palettes = {
 };
 export type ColorMap = keyof typeof palettes;
 
+export function colorIndex(value: number, low: number, high: number, inverted?: boolean) {
+  const width = high - low;
+  const f = high === low ? (inverted === undefined ? 0.5 : Number(value > low)) :
+    Number.isFinite(width) ? (value - low) / width : (value / 2 - low / 2) / (high / 2 - low / 2);
+  return Math.round(255 * Math.max(0, Math.min(1, inverted ? 1 - f : f)));
+}
+
 const tables: Partial<Record<ColorMap, number[][]>> = {};
 export function lookup(map: ColorMap) {
   const stops = palettes[map];

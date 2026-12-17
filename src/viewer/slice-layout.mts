@@ -169,6 +169,23 @@ function tile(image: ScalarImage, grid: ReturnType<typeof sliceGrid>, display: S
 
 export type SliceTile = ReturnType<typeof tile>;
 
+// Keep work proportional to the displayed raster. The base and the overlay
+// use the same inverse mapping as a pointer pick, including on sheared planes.
+export function sampleTile(tile: SliceTile, read: (point: Position) => number) {
+  const span = tile.size - 2 * tile.inset;
+  const values = new Float64Array(span * (tile.rows.length - 1));
+  let previous = -1;
+  for (let row = 0, index = 0; row < tile.rows.length - 1; row++) {
+    const y = tile.rows[row] + tile.inset + 0.5;
+    for (let x = 0; x < span; x++, index++) {
+      const cell = tile.indexAt(x + tile.inset + 0.5, y);
+      values[index] = cell < 0 ? NaN : cell === previous ? values[index - 1] : read(tile.position(cell));
+      previous = cell;
+    }
+  }
+  return values;
+}
+
 export function layoutSlices(image: ScalarImage, position: Position, display: SliceDisplay) {
   const mapping = sliceGrid(image, position);
   if (display.layout === "lightbox") {

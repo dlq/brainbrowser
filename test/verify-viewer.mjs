@@ -7,6 +7,7 @@ import { mghFixture } from "./mgh-fixture.mjs";
 import { verifySlices } from "./verify-slices.mjs";
 import { verifyVolume3d } from "./verify-volume3d.mjs";
 import { verifyPNG } from "./verify-png.mjs";
+import { verifyOverlay } from "./verify-overlay.mjs";
 import { verifyVoxelEntry } from "./verify-voxel-entry.mjs";
 import { verifyPlayback } from "./verify-playback.mjs";
 import { verifyMesh } from "./verify-mesh.mjs";
@@ -232,6 +233,7 @@ async function verifyScale(browser, url, deviceScaleFactor) {
     await verifySlices(page);
     await verifyVolume3d(page);
     await verifyPNG(page);
+    await verifyOverlay(page);
     if (deviceScaleFactor === 1) {
       await verifyMesh(page);
       await verifyModernSurface(page);

@@ -19,7 +19,7 @@ In a separate host project, install the resulting archive. Adjust the
 checkout path and package version for the build you want to test.
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.7.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.8.tgz
 ```
 
 Bundlers can import `createViewer` from `@brainbrowser/viewer`. For plain
@@ -143,8 +143,10 @@ centre value of 122 in frame zero and 3122 in frame three.
 
 The tests check named regions, keyboard focus and the selected voxel
 readout in all three Playwright engines. In Chromium they also query
-the browser accessibility tree for the computed names, descriptions,
-shortcuts, focus, live region properties and announcement text.
+the [browser accessibility tree](../../test/verify-accessibility.mjs)
+for the computed names, descriptions, shortcuts, focus, live region
+properties, slider bounds and announcement text. These checks include
+the remounted Lightbox and final removal of the host controls.
 
 For a physical screen reader trial, open the [viewer demo](http://127.0.0.1:8011/viewer/)
 with the synthetic sample and record the browser, operating system and
@@ -159,6 +161,9 @@ assistive software versions.
 3. Change to Lightbox and confirm one Tab stop. Use Page Down to reach the
    next tile. Play several frames and check for unwanted announcements.
    Confirm the frame slider still reports the displayed frame on focus.
+4. Open Voxel signal, focus its slider and press Home, Right and End.
+   Compare the frame number with the native range after each change.
+   Both controls count from one. The underlying viewer API counts from zero.
 
 Record what was actually spoken, including missing or duplicate messages.
 The automated checks cannot establish that a particular screen reader

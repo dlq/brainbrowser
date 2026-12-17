@@ -20,10 +20,16 @@ The example samples up to 512 frames and shows the original frame numbers
 on the slider, starting at 1. The API uses zero-based indices.
 Advance to frame 11. Its location stays fixed and its intensity changes.
 
+Open **Segmentation** and select **Moving sphere** to follow a label across
+frames. Switch between **Fill** and **Outline**, adjust opacity or export a
+PNG. **Open labels** accepts a single-frame NIfTI, MGH or MGZ label map
+after you confirm that it shares the base image’s RAS space in millimetres.
+This example limits local maps to 64 MiB and 256³ voxels.
+
 `npm run pack:local` produces two tarballs. Install the viewer alone in a host.
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.7.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.8.tgz
 ```
 
 ## Mount and unmount
@@ -153,7 +159,7 @@ speed has no effect on these measurements.
 | `await exportPNG(1024)` | Returns a PNG Blob of slice tiles with labels and visible crosshairs. The maximum edge is 2048 pixels. Requires visible slices. Pixels can contain identifying content. |
 | `await exportPNG({ panels: "visible", caption: ["Frame 4"] })` | Capture all displayed panels together, including a linked or standalone volume. The caption is optional. |
 | `capture(ref)`, `await restore(ref, state)` | Provide an opaque `{ id, revision }`. Version 1 JSON includes the measurement, display, Lightbox and optional camera and cutaway. Restore validates source and geometry first. The host verifies access to that revision. |
-| `await reset()` | Stops playback, releases 3D, restores mount defaults and selects the centre on frame zero. |
+| `await reset()` | Stops playback, removes the overlay, releases 3D, restores mount defaults and selects the centre on frame zero. |
 
 3D uses a single float32 texture and nearest-neighbour samples. Colour is
 applied per sample. Opacity and picking depend on intensity, so a new map
@@ -180,6 +186,62 @@ changes wait for a complete frame. Wait for navigation to settle before
 capturing a session or PNG. If restoring missing pages fails, the viewer
 clears the image and emits a load error. A new load or disposal cancels
 recovery.
+
+### Registered slice overlays
+
+Show one segmentation or scalar image over a loaded volume. The host
+resolves the files and confirms their spatial relationship. Both grids
+need physical transforms in millimetres. Matching dimensions alone
+cannot establish alignment. A label of zero remains measurable.
+
+```ts
+import { readScalarImage, type OverlaySource, type Viewer } from "@brainbrowser/viewer";
+
+async function showMask(viewer: Viewer, file: File, signal: AbortSignal) {
+  // This example assumes a NIfTI label map in the anatomy's world space.
+  const image = await readScalarImage(file, { signal, maxBytes: 64 * 1024 ** 2 });
+  const mask: OverlaySource = {
+    image, source: { id: "mask", revision: "r2" }, registration: "same-world"
+  };
+  viewer.setOverlay({
+    ...mask, frame: 0, opacity: 0.8,
+    style: { kind: "boundaries", color: [255, 120, 60] }
+  });
+  const anatomy = { id: "reference", revision: "r1" };
+  const state = viewer.capture(anatomy);
+  viewer.setOverlay(null);
+  await viewer.restore(anatomy, state, mask);
+}
+```
+
+- `readScalarImage` uses the viewer's sequential loader without mounting
+  a viewport. Local NIfTI and gzip are detected as for `load`. Specify
+  `format: "mgh"` for MGH or MGZ. A fetch body needs explicit gzip mode
+  when the browser still delivers compressed bytes. Apply separate
+  decoded and compressed limits per image. Paged overlays are unsupported.
+- The base is A and the overlay is B. A registration can also be an
+  `{ aToB }` world affine or a directed displacement field with an opaque
+  revision. Create fields using this viewer's `/geometry` entry.
+- Use `kind: "labels"` to fill nonzero labels or `"boundaries"` to mark
+  their inner edges on the displayed raster. Label samples must be
+  nonnegative integers. Both modes use nearest-neighbour sampling.
+  An alternative scalar style is
+  `{ kind: "scalar", colorMap: "hot", window: [0, 100], interpolation: "linear" }`.
+  Scalar interpolation can also be `"nearest"`. Unsupported samples leave
+  the underlying slice visible. Missing and padded base samples stay unpainted.
+- Each displayed cell samples B at the selected base voxel centre. A fixed
+  zero-based frame stays independent of playback. Use `frame: "linked"`
+  only when both series have matching frame counts and correspondence.
+  Read `selection.value` and `selection.overlay?.value` separately. The
+  overlay appears in slice PNGs and Lightbox. The volume raycaster and
+  `sampleSeries` continue to use the base image.
+- Keep the borrowed overlay immutable and readable until removal, reset,
+  replacement or disposal. Use opaque IDs and revision tokens. A saved
+  session records the geometry, mapping or field reference, display settings
+  and selected value. The host must authorize and supply the same overlay
+  or leave it attached. Changed references, polarity, geometry and values at
+  the selected point fail verification. A point check cannot prove the
+  rest of a file is unchanged. Older viewers reject sessions with overlays.
 
 ### Saving a view
 

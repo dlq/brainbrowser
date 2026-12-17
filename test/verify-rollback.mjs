@@ -34,7 +34,7 @@ function install(file, id) {
   return { digest, dist: join(pkg, "dist") };
 }
 
-async function check({ dist }, record) {
+async function check({ dist }, record, overlay = null, addLayer = false) {
   const url = "https://rollback.test/app/";
   const assets = embeddingAssets(dist, url);
   assets.get(url).body = '<!doctype html><title>Rollback</title><main></main>';
@@ -45,14 +45,19 @@ async function check({ dist }, record) {
       return file ? route.fulfill(file) : route.abort();
     });
     await page.goto(url);
-    return await page.evaluate(async saved => {
-      const { createViewer } = await import("./vendor/viewer/index.mjs");
+    return await page.evaluate(async ({ saved, overlay, addLayer }) => {
+      const { createViewer, readScalarImage } = await import("./vendor/viewer/index.mjs");
       const host = document.querySelector("main");
       const viewer = createViewer(host);
       const source = { id: "ramp", revision: "1" };
       const bytes = new Uint8Array(await (await fetch("./ramp.nii")).arrayBuffer());
       try {
         await viewer.load(bytes, { mode: "paged", maxBytes: 704, chunkBytes: 160 });
+        if (overlay) {
+          let rejected = false;
+          try { await viewer.restore(source, overlay); } catch { rejected = true; }
+          if (!rejected || viewer.selection.frame !== 0) throw Error("Lost overlay during rollback");
+        }
         if (saved) {
           let rejected = false;
           try { await viewer.restore({ ...source, revision: "changed" }, saved); }
@@ -68,12 +73,26 @@ async function check({ dist }, record) {
         const { frame, worldMM, storedVoxel, value } = viewer.selection;
         const session = JSON.parse(JSON.stringify(viewer.capture(source)));
         const png = await viewer.exportPNG(256);
-        return { frame, worldMM, storedVoxel, value, session, image: png.size > 0 && png.type };
+        const result = { frame, worldMM, storedVoxel, value, session, image: png.size > 0 && png.type };
+        if (addLayer && viewer.setOverlay) {
+          // Resolve the layer independently in the installed package. Its
+          // pinned frame stays at zero while the base remains on frame three.
+          const image = await readScalarImage(new Blob([bytes]));
+          const binding = { image, registration: "same-world", source: { id: "mask", revision: "1" } };
+          viewer.setOverlay({ ...binding, frame: 0, opacity: 1, style: { kind: "labels", color: [0,255,0] } });
+          result.layered = JSON.parse(JSON.stringify(viewer.capture(source)));
+          await viewer.reset();
+          await viewer.restore(source, result.layered, binding);
+          if (viewer.selection.value !== 3121 || viewer.selection.overlay?.value !== 121) {
+            throw Error("Changed registered sample after restoring");
+          }
+        }
+        return result;
       } finally {
         viewer.dispose();
         if (host.childElementCount) throw Error("Stale DOM after rollback");
       }
-    }, record);
+    }, { saved: record, overlay, addLayer });
   } finally {
     await page.close();
   }
@@ -87,10 +106,12 @@ try {
   const expected = { frame: 3, worldMM: [1, 2, 1], storedVoxel: [1, 2, 1], value: 3121, image: "image/png" };
   const first = await check(prior, null);
   assert.deepEqual(first, { ...expected, session: first.session });
-  const upgraded = await check(candidate, first.session);
+  const { layered, ...upgraded } = await check(candidate, first.session, null, true);
   assert.deepEqual(upgraded, first);
-  assert.deepEqual(await check(prior, upgraded.session), first);
-  console.log(engine, "verified upgrade and rollback of voxel, frame, value, display, PNG and revision checks");
+  if (layered || process.env.BB_REQUIRE_OVERLAY === "1") assert.equal(layered?.overlay.value, 121);
+  assert.deepEqual(await check(prior, upgraded.session, layered), first);
+  console.log(engine, "verified upgrade and plain session rollback" +
+    (layered ? ", layer replay and unresolved overlay refusal" : ""));
 } finally {
   await browser?.close();
   rmSync(root, { recursive: true, force: true });

@@ -9,9 +9,11 @@ import type { VolumeDisplay, createVolumeView } from "./volume3d.mjs";
 import { readImage, type ImageSource, type LoadedImage, type LoadOptions } from "./input.mjs";
 import { playback, type PlaybackClock } from "./playback.mjs";
 import { composePNG, type PNGOptions } from "./png.mjs";
+import { prepareOverlay, type PreparedOverlay, type SliceOverlay, type OverlaySource, type OverlaySample } from "./overlay.mjs";
 import type { SourceRef } from "../geometry/viewer-state.mjs";
 import { captureSession, normalizeVolumeDisplay, restoreSession } from "./state.mjs";
 export type { SessionState } from "./state.mjs";
+export type { OverlaySample, OverlaySource, OverlayState, OverlayStyle, SliceOverlay } from "./overlay.mjs";
 export { createIndexedGzipReader, type GzipMember, type IndexedGzipOptions } from "./indexed-gzip.mjs";
 
 export type { ImageSource, LoadOptions, PlaybackClock, PNGOptions, SliceDisplay, VolumeDisplay };
@@ -19,10 +21,12 @@ export type { Octant, VolumeCamera } from "./volume3d.mjs";
 export type { SlicePlane } from "./slices.mjs";
 export type { Position, Point } from "../geometry/voxel-geometry.mjs";
 export { defaultSliceDisplay };
+export { readScalarImage } from "./input.mjs";
 
 export interface Selection extends Location {
   readonly id: number;
-  readonly origin: "load" | "position" | "frame" | "reset" | "restore";
+  readonly origin: "load" | "position" | "frame" | "reset" | "restore" | "overlay";
+  readonly overlay?: OverlaySample;
   readonly provisional: boolean;
   readonly frame: number;
   readonly frames: number;
@@ -49,6 +53,7 @@ interface PendingView {
   position: Position;
   display: SliceDisplay;
   scene?: ReturnType<typeof restoreSession>["scene"];
+  layer?: PreparedOverlay;
 }
 
 const cancelled = () => new DOMException("Superseded viewer request", "AbortError");
@@ -82,6 +87,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   let frame = 0, id = 0, navigation = 0, graphics = 0;
   let provisional = false;
   let slices: SliceView | undefined;
+  let layer: PreparedOverlay | undefined;
   let volume: ReturnType<typeof createVolumeView> | undefined;
   let volumeDisplay: VolumeDisplay | undefined;
   let mode: VolumeMode = "off";
@@ -107,9 +113,13 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   function snapshot(): Selection {
     const { image } = loaded();
     const value = image.sample(position, frame);
+    const active = layer?.prepare(position, display, frame);
+    const overlay = active && layer && Object.freeze({
+      source: layer.binding.source, frame: active.index, value: active.value
+    });
     const timeSeconds = image.timing ? image.timing.offsetSeconds + frame * image.timing.stepSeconds : null;
     return Object.freeze({ ...image.locate(position), frame, frames: image.frames, id, origin,
-      provisional, timeSeconds, value: Number.isFinite(value) ? value : null });
+      provisional, timeSeconds, value: Number.isFinite(value) ? value : null, ...(overlay ? { overlay } : {}) });
   }
   function center(): Position {
     const [x, y, z] = loaded().image.dimensions;
@@ -151,7 +161,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     if (!current || !frameResident()) return;
     if (mode !== "only") {
       slices ??= createSliceView(planes, setPosition);
-      slices.draw(current.image, position, frame, display);
+      slices.draw(current.image, position, frame, display, layer?.prepare(position, display, frame));
     }
     if (volume && volumeDisplay) {
       try {
@@ -162,9 +172,9 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     }
   }
   function changed(reason: Selection["origin"]) {
-    origin = reason;
     draw();
     if (current) {
+      origin = reason;
       visible = snapshot();
       emit("selection", visible);
     }
@@ -172,8 +182,10 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   function setPosition(input: Position) {
     const xyz = loaded().image.locate(input).nearestStoredVoxel;
     if (!xyz) throw new RangeError("Selection outside image");
+    const next: Position = { space: "storedVoxel", xyz };
+    layer?.prepare(next, display, frame);
     probe?.abort();
-    pendingPosition = { space: "storedVoxel", xyz };
+    pendingPosition = next;
     if (seek?.target) seek.target.position = pendingPosition;
     if (!frameResident()) return;
     position = pendingPosition;
@@ -187,6 +199,10 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       throw new RangeError("Frame outside image");
     }
     const token = ++navigation;
+    function prepareLayer() {
+      if (target) target.layer?.prepare(target.position, target.display, next);
+      else layer?.prepare(pendingPosition ?? position, display, next);
+    }
     if (item.owned) {
       seek?.job.abort();
       const job = new AbortController();
@@ -195,6 +211,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       try {
         await item.owned.loadFrame(next, stop);
         stop.throwIfAborted();
+        prepareLayer();
       } catch (cause) {
         if (seek?.job === job) seek.target = undefined;
         // A superseding seek owns the cache now. Only recover a frame when
@@ -217,7 +234,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       } finally {
         if (seek?.job === job) seek = undefined;
       }
-    }
+    } else prepareLayer();
     if (token !== navigation || item !== current) throw cancelled();
     frame = next;
     const point = pendingPosition;
@@ -227,8 +244,12 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       probe?.abort();
       position = target.position;
       display = target.display;
+      layer = target.layer;
       changed(target.origin);
-    } else if (point) setPosition(point);
+    } else if (point) {
+      position = point;
+      changed("position");
+    }
     else changed("frame");
     return token;
   }
@@ -251,6 +272,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     probe = undefined;
     current?.owned?.dispose();
     current = undefined;
+    layer = undefined;
     visible = null;
     pendingPosition = undefined;
     slices?.dispose();
@@ -370,12 +392,12 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       const { image } = loaded();
       if (provisional) throw new Error("Wait for complete image before capturing");
       if (!frameResident()) throw new Error("Wait for the current frame before capturing");
-      return captureSession(image, source, position, frame, display, mode, volumeDisplay);
+      return captureSession(image, source, position, frame, display, mode, volumeDisplay, layer);
     },
-    async restore(source: SourceRef, input: unknown) {
+    async restore(source: SourceRef, input: unknown, overlay?: OverlaySource) {
       const item = loaded();
       if (provisional) throw new Error("Wait for complete image before restoring");
-      const next = { ...restoreSession(item.image, source, input), origin: "restore" as const };
+      const next = { ...restoreSession(item.image, source, input, overlay ?? layer?.binding), origin: "restore" as const };
       pause();
       const token = await navigate(next.frame, next);
       if (next.scene && token === navigation) await setVolume(next.scene.mode, next.scene.settings);
@@ -383,6 +405,26 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       return snapshot();
     },
     setFrame(next: number) { pause(); return move(next); },
+    /** Borrow one registered slice layer. Quantitative base samples and 3D stay independent. */
+    setOverlay(input: SliceOverlay | null) {
+      const { image } = loaded();
+      if (provisional || !frameResident()) throw new Error("Wait for the current frame before changing overlays");
+      const next = input === null ? undefined : prepareOverlay(image, input);
+      next?.prepare(position, display, frame);
+      const previous = layer;
+      // Edit only the navigation already in progress. A selection listener
+      // can synchronously start a different restore with its own layer.
+      const target = seek?.target, staged = target?.layer;
+      if (target) target.layer = next;
+      layer = next;
+      try {
+        changed("overlay");
+      } catch (error) {
+        layer = previous;
+        if (target) target.layer = staged;
+        throw error;
+      }
+    },
     play(fps = 5) {
       const { image } = loaded();
       if (!doc.hidden) timer.play(frame, image.frames, fps);
@@ -390,6 +432,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     setDisplay(update: Partial<SliceDisplay>) {
       assertLive();
       const next = normalizeSliceDisplay({ ...display, ...update });
+      layer?.prepare(pendingPosition ?? position, next, frame);
       // Apply only the edited fields to a pending reset or restore. The live
       // view keeps the same edits if the new frame fails to load.
       const target = seek?.target;

@@ -3,12 +3,13 @@ import type { ScalarImage } from "../geometry/scalar-image.mjs";
 import type { Position } from "../geometry/voxel-geometry.mjs";
 import { createStatus, describeVoxel } from "./readout.mjs";
 import { composePNG } from "./png.mjs";
-import { lookup } from "./palette.mjs";
-import { layoutSlices, normalizeSliceDisplay, pageIndex, type SliceDisplay, type SliceTile } from "./slice-layout.mjs";
+import { colorIndex, lookup } from "./palette.mjs";
+import type { OverlayFrame } from "./overlay.mjs";
+import { layoutSlices, sampleTile, normalizeSliceDisplay, pageIndex, type SliceDisplay, type SliceTile } from "./slice-layout.mjs";
 export { defaultSliceDisplay, normalizeSliceDisplay, type SliceDisplay, type SlicePlane } from "./slice-layout.mjs";
 
 export interface SliceView {
-  draw(image: ScalarImage, position: Position, frame: number, display: SliceDisplay): void;
+  draw(image: ScalarImage, position: Position, frame: number, display: SliceDisplay, layer?: OverlayFrame): void;
   exportPNG(maxSize?: number, caption?: readonly string[], extraPanel?: HTMLCanvasElement): Promise<Blob>;
   dispose(): void;
 }
@@ -19,39 +20,22 @@ function context(canvas: HTMLCanvasElement) {
   return ctx;
 }
 
-// Cap work by the screen raster even on large or remote images. Sampling
-// goes through the exact same inverse mapping as click selection.
 function sample(image: ScalarImage, frame: number, tile: SliceTile, range: number[]) {
-  const span = tile.size - 2 * tile.inset;
-  const values = new Float64Array(span * (tile.rows.length - 1));
-  let previous = -1;
-  for (let row = 0, index = 0; row < tile.rows.length - 1; row++) {
-    const y = tile.rows[row];
-    for (let x = 0; x < span; x++, index++) {
-      const cell = tile.indexAt(x + tile.inset + 0.5, y + tile.inset + 0.5);
-      if (cell < 0 || cell === previous) {
-        values[index] = cell < 0 ? NaN : values[index - 1];
-        previous = cell;
-        continue;
-      }
-      previous = cell;
-      const point = tile.position(cell);
-      const value = image.sample(point, frame);
-      if (value === null || !Number.isFinite(value)) {
-        // Keep explicit padding separate from the missing-data swatch.
-        values[index] = image.presentation?.isPadding?.(point, frame) ? -Infinity : Infinity;
-        continue;
-      }
-      values[index] = value;
-      range[0] = Math.min(range[0], value);
-      range[1] = Math.max(range[1], value);
+  return sampleTile(tile, point => {
+    const value = image.sample(point, frame);
+    if (value === null || !Number.isFinite(value)) {
+      // Keep explicit padding separate from the missing-data swatch.
+      return image.presentation?.isPadding?.(point, frame) ? -Infinity : Infinity;
     }
-  }
-  return values;
+    range[0] = Math.min(range[0], value);
+    range[1] = Math.max(range[1], value);
+    return value;
+  });
 }
 
 function paint(canvas: HTMLCanvasElement, tile: SliceTile, values: Float64Array,
-               [low, high]: readonly number[], colors: number[][], presentation: ScalarImage["presentation"]) {
+               [low, high]: readonly number[], colors: number[][], presentation: ScalarImage["presentation"],
+               layer?: OverlayFrame["tiles"][number]) {
   const { size, inset, labels, cursor, rows } = tile;
   const span = size - 2 * inset;
   if (canvas.width !== size) canvas.width = canvas.height = size;
@@ -62,7 +46,7 @@ function paint(canvas: HTMLCanvasElement, tile: SliceTile, values: Float64Array,
   const pixels = ctx.createImageData(span, span);
   const data = pixels.data;
   const background = [6, 12, 21], missing = [54, 43, 70];
-  const width = high - low;
+  const overlay = layer && new Float64Array(span * span).fill(NaN);
   const stride = span * 4;
   for (let row = 0, index = 0; row < rows.length - 1; row++) {
     const start = rows[row] * stride;
@@ -73,9 +57,8 @@ function paint(canvas: HTMLCanvasElement, tile: SliceTile, values: Float64Array,
       if (Number.isNaN(v)) rgb = background;
       else if (!Number.isFinite(v)) rgb = missing;
       else {
-        const f = high === low ? (presentation ? Number(v > low) : 0.5) : Number.isFinite(width) ? (v - low) / width :
-          (v / 2 - low / 2) / (high / 2 - low / 2);
-        rgb = colors[Math.round(255 * Math.max(0, Math.min(1, presentation?.inverted ? 1 - f : f)))];
+        rgb = colors[colorIndex(v, low, high, presentation?.inverted)];
+        if (overlay && layer) overlay[offset / 4] = layer.values[index - 1];
       }
       data[offset] = rgb[0];
       data[offset + 1] = rgb[1];
@@ -84,8 +67,10 @@ function paint(canvas: HTMLCanvasElement, tile: SliceTile, values: Float64Array,
     }
     for (let y = rows[row] + 1; y < rows[row + 1]; y++) {
       data.copyWithin(y * stride, start, start + stride);
+      overlay?.copyWithin(y * span, start / 4, start / 4 + span);
     }
   }
+  if (layer && overlay) layer.blend(data, overlay, span);
   ctx.fillStyle = "#060c15";
   ctx.fillRect(0, 0, size, size);
   ctx.putImageData(pixels, inset, inset);
@@ -127,12 +112,13 @@ function attribute(node: HTMLElement, key: string, value: string | null) {
 // Keep the panel name stable as time and values change. Descriptions are
 // available on focus even when the visual cursor is switched off.
 function describe(canvas: HTMLCanvasElement, tile: SliceTile, image: ScalarImage, frame: number,
-                  lightbox: boolean, index: number, count: number) {
+                  lightbox: boolean, index: number, count: number, layer?: OverlayFrame) {
   const [left, right, top, bottom] = tile.labels;
   const panel = tile.name === tile.plane ? tile.name + " slice " : tile.name + " ";
   const name = (lightbox ? "Lightbox " + (index + 1) + " of " + count + ". " : "") +
     panel + tile.slice + ". Left " + left + ", right " + right + ", top " + top + ", bottom " + bottom + ".";
-  const readout = describeVoxel(image, tile.anchor, frame);
+  const readout = describeVoxel(image, tile.anchor, frame) + (layer ?
+    " Overlay frame " + layer.index + ". Value " + (layer.tiles[index].anchor ?? "unavailable") + "." : "");
   const instructions = " Arrow keys move within the plane. Page Up and Page Down change slices. " +
     "Home and End go to the first and last." + (lightbox ? " Enter or Space selects this slice." : "");
   attribute(canvas, "aria-label", name);
@@ -206,7 +192,7 @@ export function createSliceView(element: HTMLElement, select: (position: Positio
     }
   }
 
-  function draw(image: ScalarImage, position: Position, frame: number, display: SliceDisplay) {
+  function draw(image: ScalarImage, position: Position, frame: number, display: SliceDisplay, layer?: OverlayFrame) {
     if (disposed) throw new Error("Slice view disposed");
     if (!Number.isSafeInteger(frame) || frame < 0 || frame >= image.frames) {
       throw new RangeError("Frame outside the image");
@@ -239,9 +225,9 @@ export function createSliceView(element: HTMLElement, select: (position: Positio
       }
       const canvas = canvases[index];
       canvas.tabIndex = !lightbox || index === entry ? 0 : -1;
-      const readout = describe(canvas, tile, image, frame, lightbox, index, tiles.length);
+      const readout = describe(canvas, tile, image, frame, lightbox, index, tiles.length, layer);
       if (announce && tile.selected) message = readout;
-      paint(canvas, tile, values[index], settings.window ?? image.presentation?.window ?? range, colors, image.presentation);
+      paint(canvas, tile, values[index], settings.window ?? image.presentation?.window ?? range, colors, image.presentation, layer?.tiles[index]);
     });
     if (status.textContent !== message) status.textContent = message;
     if (focused >= tiles.length) canvases[entry].focus({ preventScroll: true });

@@ -184,6 +184,19 @@ export function gzipDecoder(chunkBytes: number) {
   };
 }
 
+/** Decode a complete image for sampling or a registered slice overlay without
+ * mounting a viewer. Only complete sequential inputs are returned. */
+export async function readScalarImage(source: ImageSource,
+  options: Omit<LoadOptions, "mode" | "maxPreviewBytes"> = {}): Promise<ScalarImage> {
+  if ("mode" in options || "maxPreviewBytes" in options) {
+    throw new RangeError("A standalone image requires full sequential decoding without preview options");
+  }
+  const signal = options.signal ?? new AbortController().signal;
+  const { image } = await readImage(source, { ...options, maxPreviewBytes: 0 }, signal, () => {}, () => {});
+  signal.throwIfAborted();
+  return image;
+}
+
 /** Decoded inputs are borrowed. The viewer owns only the series it opens. */
 export async function readImage(source: ImageSource, options: LoadOptions,
   signal: AbortSignal, onPreview: (image: ScalarImage) => void,

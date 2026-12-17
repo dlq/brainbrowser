@@ -5,6 +5,7 @@ import type { Position } from "../geometry/voxel-geometry.mjs";
 import { layoutSlices, normalizeSliceDisplay, type SliceDisplay } from "./slice-layout.mjs";
 import type { Octant, VolumeDisplay } from "./volume3d.mjs";
 import type { VolumeMode } from "./index.mjs";
+import { restoreOverlay, type OverlaySource, type OverlayState, type PreparedOverlay } from "./overlay.mjs";
 
 /** The base measurement stays readable by version-one geometry clients. */
 export interface SessionState {
@@ -15,6 +16,8 @@ export interface SessionState {
   readonly cursor: boolean;
   readonly lightbox: SliceDisplay["lightbox"] | null;
   readonly volume: { readonly mode: Exclude<VolumeMode, "off">; readonly settings: VolumeDisplay } | null;
+  /** Present only for an active registered slice layer. */
+  readonly overlay?: OverlayState;
 }
 
 function exact(value: unknown, keys: string[]) {
@@ -47,17 +50,20 @@ export function normalizeVolumeDisplay(input: VolumeDisplay): VolumeDisplay {
 }
 
 export function captureSession(image: ScalarImage, source: SourceRef, position: Position, frame: number,
-  display: SliceDisplay, mode: VolumeMode, volume?: VolumeDisplay): SessionState {
+  display: SliceDisplay, mode: VolumeMode, volume?: VolumeDisplay, layer?: PreparedOverlay): SessionState {
   const { layout, zoom, convention, window, colorMap, cursor } = display;
   const lightbox = layout === "lightbox" ? display.lightbox : null;
   const selection = captureViewerState(image, { position, source, frame,
     display: { zoom, convention, window, layout: layout === "lightbox" ? display.lightbox.plane : layout } });
   return Object.freeze({ kind: "brainbrowser.session", version: 1, selection, lightbox, colorMap, cursor,
+    ...(layer ? { overlay: layer.capture(selection.storedVoxel, frame) } : {}),
     volume: mode === "off" || !volume ? null : Object.freeze({ mode, settings: normalizeVolumeDisplay(volume) }) });
 }
 
-export function restoreSession(image: ScalarImage, source: SourceRef, input: unknown) {
-  exact(input, ["kind", "version", "selection", "colorMap", "cursor", "lightbox", "volume"]);
+export function restoreSession(image: ScalarImage, source: SourceRef, input: unknown, binding?: OverlaySource) {
+  const keys = ["kind", "version", "selection", "colorMap", "cursor", "lightbox", "volume"];
+  const hasOverlay = input && typeof input === "object" && Object.hasOwn(input, "overlay");
+  exact(input, hasOverlay ? [...keys, "overlay"] : keys);
   const record = input as SessionState;
   if (record.kind !== "brainbrowser.session" || record.version !== 1) throw new TypeError("Unsupported session");
   const state = restoreViewerState(image, source, record.selection);
@@ -80,5 +86,6 @@ export function restoreSession(image: ScalarImage, source: SourceRef, input: unk
     }
     scene = { mode: volume.mode, settings };
   }
-  return { display, position, frame: state.frame, scene };
+  const layer = hasOverlay ? restoreOverlay(image, binding, record.overlay!, state.storedVoxel, state.frame) : undefined;
+  return { display, position, frame: state.frame, scene, layer };
 }
