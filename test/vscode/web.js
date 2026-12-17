@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The panel can request byte ranges from a single synthetic snapshot.
 const host = acquireVsCodeApi();
+const streamURL = new URL("stream.mjs", document.currentScript.src);
 function reader({ size, snapshot }) {
-  let next = 0;
+  let next = 0, pending = 0, delivered = 0;
   return { size, read(offset, length, signal) {
     signal.throwIfAborted();
     const id = ++next;
+    pending++;
     return new Promise((resolve, reject) => {
       function cleanup() {
+        pending--;
         signal.removeEventListener("abort", abort);
         window.removeEventListener("message", reply);
       }
@@ -18,13 +21,17 @@ function reader({ size, snapshot }) {
       function reply({ data }) {
         if (data?.type !== "bytes" || data.snapshot !== snapshot || data.id !== id) return;
         cleanup();
+        if (!(data.data instanceof ArrayBuffer) || data.data.byteLength !== length) {
+          return reject(new Error("Unexpected snapshot reply"));
+        }
+        delivered += length;
         resolve(new Uint8Array(data.data));
       }
       signal.addEventListener("abort", abort, { once: true });
       window.addEventListener("message", reply);
       host.postMessage({ type: "read", snapshot, id, offset, length });
     });
-  }};
+  }, get delivered() { return delivered; }, get pending() { return pending; } };
 }
 
 let violations = 0;
@@ -75,8 +82,11 @@ window.addEventListener("message", async event => {
     const replayed = (await second.restore(ref, record)).value;
     const colorMap = second.display.colorMap;
     second.dispose();
+    stage = "HTTPS";
+    const stream = event.data.inputs &&
+      await (await import(streamURL.href)).verifyStream(host, createViewer, reader, event.data.inputs);
     await new Promise(resolve => setTimeout(resolve, 0));
-    host.postMessage({ type: "done", values, png, size, colorMap, replayed, gpu, panels, index: selection.storedVoxel,
+    host.postMessage({ type: "done", stream, values, png, size, colorMap, replayed, gpu, panels, index: selection.storedVoxel,
       ras: selection.rasVoxel, remaining: target.children.length, violations });
   } catch (error) { host.postMessage({ type: "error", name: error.name, stage }); }
 });

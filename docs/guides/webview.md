@@ -59,6 +59,44 @@ fails the test. This exercises the remote extension and resource protocols
 on one machine. Check the intended Microsoft Remote or other deployment
 separately for network latency, authentication and workspace policies.
 
+## Stream a public scan through the extension
+
+Set `BB_VSCODE_HTTPS=1` to extend the offline check. These commands
+exercise the installed editor on macOS and the remote fixture on Linux
+respectively. The remote CI job enables this check on pushes and manual
+runs. Pull requests use synthetic data.
+
+```sh
+BB_VSCODE_HTTPS=1 BB_VSCODE_EXECUTABLE="/Applications/Visual Studio Code.app/Contents/MacOS/Code" npm run test:vscode --prefix test
+BB_VSCODE_HTTPS=1 bash test/vscode/loopback-linux.sh
+```
+
+The [workspace extension](../../test/vscode/transfer.cjs) fetches one
+[pinned public diffusion series](benchmark-remote.md#live-https-transfer)
+over HTTPS without credentials or redirects. Only the extension has the
+URL. Each trial uses a new opaque snapshot ID. The panel requests one
+sequential block of up to 256 KiB at a time. The extension verifies the
+63,083,964-byte compressed response and its SHA-256 before sending the
+last block. It stages one block plus the current transport chunk. That
+limit excludes network buffers, message copies and the decoded image.
+[Offline tests](../../test/vscode-transfer.test.mjs) cover overlapping
+requests, late replies and invalid tails.
+
+The [panel](../../test/vscode/stream.mjs) checks the first axial pixel
+and cancels during preview. It must withdraw the selection and canvas.
+A fresh load must display the provisional pixel during transfer, recover
+the stored voxel `[47,63,34]` and its world position, match the NiBabel
+digest for all 72 samples and redraw 24 selected frames in reverse order.
+Each trial must leave the container empty with no pending reads.
+
+Report the panel's header, preview, visible and ready times separately
+from the extension's response and end-of-stream times. Each process uses
+its own clock. Visible and seek times include two animation callbacks
+and approximate display latency. Cancellation time ends when the viewer
+rejects the load. The remote trial uses a real HTTPS connection from
+the extension and a loopback link to the UI. Repeat on the deployed link
+with host-specific policies before using the timings for capacity planning.
+
 ## Host boundary
 
 1. Package the viewer's entire `dist` tree with the extension. Preserve
@@ -70,7 +108,7 @@ separately for network latency, authentication and workspace policies.
 2. Start the [panel module](../../test/vscode/web.js), register the message
    receiver and send a ready message. Keep the VS Code API private. Exchange
    bounded image bytes or request specific byte ranges by opaque snapshot
-   and request IDs. Here the extension rejects an unexpected snapshot,
+   and request IDs. For the synthetic image the extension rejects an unexpected snapshot,
    nonsequential ID, out-of-bounds offset or request larger than 280 bytes.
    The panel removes its reply listener on completion or abort. Keep paths
    and credentials outside the panel.
@@ -87,4 +125,4 @@ pixels must decode to grey levels 205 and 217 in radiological order.
 With a 768 px bound, a captioned view must measure 734 × 768 with
 3D or 768 × 290 with slice fallback. Remounting restores the hot map.
 The restored value must be 3321, the disposed container empty and the CSP
-violation count zero. Large payloads still need host-specific measurements.
+violation count zero. Measure larger payloads in the intended deployment.

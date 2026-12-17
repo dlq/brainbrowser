@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 const vscode = require("vscode");
-const { readFileSync, writeFileSync } = require("node:fs");
+const { existsSync, readFileSync, writeFileSync } = require("node:fs");
 const { randomBytes } = require("node:crypto");
 const { join } = require("node:path");
 const assert = require("node:assert/strict");
@@ -23,6 +23,7 @@ exports.run = async function() {
   const viewer = webview.asWebviewUri(vscode.Uri.joinPath(dist, "viewer", "index.mjs"));
   const snapshot = randomBytes(16).toString("hex");
   const bytes = Uint8Array.from(readFileSync(join(__dirname, "fixture.nii")));
+  const live = existsSync(join(__dirname, "transfer.cjs")) && require("./transfer.cjs").createTransfer();
   let reads = 0, initialBytes = 0, mounted = false;
   let timer;
   try {
@@ -31,13 +32,15 @@ exports.run = async function() {
       assert.match(viewer.authority, /^vscode-remote\+/);
     }
     const result = await new Promise((resolve, reject) => {
-      timer = setTimeout(() => reject(new Error("Webview did not reply")), 45000);
+      timer = setTimeout(() => reject(new Error("Webview did not reply")), live ? 80000 : 45000);
       const send = payload => webview.postMessage(payload).then(sent => {
         if (!sent) reject(new Error("Webview unavailable"));
       }, reject);
       webview.onDidReceiveMessage(message => {
         if (message.type === "ready") {
-          send({ type: "image", snapshot, size: bytes.length });
+          send({ type: "image", snapshot, size: bytes.length, inputs: live ? live.inputs : undefined });
+        } else if (live && (message.type === "read" || message.type === "cancel") && message.snapshot !== snapshot) {
+          live.receive(message, send).catch(reject);
         } else if (message.type === "read") {
           const { id, offset, length } = message;
           if (message.snapshot !== snapshot || id !== reads + 1 || id > 64 ||
@@ -76,11 +79,19 @@ exports.run = async function() {
     assert.equal(result.replayed, 3321);
     assert.equal(result.violations, 0);
     assert.equal(result.panels, result.gpu ? 4 : 3);
+    if (live) {
+      result.transfer = live.report();
+      assert.equal(result.stream.length, 2);
+      assert.ok(result.stream[0].cancelMS >= 0);
+      assert.equal(result.stream[1].seekMS.length, 24);
+      assert.ok(result.stream[1].visibleMS < result.stream[1].readyMS);
+    }
     writeFileSync(join(__dirname, "verified.json"), JSON.stringify({
       ...result, version: vscode.version, platform: process.platform, remote, initialBytes, reads
     }));
   } finally {
     clearTimeout(timer);
+    if (live) live.close();
     panel.dispose();
   }
 };

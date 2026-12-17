@@ -12,6 +12,7 @@ import { runRemote } from "./remote.mjs";
 const version = process.env.BB_VSCODE_VERSION;
 const installed = process.env.BB_VSCODE_EXECUTABLE;
 const remoteServer = process.env.BB_CODE_OSS_SERVER;
+const https = process.env.BB_VSCODE_HTTPS === "1";
 if (remoteServer && !installed) throw new Error("Supply the matching VSCodium desktop executable");
 if (version && !/^(stable|\d+\.\d+\.\d+)$/.test(version)) throw new Error("Expected stable or a VS Code version");
 if (version && installed) throw new Error("Specify one of BB_VSCODE_VERSION and BB_VSCODE_EXECUTABLE");
@@ -30,6 +31,10 @@ try {
   mkdirSync(join(extension, "assets"));
   copyFileSync(join(import.meta.dirname, "tests.cjs"), join(extension, "tests.cjs"));
   copyFileSync(join(import.meta.dirname, "web.js"), join(extension, "assets/web.js"));
+  if (https) {
+    copyFileSync(join(import.meta.dirname, "stream.mjs"), join(extension, "assets/stream.mjs"));
+    copyFileSync(join(import.meta.dirname, "transfer.cjs"), join(extension, "transfer.cjs"));
+  }
   const data = niftiFixture([5, 7, 4], [2, 3, 4], 4, [[0,-3,0,10], [2,0,0,20], [0,0,4,30]],
     (i,j,k,t) => 1000 * t + 100 * k + 10 * j + i);
   writeFileSync(join(extension, "fixture.nii"), new Uint8Array(data));
@@ -53,8 +58,9 @@ try {
   ], { cwd: temp, stdio: "inherit", timeout: 120_000 });
   const report = JSON.parse(readFileSync(join(extension, "verified.json"), "utf8"));
   if (report.remote !== Boolean(remoteServer)) throw new Error("Unexpected extension host");
+  if (https !== !!report.transfer) throw new Error("Unexpected acquisition mode");
   if (version && version !== "stable" && report.version !== version) throw new Error("Unexpected VS Code version");
-  console.log("Verified packaged viewer in VS Code webview", report);
+  console.log("Verified packaged viewer in VS Code webview", JSON.stringify(report));
 } finally {
   rmSync(temp, { recursive: true, force: true });
 }
