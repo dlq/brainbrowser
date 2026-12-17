@@ -2,6 +2,14 @@
 import type { ScalarImage } from "../geometry/scalar-image.mjs";
 import type { Position } from "../geometry/voxel-geometry.mjs";
 
+// An embedded webview can retain its keyboard target while the containing
+// window is inactive. In that state no canvas necessarily matches :focus.
+export function activeCanvas(panel: HTMLElement) {
+  const root = panel.getRootNode() as Document | ShadowRoot;
+  const active = root.activeElement;
+  return active?.localName === "canvas" && panel.contains(active) ? active as HTMLCanvasElement : null;
+}
+
 // Read from the source sampler, never the colour map or WebGL texture.
 export function describeVoxel(image: ScalarImage, position: Position, frame: number) {
   const xyz = image.locate(position).nearestStoredVoxel;

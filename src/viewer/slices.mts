@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { ScalarImage } from "../geometry/scalar-image.mjs";
 import type { Position } from "../geometry/voxel-geometry.mjs";
-import { createStatus, describeOverlay, describeVoxel } from "./readout.mjs";
+import { activeCanvas, createStatus, describeOverlay, describeVoxel } from "./readout.mjs";
 import { composePNG } from "./png.mjs";
 import { colorIndex, lookup } from "./palette.mjs";
 import type { OverlayFrame } from "./overlay.mjs";
@@ -178,7 +178,7 @@ export function createSliceView(element: HTMLElement, select: (position: Positio
     } finally {
       announce = false;
     }
-    if (target !== index && canvases[index]?.matches(":focus")) canvases[target]?.focus();
+    if (target !== index && canvases[index] === activeCanvas(grid)) canvases[target]?.focus();
   }
   grid.addEventListener("click", click);
   grid.addEventListener("focusin", focus);
@@ -203,7 +203,8 @@ export function createSliceView(element: HTMLElement, select: (position: Positio
     const values = next.map(tile => sample(image, frame, tile, range));
     const colors = lookup(settings.colorMap);
     tiles = next;
-    const focused = canvases.findIndex(canvas => canvas.matches(":focus"));
+    const active = activeCanvas(grid);
+    const focused = active ? canvases.indexOf(active) : -1;
     const entry = focused >= 0 && focused < tiles.length ? focused : Math.max(0, tiles.findIndex(t => t.selected));
     lightbox = settings.layout === "lightbox";
     columns = lightbox ? Math.ceil(Math.sqrt(tiles.length)) : tiles.length;

@@ -9,6 +9,7 @@ import type { VolumeDisplay, createVolumeView } from "./volume3d.mjs";
 import { readImage, type ImageSource, type LoadedImage, type LoadOptions } from "./input.mjs";
 import { playback, type PlaybackClock } from "./playback.mjs";
 import { composePNG, type PNGOptions } from "./png.mjs";
+import { activeCanvas } from "./readout.mjs";
 import { prepareOverlay, type PreparedOverlay, type SliceOverlay, type OverlaySource, type OverlaySample } from "./overlay.mjs";
 import type { SourceRef } from "../geometry/viewer-state.mjs";
 import { captureSession, normalizeVolumeDisplay, restoreSession } from "./state.mjs";
@@ -129,7 +130,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
 
   function releaseVolume() {
     graphics++;
-    const returnFocus = current && scene.querySelector("canvas:focus");
+    const returnFocus = current && activeCanvas(scene);
     volume?.dispose();
     volume = undefined;
     volumeDisplay = undefined;
@@ -341,7 +342,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       }, fallback);
       // Keep keyboard focus in this mount only if its focused plane is
       // disappearing. A host toolbar or another viewer keeps its own focus.
-      const focused = next === "only" && planes.querySelector<HTMLCanvasElement>("canvas:focus");
+      const focused = next === "only" && activeCanvas(planes);
       if (focused) priorSlice = focused;
       mode = next;
       planes.hidden = next === "only";

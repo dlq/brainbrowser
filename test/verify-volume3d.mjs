@@ -3,6 +3,41 @@ import assert from "node:assert/strict";
 import { verifyTextureUpload } from "./verify-texture-upload.mjs";
 import { verifyTint } from "./verify-tint.mjs";
 
+async function verifyEmbeddedFocus(page) {
+  await page.evaluate(async () => {
+    const { createViewer } = await import("/viewer/index.mjs");
+    const { createScalarImage } = await import("/geometry/index.mjs");
+    const shell = document.body.appendChild(document.createElement("div"));
+    const root = shell.attachShadow({ mode: "closed" });
+    const host = root.appendChild(document.createElement("div"));
+    host.style.width = "120px";
+    const viewer = createViewer(host);
+    const active = canvas => {
+      if (!canvas || root.activeElement !== canvas || document.activeElement !== shell) {
+        throw new Error("Lost the focused panel in the host shadow root");
+      }
+    };
+    try {
+      await viewer.load(createScalarImage({ dimensions: [3,3,3],
+        affineMM: [[1,0,0,0],[0,1,0,0],[0,0,1,0]], read: () => 1 }));
+      const slice = host.querySelector('[data-plane="coronal"]');
+      slice.focus();
+      await viewer.setVolume("only");
+      active(host.querySelector(".brainbrowser-volume canvas"));
+      await viewer.setVolume("off");
+      active(slice);
+      viewer.setDisplay({ layout: "lightbox", lightbox: { plane: "axial", first: 0, step: 1, count: 3 } });
+      slice.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+      active(host.querySelector('[data-slice="2"]'));
+      viewer.setDisplay({ layout: "axial" });
+      active(host.querySelector("canvas"));
+    } finally {
+      viewer.dispose();
+      shell.remove();
+    }
+  });
+}
+
 async function verifyFocus(page) {
   await page.evaluate(async () => {
     const { createViewer } = await import("/viewer/index.mjs");
@@ -432,6 +467,7 @@ export async function verifyVolume3d(page) {
   assert.equal(await host.getAttribute("data-camera"), null);
   await host.evaluate(element => element.remove());
   await verifyFocus(page);
+  await verifyEmbeddedFocus(page);
   await verifyTint(page);
   if (await page.evaluate(() => devicePixelRatio === 1)) await verifyTextureUpload(page);
   console.log("WebGL2 volume passed " + stats.rays + " analytical rays, pointer and keyboard picks, focus, limits and teardown." +
