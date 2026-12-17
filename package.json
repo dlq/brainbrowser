@@ -20,7 +20,8 @@
     "test:package": "npm test --prefix src/geometry && npm test --prefix src/viewer",
     "test:classic": "node scripts/build-classic.mjs --check",
     "build:classic": "node scripts/build-classic.mjs",
-    "build": "npm run build:classic && npm run build --prefix src/geometry && npm run build --prefix src/viewer",
+    "docs:api": "npm run build --prefix src/geometry && npm run build --prefix src/viewer && node scripts/api-reference.mjs",
+    "build": "npm run build:classic && npm run docs:api",
     "pack:local": "npm run pack:local --prefix src/geometry && npm run pack:local --prefix src/viewer"
   },
   "private": true,

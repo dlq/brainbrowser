@@ -2,7 +2,9 @@
 
 Start with [the typed viewer](../src/viewer/README.md), [a five-minute comparison](guides/review.md), [the classic
 viewers](guides/classic.md) or [the JavaScript and TypeScript package](../src/geometry/README.md).
-The [roadmap](../PLANS.md) tracks active work.
+The [roadmap](../PLANS.md) tracks active work. Run `npm run docs:api`
+after setup to generate a browsable offline reference from the emitted
+TypeScript declarations in `build/viewer/api.html`.
 
 ## Research workflows
 

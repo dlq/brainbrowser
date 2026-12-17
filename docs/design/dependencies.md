@@ -7,7 +7,7 @@
 ## What runs today on the fork
 
 Node 24.24.0 and npm 11.21.3 run three locked installations.
-[Root tools](../../package.json) use Terser 5.51.4 and pako 3.0.3.
+[Root tools](../../package.json) use Terser 5.51.4 and pako 3.0.3 plus the demo-only UI dependencies.
 The [test project](../../test/package.json) uses Playwright 1.66.0 and
 QUnit 3.0.0. It installs Daikon 1.2.45 for optional DICOM tests only.
 Both [geometry](../../src/geometry/README.md) and [viewer](../../src/viewer/README.md)
@@ -53,9 +53,9 @@ historical archives and deployment-specific risks need independent review.
 
 | Priority and component | Migration and acceptance gate |
 | --- | --- |
-| Current shared decoder · [pako 3.0.3](https://registry.npmjs.org/pako/3.0.3) | The source, examples and bundles now share a locked build with license text. Verify the separate decoder inside GIFTI before replacing it. Native streaming gzip in the typed viewer has independent compressed and decoded limits. |
-| Parallel surface work · [three 0.187.0](https://registry.npmjs.org/three/0.187.0) | Compare modified r69 with its original source first. Reconcile [#372](https://github.com/aces/brainbrowser/issues/372), capture known mesh, camera, picking, colour, transparency and disposal baselines, then migrate behind the surface adapter. Check graphics fallback and the demo's AnaglyphEffect. Keep voxel rendering independent. |
+| Current shared decoder · [pako 3.0.3](https://registry.npmjs.org/pako/3.0.3) | The source, examples and bundles now share a locked build with license text. The GIFTI worker now uses native decompression with declared length checks. Native streaming gzip in the typed viewer has independent compressed and decoded limits. |
+| Optional [Three.js 0.187.0](https://registry.npmjs.org/three/0.187.0) | The [indexed adapter](../../src/viewer/surface.mts) accepts a host module. Tests compare r187 with modified r69 on FreeSurfer picks, colours, transparency, annotations, wireframe and disposal. Preserve r69 until the remaining rendering features and formats pass, including the demo's AnaglyphEffect. Track [#372](https://github.com/aces/brainbrowser/issues/372). |
 | Worker review · [gifti-reader-js 0.4.6](https://registry.npmjs.org/gifti-reader-js/0.4.6) | Candidate only. The vendored reader's exact ancestry is unresolved. Identify nested SAX, pako, base64 and Node shims, compare parser output and restore missing notices. Test XML, binary encoding, compression, invalid input and local worker paths under strict CSP. |
-| Demo-only · [jQuery 4.1.0](https://registry.npmjs.org/jquery/4.1.0) and [jQuery UI 1.14.2](https://registry.npmjs.org/jquery-ui/1.14.2) | Inventory handlers and widgets in all three demos. Replace small controls with plain DOM where practical or verify an explicitly compatible pair before replacing 1.6.4 and custom 1.8.10. Check keyboard focus, sliders, file input, playback, overlays, theme images and offline paths. Keep these packages outside the library. |
+| Demo-only · [jQuery 4.1.0](https://registry.npmjs.org/jquery/4.1.0) and [jQuery UI 1.14.2](https://registry.npmjs.org/jquery-ui/1.14.2) | The three classic pages use these pinned packages offline. The build checks both scripts, license files, CSS and twelve theme images. Browser tests cover keyboard, sliders, dialogs, files, playback and atlas controls. Both packages remain outside the library. |
 
 For each change, record the exact dependency graph, known advisories reviewed, upstream source, retained patches, licenses, performance deltas and rollback commit. Review vendored and generated files separately. Registry metadata alone cannot establish which code is inside an existing bundle.

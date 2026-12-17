@@ -12,6 +12,9 @@ Run `npm run setup` and `npm run review` from the repository root with Node 24
 and npm 11. Open [the example](http://127.0.0.1:8011/viewer/). At stored
 voxel **56, 36, 36** the moving sphere has value **240** at frame zero,
 at **16, −12, 0 mm**. Change the display convention and compare the same point.
+Open **Voxel signal** and click the plot to move through time.
+The example samples up to 512 frames and shows the original frame numbers
+on the slider, starting at 1. The API uses zero-based indices.
 Advance to frame 11. Its location stays fixed and its intensity changes.
 
 `npm run pack:local` produces two tarballs. Install the viewer alone in a host.
@@ -70,14 +73,18 @@ for gzip. WebGL2 and ResizeObserver are needed for the optional 3D view.
   decode directly. Local gzip is detected by magic bytes. For remote gzip
   use the geometry stream API with a bounded decompressor.
 - `mode: "paged"` reads an uncompressed frame at a time from a seekable
-  source. It cannot seek in a gzip stream. Use geometry's slice reader if
+  source. A new seek aborts a superseded range. Without a usable physical
+  transform, the viewer permits index inspection and keeps unavailable
+  coordinates null. It cannot seek in a gzip stream. Use geometry's slice reader if
   one frame will not fit. Default limits are 256 MiB for `maxBytes`,
   16 MiB for `maxPreviewBytes`, 256 KiB for `chunkBytes` and `maxBytes`
   for `maxCompressedBytes`. These bound loader operations. Browser,
   host buffers, decoder scratch space and renderer allocations are extra.
-- Subscribe with `on("loading" | "preview" | "ready" | "selection" | "error", callback)`.
+- Subscribe with `on("loading" | "header" | "preview" | "ready" | "selection" | "error", callback)`.
   Each returns an unsubscribe function. Load IDs distinguish generations.
-  Error events report a stage and cause. Treat host errors as private.
+  Streamed inputs emit a `header` with the expected frame count before
+  preview. Selection `origin` distinguishes load, frame, position, reset
+  and restore. Error events report a stage and cause. Treat host errors as private.
   Handle rejected operations, including AbortError on supersession.
   Call `dispose()` on removal, even after a failed load. Repeated disposal is safe.
 
@@ -104,6 +111,32 @@ to the selected voxel. Positive components mean right, anterior and superior.
 Boundary samples stay visible. Set `cutaway: null` for the full volume or
 use `faceOctant` from `@brainbrowser/viewer/volume3d` to orient the camera.
 Quantitative readouts use the CPU sampler. The GPU view is experimental.
+
+## Optional surface adapter
+
+Pass a host-supplied Three.js module and the original indexed triangle
+buffers to the separate surface entry. The adapter is tested with r187.
+It does not import Three.js or create a renderer.
+
+```js
+import * as THREE from "three";
+import { createSurface } from "@brainbrowser/viewer/surface";
+
+const surface = createSurface(THREE, { vertices, indices });
+scene.add(surface.object);
+surface.setScalars(values, value => [Math.min(1, Math.abs(value)), 0.4, 0.6]);
+surface.setWireframe(true, true);
+const hit = surface.pick(raycaster.intersectObject(surface.object, true));
+if (hit) showOriginalVertex(hit.index, hit.point, hit.scalar);
+// When removing this shape
+surface.dispose();
+```
+
+Use immutable Float32 XYZ triples and Uint16 or Uint32 indices.
+`setOpacity` accepts 0–1. `annotate(index, marker)` returns a detach
+function. The host owns the renderer, scene, lights, camera, transforms
+and marker geometry and materials. The adapter owns the surface geometry,
+materials and wireframe. Keep the classic loaders and formats separate.
 
 Use `@brainbrowser/viewer/geometry` for measurement, sampling and review
 functions without importing a second copy of the core. The separate

@@ -29,6 +29,7 @@ jobs:
       - run: npm test
       - run: npm ci --ignore-scripts --prefix ../../test
       - run: npm test --prefix ../viewer
+      - run: node ../../scripts/api-reference.mjs
   minc-converters:
     runs-on: ubuntu-24.04
     timeout-minutes: 5

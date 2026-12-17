@@ -23,6 +23,7 @@ libraries. CI shows its [browser installation](.github/workflows/browser-tests.y
 | Command | What it exercises |
 | --- | --- |
 | `npm run build` | Rebuild classic scripts and workers plus both ESM packages |
+| `npm run docs:api` | Generate the offline reference in `build/viewer/api.html` from the package declarations |
 | `npm run test:classic` | Compare both tracked bundles, pako and every worker against a build in memory |
 | `npm run review` | [Volume viewer](http://127.0.0.1:8011/viewer/) and synthetic comparison demo at [port 8011](http://127.0.0.1:8011/) |
 | `npm run classic` | [Original viewers](http://127.0.0.1:8000/) including workers and gzip assets |

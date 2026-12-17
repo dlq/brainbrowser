@@ -2,6 +2,12 @@
 
 Use [createSurfaceLink](../../src/geometry/surface-link.mts) when a host can establish the relationship between a mesh and a volume. A picked cortical vertex can report its original index, label, scalar, registered position, nearest stored voxel and value at a chosen frame. A slice cursor can also find a nearby registered vertex.
 
+The [optional Three.js adapter](../../src/viewer/README.md#optional-surface-adapter)
+renders indexed triangles. Use `hit.index` for the link and keep mesh
+transforms separate from the registration supplied to the link. The
+[renderer comparison](../../test/verify-modern-surface.mjs) checks ray hits
+on the same FreeSurfer geometry with both r69 and r187.
+
 ## Prepare the data
 
 Keep the original vertex order from the [FreeSurfer ASCII](../../src/brainbrowser/workers/freesurferasc.worker.js) or [GIFTI](../../src/brainbrowser/workers/gifti.worker.js) parser. Supply packed XYZ triples from the mesh worker, optional per-vertex values from a scalar worker, and optional per-vertex text labels from the host. A label table keyed by region ID must first be mapped to vertex order. Render labels as text. Use the original vertex ID when the display mesh has been deindexed.
