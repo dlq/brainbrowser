@@ -7,7 +7,7 @@ import { installViewer } from "./embedding/install.mjs";
 import niftiFixture from "./nifti1-fixture.js";
 
 const base = "https://embed.test/portal/tools/scan/";
-const policy = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; " +
+const policy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; " +
   "worker-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
 
 export function embeddingAssets(dist, origin) {
@@ -15,9 +15,11 @@ export function embeddingAssets(dist, origin) {
   const add = (path, contentType, body) => responses.set(origin + path, {
     contentType, body, headers: { "Content-Security-Policy": policy, "X-Content-Type-Options": "nosniff" }
   });
+  // Firefox probes the origin root for a default icon, even under a nested mount.
+  add("icon.svg", "image/svg+xml", '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>');
   add("", "text/html", `<!doctype html><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <link rel="stylesheet" href="./host.css"><script type="module" src="./host.mjs"></script>
+    <link rel="icon" href="./icon.svg"><link rel="stylesheet" href="./host.css"><script type="module" src="./host.mjs"></script>
     <input id="before" aria-label="Before">
     <section id="a" aria-label="First"><output></output></section>
     <input id="note" aria-label="Note" value="abc">

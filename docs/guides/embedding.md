@@ -35,10 +35,10 @@ For a page at `/portal/tools/scan/`, put `index.html`, `host.mjs` and
 relative URLs. A compatible HTTP response header is
 
 ```http
-Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; worker-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'
+Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; worker-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'
 ```
 
-This policy allows same-origin modules and data and blocks embedding the
+This policy allows same-origin modules, icons and data and blocks embedding the
 page in a frame. A host that uses frames needs its own trusted ancestor
 policy. The slice viewer needs no worker, external stylesheet or CDN.
 
