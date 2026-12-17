@@ -64,6 +64,30 @@ default. Verify each opt-in path in the running application.
   intact notes and a usable original viewer after switching back. Repeat
   with the pilot disabled and with an installed custom QC plugin.
 
+### Production-mode checks and open issues
+
+Local checks on 17 December 2026 used the private viewer dev.16 and public
+scans. Both host checkouts stayed unchanged. Keep the following checks in
+the [host acceptance process](docs/design/acceptance.md#release-gates-and-project-practice).
+
+- **BIDS Explorer `00360cf`.** Test the installed VSIX separately from the
+  development extension. On VS Code 1.96 and 1.151 the ordinary package
+  fell back to NiiVue when the pilot was requested. A disposable installation
+  with separately staged pilot files exercised both renderers. Recheck
+  playback with other windows open after a timeout on 1.96. The Volume
+  slider still needs its own accessible name in the host.
+- **CBRAIN `d0699037d`.** Exercise signed-in requests, precompiled assets,
+  QC and denied reads with the deployment's URL prefix. The classic neuro
+  plugin lost its colour map under `/portal`. Scratch changes fixed asset
+  paths, labelled the classic controls and aligned the pilot slider with
+  the displayed frame. The combined changes passed on local production
+  Rails and MariaDB with Chromium, Firefox and WebKit. Verify the fixes
+  in the host and plugin before wider use.
+- **Still open.** Run a moderated keyboard and [screen reader trial](docs/guides/embedding.md)
+  in both hosts. Check focus after Play and Pause, navigation at high zoom
+  and return to the original viewer. Repeat on native Safari where applicable
+  and on approved remote workspaces and deployed portal infrastructure.
+
 ### Later work on speed and memory usage
 
 Once the workflows above pass, use the [benchmark protocol](docs/design/acceptance.md#testing-and-benchmarking)
