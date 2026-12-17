@@ -73,9 +73,11 @@ async function check({ dist }, record, overlay = null, addLayer = false, tinted 
         }
         if (saved) {
           let rejected = false;
+          const before = JSON.stringify(viewer.capture(source));
           try { await viewer.restore({ ...source, revision: "changed" }, saved); }
           catch { rejected = true; }
-          if (!rejected || viewer.selection.frame !== 0) throw Error("Unexpected revision accepted");
+          if (!rejected) throw Error("Unexpected revision accepted");
+          if (JSON.stringify(viewer.capture(source)) !== before) throw Error("Rejected revision changed the view");
           await viewer.restore(source, saved);
         } else {
           viewer.setPosition({ space: "storedVoxel", xyz: [1, 2, 1] });
