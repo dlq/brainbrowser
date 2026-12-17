@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { serveReview } from "./review-server.mjs";
-import { verifySurface } from "./verify-surface.mjs";
+import { verifySurface, verifySurfaceFinding } from "./verify-surface.mjs";
 import { verifyRemote } from "./verify-remote.mjs";
 
 export async function verifyReview(browser) {
@@ -202,6 +202,8 @@ export async function verifyReview(browser) {
     await upload(nonlinear);
     await status("Registration");
     assert.equal(await text("#world"), "(40, 0, 0)");
+    await verifySurfaceFinding(page, { upload, exported, status });
+    assert.ok(!logs.some(line => line.includes("Check <fold>")));
     await page.setViewportSize({ width: 360, height: 780 });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert.deepEqual(errors, []);

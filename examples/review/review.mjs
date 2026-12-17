@@ -36,7 +36,8 @@ const updateInspection = mountInspection(byId("signal"), reference, cases, t => 
   frames[active] = t;
   draw();
 });
-const updateSurface = mountSurface(byId("surface"), reference.image, world => {
+const saveSurface = byId("save-surface");
+const surface = mountSurface(byId("surface-plot"), saveSurface, reference, world => {
   active = "a";
   cursor.a = cursorAt(world);
   draw();
@@ -118,13 +119,21 @@ function draw() {
   byId("time").textContent = frames[active];
   byId("source").textContent = active.toUpperCase() + (probe?.linked ? " (linked)" : " (independent)");
   byId("delta").textContent = probe?.difference ?? "Unavailable";
-  updateSurface(position(cursor.a), frames.a);
+  surface.update(position(cursor.a), frames.a);
   updateInspection(scans[active], active, selection, frames[active], position(cursor[active]), link.checked);
   message("");
 }
 
 function remember(finding) {
   saved = finding;
+  const info = byId("surface-status");
+  info.replaceChildren();
+  if (finding.kind === "brainbrowser.surface-finding") {
+    const go = document.createElement("a");
+    go.href = "#export";
+    go.textContent = "Go to export";
+    info.append("Saved vertex " + finding.vertex + " and A at frame " + finding.volume.state.frame + ". ", go);
+  }
   byId("include-note").checked = false;
   byId("export").disabled = false;
   byId("restore").hidden = false;
@@ -153,7 +162,13 @@ function caseFor(id) {
 function reopen(input) {
   let finding, side, target = scans.b, selected;
   const paired = input?.kind === "brainbrowser.paired-finding";
-  if (paired) {
+  const onSurface = input?.kind === "brainbrowser.surface-finding";
+  if (onSurface) {
+    finding = surface.verify(input);
+    selected = finding.volume.state;
+    side = "a";
+    supported(selected);
+  } else if (paired) {
     const parsed = parsePairedFinding(input);
     target = caseFor(parsed.b.state.source.id);
     finding = verifyPairedFinding(reference.image, target.image, {
@@ -197,12 +212,20 @@ function reopen(input) {
   frames[side] = selected.frame;
   convention.value = selected.display.convention;
   zoom.value = selected.display.zoom;
+  surface.restore(onSurface ? finding : null);
   note.value = finding.note;
   remember(finding);
   draw();
-  message(paired ? "Verified and reopened both measurements." : "Verified and reopened the saved measurement.");
+  message(onSurface ? "Verified and reopened the surface finding." :
+    paired ? "Verified and reopened both measurements." : "Verified and reopened the saved measurement.");
 }
 
+saveSurface.onclick = () => {
+  try {
+    remember(surface.capture(state("a").display, note.value));
+    message("Saved the surface and reference A. Export omits the note unless selected.");
+  } catch (error) { message(error.message, true); }
+};
 byId("save").onclick = () => {
   try {
     if (link.checked) {

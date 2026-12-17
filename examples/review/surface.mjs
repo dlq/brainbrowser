@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { denseMesh, densePlot, landmark } from "./dense-mesh.mjs";
-import { createSurfaceLink } from "./geometry/index.mjs";
+import { createSurfaceReview, parseSurfaceFinding } from "./geometry/index.mjs";
 
 // A small synthetic patch in local coordinates. Vertex 4 is the reference landmark.
 const mesh = {
@@ -31,7 +31,7 @@ function project(i) {
   return [150 + 7 * x + 2 * y, 80 - 3.5 * y + 0.75 * x - 5 * z];
 }
 
-export function mountSurface(element, reference, select) {
+export function mountSurface(element, save, { image: reference, source: volume }, select) {
   const heading = document.createElement("h2");
   heading.textContent = "Synthetic surface";
   const mode = document.createElement("select");
@@ -62,7 +62,9 @@ export function mountSurface(element, reference, select) {
   const readout = document.createElement("output");
   readout.id = "surface-readout";
   readout.setAttribute("aria-live", "polite");
-  const link = createSurfaceLink(mesh, reference, { registration, maxDistanceMM });
+  const link = createSurfaceReview(mesh, reference, {
+    mesh: { id: "patch", revision: "1" }, volume, registration, maxDistanceMM
+  });
   let cursor, frame = 0, selectedVertex = null;
   const buttons = mesh.labels.map((name, index) => {
     const [cx, cy] = project(index);
@@ -80,8 +82,7 @@ export function mountSurface(element, reference, select) {
         update(cursor, frame);
         return;
       }
-      const hit = link.probeVertex(index, frame);
-      if (hit.linked) select(hit.worldMM);
+      selectVertex(link, index);
     }
     button.addEventListener("click", activate);
     button.addEventListener("keydown", event => {
@@ -134,7 +135,10 @@ export function mountSurface(element, reference, select) {
       update(cursor, frame);
       return;
     }
-    const hit = surface.probeVertex(vertex, frame);
+    selectVertex(surface, vertex);
+  }
+  function selectVertex(review, vertex) {
+    const hit = review.probeVertex(vertex, frame);
     if (!hit.linked) {
       readout.textContent = "No matching reference voxel.";
       return;
@@ -151,31 +155,36 @@ export function mountSurface(element, reference, select) {
     if (event.key === "Enter") pick.click();
   };
   reset.onclick = () => renderer.reset();
-  mode.onchange = () => {
-    dense.hidden = mode.value !== "dense";
-    plot.toggleAttribute("hidden", !dense.hidden);
-    if (!dense.hidden && !model) {
+  function denseReview() {
+    if (!model) {
       model = denseMesh();
-      id.max = model.values.length - 1;
       // Fit the synthetic hemisphere to the nine-slice demonstration. This
       // affine is only for the phantom. Keep the full shape for rendering.
       const z = model.vertices[3 * landmark + 2];
-      surface = createSurfaceLink(model, reference, {
+      surface = createSurfaceReview(model, reference, {
+        mesh: { id: "dense", revision: "1" }, volume,
         registration: { surfaceToWorld: [[0.75, 0, 0, 34], [0, 1, 0, 0], [0, 0, 0.035, -0.035*z]] },
         maxDistanceMM
       });
+    }
+    return surface;
+  }
+  function showModel() {
+    dense.hidden = mode.value !== "dense";
+    plot.toggleAttribute("hidden", !dense.hidden);
+    if (!dense.hidden && !renderer) {
+      denseReview();
+      id.max = model.values.length - 1;
       renderer = densePlot(canvas, model, pickDense);
     }
     pinned = null;
+  }
+  mode.onchange = () => {
+    showModel();
     update(cursor, frame);
   };
-  function updateDense() {
-    let hit;
-    if (toggle.checked && cursor) {
-      if (!pinned?.world.every((v, i) => v === cursor.xyz[i])) pinned = null;
-      hit = pinned ? surface.probeVertex(pinned.vertex, frame) : surface.probeVolume(cursor, frame);
-      independent = hit.linked ? hit.vertex : null;
-    }
+  function updateDense(hit) {
+    if (toggle.checked) independent = hit?.linked ? hit.vertex : null;
     renderer.mark(independent, toggle.checked);
     if (independent === null) {
       readout.textContent = toggle.checked ? "No linked vertex within 5 mm." : "Registration off · Select a vertex";
@@ -192,8 +201,14 @@ export function mountSurface(element, reference, select) {
   function update(position, currentFrame = 0) {
     cursor = position;
     frame = currentFrame;
-    if (!dense.hidden) return updateDense();
-    const hit = toggle.checked && cursor ? link.probeVolume(cursor, frame) : null;
+    if (!pinned?.world.every((v, i) => v === cursor.xyz[i])) pinned = null;
+    const review = dense.hidden ? link : surface;
+    let hit;
+    if (toggle.checked && cursor) {
+      hit = pinned ? review.probeVertex(pinned.vertex, frame) : review.probeVolume(cursor, frame);
+    }
+    save.disabled = !hit?.linked;
+    if (!dense.hidden) return updateDense(hit);
     if (toggle.checked) selectedVertex = hit?.linked ? hit.vertex : null;
     buttons.forEach((button, index) => {
       const selected = selectedVertex === index;
@@ -217,6 +232,25 @@ export function mountSurface(element, reference, select) {
     pinned = null;
     update(cursor, frame);
   });
-  update();
-  return update;
+  return {
+    update,
+    capture(display, note) {
+      const anchor = pinned ? { vertex: pinned.vertex } : { position: cursor };
+      return (dense.hidden ? link : surface).captureFinding({ ...anchor, display, frame }, note);
+    },
+    verify(input) {
+      const parsed = parseSurfaceFinding(input);
+      if (parsed.mesh.id === "patch") return link.verifyFinding(parsed);
+      if (parsed.mesh.id === "dense") return denseReview().verifyFinding(parsed);
+      throw new Error("Unknown surface for this example");
+    },
+    restore(finding) {
+      pinned = null;
+      if (!finding) return;
+      mode.value = finding.mesh.id;
+      showModel();
+      toggle.checked = true;
+      if (finding.from === "vertex") pinned = { vertex: finding.vertex, world: finding.volume.state.worldMM };
+    }
+  };
 }

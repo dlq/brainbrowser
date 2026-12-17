@@ -59,7 +59,12 @@ the selection. These shortcuts apply only while a scan has focus.
   Move the cursor more than 5 mm from any vertex to clear the selection.
   Uncheck linking to browse the [surface](surface-link.md) independently.
   Switch to **Folded** and enter vertex 81409 to inspect the same landmark
-  on a dense synthetic mesh.
+  on a dense synthetic mesh. Enter **81410** and choose **Select ID**.
+  The voxel stays at (130, 96, 4), while the scalar changes to 0.569.
+  Choose **Save surface finding** and **Go to export**. Reload, open the
+  JSON and check that it restores 81410. A new reverse search from the
+  voxel centre would select 81409. Each save replaces the tab’s one
+  saved record. Notes remain opt-in on export.
 - **Load sample** starts a separate [progressive NIfTI read](../formats/progressive.md).
   **On demand** keeps one frame in the cache. Jump to the last frame.
   Choose **Preview and load all** to move the column during the preview
@@ -156,6 +161,10 @@ functions return immutable data and never move a viewer themselves.
   2,048 UTF-16 code units. Verification checks exact finite value equality
   after loader scaling. Zero is a valid observation. Changed data elsewhere
   requires an updated revision from the host.
+- A [`brainbrowser.surface-finding`](surface-link.md#save-a-surface-finding)
+  links one volume finding to a registered vertex and its scalar. The
+  example checks the mesh, reference A and mapping before restoring them.
+  Scan B stays independent.
 - A `brainbrowser.paired-finding` wraps two single-source findings. Its
   shared note, registration, units confirmation, anchor side and comparison
   settings travel together. A visible segmentation requires its own source
