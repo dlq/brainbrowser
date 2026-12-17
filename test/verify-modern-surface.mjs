@@ -205,6 +205,43 @@ export async function verifyModernSurface(page) {
           "Host resource cleanup");
       }
 
+      function verifyIndexedParts() {
+        // File-order arrays shared by two opposing depth layers and a line.
+        // Create the nearer red triangle first so a depth tie draws blue last.
+        const vertices = new Float32Array([-40,-40,25, 40,-40,25, 0,40,25,
+          -40,-40,-25, 40,-40,-25, 0,40,-25]);
+        const colors = new Float32Array(6 * 4);
+        for (let i = 0; i < 6; i++) colors.set(i < 3 ? [1,0,0,1] : [0,0,1,0.5], 4 * i);
+        const near = createSurface(THREE, { vertices, colors, indices: new Uint16Array([0,1,2]) });
+        const far = createSurface(THREE, { vertices, colors, indices: new Uint16Array([3,4,5]) });
+        const edge = createLineSegments(THREE, { vertices, colors, indices: new Uint16Array([0,1]) });
+        try {
+          scene.add(near.object, far.object);
+          near.setOpacity(0.5);
+          if (renderer) {
+            renderer.render(scene, camera);
+            const rgba = new Uint8Array(4);
+            context.readPixels(128, 128, 1, 1, context.RGBA, context.UNSIGNED_BYTE, rgba);
+            check(Math.abs(rgba[0] - 128) <= 2 && Math.abs(rgba[2] - 64) <= 2,
+              "Indexed transparent depth order " + rgba);
+          }
+          near.setOpacity(1);
+          for (const obj of [near.object, near.object.children[0], edge.object]) {
+            check(!obj.material.transparent && obj.material.depthWrite, "Ignore unused vertex alpha");
+          }
+          check(far.object.material.transparent && !far.object.material.depthWrite, "Retain indexed alpha");
+          check(near.object.geometry.boundingSphere.center.z === 25 &&
+            far.object.geometry.boundingSphere.center.z === -25 &&
+            edge.object.geometry.boundingSphere.center.toArray().join() === "0,-40,25", "Indexed bounds");
+          check(far.pick(hits(far, 128, 98))?.index === 5 && far.object.geometry.attributes.position.array === vertices,
+            "Shared vertices retain source indices");
+        } finally {
+          near.dispose();
+          far.dispose();
+          edge.dispose();
+        }
+      }
+
       function verifyPresets(split) {
         // Overlapping front-facing triangles. Vertex 6 is deliberately unused.
         const vertices = new Float32Array([-46,-30,-4, 20,-30,6, -14,28,0,
@@ -585,6 +622,7 @@ export async function verifyModernSurface(page) {
         marker.material.dispose();
         check(!renderer || renderer.info.memory.geometries === 0, "Released patch geometry");
         verifyReplacement(patch);
+        verifyIndexedParts();
         verifyPresets(false);
         verifyPresets(true);
         verifyStereo(points, values);

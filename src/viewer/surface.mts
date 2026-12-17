@@ -17,6 +17,8 @@ export interface IndexedSurface extends IndexedShape {
 interface Attribute { set needsUpdate(value: boolean); }
 type AttributeConstructor<A> = new (array: Float32Array | Uint16Array | Uint32Array, size: number) => A;
 interface Geometry<A> {
+  readonly boundingBox?: Box | null;
+  readonly boundingSphere?: Sphere | null;
   setAttribute(name: string, attribute: A): void;
   deleteAttribute(name: string): void;
   setIndex(index: A | null): void;
@@ -199,23 +201,14 @@ export function createSurfaceModel<A extends Attribute, M extends MeshMaterial,
   function add(part: SurfacePart, data: IndexedSurface) {
     const group = new three.Group();
     const { dispose, ...shape } = createSurface(three, data);
-    // Both halves can borrow the same position attribute. Three's default
-    // bounds would include unused vertices from the opposite hemisphere,
-    // shifting the pivot and the depth used for transparent draw ordering.
-    const box = new three.Box3(), sphere = new three.Sphere();
-    const point = { x: 0, y: 0, z: 0 };
-    const count = data.vertices.length / 3;
-    const referenced = new Uint8Array(Math.ceil(count / 8));
-    parts.set(part, { shape, dispose, group, center: sphere.center, referenced });
-    for (const id of data.indices) {
-      referenced[id >>> 3] |= 1 << (id & 7);
-      point.x = data.vertices[3 * id];
-      point.y = data.vertices[3 * id + 1];
-      point.z = data.vertices[3 * id + 2];
-      box.expandByPoint(point);
-    }
+    const box = shape.object.geometry.boundingBox!;
+    const { center } = shape.object.geometry.boundingSphere!;
     // A valid file ID may belong only to the other hemisphere. Keep one
     // bit per vertex for constant-time lookups without renumbering IDs.
+    const count = data.vertices.length / 3;
+    const referenced = new Uint8Array(Math.ceil(count / 8));
+    parts.set(part, { shape, dispose, group, center, referenced });
+    for (const id of data.indices) referenced[id >>> 3] |= 1 << (id & 7);
     const { vertex, annotate } = shape;
     function includes(id: number) {
       live();
@@ -228,12 +221,9 @@ export function createSurfaceModel<A extends Attribute, M extends MeshMaterial,
       if (!includes(id)) throw new RangeError("Vertex outside this surface part");
       return annotate(id, marker);
     };
-    box.getBoundingSphere(sphere);
     bounds.expandByPoint(box.min);
     bounds.expandByPoint(box.max);
-    shape.object.geometry.boundingBox = box;
-    shape.object.geometry.boundingSphere = sphere;
-    const { x, y, z } = sphere.center;
+    const { x, y, z } = center;
     shape.object.position.set(-x, -y, -z);
     group.add(shape.object);
     object.add(group);
@@ -338,8 +328,6 @@ export function createLineSegments<A extends Attribute, M extends Material, O ex
   const material = new three.LineBasicMaterial();
   const object = new three.LineSegments(undefined, material);
   const { api } = bindShape(three.BufferAttribute, data, object, [material]);
-  object.geometry.computeBoundingBox();
-  object.geometry.computeBoundingSphere();
   return api;
 }
 
@@ -367,6 +355,22 @@ function releaseAll(cleanup: (run: (action: () => void) => void) => void) {
 function bindShape<A extends Attribute, O extends Renderable<A>>(BufferAttribute: AttributeConstructor<A>,
   { vertices, indices, colors, count, size }: ReturnType<typeof buffers>, object: O, materials: Material[], wire?: Node) {
   const geometry = object.geometry;
+  // Allocate Three's empty bounds before attaching the file-wide position
+  // attribute. Its default bounds scan every vertex, including other shapes,
+  // shifting the pivot and the depth used for transparent draw ordering.
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  const { boundingBox, boundingSphere } = geometry;
+  const point = { x: 0, y: 0, z: 0 };
+  let translucent = false;
+  for (const id of indices) {
+    point.x = vertices[3 * id];
+    point.y = vertices[3 * id + 1];
+    point.z = vertices[3 * id + 2];
+    boundingBox?.expandByPoint(point);
+    if (colors && colors[colors.length === 4 ? 3 : 4 * id + 3] < 1) translucent = true;
+  }
+  if (boundingSphere) boundingBox?.getBoundingSphere(boundingSphere);
   geometry.setIndex(new BufferAttribute(indices, 1));
   geometry.setAttribute("position", new BufferAttribute(vertices, 3));
   const channels = colors ? 4 : 3;
@@ -374,7 +378,6 @@ function bindShape<A extends Attribute, O extends Renderable<A>>(BufferAttribute
   if (colors) {
     for (let offset = 0; offset < rgb.length; offset += colors.length) rgb.set(colors, offset);
   } else rgb.fill(1);
-  const translucent = colors?.some((c, i) => i % 4 === 3 && c < 1) ?? false;
   const color = new BufferAttribute(rgb, channels);
   geometry.setAttribute("color", color);
   for (const material of materials) {
