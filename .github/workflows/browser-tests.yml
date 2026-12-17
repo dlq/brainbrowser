@@ -36,6 +36,17 @@ jobs:
       - run: npm test
         env:
           BROWSER_ENGINE: ${{ matrix.engine }}
+          BB_REQUIRE_WEBGL2: ${{ matrix.engine != 'firefox' && '1' || '0' }}
+      # Headless Firefox exercises the slice fallback on hosted Linux.
+      # Repeat with a virtual display so missing shader coverage fails CI.
+      - name: Verify Firefox WebGL2 with software rendering
+        if: matrix.engine == 'firefox'
+        run: xvfb-run -a node run-qunit.cjs
+        env:
+          BROWSER_ENGINE: firefox
+          BB_HEADED: "1"
+          BB_REQUIRE_WEBGL2: "1"
+          LIBGL_ALWAYS_SOFTWARE: "1"
 
   safari:
     if: github.event_name != 'schedule'

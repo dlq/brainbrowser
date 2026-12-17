@@ -28,8 +28,22 @@ depend on the workflow being enabled on the default branch. A feature
 branch alone will only run on its configured events such as a push.
 Native Safari runs separately on pushes, pull requests and manual runs.
 
+Slice and volume tests run at device scales 1 and 2. A 101 px square
+has one centre pixel at the first scale and four around the centre at
+the second. Local runs accept the documented slice fallback when WebGL2
+is unavailable. Set `BB_REQUIRE_WEBGL2=1` to fail on missing ray checks.
+Chromium and WebKit require this in Linux CI. Firefox runs headless first,
+then repeats the browser checks with a virtual display and software GL.
+On Linux with Xvfb and the build from `npm test`, repeat the latter from
+the test directory with
+
+```sh
+BROWSER_ENGINE=firefox BB_HEADED=1 BB_REQUIRE_WEBGL2=1 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a node run-qunit.cjs
+```
+
 The [external browser checks](../.github/workflows/reference-browsers.yml)
-run on pushes that change those checks, or by manual dispatch. They replay
+run on pushes that change those checks or the viewer manifest, and by manual
+dispatch. They [rehearse an upgrade](../docs/guides/migration.md#rehearse-an-upgrade-and-rollback), replay
 [pinned CBRAIN scripts](../docs/guides/portal.md) against local synthetic
 responses and compare licensed [physical phantoms](dicom/scanner/README.md)
 with SimpleITK. No deployed portal or scanner access is required.

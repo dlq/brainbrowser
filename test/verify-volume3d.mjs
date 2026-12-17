@@ -364,6 +364,7 @@ export async function verifyVolume3d(page) {
   });
 
   if (stats.fallback) {
+    assert.notEqual(process.env.BB_REQUIRE_WEBGL2, "1", "Expected a WebGL2 context for the analytical ray checks");
     console.log("No WebGL2 context. Octant camera and slice fallback passed. GPU rays skipped.");
     return;
   }

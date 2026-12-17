@@ -212,24 +212,37 @@ async function demo(page, url) {
   console.log("Viewer demo passed sample, lightbox, mobile, NIfTI, MGH and MGZ checks");
 }
 
-export async function verifyViewer(browser) {
-  const { server, url } = await serveReview();
-  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+async function verifyScale(browser, url, deviceScaleFactor) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, deviceScaleFactor });
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   page.on("request", req => { if (!req.url().startsWith(url)) errors.push(req.url()); });
   page.on("response", response => { if (!response.ok()) errors.push(response.status() + " " + response.url()); });
   try {
     await page.goto(url + "test-host/");
-    await sessions(page);
+    assert.equal(await page.evaluate(() => devicePixelRatio), deviceScaleFactor);
+    console.log("Viewer device scale", deviceScaleFactor);
+    if (deviceScaleFactor === 1) await sessions(page);
     await verifySlices(page);
     await verifyVolume3d(page);
-    await verifyMesh(page);
-    await verifyModernSurface(page);
-    await demo(page, url);
+    if (deviceScaleFactor === 1) {
+      await verifyMesh(page);
+      await verifyModernSurface(page);
+      await demo(page, url);
+    }
     assert.deepEqual(errors, []);
   } finally {
     await page.close();
+  }
+}
+
+export async function verifyViewer(browser) {
+  const { server, url } = await serveReview();
+  try {
+    // The 101 CSS pixel volume canvas has an exact centre ray at scale
+    // one and a four-pixel centre at scale two. Check both projections.
+    for (const scale of [1, 2]) await verifyScale(browser, url, scale);
+  } finally {
     server.closeAllConnections();
     server.close();
   }
