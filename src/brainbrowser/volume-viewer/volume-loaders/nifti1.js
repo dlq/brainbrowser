@@ -48,7 +48,7 @@
     }
   });
 
-  function parseNifti1Header(raw_data) {
+  function parseNifti1Header(raw_data, fail) {
     var header = {
       order: [],
       xspace: {},
@@ -79,10 +79,7 @@
       error_message = "Invalid NIfTI-1 magic number.";
     }
 
-    if (error_message !== undefined) {
-      BrainBrowser.events.triggerEvent("error", { message: error_message });
-      throw new Error(error_message);
-    }
+    if (error_message !== undefined) fail(error_message);
 
     var tlength = dview.getInt16(48, littleEndian);
     if (ndims === 4 && tlength < 1) {

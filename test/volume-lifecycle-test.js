@@ -17,14 +17,14 @@
     };
   }
 
-  function mount(element) {
+  function mount(element, mapColors) {
     element = element || document.getElementById("qunit-fixture").appendChild(document.createElement("div"));
     return VolumeViewer.start(element, function(viewer) {
       viewer.setDefaultPanelSize(32, 32);
       var load = BrainBrowser.loader.loadColorMapFromURL;
       try {
         BrainBrowser.loader.loadColorMapFromURL = function(url, done) {
-          done({ mapColors: function() {} });
+          done({ mapColors: mapColors || function() {} });
         };
         viewer.loadDefaultColorMapFromURL("test", "#fff");
       } finally {
@@ -252,11 +252,12 @@
     var viewer = mount();
     viewer.loadVolume(fixture());
     var load = BrainBrowser.loader.loadColorMapFromURL;
-    var replies = {};
+    var replies = {}, fail;
     function select(name) { viewer.loadVolumeColorMapFromURL(0, name, "#fff"); }
     try {
       BrainBrowser.loader.loadColorMapFromURL = function(name, reply, options) {
         replies[name] = reply;
+        if (name === "delayed") fail = options.onError;
         if (name === "old") options.signal.addEventListener("abort", function() { select("new"); });
         if (name === "bad") throw new Error("map interrupted");
       };
@@ -269,6 +270,10 @@
       assert.throws(function() { select("bad"); }, /map interrupted/);
       replies.bad({});
       assert.strictEqual(viewer.volumes[0].color_map, chosen, "failed read cannot commit later");
+      select("delayed");
+      fail(new Error("map unavailable"));
+      replies.delayed({});
+      assert.strictEqual(viewer.volumes[0].color_map, chosen, "ignore replies after asynchronous failure");
     } finally {
       BrainBrowser.loader.loadColorMapFromURL = load;
       viewer.dispose();
@@ -284,6 +289,95 @@
     assert.strictEqual(viewer.volumes.length, 1);
     assert.strictEqual(viewer.containers[0].parentNode, viewer.dom_element);
     viewer.dispose();
+  });
+
+  QUnit.test("decode failure frees the slot before retry and closes both reply paths", function(assert) {
+    var viewer = mount();
+    var fail, reply, errors = [];
+    loaders.delayed = function(options, done) { fail = options.onError; reply = done; };
+    try {
+      var description = { type: "delayed", onError: function(error) {
+        errors.push(error.message);
+        viewer.loadVolume(fixture());
+      } };
+      viewer.loadVolume(description);
+      fail(new Error("read failed"));
+      var replacement = viewer.volumes[0];
+      assert.ok(replacement, "retry got slot zero");
+      fail(new Error("duplicate"));
+      loaders.minc(fixture(), reply);
+      assert.strictEqual(viewer.volumes[0], replacement);
+      viewer.loadVolume(description);
+      viewer.clearVolumes();
+      fail(new Error("superseded"));
+      assert.deepEqual(errors, ["read failed"]);
+      assert.strictEqual(viewer.volumes.length, 0);
+    } finally {
+      delete loaders.delayed;
+      viewer.dispose();
+    }
+  });
+
+  QUnit.test("malformed files release slot zero for the next real image", async function(assert) {
+    assert.timeout(5000);
+    var viewer = mount();
+    var errors = [], reports = [];
+    var off = BrainBrowser.events.addEventListener("error", function(event) { reports.push(event.message); });
+    function invalid(description) {
+      return new Promise(function(resolve, reject) {
+        description.onError = function(error) { errors.push(error.message); resolve(); };
+        viewer.loadVolume(description, reject);
+      });
+    }
+    try {
+      var input = { files: [new File([new Uint8Array(348)], "private.nii")] };
+      await invalid({ type: "nifti1", nii_file: input });
+      await invalid({ type: "png", file: input });
+      assert.deepEqual(errors, ["Unable to process file data.", "Unable to decode PNG image."]);
+      assert.deepEqual(reports, errors, "one redacted event per failure");
+      var volume = await new Promise(function(resolve) {
+        viewer.loadVolume({ type: "png", source: document.createElement("canvas") }, resolve);
+      });
+      assert.strictEqual(viewer.volumes[0], volume);
+      assert.strictEqual(viewer.volumes.length, 1);
+      assert.strictEqual(viewer.dom_element.querySelectorAll("canvas").length, 1, "PNG defaults to one view");
+    } finally {
+      off();
+      viewer.dispose();
+    }
+  });
+
+  QUnit.test("invalid panel lists fail before reserving a slot", function(assert) {
+    var viewer = mount();
+    [[], ["xspace", "xspace"], ["missing"]].forEach(function(views) {
+      assert.throws(function() { viewer.loadVolume({ type: "minc", views: views }); }, RangeError);
+    });
+    viewer.loadVolume(fixture());
+    assert.strictEqual(viewer.volumes.length, 1);
+    viewer.dispose();
+  });
+
+  QUnit.test("cancellation or replacement inside mapColors cannot publish an old panel", function(assert) {
+    [false, true].forEach(function(replace) {
+      var first = true, events = [];
+      var controller = new AbortController();
+      var viewer = mount(null, function() {
+        if (!first) return;
+        first = false;
+        if (replace) viewer.loadVolumes({ volumes: [fixture()] });
+        else controller.abort();
+      });
+      var host = viewer.dom_element;
+      viewer.addEventListener("volumeuiloaded", function(e) { events.push(e.volume); });
+      var description = fixture();
+      description.signal = controller.signal;
+      viewer.loadVolume(description);
+      assert.strictEqual(events.length, replace ? 1 : 0, "only a current panel emits a UI event");
+      assert.strictEqual(host.childNodes.length, events.length);
+      if (replace) assert.strictEqual(events[0], viewer.volumes[0]);
+      viewer.dispose();
+      assert.strictEqual(host.childNodes.length, 0, "no orphan element");
+    });
   });
 
   QUnit.test("a replacement started by an abort handler supersedes the interrupted batch", function(assert) {

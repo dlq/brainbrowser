@@ -31,6 +31,7 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
   var default_color_map = null;
   var default_panel_width = 256;
   var default_panel_height = 256;
+  var axes = ["xspace", "yspace", "zspace"];
   var maps = Object.create(null);
   var batch = newBatch();
 
@@ -238,8 +239,9 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
   * @param {object} volume_description Description of the volume to be loaded.
   *   Must contain at least a **type** property that maps to the volume loaders in
   *   **BrainBrowser.volume_loaders.** May contain a **template** property that
-  *   indicates the template to be used for the volume's UI. Other properties will be
-  *   specific to a particular volume type.
+  *   indicates the template to be used for the volume's UI. Optional **views**
+  *   lists one or more distinct spatial axes. An optional **onError** callback
+  *   receives asynchronous reader failures while this load is current.
   * @param {function} callback Callback to which the new volume object will be passed
   *   after loading.
   *
@@ -387,6 +389,19 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
   // Private Functions
   ///////////////////////////
 
+  // Each requested panel must produce exactly one initial slice.
+  function panelAxes(views) {
+    if (!Array.isArray(views) || !views.length || views.length > axes.length) {
+      throw new RangeError("Expected one to three volume views");
+    }
+    for (var i = 0; i < views.length; i++) {
+      if (axes.indexOf(views[i]) < 0 || views.indexOf(views[i]) !== i) {
+        throw new RangeError("Expected distinct spatial axes");
+      }
+    }
+    return views.slice();
+  }
+
   // Reserve the slot when a load starts so out-of-order replies preserve
   // insertion order. Batch identity also protects against non-abortable loaders.
   function appendVolume(description, callback) {
@@ -402,6 +417,7 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
     var signal = caller;
     var forwardAbort;
     if (signal && signal.aborted) return;
+    var requested = description.views && panelAxes(description.views);
     if (request.controller) {
       if (!signal) {
         signal = request.controller.signal;
@@ -416,7 +432,8 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
         signal = combined.signal;
       }
     }
-    var options = Object.assign({}, description, { signal: signal });
+    var onError = description.onError;
+    var options = Object.assign({}, description, { signal: signal, onError: failed });
     var vol_id = request.next++;
     var pending = true;
     if (signal) signal.addEventListener("abort", discard);
@@ -454,8 +471,18 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
       releaseVolume(volume, container);
     }
 
+    function awaitingReply() {
+      return pending && batch === request && !(signal && signal.aborted) && !viewer.volumes[vol_id];
+    }
+
+    function failed(error) {
+      if (!awaitingReply()) return;
+      discard();
+      if (batch === request && BrainBrowser.utils.isFunction(onError)) onError(error);
+    }
+
     function loaded(volume) {
-      if (!pending || batch !== request || (signal && signal.aborted) || viewer.volumes[vol_id]) return;
+      if (!awaitingReply()) return;
       try {
         install(volume);
       } catch (error) {
@@ -466,7 +493,11 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
 
     function install(volume) {
       var slices_loaded = 0;
-      var views = options.views || ["xspace","yspace","zspace"];
+      // A format may supply a default after decoding, e.g. one PNG slice.
+      var views = requested || (options.views ? panelAxes(options.views) : axes);
+      function current() {
+        return pending && batch === request && viewer.volumes[vol_id] === volume;
+      }
 
       BrainBrowser.events.addEventModel(volume);
       volume.display = VolumeViewer.createDisplay();
@@ -478,17 +509,17 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
       viewer.volumes[vol_id] = volume;
       volume.color_map = default_color_map;
 
-      ["xspace", "yspace", "zspace"].forEach(function(axis) {
+      axes.forEach(function(axis) {
         volume.position[axis] = Math.floor(volume.header[axis].space_length / 2);
       });
 
-      createVolumeDisplay(viewer.dom_element, vol_id, options, views);
+      createVolumeDisplay(viewer.dom_element, vol_id, options, views, current);
 
       // A template or UI listener can synchronously clear or dispose the viewer.
-      if (!pending || batch !== request) return;
+      if (!current()) return;
       volume.display.forEach(function(panel) {
         panel.updateSlice(function() {
-          if (pending && request === batch && ++slices_loaded === views.length) {
+          if (current() && ++slices_loaded === views.length) {
             settle();
             viewer.triggerEvent("volumeloaded", { volume: volume });
             if (batch === request && BrainBrowser.utils.isFunction(callback)) {
@@ -513,10 +544,14 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
     replaceMapRequest(key, request);
     if (maps[key] !== request) return;
     try {
-      loader(source, loaded, { scale: 255, signal: request.signal });
+      loader(source, loaded, { scale: 255, signal: request.signal, onError: failed });
     } catch (error) {
-      if (maps[key] === request) replaceMapRequest(key);
+      failed();
       throw error;
+    }
+
+    function failed() {
+      if (maps[key] === request) replaceMapRequest(key);
     }
 
     function loaded(color_map) {
@@ -560,7 +595,7 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
   }
 
   // Create canvases and add mouse interface.
-  function createVolumeDisplay(dom_element, vol_id, volume_description, views) {
+  function createVolumeDisplay(dom_element, vol_id, volume_description, views, current) {
     var container = document.createElement("div");
     var volume = viewer.volumes[vol_id];
           
@@ -570,7 +605,8 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
 
     container.classList.add("volume-container");
     
-    views.forEach(function(axis_name) {
+    for (var i = 0; i < views.length; i++) {
+      var axis_name = views[i];
       var canvas = document.createElement("canvas");
       canvas.tabIndex = 0;
       canvas.setAttribute("aria-label", axis_name + " slice");
@@ -579,27 +615,29 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
       canvas.classList.add("slice-display");
       canvas.style.backgroundColor = "#000000";
       container.appendChild(canvas);
-      display.setPanel(
-        axis_name,
-        VolumeViewer.createPanel({
-          volume: volume,
-          volume_id: vol_id,
-          axis: axis_name,
-          canvas: canvas,
-          image_center: {
-            x: canvas.width / 2,
-            y: canvas.height / 2
-          }
-        })
-      );
-    });
+      var panel = VolumeViewer.createPanel({
+        volume: volume,
+        volume_id: vol_id,
+        axis: axis_name,
+        canvas: canvas,
+        image_center: { x: canvas.width / 2, y: canvas.height / 2 }
+      });
+      // Initial rendering calls host colour maps before the display owns
+      // the panel. If replaced there, release the panel here.
+      if (!current()) {
+        panel.disposeEventModel();
+        return;
+      }
+      display.setPanel(axis_name, panel);
+    }
 
     if (template_options.element_id && template_options.viewer_insert_class) {
       template = getTemplate(container, vol_id, template_options.element_id, template_options.viewer_insert_class);
+      if (!current()) return;
 
       if (typeof template_options.complete === "function") {
         template_options.complete(volume, template);
-        if (viewer.volumes[vol_id] !== volume) return;
+        if (!current()) return;
       }
 
       Array.prototype.forEach.call(template, function(node) {
@@ -628,6 +666,8 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
     if (next_id === containers.length) {
       dom_element.appendChild(container);
     }
+    // A custom element can replace the batch in connectedCallback.
+    if (!current()) return;
     viewer.triggerEvent("volumeuiloaded", {
       container: container,
       volume: volume,

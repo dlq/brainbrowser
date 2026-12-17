@@ -31,51 +31,44 @@
   var VolumeViewer = BrainBrowser.VolumeViewer;
 
   VolumeViewer.volume_loaders.minc = function(description, callback) {
-    var error_message;
-
+    var options = {
+      signal: description.signal, maxDecodedBytes: description.maxDecodedBytes, onError: description.onError
+    };
+    if (options.signal && options.signal.aborted) return;
+    var binary = Object.assign({ result_type: "arraybuffer" }, options);
     if (!description.header_file && description.raw_data_file) {
-      BrainBrowser.loader.loadFromFile(description.raw_data_file, function(raw_data) {
-        var tmp = VolumeViewer.utils.hdf5Loader(raw_data, description.maxDecodedBytes);
-        parseHeader(tmp.header_text, function(header) {
-          createMincVolume(header, tmp.raw_data, callback);
-        });
-      }, { result_type: "arraybuffer", signal: description.signal, maxDecodedBytes: description.maxDecodedBytes });
+      BrainBrowser.loader.loadFromFile(description.raw_data_file, readContainer, binary);
     } else if (!description.header_url && description.raw_data_url) {
-      BrainBrowser.loader.loadFromURL(description.raw_data_url, function(raw_data) {
-        var tmp = VolumeViewer.utils.hdf5Loader(raw_data, description.maxDecodedBytes);
-        parseHeader(tmp.header_text, function(header) {
-          createMincVolume(header, tmp.raw_data, callback);
-        });
-      }, { result_type: "arraybuffer", signal: description.signal, maxDecodedBytes: description.maxDecodedBytes });
+      BrainBrowser.loader.loadFromURL(description.raw_data_url, readContainer, binary);
     } else if (description.header_url && description.raw_data_url) {
-      BrainBrowser.loader.loadFromURL(description.header_url, function(header_text) {
-        parseHeader(header_text, function(header) {
-          BrainBrowser.loader.loadFromURL(description.raw_data_url, function(raw_data) {
-            createMincVolume(header, raw_data, callback);
-          }, { result_type: "arraybuffer", signal: description.signal, maxDecodedBytes: description.maxDecodedBytes });
-        });
-      }, { signal: description.signal, maxDecodedBytes: description.maxDecodedBytes });
+      readPair(BrainBrowser.loader.loadFromURL, description.header_url, description.raw_data_url);
     } else if (description.header_file && description.raw_data_file) {
-      BrainBrowser.loader.loadFromFile(description.header_file, function(header_text) {
-        parseHeader(header_text, function(header) {
-          BrainBrowser.loader.loadFromFile(description.raw_data_file, function(raw_data) {
-            createMincVolume(header, raw_data, callback);
-          }, { result_type: "arraybuffer", signal: description.signal, maxDecodedBytes: description.maxDecodedBytes });
-        });
-      }, { signal: description.signal, maxDecodedBytes: description.maxDecodedBytes });
+      readPair(BrainBrowser.loader.loadFromFile, description.header_file, description.raw_data_file);
     } else if (description.header_source && description.raw_data_source) {
-      parseHeader(description.header_source, function(header) {
-        createMincVolume(header, description.raw_data_source, callback);
-      });
+      createMincVolume(parseHeader(description.header_source, fail), description.raw_data_source, callback);
     } else {
-      error_message = "invalid volume description.\n" +
-        "Description must contain property pair 'header_url' and 'raw_data_url', \n" +
-        "'header_file' and 'raw_data_file' \nor 'header_source' and 'raw_data_source'.";
-
-      BrainBrowser.events.triggerEvent("error", { message: error_message });
-      throw new Error(error_message);
+      fail("Expected a MINC file, URL or matching header and data sources.");
     }
 
+    function fail(message) {
+      // File and URL readers already report decode failures.
+      if (!description.raw_data_file && !description.raw_data_url) {
+        BrainBrowser.events.triggerEvent("error", { message: message });
+      }
+      throw new Error(message);
+    }
+
+    function readContainer(bytes) {
+      var result = VolumeViewer.utils.hdf5Loader(bytes, options.maxDecodedBytes);
+      createMincVolume(parseHeader(result.header_text, fail), result.raw_data, callback);
+    }
+
+    function readPair(reader, text, data) {
+      reader(text, function(header_text) {
+        var header = parseHeader(header_text, fail);
+        reader(data, function(raw_data) { createMincVolume(header, raw_data, callback); }, binary);
+      }, options);
+    }
   };
 
   // The same zero-based reflection converts between storage and display
@@ -413,12 +406,6 @@
   };
 
   function createMincData(header, raw_data) {
-    if (typeof header.datatype !== "string" || !Object.prototype.hasOwnProperty.call(minc_types, header.datatype)) {
-      var error_message = "Unsupported MINC data type.";
-      BrainBrowser.events.triggerEvent("error", { message: error_message } );
-      throw new Error(error_message);
-    }
-
     var DataType = minc_types[header.datatype];
     var native_data = new DataType(raw_data);
     var frames = header.time ? header.time.space_length : 1;
@@ -472,17 +459,12 @@
       header.voxel_max = 255;
   }
 
-  function parseHeader(header_text, callback) {
+  function parseHeader(header_text, fail) {
     var header;
-    var error_message;
-
-    try{
+    try {
       header = JSON.parse(header_text);
-    } catch(error) {
-      error_message = "Invalid MINC header JSON.";
-
-      BrainBrowser.events.triggerEvent("error", { message: error_message });
-      throw new Error(error_message);
+    } catch (error) {
+      fail("Invalid MINC header JSON.");
     }
 
     if(header.order.length === 4) {
@@ -490,6 +472,9 @@
     }
 
     header.datatype = header.datatype || "uint8";
+    if (typeof header.datatype !== "string" || !Object.prototype.hasOwnProperty.call(minc_types, header.datatype)) {
+      fail("Unsupported MINC data type.");
+    }
 
     header.xspace.space_length = parseFloat(header.xspace.space_length);
     header.yspace.space_length = parseFloat(header.yspace.space_length);
@@ -526,10 +511,7 @@
       header.time.offset = header.xspace.space_length * header.yspace.space_length * header.zspace.space_length;
     }
 
-    if (BrainBrowser.utils.isFunction(callback)) {
-      callback(header);
-    }
-
+    return header;
   }
 
 }());

@@ -55,12 +55,14 @@
 
   // These notifications reach page-wide listeners. Never include a URL,
   // status text, response body or decoder exception in a public error.
-  function requestFailed(message, notifyHost) {
+  function requestFailed(options, message, notifyHost) {
     BrainBrowser.events.triggerEvent("error", { message: message });
     if (notifyHost) {
       document.dispatchEvent(new CustomEvent("failedToLoad", { detail: { message: message } }));
     }
-    throw new Error(message);
+    var error = new Error(message);
+    if (typeof options.onError === "function") return options.onError(error);
+    throw error;
   }
 
   var loader = BrainBrowser.loader = {
@@ -96,8 +98,8 @@
     * * Any options that were passed to loadFromURL
     *
     * @param {object} options Supply an optional cancellation **signal** and **result_type**,
-    *   which can be set to **text** or **arraybuffer** (default is **text**). Other
-    *   options are passed on to the **callback** function.
+    *   which can be set to **text** or **arraybuffer** (default is **text**).
+    *   Use **onError** to handle download or decode errors locally.
     *
     * @description
     * Fetch data from a URL and pass the results to a callback.
@@ -117,7 +119,7 @@
       try {
         request.open("GET", url);
       } catch (error) {
-        requestFailed("Unable to open URL.");
+        return requestFailed(options, "Unable to open URL.");
       }
 
       if (result_type === "arraybuffer") {
@@ -126,6 +128,7 @@
 
       request.onreadystatechange = function() {
         if (request.readyState === 4 && !(options.signal && options.signal.aborted)) {
+          request.onreadystatechange = null;
           status = request.status;
 
           // Based on jQuery's "success" codes.
@@ -135,11 +138,11 @@
                 callback(request.response, filename, options);
               } catch (error) {
                 // Retain the failedToLoad notification used by CBRAIN.
-                requestFailed("Unable to process downloaded data.", true);
+                requestFailed(options, "Unable to process downloaded data.", true);
               }
             }
           } else {
-            requestFailed(status ? "Unable to load URL (HTTP " + status + ")." : "Unable to load URL.");
+            requestFailed(options, status ? "Unable to load URL (HTTP " + status + ")." : "Unable to load URL.");
           }
         }
       };
@@ -160,8 +163,8 @@
     * * Any options that were passed to loadFromFile
     *
     * @param {object} options Supply an optional cancellation **signal** and **result_type**,
-    *   which can be set to **text** or **arraybuffer** (default is **text**). Other
-    *   options are passed on to the **callback** function.
+    *   which can be set to **text** or **arraybuffer** (default is **text**).
+    *   Use **onError** to handle read or decode errors locally.
     *
     * @description
     * Fetch data from a local file and pass the results to a callback.
@@ -174,7 +177,11 @@
     loadFromFile: function(file_input, callback, options) {
       options = options || {};
       var file = file_input.files[0];
-      if (!file || (options.signal && options.signal.aborted)) return;
+      if (options.signal && options.signal.aborted) return;
+      if (!file) {
+        if (options.onError) options.onError(new Error("No file selected."));
+        return;
+      }
       var reader = new FileReader();
       reader.onload = function() {
         if (loader.checkCancel(options)) return;
@@ -186,8 +193,12 @@
           if (options.onError) options.onError(error);
           return;
         }
-        callback(options.result_type === "arraybuffer" ? result : new TextDecoder().decode(result),
-                 file.name, options);
+        try {
+          callback(options.result_type === "arraybuffer" ? result : new TextDecoder().decode(result),
+                   file.name, options);
+        } catch (error) {
+          requestFailed(options, "Unable to process file data.");
+        }
       };
       reader.onerror = function() {
         if (options.signal && options.signal.aborted) return;

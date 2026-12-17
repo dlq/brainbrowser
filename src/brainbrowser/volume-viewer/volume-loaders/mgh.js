@@ -49,13 +49,11 @@
     header: parseMGHHeader
   });
 
-  function parseMGHHeader(bytes) {
+  function parseMGHHeader(bytes, fail) {
     var view = new DataView(bytes, 0, 284);
     var little = view.getInt32(0, true) === 1;
     if (view.getInt32(0, little) !== 1) {
-      var message = "This does not look like an MGH file.";
-      BrainBrowser.events.triggerEvent("error", { message: message });
-      throw new Error(message);
+      fail("This does not look like an MGH file.");
     }
     var header = {
       order: [], xspace: {}, yspace: {}, zspace: {},

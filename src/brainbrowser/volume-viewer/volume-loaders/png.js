@@ -33,11 +33,13 @@
     var source;
     var error_message;
 
+    if (description.signal && description.signal.aborted) return;
     if (description.url) {
       source = description.url;
     } else if (description.file) {
       source = description.file.files[0];
       if (!source) {
+        if (description.onError) description.onError(new Error("No file selected."));
         return;
       }
     } else if (description.source) {
@@ -50,14 +52,13 @@
       throw new Error(error_message);
     }
 
-    loadImage(source, description.signal, function(image) {
+    loadImage(source, description.signal, description.onError, function(image) {
       createPNGVolume(description, image, callback);
     });
   };
 
   // Decode the source (URL, File/Blob or already loaded image) into an ImageData.
-  function loadImage(source, signal, callback) {
-    if (signal && signal.aborted) return;
+  function loadImage(source, signal, onError, callback) {
     var object_url = null;
 
     if (source instanceof HTMLImageElement || source instanceof HTMLCanvasElement) {
@@ -76,21 +77,36 @@
       release();
       image.removeAttribute("src");
     }
+    function failed() {
+      var message = "Unable to decode PNG image.";
+      BrainBrowser.events.triggerEvent("error", { message: message });
+      if (onError) onError(new Error(message));
+    }
     if (signal) signal.addEventListener("abort", abort, { once: true });
     image.onload = function() {
       release();
-      callback(getImageData(image));
+      try {
+        callback(getImageData(image));
+      } catch (error) {
+        if (!onError) throw error;
+        failed();
+      }
     };
     image.onerror = function() {
       release();
-      BrainBrowser.events.triggerEvent("error", { message: "Unable to decode PNG image." });
+      failed();
     };
 
-    if (typeof source === "string") {
-      image.src = source;
-    } else {
-      object_url = URL.createObjectURL(source);
-      image.src  = object_url;
+    try {
+      if (typeof source === "string") {
+        image.src = source;
+      } else {
+        object_url = URL.createObjectURL(source);
+        image.src = object_url;
+      }
+    } catch (error) {
+      release();
+      throw error;
     }
   }
 

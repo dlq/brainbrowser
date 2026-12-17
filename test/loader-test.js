@@ -41,6 +41,17 @@
         "Both the BrainBrowser event and the host failedToLoad event use safe messages");
 
       reports.length = 0;
+      var failures = [];
+      [403, 200].forEach(function(status) {
+        loader.loadFromURL(url, function() { throw new Error("private decoder details"); },
+          { onError: function(error) { failures.push(error.message); } });
+        request.status = status;
+        request.onreadystatechange();
+      });
+      assert.deepEqual(failures, ["Unable to load URL (HTTP 403).", "Unable to process downloaded data."]);
+      assert.deepEqual(reports, [failures[0], failures[1], failures[1]], "handling preserves both event channels");
+
+      reports.length = 0;
       window.XMLHttpRequest = function() {
         this.open = function() { throw new Error(url); };
       };

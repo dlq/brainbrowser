@@ -134,13 +134,16 @@
     var prefix = format.prefix || "";
     return function(description, callback) {
       var options = {
-        result_type: "arraybuffer", signal: description.signal, maxDecodedBytes: description.maxDecodedBytes
+        result_type: "arraybuffer", signal: description.signal,
+        maxDecodedBytes: description.maxDecodedBytes, onError: description.onError
       };
       if (options.signal && options.signal.aborted) return;
-      if (description[prefix + "url"]) {
-        BrainBrowser.loader.loadFromURL(description[prefix + "url"], decode, options);
-      } else if (description[prefix + "file"]) {
-        BrainBrowser.loader.loadFromFile(description[prefix + "file"], decode, options);
+      var url = description[prefix + "url"];
+      var file = description[prefix + "file"];
+      if (url) {
+        BrainBrowser.loader.loadFromURL(url, decode, options);
+      } else if (file) {
+        BrainBrowser.loader.loadFromFile(file, decode, options);
       } else if (description[prefix + "source"]) {
         decode(description[prefix + "source"]);
       } else {
@@ -148,7 +151,8 @@
       }
 
       function fail(message) {
-        BrainBrowser.events.triggerEvent("error", { message: message });
+        // FileReader and XHR handlers report asynchronous failures.
+        if (!url && !file) BrainBrowser.events.triggerEvent("error", { message: message });
         throw new Error(message);
       }
 
@@ -158,7 +162,7 @@
         if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 0 || bytes.byteLength > limit)) {
           throw new RangeError("Invalid or exceeded decoded byte limit");
         }
-        var header = format.header(bytes);
+        var header = format.header(bytes, fail);
         var Type = format.types[header.datatype];
         if (!Type) fail("Unsupported data type: " + header.datatype);
         var width = Type.BYTES_PER_ELEMENT;
