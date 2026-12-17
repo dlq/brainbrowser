@@ -31,6 +31,21 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
   var default_color_map = null;
   var default_panel_width = 256;
   var default_panel_height = 256;
+  var maps = Object.create(null);
+  var batch = newBatch();
+
+  function newBatch() {
+    return {
+      next: 0,
+      controller: window.AbortController && new window.AbortController()
+    };
+  }
+
+  viewer.addEventListener("eventmodelcleanup", function() {
+    viewer.clearVolumes();
+    cancelMap("default");
+    default_color_map = null;
+  });
 
   /**
   * @doc function
@@ -43,7 +58,8 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
   * * **complete** {function} Callback invoked once all volumes are loaded.
   *
   * @description
-  * Initial load of volumes. Usage:
+  * Replace the current volumes, cancelling unfinished loads. To append a
+  * single volume use loadVolume(). Usage:
   * ```js
   * viewer.loadVolumes({
   *   volumes: [
@@ -85,7 +101,7 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
   * Other parameters may be required for given volume types.
   */
   viewer.loadVolumes = function(options) {
-
+    if (viewer.disposed) return;
     options = options || {};
     var overlay_options = options.overlay && typeof options.overlay === "object" ? options.overlay : {};
           
@@ -93,36 +109,25 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
     var num_descriptions = options.volumes.length;
     var complete = options.complete;
     var num_loaded = 0;
-    var i;
-        
-    function loadVolume(i) {
-      setVolume(i, volume_descriptions[i], function() {
-        if (++num_loaded < num_descriptions) {
-          return;
-        }
+    if (batch.next) viewer.clearVolumes();
+    var request = batch;
 
+    function finish() {
+      if (BrainBrowser.utils.isFunction(complete)) complete();
+      if (batch === request) viewer.triggerEvent("volumesloaded");
+    }
+
+    volume_descriptions.forEach(function(description) {
+      if (batch !== request) return;
+      viewer.loadVolume(description, function() {
+        if (++num_loaded < num_descriptions) return;
         if (options.overlay && num_descriptions > 1) {
-          viewer.createOverlay(overlay_options, function() {
-            if (BrainBrowser.utils.isFunction(complete)) {
-              complete();
-            }
-
-            viewer.triggerEvent("volumesloaded");
-          });
+          viewer.createOverlay(overlay_options, finish);
         } else {
-          if (BrainBrowser.utils.isFunction(complete)) {
-            complete();
-          }
-
-          viewer.triggerEvent("volumesloaded");
+          finish();
         }
       });
-    }
-    
-    for (i = 0; i < num_descriptions; i++) {
-      loadVolume(i);
-    }
-
+    });
   };
 
   /**
@@ -143,9 +148,7 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
   * ```
   */
   viewer.loadVolumeColorMapFromURL = function(vol_id, url, cursor_color, callback) {
-    BrainBrowser.loader.loadColorMapFromURL(url, function(color_map) {
-      setVolumeColorMap(vol_id, color_map, cursor_color, callback);
-    }, { scale: 255 });
+    loadMap(BrainBrowser.loader.loadColorMapFromURL, url, vol_id, cursor_color, callback);
   };
 
   /**
@@ -166,9 +169,7 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
   * ```
   */
   viewer.loadDefaultColorMapFromURL = function(url, cursor_color, callback) {
-    BrainBrowser.loader.loadColorMapFromURL(url, function(color_map) {
-      setDefaultColorMap(color_map, cursor_color, callback);
-    }, { scale: 255 });
+    loadMap(BrainBrowser.loader.loadColorMapFromURL, url, "default", cursor_color, callback);
   };
 
   /**
@@ -189,9 +190,7 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
   * ```
   */
   viewer.loadVolumeColorMapFromFile = function(vol_id, file_input, cursor_color, callback) {
-    BrainBrowser.loader.loadColorMapFromFile(file_input, function(color_map) {
-      setVolumeColorMap(vol_id, color_map, cursor_color, callback);
-    }, { scale: 255 });
+    loadMap(BrainBrowser.loader.loadColorMapFromFile, file_input, vol_id, cursor_color, callback);
   };
 
   /**
@@ -212,9 +211,7 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
   * ```
   */
   viewer.loadDefaultColorMapFromFile = function(file_input, cursor_color, callback) {
-    BrainBrowser.loader.loadColorMapFromFile(file_input, function(color_map) {
-      setDefaultColorMap(color_map, cursor_color, callback);
-    }, { scale: 255 });
+    loadMap(BrainBrowser.loader.loadColorMapFromFile, file_input, "default", cursor_color, callback);
   };
 
   /**
@@ -231,6 +228,8 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
   * ```
   */
   viewer.setVolumeColorMap = function(vol_id, color_map) {
+    if (viewer.disposed) return;
+    cancelMap(vol_id);
     viewer.volumes[vol_id].color_map = color_map;
   };
 
@@ -272,7 +271,7 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
   * ```
   */
   viewer.loadVolume = function(volume_description, callback) {
-    setVolume(viewer.volumes.length, volume_description, callback);
+    if (!viewer.disposed) appendVolume(volume_description, callback);
   };
 
   /**
@@ -286,14 +285,25 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
   * ```
   */
   viewer.clearVolumes = function() {
-    viewer.volumes.forEach(function(volume) {
-      volume.triggerEvent("eventmodelcleanup");
-    });
-
+    if (!batch) return;
+    var old = batch;
+    var volumes = viewer.volumes;
+    var containers = viewer.containers;
+    batch = viewer.disposed ? null : newBatch();
     viewer.volumes = [];
     viewer.containers = [];
     viewer.active_panel = null;
-    viewer.dom_element.innerHTML = "";
+
+    Object.keys(maps).forEach(function(key) {
+      if (key !== "default") cancelMap(key);
+    });
+    if (old.controller) old.controller.abort();
+    volumes.forEach(function(volume) {
+      volume.disposeEventModel();
+    });
+    containers.forEach(function(container) {
+      if (container.parentNode) container.parentNode.removeChild(container);
+    });
   };
 
   /**
@@ -350,8 +360,8 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
     viewer.volumes.forEach(function(synced_volume) {
       if (synced_volume !== volume) {
         var synced_panel = synced_volume.display.getPanel(axis_name);
-        synced_panel.volume.setWorldCoords(wc.x, wc.y, wc.z);
-        synced_panel.updated = true;
+        synced_volume.setWorldCoords(wc.x, wc.y, wc.z);
+        if (synced_panel) synced_panel.updated = true;
         synced_volume.display.forEach(function(panel) {
           if (panel !== synced_panel) {
             panel.updateSlice();
@@ -365,80 +375,105 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
   // Private Functions
   ///////////////////////////
 
-  // Open volume using appropriate volume loader
-  function openVolume(volume_description, callback){
-    var loader = VolumeViewer.volume_loaders[volume_description.type];
-    var error_message;
-    
-    if(loader){
-      loader(volume_description, callback);
-    } else {
-      error_message = "Unsuported Volume Type";
-
-      BrainBrowser.events.triggerEvent("error", { message: error_message });
-      throw new Error(error_message);
+  // Reserve the slot when a load starts so out-of-order replies preserve
+  // insertion order. Batch identity also protects against non-abortable loaders.
+  function appendVolume(description, callback) {
+    var loader = VolumeViewer.volume_loaders[description.type];
+    if (!loader) {
+      var message = "Unsupported Volume Type";
+      BrainBrowser.events.triggerEvent("error", { message: message });
+      throw new Error(message);
     }
-  }
 
-  // Place a volume at a certain position in the volumes array.
-  // This function should be used with care as empty places in the volumes
-  // array will cause problems with rendering.
-  function setVolume(vol_id, volume_description, callback) {
-    openVolume(volume_description, function(volume) {
+    var request = batch;
+    var signal = description.signal;
+    if (request.controller) {
+      if (!signal) {
+        signal = request.controller.signal;
+      } else if (window.AbortSignal && window.AbortSignal.any) {
+        signal = window.AbortSignal.any([signal, request.controller.signal]);
+      }
+    }
+    if (signal && signal.aborted) return;
+    var options = Object.assign({}, description, { signal: signal });
+    var vol_id = request.next++;
+    try {
+      loader(options, loaded);
+    } catch (error) {
+      // A synchronous decode error must not leave a hole on retry.
+      if (batch === request && request.next === vol_id + 1 && !viewer.volumes[vol_id]) {
+        request.next--;
+      }
+      throw error;
+    }
+
+    function loaded(volume) {
+      if (batch !== request || (signal && signal.aborted)) return;
       var slices_loaded = 0;
-      var views = volume_description.views || ["xspace","yspace","zspace"];
+      var views = options.views || ["xspace","yspace","zspace"];
 
       BrainBrowser.events.addEventModel(volume);
-
+      volume.display = VolumeViewer.createDisplay();
       volume.addEventListener("eventmodelcleanup", function() {
-        volume.display.triggerEvent("eventmodelcleanup");
+        volume.display.disposeEventModel();
       });
-
+      volume.propagateEventTo("*", viewer);
+      volume.display.propagateEventTo("*", volume);
       viewer.volumes[vol_id] = volume;
       volume.color_map = default_color_map;
-      volume.display = createVolumeDisplay(viewer.dom_element, vol_id, volume_description);
-      volume.propagateEventTo("*", viewer);
 
       ["xspace", "yspace", "zspace"].forEach(function(axis) {
         volume.position[axis] = Math.floor(volume.header[axis].space_length / 2);
       });
 
+      try {
+        createVolumeDisplay(viewer.dom_element, vol_id, options, views);
+      } catch (error) {
+        volume.disposeEventModel();
+        if (batch === request) delete viewer.volumes[vol_id];
+        throw error;
+      }
+
+      // A template or UI listener can synchronously clear or dispose the viewer.
+      if (batch !== request) return;
       volume.display.forEach(function(panel) {
         panel.updateSlice(function() {
           if (++slices_loaded === views.length) {
-            viewer.triggerEvent("volumeloaded", {
-              volume: volume
-            });
-            if (BrainBrowser.utils.isFunction(callback)) {
+            viewer.triggerEvent("volumeloaded", { volume: volume });
+            if (batch === request && BrainBrowser.utils.isFunction(callback)) {
               callback(volume);
             }
           }
         });
       });
-
-    });
-  }
-
-  function setDefaultColorMap(color_map, cursor_color, callback) {
-    color_map.cursor_color = cursor_color;
-    default_color_map = color_map;
-
-    viewer.volumes.forEach(function(volume) {
-      volume.color_map = volume.color_map || default_color_map;
-    });
-
-    if (BrainBrowser.utils.isFunction(callback)) {
-      callback(color_map);
     }
   }
 
-  function setVolumeColorMap(vol_id, color_map, cursor_color, callback) {
-    color_map.cursor_color = cursor_color;
-    viewer.setVolumeColorMap(vol_id, color_map);
-    
-    if (BrainBrowser.utils.isFunction(callback)) {
-      callback(viewer.volumes[vol_id], color_map);
-    }
+  function cancelMap(key) {
+    var request = maps[key];
+    delete maps[key];
+    if (request && request.abort) request.abort();
+  }
+
+  function loadMap(loader, source, key, cursor_color, callback) {
+    if (viewer.disposed) return;
+    cancelMap(key);
+    var request = maps[key] = window.AbortController ? new window.AbortController() : {};
+    loader(source, function(color_map) {
+      if (maps[key] !== request) return;
+      delete maps[key];
+      color_map.cursor_color = cursor_color;
+      if (key === "default") {
+        default_color_map = color_map;
+        viewer.volumes.forEach(function(volume) {
+          volume.color_map = volume.color_map || color_map;
+        });
+        if (BrainBrowser.utils.isFunction(callback)) callback(color_map);
+      } else if (viewer.volumes[key]) {
+        viewer.volumes[key].color_map = color_map;
+        if (BrainBrowser.utils.isFunction(callback)) callback(viewer.volumes[key], color_map);
+      }
+    }, { scale: 255, signal: request.signal });
   }
 
   function getTemplate(dom_element, vol_id, template_id, viewer_insert_class) {
@@ -465,21 +500,20 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
   }
 
   // Create canvases and add mouse interface.
-  function createVolumeDisplay(dom_element, vol_id, volume_description) {
+  function createVolumeDisplay(dom_element, vol_id, volume_description, views) {
     var container = document.createElement("div");
     var volume = viewer.volumes[vol_id];
           
-    var display = VolumeViewer.createDisplay();
+    var display = volume.display;
     var template_options = volume_description.template || {};
-    var views = volume_description.views || ["xspace", "yspace", "zspace"];
     var template;
-
-    display.propagateEventTo("*", volume);
 
     container.classList.add("volume-container");
     
     views.forEach(function(axis_name) {
       var canvas = document.createElement("canvas");
+      canvas.tabIndex = 0;
+      canvas.setAttribute("aria-label", axis_name + " slice");
       canvas.width = default_panel_width;
       canvas.height = default_panel_height;
       canvas.classList.add("slice-display");
@@ -505,6 +539,7 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
 
       if (typeof template_options.complete === "function") {
         template_options.complete(volume, template);
+        if (viewer.volumes[vol_id] !== volume) return;
       }
 
       Array.prototype.forEach.call(template, function(node) {
@@ -514,211 +549,7 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
       });
     }
   
-    ///////////////////////////////////
-    // Mouse Events
-    ///////////////////////////////////
-    
-    (function() {
-      var current_target = null;
-      
-      views.forEach(function(axis_name) {
-        var panel = display.getPanel(axis_name);
-        var canvas = panel.canvas;
-        var last_touch_distance = null;
-
-        function startDrag(pointer, shift_key, ctrl_key) {
-
-          if (ctrl_key) {
-            viewer.volumes.forEach(function(volume) {
-              volume.display.forEach(function(panel) {
-                panel.anchor = null;
-              });
-            });
-
-            panel.anchor = {
-              x: pointer.x,
-              y: pointer.y
-            };
-          }
-
-          if (!shift_key) {
-            panel.updateVolumePosition(pointer.x, pointer.y);
-            volume.display.forEach(function(other_panel) {
-              if (panel !== other_panel) {
-                other_panel.updateSlice();
-              }
-            });
-
-            if (viewer.synced){
-              viewer.syncPosition(panel, volume, axis_name);
-            }
-          }
-          panel.updated = true;
-        }
-
-        function drag(pointer, shift_key) {
-          var drag_delta;
-
-          if(shift_key) {
-            drag_delta = panel.followPointer(pointer);
-            if (viewer.synced){
-              viewer.volumes.forEach(function(synced_volume, synced_vol_id) {
-                var synced_panel;
-
-                if (synced_vol_id !== vol_id) {
-                  synced_panel = synced_volume.display.getPanel(axis_name);
-                  synced_panel.translateImage(drag_delta.dx, drag_delta.dy);
-                }
-              });
-            }
-          } else {
-            panel.updateVolumePosition(pointer.x, pointer.y);
-            volume.display.forEach(function(other_panel) {
-              if (panel !== other_panel) {
-                other_panel.updateSlice();
-              }
-            });
-
-            if (viewer.synced){
-              viewer.syncPosition(panel, volume, axis_name);
-            }
-          }
-
-          panel.updated = true;
-        }
-
-        function mouseDrag(event) {
-          if(event.target === current_target) {
-            event.preventDefault();
-            drag(panel.mouse, event.shiftKey);
-          }
-        }
-
-        function touchDrag(event) {
-          if(event.target === current_target) {
-            event.preventDefault();
-            drag(panel.touches[0], panel.touches.length === views.length);
-          }
-        }
-        
-        function mouseDragEnd() {
-          document.removeEventListener("mousemove", mouseDrag, false);
-          document.removeEventListener("mouseup", mouseDragEnd, false);
-          viewer.volumes.forEach(function(volume) {
-            volume.display.forEach(function(panel) {
-              panel.anchor = null;
-            });
-          });
-          current_target = null;
-        }
-
-        function touchDragEnd() {
-          document.removeEventListener("touchmove", touchDrag, false);
-          document.removeEventListener("touchend", touchDragEnd, false);
-          viewer.volumes.forEach(function(volume) {
-            volume.display.forEach(function(panel) {
-              panel.anchor = null;
-            });
-          });
-          current_target = null;
-        }
-
-        function touchZoom(event) {
-          var dx = panel.touches[0].x - panel.touches[1].x;
-          var dy = panel.touches[0].y - panel.touches[1].y;
-
-          var distance = Math.sqrt(dx * dx + dy * dy);
-          var delta;
-
-          event.preventDefault();
-
-          if (last_touch_distance !== null) {
-            delta = distance - last_touch_distance;
-
-            zoom(delta * 0.2);
-          }
-
-          last_touch_distance = distance;
-        }
-
-        function touchZoomEnd() {
-          document.removeEventListener("touchmove", touchZoom, false);
-          document.removeEventListener("touchend", touchZoomEnd, false);
-
-          last_touch_distance = null;
-        }
-
-        canvas.addEventListener("mousedown", function(event) {
-          event.preventDefault();
-
-          current_target = event.target;
-          
-          if (viewer.active_panel) {
-            viewer.active_panel.updated = true;
-          }
-          viewer.active_panel = panel;
-
-          document.addEventListener("mousemove", mouseDrag , false);
-          document.addEventListener("mouseup", mouseDragEnd, false);
-
-          startDrag(panel.mouse, event.shiftKey, event.ctrlKey);
-        }, false);
-
-        canvas.addEventListener("touchstart", function(event) {
-          event.preventDefault();
-
-          current_target = event.target;
-
-          if (viewer.active_panel) {
-            viewer.active_panel.updated = true;
-          }
-          viewer.active_panel = panel;
-
-          if (panel.touches.length === 2) {
-            document.removeEventListener("touchmove", touchDrag, false);
-            document.removeEventListener("touchend", touchDragEnd, false);
-            document.addEventListener("touchmove", touchZoom, false);
-            document.addEventListener("touchend", touchZoomEnd, false);
-          } else {
-            document.removeEventListener("touchmove", touchZoom, false);
-            document.removeEventListener("touchend", touchZoomEnd, false);
-            document.addEventListener("touchmove", touchDrag, false);
-            document.addEventListener("touchend", touchDragEnd, false);
-
-            startDrag(panel.touches[0], panel.touches.length === 3, true);
-          }
-
-        }, false);
-        
-        function wheelHandler(event) {
-          event.preventDefault();
-
-          zoom(Math.max(-1, Math.min(1, (event.wheelDelta || -event.detail))));
-        }
-
-        function zoom(delta) {
-          panel.zoom *= (delta < 0) ? 1/1.05 : 1.05;
-          panel.zoom = Math.max(panel.zoom, 0.25);
-          panel.updateVolumePosition();
-          panel.updateSlice();
-
-          if (viewer.synced){
-            viewer.volumes.forEach(function(synced_volume, synced_vol_id) {
-              var synced_panel = synced_volume.display.getPanel(axis_name);
-
-              if (synced_vol_id !== vol_id) {
-                synced_panel.zoom = panel.zoom;
-                synced_panel.updateVolumePosition();
-                synced_panel.updateSlice();
-              }
-            });
-          }
-        }
-
-        canvas.addEventListener("mousewheel", wheelHandler, false);
-        canvas.addEventListener("DOMMouseScroll", wheelHandler, false); // Dammit Firefox
-      });
-    })();
+    display.forEach(bindPanelControls);
 
     viewer.containers[vol_id] = container;
 
@@ -742,7 +573,134 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
       volume: volume,
       volume_id: vol_id
     });
+  }
 
-    return display;
+  // Keep document-level handlers only for the duration of a gesture.
+  function bindPanelControls(panel, axis_name) {
+    var canvas = panel.canvas;
+    var volume = panel.volume;
+    var listen = BrainBrowser.utils.listen;
+    var gesture = [];
+    var last_touch_distance = null;
+
+    function duringGesture(event_name, handler) {
+      var options = event_name === "touchmove" ? { passive: false } : false;
+      gesture.push(listen(panel, document, event_name, handler, options));
+    }
+
+    function endGesture() {
+      while (gesture.length) gesture.pop()();
+      last_touch_distance = null;
+      panel.anchor = null;
+      panel.updated = true;
+    }
+
+    function moveCursor(pointer) {
+      panel.updateVolumePosition(pointer.x, pointer.y);
+      volume.display.forEach(function(other_panel) {
+        if (panel !== other_panel) other_panel.updateSlice();
+      });
+      if (viewer.synced) viewer.syncPosition(panel, volume, axis_name);
+    }
+
+    function startDrag(pointer, shift_key, ctrl_key) {
+      if (ctrl_key) {
+        panel.anchor = { x: pointer.x, y: pointer.y };
+      }
+      if (!shift_key) moveCursor(pointer);
+      panel.updated = true;
+    }
+
+    function forSyncedPanels(callback) {
+      if (!viewer.synced) return;
+      viewer.volumes.forEach(function(other) {
+        if (volume === other) return;
+        var synced_panel = other.display.getPanel(axis_name);
+        if (synced_panel) callback(synced_panel);
+      });
+    }
+
+    function drag(pointer, shift_key) {
+      if (shift_key) {
+        var delta = panel.followPointer(pointer);
+        forSyncedPanels(function(other) {
+          other.translateImage(delta.dx, delta.dy);
+        });
+      } else {
+        moveCursor(pointer);
+      }
+      panel.updated = true;
+    }
+
+    function zoom(delta) {
+      panel.zoom = Math.max(0.25, panel.zoom * (delta < 0 ? 1 / 1.05 : 1.05));
+      panel.updateVolumePosition();
+      panel.updateSlice();
+      forSyncedPanels(function(other) {
+        other.zoom = panel.zoom;
+        other.updateVolumePosition();
+        other.updateSlice();
+      });
+    }
+
+    function wheelHandler(event) {
+      event.preventDefault();
+      zoom(event.wheelDelta || -event.detail);
+    }
+
+    function touchZoom(event) {
+      if (panel.touches.length !== 2) return;
+      var dx = panel.touches[0].x - panel.touches[1].x;
+      var dy = panel.touches[0].y - panel.touches[1].y;
+      var distance = Math.sqrt(dx * dx + dy * dy);
+      event.preventDefault();
+      if (last_touch_distance !== null) zoom(distance - last_touch_distance);
+      last_touch_distance = distance;
+    }
+
+    listen(panel, canvas, "focus", function() {
+      viewer.active_panel = panel;
+      panel.updated = true;
+    });
+    listen(panel, canvas, "blur", function() {
+      if (viewer.active_panel === panel) viewer.active_panel = null;
+      endGesture();
+    });
+    panel.addEventListener("eventmodelcleanup", endGesture);
+
+    listen(panel, canvas, "mousedown", function(event) {
+      event.preventDefault();
+      endGesture();
+      canvas.focus();
+      if (viewer.active_panel !== panel) return;
+      duringGesture("mousemove", function(move) {
+        if (move.target !== canvas) return;
+        move.preventDefault();
+        drag(panel.mouse, move.shiftKey);
+      });
+      duringGesture("mouseup", endGesture);
+      startDrag(panel.mouse, event.shiftKey, event.ctrlKey);
+    });
+
+    listen(panel, canvas, "touchstart", function(event) {
+      event.preventDefault();
+      endGesture();
+      canvas.focus();
+      if (viewer.active_panel !== panel) return;
+      duringGesture("touchend", endGesture);
+      duringGesture("touchcancel", endGesture);
+      if (panel.touches.length === 2) {
+        duringGesture("touchmove", touchZoom);
+      } else {
+        duringGesture("touchmove", function(move) {
+          if (move.target !== canvas || !panel.touches.length) return;
+          move.preventDefault();
+          drag(panel.touches[0], panel.touches.length === 3);
+        });
+        startDrag(panel.touches[0], panel.touches.length === 3, true);
+      }
+    });
+    listen(panel, canvas, "mousewheel", wheelHandler);
+    listen(panel, canvas, "DOMMouseScroll", wheelHandler);
   }
 };

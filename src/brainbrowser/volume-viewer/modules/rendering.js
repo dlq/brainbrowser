@@ -27,6 +27,13 @@
 BrainBrowser.VolumeViewer.modules.rendering = function(viewer) {
   "use strict";
 
+  var frame = null;
+
+  viewer.addEventListener("eventmodelcleanup", function() {
+    if (frame !== null) window.cancelAnimationFrame(frame);
+    frame = null;
+  });
+
   /**
   * @doc function
   * @name viewer.rendering:draw
@@ -42,7 +49,7 @@ BrainBrowser.VolumeViewer.modules.rendering = function(viewer) {
     viewer.volumes.forEach(function(volume) {
       volume.display.forEach(function(panel) {
         panel.draw(
-          volume.color_map.cursor_color,
+          volume.color_map && volume.color_map.cursor_color,
           viewer.active_panel === panel
         );
       });
@@ -60,13 +67,16 @@ BrainBrowser.VolumeViewer.modules.rendering = function(viewer) {
   * ```
   */
   viewer.render = function() {
-    viewer.triggerEvent("rendering");
-
-    (function render() {
-      window.requestAnimationFrame(render);
-
+    function render() {
+      if (viewer.disposed) return;
+      frame = window.requestAnimationFrame(render);
       viewer.draw();
-    })();
+    }
+
+    if (frame !== null || viewer.disposed) return;
+    frame = window.requestAnimationFrame(render);
+    viewer.triggerEvent("rendering");
+    if (!viewer.disposed) viewer.draw();
   };
 
   /**
@@ -82,6 +92,7 @@ BrainBrowser.VolumeViewer.modules.rendering = function(viewer) {
   */
   viewer.redrawVolume = function(vol_id) {
     var volume = viewer.volumes[vol_id];
+    if (!volume) return;
 
     volume.display.forEach(function(panel) {
       panel.updateSlice();

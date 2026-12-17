@@ -285,7 +285,9 @@
     * being manipulated.
     *
     * @description
-    * The viewer object encapsulates all functionality of the Surface Viewer.
+    * The viewer object encapsulates all functionality of the Volume Viewer.
+    * Call **viewer.dispose()** when removing a viewer. To change its images
+    * while keeping the viewer mounted, use **viewer.clearVolumes()**.
     * Handlers can be attached to the  **viewer** object to listen
     * for certain events occuring over the viewer's lifetime. Currently, the
     * following viewer events can be listened for:
@@ -318,7 +320,15 @@
       dom_element: dom_element,
       volumes: [],
       containers: [],
-      synced: false
+      synced: false,
+      disposed: false,
+      dispose: function() {
+        if (viewer.disposed) return;
+        viewer.disposed = true;
+        viewer.disposeEventModel();
+        viewer.dom_element = null;
+        dom_element = null;
+      }
     };
 
     /**
@@ -385,32 +395,29 @@
     * ```
     */
       
-    Object.keys(VolumeViewer.modules).forEach(function(m) {
-      VolumeViewer.modules[m](viewer);
-    });
-
     BrainBrowser.events.addEventModel(viewer);
-
-    console.log("BrainBrowser Volume Viewer v" + BrainBrowser.version);
-
-    // Add keyboard controls
-    keyboardControls();
-
-    ////////////////////////////
-    // Pass viewer to callback
-    ////////////////////////////
-    callback(viewer);
+    try {
+      Object.keys(VolumeViewer.modules).forEach(function(m) {
+        VolumeViewer.modules[m](viewer);
+      });
+      keyboardControls();
+      callback(viewer);
+    } catch (error) {
+      viewer.dispose();
+      throw error;
+    }
 
 
     /////////////////////////
     // PRIVATE FUNCTIONS
     /////////////////////////
 
-    // Set up global keyboard interactions.
+    // Only the focused slice receives shortcuts. Leave form fields, other
+    // mounts and the host application's keyboard handling alone.
     function keyboardControls() {
-      document.addEventListener("keydown", function(event) {
-        if (!viewer.active_panel) return;
+      BrainBrowser.utils.listen(viewer, dom_element, "keydown", function(event) {
         var panel = viewer.active_panel;
+        if (!panel || event.target !== panel.canvas || event.defaultPrevented) return;
         var volume = panel.volume;
         var axis_name = panel.axis;
 
@@ -502,27 +509,12 @@
 
       }, false);
 
-      document.addEventListener("keyup", function(e) {
-        var key = e.which;
-
-        var keys = {
-          // CTRL key
-          17: function() {
-            viewer.volumes.forEach(function(volume) {
-              volume.display.forEach(function(panel) {
-                panel.anchor = null;
-              });
-            });
-          }
-        };
-
-        if (typeof keys[key] === "function") {
-          e.preventDefault();
-          keys[key]();
-
-          return false;
+      BrainBrowser.utils.listen(viewer, dom_element, "keyup", function(event) {
+        var panel = viewer.active_panel;
+        if (event.which === 17 && panel && event.target === panel.canvas) {
+          panel.anchor = null;
+          panel.updated = true;
         }
-              
       }, false);
     }
 

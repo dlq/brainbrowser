@@ -51,7 +51,7 @@
       */
       setPanel: function(axis_name, panel) {
         if (panels[axis_name]) {
-          panels[axis_name].triggerEvent("eventmodelcleanup");
+          panels[axis_name].disposeEventModel();
         }
 
         panel.propagateEventTo("*", display);
@@ -135,7 +135,7 @@
       */
       forEach: function(callback) {
         Object.keys(panels).forEach(function(axis_name, i) {
-          callback(panels[axis_name], axis_name, i);
+          if (panels[axis_name]) callback(panels[axis_name], axis_name, i);
         });
       }
     };
@@ -144,8 +144,9 @@
 
     display.addEventListener("eventmodelcleanup", function() {
       display.forEach(function(panel) {
-        panel.triggerEvent("eventmodelcleanup");
+        panel.disposeEventModel();
       });
+      panels = {};
     });
 
     return display;

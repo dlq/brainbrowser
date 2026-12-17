@@ -152,12 +152,13 @@
   });
 
   QUnit.asyncTest("Keyboard edges and synced static and dynamic volumes", 5, function() {
+    var canvas = document.createElement("canvas");
     function press(which, backwards) {
       var key = document.createEvent("Event");
       key.initEvent("keydown", true, true);
       Object.defineProperty(key, "which", { value: which });
       key.shiftKey = !!backwards;
-      document.dispatchEvent(key);
+      canvas.dispatchEvent(key);
     }
     minc(["zspace", "yspace", "xspace"], 91, function(volume) {
       BrainBrowser.VolumeViewer.start(document.createElement("div"), function(viewer) {
@@ -168,7 +169,8 @@
         volume.position.xspace = 4;
         volume.position.yspace = 5;
         volume.position.zspace = 0;
-        viewer.active_panel = { volume: volume, slice: volume.slice("zspace") };
+        viewer.dom_element.appendChild(canvas);
+        viewer.active_panel = { canvas: canvas, volume: volume, slice: volume.slice("zspace") };
         [39, 38, 39, 38].forEach(function(key) { press(key); });
         QUnit.deepEqual([volume.position.xspace, volume.position.yspace], [4, 5], "right and up stop on the last pixel");
         viewer.synced = true;
@@ -182,6 +184,7 @@
         QUnit.strictEqual(redraws, 2, "both steps redraw without errors");
         viewer.active_panel = null;
         viewer.volumes = [];
+        viewer.dispose();
         QUnit.start();
       });
     });

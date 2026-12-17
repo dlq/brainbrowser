@@ -181,6 +181,7 @@
     };
 
     var update_timeout = null;
+    var disposed = false;
 
     // Because slice updates can be interrupted, keep
     // callbacks in an array to be executed at the end.
@@ -372,7 +373,7 @@
       * ```
       */
       updateSlice: function(callback) {
-        
+        if (disposed) return;
         clearTimeout(update_timeout);
         if (BrainBrowser.utils.isFunction(callback)) {
           update_callbacks.push(callback);
@@ -381,7 +382,9 @@
         update_timeout = setTimeout(function() {
           var volume = panel.volume;
           var slice;
-          
+          var callbacks = update_callbacks;
+          update_callbacks = [];
+          update_timeout = null;
           slice = volume.slice(panel.axis);
 
           setSlice(panel, slice);
@@ -393,10 +396,9 @@
 
           panel.updated = true;
 
-          update_callbacks.forEach(function(callback) {
-            callback(slice);
+          callbacks.forEach(function(callback) {
+            if (!disposed) callback(slice);
           });
-          update_callbacks.length = 0;
 
         }, 0);
       },
@@ -414,6 +416,7 @@
       * ```
       */
       draw: function(cursor_color, active) {
+        if (disposed) return;
         var cursor = panel.getCursorPosition();
 
         if (old_cursor_position.x !== cursor.x || old_cursor_position.y !== cursor.y) {
@@ -490,18 +493,23 @@
     });
 
     BrainBrowser.events.addEventModel(panel);
-
-    if (panel.canvas && BrainBrowser.utils.isFunction(panel.canvas.getContext)) {
-      panel.context = panel.canvas.getContext("2d");
-      panel.mouse = BrainBrowser.utils.captureMouse(panel.canvas);
-      panel.touches = BrainBrowser.utils.captureTouch(panel.canvas);
-    }
+    panel.addEventListener("eventmodelcleanup", function() {
+      disposed = true;
+      clearTimeout(update_timeout);
+      update_callbacks.length = 0;
+    });
 
     if (panel.volume) {
       var volume = panel.volume;
       setSlice(panel, volume.slice(panel.axis));
       panel.default_zoom = volume.getPreferredZoom(panel.canvas.width, panel.canvas.height);
       panel.zoom = panel.default_zoom;
+    }
+
+    if (panel.canvas && BrainBrowser.utils.isFunction(panel.canvas.getContext)) {
+      panel.context = panel.canvas.getContext("2d");
+      panel.mouse = BrainBrowser.utils.captureMouse(panel.canvas, panel);
+      panel.touches = BrainBrowser.utils.captureTouch(panel.canvas, panel);
     }
 
     return panel;
