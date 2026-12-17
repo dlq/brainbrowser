@@ -95,7 +95,7 @@ async function verifyVolume({ name, input, axes, signs, invalid }) {
   }[name];
   let nifti;
   if (sform) {
-    const { createNiftiGeometry } = await import("https://geometry.test/nifti-volume.mjs");
+    const { createNiftiGeometry } = await import("https://geometry.test/geometry/nifti-volume.mjs");
     const bytes = window.niftiFixture([7, 3, 5], [3, 4, 2], 1, sform,
       (row, reverse, col) => 1000 + 100 * (2 - reverse) + 10 * row + col);
     const decoded = await new Promise(resolve =>

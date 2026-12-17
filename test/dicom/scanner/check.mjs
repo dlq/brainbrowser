@@ -9,9 +9,9 @@ import playwright from "playwright";
 import { serveGeometry } from "../../verify-navigation.mjs";
 
 async function compare({ name, size, spacing, padding, padded, probes, samples, origins }) {
-  const { createVoxelGeometry } = await import("https://geometry.test/voxel-geometry.mjs");
-  const { createClassicImage } = await import("https://geometry.test/classic.mjs");
-  const { createNiftiGeometry } = await import("https://geometry.test/nifti-volume.mjs");
+  const { createVoxelGeometry } = await import("https://geometry.test/geometry/voxel-geometry.mjs");
+  const { createClassicImage } = await import("https://geometry.test/geometry/classic.mjs");
+  const { createNiftiGeometry } = await import("https://geometry.test/geometry/nifti-volume.mjs");
   const loaders = BrainBrowser.VolumeViewer.volume_loaders;
   const volume = await loaders.dicom({ dicom_file: document.querySelector("#slices").files });
   const nii_source = await document.querySelector("#reference").files[0].arrayBuffer();

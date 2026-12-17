@@ -10,7 +10,7 @@ const cases = [
 
 // Run the same integration checks against each page's actual loader.
 async function inspect(inputs) {
-  const { createNiftiGeometry } = await import("https://geometry.test/nifti-volume.mjs");
+  const { createNiftiGeometry } = await import("https://geometry.test/geometry/nifti-volume.mjs");
   function load(bytes) {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error("NIfTI loader timed out")), 3000);
@@ -109,8 +109,8 @@ export async function serveGeometry(page) {
   // Intercept module imports locally so the file-based pages work in every engine.
   const modules = ["classic.mjs", "scalar-image.mjs", "nifti-volume.mjs", "voxel-geometry.mjs",
     "sampling.mjs", "nifti-affine.mjs", "affine.mjs"];
-  await page.route("https://geometry.test/**", route => {
-    const name = new URL(route.request().url()).pathname.slice(1);
+  await page.route("https://geometry.test/geometry/**", route => {
+    const name = new URL(route.request().url()).pathname.slice("/geometry/".length);
     if (!modules.includes(name)) return route.abort();
     return route.fulfill({
       path: fileURLToPath(new URL("../build/geometry/" + name, import.meta.url)),

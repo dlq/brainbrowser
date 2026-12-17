@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 // Generated independently by formats/generate-minc.py and checked with NiBabel.
 async function verifyMinc({ name, bytes }) {
-  const { createClassicImage } = await import("https://geometry.test/classic.mjs");
+  const { createClassicImage } = await import("https://geometry.test/geometry/classic.mjs");
   const { utils, volume_loaders } = BrainBrowser.VolumeViewer;
   const raw = Uint8Array.from(bytes);
   const frames = name === "records" ? 2 : 1;

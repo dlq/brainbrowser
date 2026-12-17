@@ -4,10 +4,10 @@ const { join } = require("node:path");
 const phantom = require("./phantom.cjs");
 
 async function pilot({ generated, threshold, invalidWindow, compressed, enhanced, stack, gap }) {
-  const { createVoxelGeometry } = await import("https://geometry.test/voxel-geometry.mjs");
-  const { createClassicImage } = await import("https://geometry.test/classic.mjs");
-  const { createSliceView, defaultSliceDisplay } = await import("https://display.test/slices.mjs");
-  const { createVolumeView } = await import("https://display.test/volume3d.mjs");
+  const { createVoxelGeometry } = await import("https://geometry.test/geometry/voxel-geometry.mjs");
+  const { createClassicImage } = await import("https://geometry.test/geometry/classic.mjs");
+  const { createSliceView, defaultSliceDisplay } = await import("https://geometry.test/viewer/slices.mjs");
+  const { createVolumeView } = await import("https://geometry.test/viewer/volume3d.mjs");
   const loader = BrainBrowser.VolumeViewer.volume_loaders.dicom;
   const buffer = bytes => Uint8Array.from(bytes).buffer;
   const files = generated.map((bytes, i) => new File([buffer(bytes)], "TESTONLY-" + i + ".dcm"));
@@ -206,8 +206,8 @@ module.exports = async function verifyPilot(page) {
   let disclosure = false;
   const watch = message => { if (/TESTONLY|302719010001234567890/i.test(message.text())) disclosure = true; };
   page.on("console", watch);
-  await page.route("https://display.test/**", route => {
-    const file = new URL(route.request().url()).pathname.slice(1);
+  await page.route("https://geometry.test/viewer/**", route => {
+    const file = new URL(route.request().url()).pathname.slice("/viewer/".length);
     if (!["slice-layout.mjs", "slices.mjs", "volume3d.mjs", "readout.mjs", "palette.mjs", "png.mjs"].includes(file)) return route.abort();
     return route.fulfill({ path: join(__dirname, "../../build/viewer", file),
       contentType: "text/javascript", headers: { "Access-Control-Allow-Origin": "*" } });
