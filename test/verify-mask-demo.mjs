@@ -23,6 +23,18 @@ export async function verifyMaskDemo(page, url) {
   const original = await pixel();
   await page.fill("#point", "56, 36, ");
   await page.click("#mask-sample");
+  assert(await page.isDisabled("#mask-tint"));
+  await page.selectOption("#volume", "alongside");
+  await page.waitForFunction(() => !document.getElementById("mask-tint").disabled ||
+    document.getElementById("volume").value === "off");
+  if (await page.isEnabled("#mask-tint")) {
+    await page.check("#mask-tint");
+    assert.match(await page.textContent("#mask-status"), /3D tint on/);
+    assert.match(await page.locator(".brainbrowser-volume canvas").getAttribute("aria-description"),
+      /Overlay frame 0. Value 1\./);
+    await page.uncheck("#mask-tint");
+    await page.selectOption("#volume", "off");
+  }
   await page.selectOption("#mask-opacity", "1");
   assert.deepEqual(await pixel(), [255, 90, 50, 255]);
   assert.equal(await label(), "Label 1");

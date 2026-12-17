@@ -49,12 +49,15 @@ function maskControls(error) {
   el("mask-mode").disabled = el("mask-opacity").disabled = !mask;
   el("mask-mode").value = mask?.style.kind ?? "labels";
   el("mask-opacity").value = mask?.opacity ?? 0.75;
+  el("mask-tint").disabled = !mask || viewer.volumeMode === "off";
+  el("mask-tint").checked = mask?.volume === "tint";
   el("mask-remove").disabled = !mask && !maskRead;
   el("mask-remove").textContent = maskRead ? "Cancel load" : "Remove";
   const name = mask?.frame === "linked" ? "Moving sphere" : "Local labels";
   el("mask-status").textContent = error || (maskRead ? "Checking labels…" :
     !ready ? "A volume with RAS coordinates in mm is required." :
-    mask ? name + " · Slices only" : "Slices only · Label 0 is transparent");
+    mask ? name + (mask.volume && viewer.volumeMode !== "off" ? " · 3D tint on" : " · Slices only") :
+    "Label 0 is transparent");
 }
 function stopMaskRead() {
   maskRead?.abort();
@@ -63,6 +66,7 @@ function stopMaskRead() {
 }
 function applyMask(binding) {
   const next = binding && { ...binding, opacity: Number(el("mask-opacity").value),
+    volume: el("mask-tint").checked ? "tint" : undefined,
     style: { kind: el("mask-mode").value, color: [255, 90, 50] } };
   viewer.setOverlay(next);
   mask = next;
@@ -143,7 +147,7 @@ function changeMask(next) {
     maskControls();
   } catch { maskControls("Wait for the current frame to load and try again."); }
 }
-el("mask-mode").onchange = el("mask-opacity").onchange = () => changeMask(mask);
+el("mask-tint").onchange = el("mask-mode").onchange = el("mask-opacity").onchange = () => changeMask(mask);
 el("mask-remove").onclick = () => {
   const cancel = !!maskRead;
   stopMaskRead();
@@ -428,7 +432,8 @@ el("snapshot").onclick = async () => {
     const cut = mode !== "off" && el("cut").value ? " · " + el("cut").value + " " +
       el("cut-space").selectedOptions[0].textContent.toLowerCase() : "";
     const range = layout === "lightbox" && mode !== "only" ? " · step " + viewer.display.lightbox.step : "";
-    const maskLabel = mask && mode !== "only" ? " · Label " + (viewer.selection.overlay?.value ?? "—") : "";
+    const maskLabel = mask && (mode !== "only" || mask.volume) ?
+      " · Label " + (viewer.selection.overlay?.value ?? "—") : "";
     const blob = await viewer.exportPNG({
       panels: "visible", caption: [panel + range + cut + " · " + colorMap,
         "Frame " + (frame + 1) + " / " + frames + " · Stored voxel " + storedVoxel.join(", ") + maskLabel]
