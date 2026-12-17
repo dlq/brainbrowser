@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { toMillimeters, validateAffine } from "./affine.mjs";
 import type { Matrix, MatrixInput, SpatialUnits } from "./affine.mjs";
-import { recoverHalfTies } from "./sampling.mjs";
+import { project, recoverHalfTies, registrationContext, type RegisteredPosition } from "./sampling.mjs";
 
 export type Point = readonly [number, number, number];
 export interface Position {
@@ -52,10 +52,6 @@ function triplet(values: readonly number[]): Point {
   return Object.freeze(copy) as Point;
 }
 
-function apply(matrix: Matrix, [x, y, z]: readonly number[], translate = true) {
-  return triplet(matrix.slice(0, 3).map(([a, b, c, t]) => a * x + b * y + c * z + (translate ? t : 0)));
-}
-
 /** Inverse transforms can put an exact half tie a few ulps below the boundary.
  * Only correct transformed samples. Never perturb an explicit stored index. */
 export function nearestTransformed(value: number): number {
@@ -91,7 +87,7 @@ export function createVoxelGeometry(
     return reversed ? size[axis] - 1 - value : value;
   }
 
-  function locate({ space, xyz }: Position): Location {
+  function locate({ space, xyz, [registrationContext]: context }: RegisteredPosition): Location {
     const input = triplet(xyz);
     let stored: Point;
     switch (space) {
@@ -108,7 +104,7 @@ export function createVoxelGeometry(
       case "worldMM":
         if (!world?.valid) throw new RangeError("World coordinates unavailable");
         // Subtract the origin first to avoid cancellation at sampling boundaries.
-        stored = apply(world.inverse, input.map((v, i) => v - world.matrix[i][3]), false);
+        stored = triplet(project(world.inverse, input.map((v, i) => v - world.matrix[i][3]), false));
         break;
       default:
         throw new RangeError("Expected storedVoxel, rasVoxel or worldMM");
@@ -116,13 +112,13 @@ export function createVoxelGeometry(
 
     // Only sampling rounds. Half ties go toward the higher stored index.
     const nearest = space === "worldMM" && world?.valid ?
-      recoverHalfTies(stored, input, world.matrix, world.inverse).map(nearestTransformed) :
+      recoverHalfTies(stored, input, world.matrix, world.inverse, context).map(nearestTransformed) :
       stored.map(value => Math.round(value) + 0);
     const inside = nearest.every((value, i) => value >= 0 && value < size[i]);
     return Object.freeze({
       storedVoxel: stored,
       rasVoxel: mapping ? triplet(mapping.map(entry => orient(stored[entry.axis], entry))) : null,
-      worldMM: space === "worldMM" ? input : world?.valid ? apply(world.matrix, stored) : null,
+      worldMM: space === "worldMM" ? input : world?.valid ? triplet(project(world.matrix, stored)) : null,
       nearestStoredVoxel: inside ? triplet(nearest) : null
     });
   }

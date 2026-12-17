@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { validateAffine, type MatrixInput } from "./affine.mjs";
 import { checkedDeformation, type DeformationRegistration } from "./deformation.mjs";
-import { copyLocation } from "./sampling.mjs";
+import { copyLocation, project, registrationContext, type RegisteredPosition } from "./sampling.mjs";
 import type { Location, Point, Position, VoxelGeometry } from "./voxel-geometry.mjs";
 
 export interface ComparisonVolume extends VoxelGeometry {
@@ -73,15 +73,22 @@ export function mapRegisteredPoint(
     if (!field) return "missing-direction";
     return field.map(point) ?? "outside-deformation";
   }
-  const { matrix: forward, inverse } = mapping;
-  // Subtract translation before applying the inverse, preserving half-voxel ties.
-  const [x, y, z] = reverse ? point.map((v, i) => v - forward[i][3]) : point;
-  const matrix = reverse ? inverse : forward;
-  function component(row: number) {
-    const [a, b, c, t] = matrix[row];
-    return a * x + b * y + c * z + (reverse ? 0 : t);
+  const { matrix, inverse } = mapping;
+  return reverse ? project(inverse, point.map((v, i) => v - matrix[i][3]), false) : project(matrix, point);
+}
+
+// Applying an affine can lose which side of a half voxel a point
+// occupied. Only nearest sampling needs the original cursor.
+export function registeredPosition(
+  mapping: NonNullable<ReturnType<typeof checkedRegistration>>, from: "a" | "b", point: Point
+): RegisteredPosition | "missing-direction" | "outside-deformation" {
+  const xyz = mapRegisteredPoint(mapping, from, point);
+  if (typeof xyz === "string") return xyz;
+  if (mapping !== "same-world" && "matrix" in mapping) {
+    const { matrix, inverse } = mapping;
+    return { space: "worldMM", xyz, [registrationContext]: { point, from, matrix, inverse } };
   }
-  return [component(0), component(1), component(2)];
+  return { space: "worldMM", xyz };
 }
 
 function unavailable(frame: number, reason: LinkIssue, location: Location | null = null): ComparisonReadout {
@@ -149,9 +156,9 @@ export function createComparison(
     } else if (!mapping) {
       target = unavailable(targetFrame, registration == null ? "missing-registration" : "invalid-registration");
     } else {
-      const xyz = mapRegisteredPoint(mapping, from, mm);
-      target = typeof xyz === "string" ? unavailable(targetFrame, xyz) :
-        locate(reverse ? a : b, { space: "worldMM", xyz }, targetFrame);
+      const mapped = registeredPosition(mapping, from, mm);
+      target = typeof mapped === "string" ? unavailable(targetFrame, mapped) :
+        locate(reverse ? a : b, mapped, targetFrame);
     }
     const reason = blocked ?? spatialIssue(target);
     const [left, right] = reverse ? [target, source] : [source, target];

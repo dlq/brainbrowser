@@ -9,6 +9,10 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Geometry dev.20 and viewer dev.19 preserve the side of an oblique
+  voxel boundary during affine registration in either direction. Recheck
+  registered labels and [paired findings](docs/guides/migration.md#rehearse-an-upgrade-and-rollback)
+  near those boundaries. The saved record format stays the same.
 - [Classic NIfTI](docs/formats/nifti-volume.md) now converts metres and
   micrometres to millimetres for display. Remove manual conversions.
   Recheck saved measurements near oblique voxel boundaries, comparisons

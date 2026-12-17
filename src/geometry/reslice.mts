@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { validateAffine, type Matrix, type MatrixInput } from "./affine.mjs";
-import { checkedRegistration, mapRegisteredPoint, type Registration } from "./comparison.mjs";
-import { nearHalf, recoverHalfTies } from "./sampling.mjs";
+import { checkedRegistration, registeredPosition, mapRegisteredPoint, type Registration } from "./comparison.mjs";
+import { nearHalf, recoverHalfTies, registrationContext, type RegistrationContext } from "./sampling.mjs";
 import { identicalGrid, nativeFrame } from "./scalar-image.mjs";
 import { nearestTransformed, type Point, type Position } from "./voxel-geometry.mjs";
 
@@ -89,9 +89,9 @@ function registeredSampler(image: ResliceVolume, basis: Basis, options: ResliceO
   if (from !== "a" && from !== "b") throw new RangeError("Expected target side a or b");
   const mapping = checkedRegistration(registration);
   if (!mapping) throw new RangeError("Expected explicit target-to-image registration");
-  function toStored(world: Point) {
+  function toStored(world: Point, context?: RegistrationContext) {
     const stored = unproject(affineMM, inverseMM, world);
-    return interpolation === "nearest" ? recoverHalfTies(stored, world, affineMM, inverseMM) : stored;
+    return interpolation === "nearest" ? recoverHalfTies(stored, world, affineMM, inverseMM, context) : stored;
   }
 
   // Match the probe's evaluation order, including adding the world origin last.
@@ -100,8 +100,8 @@ function registeredSampler(image: ResliceVolume, basis: Basis, options: ResliceO
       if (interpolation === "linear") return origin[i] + z * depth[i] + y * row[i] + x * column[i];
       return x * column[i] + y * row[i] + z * depth[i] + origin[i];
     }
-    const world = mapRegisteredPoint(mapping, from, [component(0), component(1), component(2)]);
-    return typeof world === "string" ? NaN : sample(...toStored(world));
+    const world = registeredPosition(mapping, from, [component(0), component(1), component(2)]);
+    return typeof world === "string" ? NaN : sample(...toStored(world.xyz, world[registrationContext]));
   };
   if (mapping !== "same-world" && "deformation" in mapping) {
     const field = from === "a" ? mapping.aToB : mapping.bToA;

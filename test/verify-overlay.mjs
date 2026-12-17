@@ -181,6 +181,22 @@ export async function verifyOverlay(page) {
         await viewer.setFrame(1);
         pixel(256,256,[64,64,64]);
       }
+      // Applying this registration to two adjacent X positions gives
+      // identical rounded world coordinates. Only one has the red label.
+      const aToB = [[1.125,-.5,0,-80],[.5,1.125,0,84],[0,0,1,0]];
+      const labels = createScalarImage({ dimensions: [2,2,1], affineMM: aToB, read: i => i });
+      const registered = { ...binding, image: labels, registration: { aToB } };
+      for (const [x, expected] of [[.5 - 2 ** -54, 0], [.5, 1]]) {
+        await viewer.load(createScalarImage({ dimensions: [1,1,1], read: () => 32,
+          affineMM: [[1,0,0,x],[0,1,0,0],[0,0,1,0]] }));
+        viewer.setOverlay({ ...layer, ...registered });
+        check(viewer.selection.overlay.value === expected, "registered boundary readout");
+        pixel(256,256,expected ? red : gray);
+        const record = JSON.parse(JSON.stringify(viewer.capture(source)));
+        viewer.setOverlay(null);
+        await viewer.restore(source, record, registered);
+        pixel(256,256,expected ? red : gray);
+      }
       return count;
     } finally {
       viewer.dispose();

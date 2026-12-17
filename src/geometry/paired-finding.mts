@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { recordFields } from "./record.mjs";
 import { validateAffine, type Matrix } from "./affine.mjs";
-import { checkedRegistration, mapRegisteredPoint, type Registration } from "./comparison.mjs";
+import { checkedRegistration, registeredPosition, type Registration } from "./comparison.mjs";
 import { checkedDeformation } from "./deformation.mjs";
 import { captureFinding, parseFinding, plainText, verifyFinding, type Finding } from "./finding.mjs";
 import { copyPoint } from "./sampling.mjs";
@@ -97,10 +97,10 @@ function checkAnchor(
   const mapping = checkedRegistration(registration);
   const world = live ? live[from].locate({ space: "storedVoxel", xyz: anchor.storedVoxel }).worldMM : anchor.worldMM;
   if (!world || !mapping) throw new RangeError("Unavailable registered anchor");
-  const xyz = mapRegisteredPoint(mapping, from, live ? copyPoint(world) : world);
-  if (typeof xyz === "string") throw new RangeError("Unavailable registered anchor: " + xyz);
+  const mapped = registeredPosition(mapping, from, live ? copyPoint(world) : world);
+  if (typeof mapped === "string") throw new RangeError("Unavailable registered anchor: " + mapped);
   const target = live?.[to] ?? createVoxelGeometry(partner.grid.dimensions, partner.grid);
-  const voxel = target.locate({ space: "worldMM", xyz }).nearestStoredVoxel;
+  const voxel = target.locate(mapped).nearestStoredVoxel;
   if (!voxel || !voxel.every((v, i) => v === partner.storedVoxel[i])) {
     throw new RangeError("Paired samples do not match the registered anchor");
   }

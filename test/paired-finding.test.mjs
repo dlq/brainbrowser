@@ -7,7 +7,7 @@ import { loadProgressiveNifti, openNiftiSeries } from "../build/geometry/progres
 import niftiFixture from "./nifti1-fixture.js";
 import { createScalarImage } from "../build/geometry/scalar-image.mjs";
 import { createComparison } from "../build/geometry/comparison.mjs";
-import { createGridSampler } from "../build/geometry/reslice.mjs";
+import { createGridSampler, reslice } from "../build/geometry/reslice.mjs";
 import { captureViewerState } from "../build/geometry/viewer-state.mjs";
 import { capturePairedFinding, parsePairedFinding, verifyPairedFinding } from "../build/geometry/paired-finding.mjs";
 import { createDisplacementField } from "../build/geometry/deformation.mjs";
@@ -86,6 +86,74 @@ function checkTranslatedTie(origin, x) {
 test("paired record, probe and overlay agree at a half voxel with equal and differing origins", () => {
   checkTranslatedTie(100, 1);
   checkTranslatedTie(99.3, 3);
+});
+
+test("inverse registration preserves the original cursor at oblique ties and adjacent world points", () => {
+  const grid = (x, y, z) => createScalarImage({ dimensions: [16, 16, 2], read: i => 1 + i,
+    affineMM: [[1, 0, 0, x], [0, 1, 0, y], [0, 0, 1, z]] });
+  const left = grid(0, 0, 0);
+  const registration = { aToB: [[1.125, -.5, 0, -80], [.5, 1.125, 0, 84], [0, 0, 1, 0]] };
+  const request = { registration, from: "b", frame: 0, interpolation: "nearest" };
+  const position = { space: "storedVoxel", xyz: [0, 0, 0] };
+  function check(origin, voxel) {
+    const right = grid(...origin);
+    const value = voxel ? 1 + voxel[0] + 16 * voxel[1] : null;
+    const { a } = createComparison(left, right, { registration }).probe({ from: "b", position, frameA: 0, frameB: 0 });
+    assert.deepEqual(a.location.nearestStoredVoxel, voxel);
+    assert.equal(a.value, value);
+    assert.equal(createGridSampler(right, left, request)(position.xyz), value);
+    const plane = { origin, column: [1, 0, 0], row: [0, 1, 0], width: 1, height: 1 };
+    const { data, valid } = reslice(left, plane, request);
+    assert.equal(valid[0] ? data[0] : null, value);
+    if (!voxel) return;
+    const stateA = xyz => captureViewerState(left, { source: sourceA, position: { ...position, xyz } });
+    const pair = capturePairedFinding(left, right, { ...options, registration, from: "b",
+      a: stateA(voxel), b: captureViewerState(right, { source: sourceB, position }) });
+    const saved = JSON.parse(JSON.stringify(pair));
+    assert.equal(verifyPairedFinding(left, right, { ...expected, registration }, saved).a.value, value);
+    if (value === 194) {
+      saved.a = { ...saved.a, state: stateA([0, 11, 0]), value: 177 };
+      assert.throws(() => parsePairedFinding(saved), /anchor/);
+    }
+  }
+  // A(.5, 11.5, .25) projects exactly to this point in B. One step here
+  // is one representable number. The signs of the dot products with
+  // (9,4) and (-4,9) determine the two nearest stored indices.
+  const step = 2 ** -46;
+  for (const u of [0, -step, step]) for (const v of [0, -step, step]) {
+    check([-85.1875 + u, 97.1875 + v, .25], [9 * u + 4 * v < 0 ? 0 : 1, 9 * v - 4 * u < 0 ? 11 : 12, 0]);
+  }
+  check([-80.8125, 84.3125, .25], [0, 1, 0]);
+  check([-80.8125 - step, 84.3125, .25], null);
+  check([-62.8125, 92.3125, .25], null); // i = 15.5, the excluded upper edge.
+});
+
+test("opposite rotations leave the other boundary coordinate untouched", () => {
+  const left = createScalarImage({ dimensions: [2, 2, 1], read: i => i + 1,
+    affineMM: [[1.125, -.5, 0, -20], [.5, 1.125, 0, 30], [0, 0, 1, 0]] });
+  const registration = { aToB: [[1.125, .5, 0, 0], [-.5, 1.125, 0, 0], [0, 0, 1, 0]] };
+  // Together these maps scale X and Y by 97/64. At the lower-left
+  // corner, stepping one binary64 number up in Y must leave X at -.5.
+  const origin = [-8.2578125, 42.9921875 + 2 ** -47, .25];
+  const plane = { origin, column: [1, 0, 0], row: [0, 1, 0], width: 1, height: 1 };
+  const result = reslice(left, plane, { from: "b", registration, frame: 0, interpolation: "nearest" });
+  assert.equal(result.data[0], 1);
+});
+
+test("a forward registration preserves adjacent points even when the mapped coordinates round together", () => {
+  const aToB = [[1.125, -.5, 0, -80], [.5, 1.125, 0, 84], [0, 0, 1, 0]];
+  const right = createScalarImage({ dimensions: [2, 2, 1], affineMM: aToB, read: i => i + 1 });
+  const position = { space: "storedVoxel", xyz: [0, 0, 0] };
+  const registration = { aToB };
+  // The registration equals the partner's voxel-to-world affine, so the
+  // original mm values are also the exact continuous partner indices.
+  for (const [x, value] of [[-.5 - 2 ** -53, null], [-.5, 1], [-.5 + 2 ** -54, 1], [.5 - 2 ** -54, 1], [.5, 2]]) {
+    const left = createScalarImage({ dimensions: [1, 1, 1], read: () => 1,
+      affineMM: [[1, 0, 0, x], [0, 1, 0, -.5], [0, 0, 1, 1/3]] });
+    const probe = createComparison(left, right, { registration }).probe({ from: "a", position, frameA: 0, frameB: 0 });
+    assert.equal(probe.b.value, value);
+    assert.equal(createGridSampler(left, right, { registration, interpolation: "nearest", frame: 0 })(position.xyz), value);
+  }
 });
 
 test("oblique nearest samples agree from preview through paired replay on a resident image", async () => {
