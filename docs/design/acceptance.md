@@ -23,7 +23,7 @@ gates below still apply. CBRAIN and BIDS Explorer remain independent hosts.
 | 4a. Temporal QC | [Frame inspection](../guides/inspection.md) aligns motion, events and confounds. The browser recovers a spike and dip at frames 4099 and 4101 from a single bin over 8,193 frames. | Cancellable bounded series sampling retains original frame indices. [Header timing](../formats/nifti-codec.md#frame-times) and [throttled loopback measurements](../guides/benchmark-remote.md) are available. Profile remote latency in hosts. |
 | 4b. Multi-contrast inspection | [Variant sampling](../../test/acquisition.test.mjs) keeps values, parameters, units and missing reasons with their original IDs after shuffling. | Evaluate host-specific acquisition metadata adapters separately. |
 | 4c. Diffusion inspection | [Per-frame rotations](../guides/inspection.md#preserve-diffusion-frame-identity) match SciPy after reordering. Tables preserve explicit spaces, original frame IDs and baselines. Invalid counts and duplicate frame IDs are rejected. | [Three scanner axes checks and 64 QSIPrep gradients](../../test/registration/diffusion.md) cover native direction signs and relative rotations, including handedness. [Image-only registration](../../test/registration/absolute.md) estimates the final rotation on this acquisition. Exact pipeline transforms and independent physical motion references remain unavailable. |
-| 5. Linked surfaces and volumes | [Bidirectional probing](../guides/surface-link.md) uses original vertices with a supplied registration and distance cutoff. A FreeSurfer ASCII worker fixture verifies a labelled sample. The interactive patch supports independent navigation when linking is off. | A folded 163,330-vertex mesh has an exact-search benchmark and interactive picks. Indexed and expanded classic FreeSurfer picks and a [354,450-vertex MNI interface](../../test/registration/README.md) are covered. [Individual FreeSurfer volumes and both hemispheres](../../test/registration/README.md#individual-cortical-surfaces) agree with NiBabel. Expert anatomical review remains open. |
+| 5. Linked surfaces and volumes | [Bidirectional probing](../guides/surface-link.md) uses original vertices with a supplied registration and distance cutoff. A FreeSurfer ASCII worker fixture verifies a labelled sample. The interactive patch supports independent navigation when linking is off. | A folded 163,330-vertex mesh has an exact-search benchmark and interactive picks. Indexed and expanded classic FreeSurfer picks and a [354,450-vertex MNI interface](../../test/registration/README.md) are covered. [Individual FreeSurfer volumes and both hemispheres](../../test/registration/README.md#individual-cortical-surfaces) agree with NiBabel. [Six independent rays](../../test/registration/README.md#pick-the-cortical-surfaces-in-a-browser) check twelve browser picks before and after separation, including reverse lookups after snapping. Expert anatomical review remains open. |
 
 **Headless measurement** supports all five steps. Run `npm run report --prefix test --silent`
 after installing the test dependencies. The [browser check](../../test/verify-remote.mjs)
@@ -35,7 +35,7 @@ Hosts resolve source IDs and revisions, authorize access, read archives, interpr
 
 ## Reading the evidence
 
-The [milestone table](../../PLANS.md#milestone-status) tracks these gates.
+The [Explorer replay](../../test/explorer/README.md) tests the host’s real controls, coordinate entry, signal plot and delayed readers with a synthetic scan. The [milestone table](../../PLANS.md#milestone-status) tracks these gates.
 For P0, compare the [historical QUnit replay](../research/test-runner.md)
 with [NiBabel landmarks](../../test/nifti-reference/README.md) and
 [NiBabel GIFTI output](../../test/gifti-reference/README.md). For P1,
@@ -89,7 +89,7 @@ Each row has a concrete check. Group changes for review according to the [upstre
 | P3.1 | Probe GPU capability and upload one frame | Known sample values, size-limit refusal, context loss and 2D fallback |
 | P3.2 | Render a full volume with camera controls | Compare deterministic rays with CPU reference, then verify fourth panel and 3D alone |
 | P3.3 | Implement octant predicate independently of camera | Exactly one of eight labelled corners removed for each choice, boundary points retained |
-| P3.4 | Link clip planes, selection, frame and camera | Move crosshair off centre, rotate, reflect and permute. Surviving landmarks stay anatomically correct |
+| P3.4 | Link clip planes, selection, frame and camera | Move crosshair off centre, rotate, reflect and permute. Verify [tinted picks](../../test/verify-tint.mjs) and 512 [cortical volume and cutaway rays](../../test/registration/README.md#open-the-same-mgz-in-the-browser) against independent integrals |
 | S1 | Freeze format and scene baselines | Tiny MINC, MGH, PNG, overlay and mesh fixtures load with known coordinates, scalar and pick IDs |
 | S2 | Isolate surface worker ownership and disposal | Cancel parsing, reload and unmount without residual threads, URLs or orphan GL objects |
 | S3 | Port one r69 dependency at a time against #372 | Match transparency order, annotation anchors, wireframe and scalar updates before retiring old path |

@@ -9,6 +9,13 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Set [`volume: "tint"`](src/viewer/README.md#tinting-a-volume) to show registered
+  labels or scalar colours in a 3D cutaway. The underlying anatomy determines
+  visibility and picks. Existing overlays remain on the slices by default.
+- Read a FreeSurfer volume with `readScalarImage(file, { format: "mgh" })`
+  to retain the typed [surface-to-scanner transform](docs/formats/mgh.md).
+- Rehearse host integration with the [BIDS Explorer replay](test/explorer/README.md).
+  Compare reflected and permuted coordinates and delay a NIfTI-1 or NIfTI-2 tail.
 - Attach [registered scalar and segmentation overlays](src/viewer/README.md#registered-slice-overlays)
   to slices and Lightbox. Fixed or linked frames keep a separate sample.
   Reopen a layered session with its trusted image and registration.

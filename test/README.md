@@ -52,6 +52,14 @@ seeks within a trusted host's copy. No deployed portal or scanner access is requ
 The [registration checks](registration/README.md) include a separate
 FreeSurfer reconstruction. None of these downloads run in `npm test`.
 
+Use the [BIDS Explorer replay](explorer/README.md) with a read-only local
+checkout to test the prototype's real controls, original coordinate
+discrepancies and extension stream reader. An optional NiiVue control uses
+the host's existing pinned bundle. No host is needed for the default suite.
+The [3D tint tests](verify-tint.mjs) verify registered cutaway pixels,
+picking, cache invalidation and fallback. See the [GPU protocol](../docs/guides/benchmark-viewer.md#verify-a-registered-3d-tint)
+for hardware verification and texture timings.
+
 The test command compiles [the geometry modules](../docs/formats/nifti-affine.md) with the
 locked TypeScript compiler, checks the generated declarations against a strict
 consumer and runs the Node tests before the browser suites. The browser
