@@ -23,7 +23,10 @@ async function loadPage(page, file, viewer) {
     assets.set(new URL(path, url).href, { body, contentType });
   }
   await page.route("**/*", route => {
-    const asset = assets.get(route.request().url());
+    const requestURL = route.request().url();
+    // WebKit routes XHR to this page's in-memory blobs through Playwright.
+    if (requestURL.startsWith("blob:https://brainbrowser.test/")) return route.continue();
+    const asset = assets.get(requestURL);
     return asset ? route.fulfill(asset) : route.abort();
   });
   await page.goto(url);

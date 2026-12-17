@@ -270,6 +270,71 @@
     });
   });
 
+  QUnit.test("MGH preserves a single slice and subsequent frames in either byte order", function(assert) {
+    assert.expect(16);
+    [true, false].forEach(function(little) {
+      var bytes = new ArrayBuffer(284 + 2 * 3 * 1 * 2 * 4);
+      var view = new DataView(bytes);
+      [1, 2, 3, 1, 2, 1].forEach(function(value, i) { view.setInt32(4 * i, value, little); });
+      view.setInt16(28, 1, little);
+      [2, 4, 6, 1, 0, 0, 0, 1, 0, 0, 0, 1, 10, 20, 30].forEach(function(value, i) {
+        view.setFloat32(30 + i * 4, value, little);
+      });
+      view.setInt32(284 + 11 * 4, -12345678, little);
+      loaders.mgh({ source: bytes }, function(volume) {
+        volume.current_time = 1;
+        checkPoint(assert, volume, [1, 2, 0], [10, 22, 27], -12345678);
+        volume.color_map = { mapColors: function() {} };
+        var panel = volume.getSliceImage(volume.slice("xspace"), 0.125);
+        assert.deepEqual([panel.width, panel.height], [1, 1], "subpixel extents remain drawable");
+      });
+      assert.strictEqual(view.getInt32(284 + 11 * 4, little), -12345678, "borrowed bytes unchanged");
+      view.setInt32(16, 0, little);
+      loaders.mgh({ source: bytes }, function(volume) {
+        assert.strictEqual(volume.data.length, 6, "classic zero frame field denotes one volume");
+      });
+    });
+  });
+
+  QUnit.test("Classic scalar loaders agree for files, URLs and cancelled reads", async function(assert) {
+    assert.expect(8);
+    var nii = niftiFixture([2, 1, 1], [1, 1, 1], 1,
+      [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]], function(i) { return 17 - 38 * i; });
+    var mgh = new DataView(new ArrayBuffer(288));
+    [1, 2, 1, 1, 1, 4].forEach(function(n, i) { mgh.setInt32(4 * i, n); });
+    mgh.setInt16(284, 17);
+    mgh.setInt16(286, -21);
+    async function verify(loader, prefix, bytes) {
+      var url = URL.createObjectURL(new Blob([bytes]));
+      var file = new File([pako.gzip(new Uint8Array(bytes))], "test.gz");
+      var controller = new AbortController();
+      function read(kind, input) {
+        var options = { signal: controller.signal, maxDecodedBytes: bytes.byteLength };
+        options[prefix + kind] = input;
+        return new Promise(function(resolve) { loader(options, resolve); });
+      }
+      try {
+        var local = await read("file", { files: [file] });
+        var remote = await read("url", url);
+        assert.deepEqual(Array.from(local.data), [17, -21], "gzip FileReader");
+        assert.deepEqual(Array.from(remote.data), [17, -21], "XHR");
+        controller.abort();
+        var cancelled = { signal: controller.signal };
+        cancelled[prefix + "source"] = bytes;
+        var called = false;
+        loader(cancelled, function() { called = true; });
+        assert.notOk(called, "an aborted signal also suppresses a direct read");
+        var limited = { maxDecodedBytes: bytes.byteLength - 1 };
+        limited[prefix + "source"] = bytes;
+        assert.throws(function() { loader(limited); }, RangeError, "direct reads respect the byte limit");
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    }
+    await verify(loaders.nifti1, "nii_", nii);
+    await verify(loaders.mgh, "", mgh.buffer);
+  });
+
   QUnit.test("MGH fastest dimension first, YZX", function(assert) {
     assert.expect(5);
     var done = assert.async();

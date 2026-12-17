@@ -71,6 +71,8 @@ For MGZ a host decoder must enforce its own decompression limits and
 validate gzip EOF before passing the result to `decodeMgh`. The viewer's
 sequential reader handles local MGZ decompression. The classic loader
 remains available with its historical fallback for missing geometry.
+It preserves singleton spatial axes and treats a zero frame count as one
+volume for legacy files. The typed reader requires a positive frame count.
 
 For streams, blobs and range readers, set `maxBytes` to cover the header,
 payload and one staging chunk of `chunkBytes`. Total decoded bytes,

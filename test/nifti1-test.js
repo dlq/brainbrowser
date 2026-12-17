@@ -276,6 +276,20 @@
     });
   });
 
+  QUnit.test("Reject offsets inside headers, inside extensions or between aligned payloads", function(assert) {
+    [true, false].forEach(function(little) {
+      var view = scalarFile(little, 4, 16, 16);
+      view.setUint8(348, 1);
+      [0, 350, 352, 366, 370].forEach(function(offset) {
+        view.setFloat32(108, offset, little);
+        assert.throws(function() { decode(view.buffer); }, RangeError, "offset " + offset);
+      });
+      view.setFloat32(108, 368, little);
+      view.setInt16(368, -71, little);
+      assert.strictEqual(decode(view.buffer).data[0], -71);
+    });
+  });
+
   QUnit.test("Reject incomplete frames and inconsistent voxel widths", function(assert) {
     assert.expect(3);
     var bytes = scalarFile(true, 4, 16, 0).buffer;

@@ -98,7 +98,7 @@
 
   // Assign the three stored axes together. Selecting the largest component
   // independently can overwrite a column of a valid oblique transform.
-  function setPanelAxes(matrix, header) {
+  function setPanelAxes(matrix, header, sizes) {
     if (!matrix) return false;
     var lengths = [0, 1, 2].map(function(c) { return length(matrix, c); });
     var candidates = permutations.map(function(columns) {
@@ -115,10 +115,85 @@
     // but do not treat the layout as a unique RAS voxel orientation.
     header.orientation_ambiguous = best.score - candidates[1].score <= 1e-6 || best.min <= 1e-6;
     best.columns.forEach(function(c, r) { header.order[c] = spaces[r]; });
+    var stride = 1;
+    header.order.forEach(function(name, c) {
+      header[name].space_length = sizes[c];
+      header[name].offset = stride;
+      stride *= sizes[c];
+    });
+    if (header.time) header.time.offset = stride;
+    header.nvoxels = stride * (header.time ? header.time.space_length : 1);
     return true;
   }
 
+  // Classic NIfTI and MGH store an unbroken scalar sequence with the
+  // first file axis varying fastest. Only the header and scaling differ.
+  var native_little_endian = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+
+  function createScalarLoader(format) {
+    var prefix = format.prefix || "";
+    return function(description, callback) {
+      var options = {
+        result_type: "arraybuffer", signal: description.signal, maxDecodedBytes: description.maxDecodedBytes
+      };
+      if (options.signal && options.signal.aborted) return;
+      if (description[prefix + "url"]) {
+        BrainBrowser.loader.loadFromURL(description[prefix + "url"], decode, options);
+      } else if (description[prefix + "file"]) {
+        BrainBrowser.loader.loadFromFile(description[prefix + "file"], decode, options);
+      } else if (description[prefix + "source"]) {
+        decode(description[prefix + "source"]);
+      } else {
+        fail("Expected " + prefix + "url, " + prefix + "file or " + prefix + "source.");
+      }
+
+      function fail(message) {
+        BrainBrowser.events.triggerEvent("error", { message: message });
+        throw new Error(message);
+      }
+
+      function decode(bytes) {
+        if (options.signal && options.signal.aborted) return;
+        var limit = options.maxDecodedBytes;
+        if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 0 || bytes.byteLength > limit)) {
+          throw new RangeError("Invalid or exceeded decoded byte limit");
+        }
+        var header = format.header(bytes);
+        var Type = format.types[header.datatype];
+        if (!Type) fail("Unsupported data type: " + header.datatype);
+        var width = Type.BYTES_PER_ELEMENT;
+        var count = header.nvoxels;
+        var offset = header.vox_offset;
+        var length = count * width;
+        if (header.bytes_per_voxel !== undefined && header.bytes_per_voxel !== width) {
+          throw new RangeError("NIfTI datatype and bitpix disagree");
+        }
+        if (!Number.isSafeInteger(length) || length > bytes.byteLength - offset) {
+          throw new RangeError("Truncated " + format.name + " voxel data");
+        }
+        // Swap a private copy of just the declared samples. Neither trailing
+        // bytes nor a scan footer contribute to the range or frame count.
+        header.must_swap_data = width > 1 && header.little_endian !== native_little_endian;
+        if (header.must_swap_data) {
+          bytes = bytes.slice(offset, offset + length);
+          BrainBrowser.VolumeViewer.utils.swapn(new Uint8Array(bytes), width);
+          offset = 0;
+        }
+        var data = new Type(bytes, offset, count);
+        if (format.scale) data = format.scale(header, data);
+        BrainBrowser.VolumeViewer.utils.scanDataRange(data, header);
+        var volume = BrainBrowser.VolumeViewer.createVolume(header, data);
+        volume.type = format.name;
+        volume.intensity_min = header.voxel_min;
+        volume.intensity_max = header.voxel_max;
+        volume.saveOriginAndTransform(header);
+        if (BrainBrowser.utils.isFunction(callback)) callback(volume);
+      }
+    };
+  }
+
   BrainBrowser.VolumeViewer.utils = {
+    createScalarLoader: createScalarLoader,
     // Only pass a private, complete sequence of scalar samples.
     swapn: function(bytes, width) {
       if (!Number.isSafeInteger(width) || width < 1 || bytes.length % width) {

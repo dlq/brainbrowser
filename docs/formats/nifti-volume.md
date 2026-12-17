@@ -32,7 +32,11 @@ its data buffer. Older bundles that omit the metadata fail explicitly.
   qfac, spatial spacing and offsets even if sform is also present. Both
   readers accept qfac −1, 0 (treated as +1) and +1. They leave the qform
   unavailable if the quaternion vector is nonfinite or its squared length
-  exceeds 1 by more than 10⁻⁶.
+  exceeds 1 by more than 10⁻⁶. Both select only space codes 1 through 5.
+  The classic reader retains the decoded metadata for unknown positive codes.
+- The image offset must be a multiple of 16, at least 352 bytes, or 368
+  when the extension flag is set. The classic loader now rejects offsets
+  into the header and extension indicator instead of adjusting them.
 - Inspect `image.transform` for [selection and validity](nifti-affine.md).
   The default preference is `"auto"`. Use `createNiftiGeometry(volume, "qform")`
   or `"sform"` to require one transform. Explicit selection affects only

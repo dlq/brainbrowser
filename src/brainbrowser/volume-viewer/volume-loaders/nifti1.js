@@ -33,38 +33,22 @@
   "use strict";
 
   var VolumeViewer = BrainBrowser.VolumeViewer;
-  var native_little_endian = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
-
-  VolumeViewer.volume_loaders.nifti1 = function(description, callback) {
-    var error_message;
-    if (description.nii_url) {
-      BrainBrowser.loader.loadFromURL(description.nii_url, function(nii_data) {
-        parseNifti1Header(nii_data, function(header) {
-          createNifti1Volume(header, nii_data, callback);
-        });
-      }, { result_type: "arraybuffer", signal: description.signal, maxDecodedBytes: description.maxDecodedBytes });
-
-    } else if (description.nii_file) {
-      BrainBrowser.loader.loadFromFile(description.nii_file, function(nii_data) {
-        parseNifti1Header(nii_data, function(header) {
-          createNifti1Volume(header, nii_data, callback);
-        });
-      }, { result_type: "arraybuffer", signal: description.signal, maxDecodedBytes: description.maxDecodedBytes });
-    } else if (description.nii_source) {
-      parseNifti1Header(description.nii_source, function(header) {
-        createNifti1Volume(header, description.nii_source, callback);
-      });
-    } else {
-      error_message = "invalid volume description.\n" +
-        "Description must contain the property 'nii_url' or 'nii_file' or 'nii_source'.";
-
-      BrainBrowser.events.triggerEvent("error", { message: error_message });
-      throw new Error(error_message);
+  VolumeViewer.volume_loaders.nifti1 = VolumeViewer.utils.createScalarLoader({
+    name: "nifti", prefix: "nii_",
+    types: {
+      2: Uint8Array, 4: Int16Array, 8: Int32Array, 16: Float32Array,
+      64: Float64Array, 256: Int8Array, 512: Uint16Array, 768: Uint32Array
+    },
+    header: parseNifti1Header,
+    scale: function(header, data) {
+      // Zero slope disables scaling. Identity preserves doubles and wide integers.
+      var slope = header.scl_slope, inter = header.scl_inter;
+      if (slope === 0 || (slope === 1 && inter === 0)) return data;
+      return VolumeViewer.utils.scaledData(data.length, function(i) { return data[i] * slope + inter; });
     }
+  });
 
-  };
-
-  function parseNifti1Header(raw_data, callback) {
+  function parseNifti1Header(raw_data) {
     var header = {
       order: [],
       xspace: {},
@@ -73,7 +57,7 @@
     };
     var error_message;
     var dview = new DataView(raw_data, 0, 348);
-    var bytes = new Uint8Array(raw_data, 0, 348);
+    var bytes = new Uint8Array(raw_data);
     var littleEndian = true;
 
     var sizeof_hdr = dview.getUint32(0, true);
@@ -118,8 +102,9 @@
     var tstep = dview.getFloat32(92, littleEndian);
 
     var vox_offset = dview.getFloat32(108, littleEndian);
-    if (vox_offset < 352) {
-      vox_offset = 352;
+    var minimum = bytes[348] ? 368 : 352;
+    if (!Number.isSafeInteger(vox_offset) || vox_offset < minimum || vox_offset % 16 !== 0) {
+      throw new RangeError("Invalid NIfTI data offset");
     }
 
     var scl_slope = dview.getFloat32(112, littleEndian);
@@ -152,11 +137,8 @@
       header.time.name = "time";
     }
 
-    /* Record the number of bytes per voxel, and note whether we need
-     * to swap bytes in the voxel data.
-     */
+    header.little_endian = littleEndian;
     header.bytes_per_voxel = bitpix / 8;
-    header.must_swap_data = littleEndian !== native_little_endian && header.bytes_per_voxel > 1;
 
     if (nifti.sform.code > 0) {
       nifti.sform.matrix = [0, 1, 2].map(function(row) {
@@ -183,11 +165,15 @@
       }
     }
 
-    // Keep sform precedence for the legacy panels. A display-only fallback
-    // must never become a recorded NIfTI transform in the typed API.
-    if (VolumeViewer.utils.setPanelAxes(nifti.sform.matrix, header)) {
+    // Preserve the decoded metadata, but only use spaces recognized by
+    // selectNiftiAffine. Spacing alone never supplies a physical transform.
+    function useForm(form) {
+      return form.code >= 1 && form.code <= 5 &&
+        VolumeViewer.utils.setPanelAxes(form.matrix, header, nifti.dimensions);
+    }
+    if (useForm(nifti.sform)) {
       nifti.displayTransform = "sform";
-    } else if (VolumeViewer.utils.setPanelAxes(nifti.qform.matrix, header)) {
+    } else if (useForm(nifti.qform)) {
       nifti.displayTransform = "qform";
     } else {
       nifti.displayTransform = "spacing";
@@ -195,29 +181,19 @@
         return isFinite(step) && step !== 0 ? step : 1;
       });
       var fallback = [[spacing[0], 0, 0, 0], [0, spacing[1], 0, 0], [0, 0, spacing[2], 0]];
-      if (!VolumeViewer.utils.setPanelAxes(fallback, header)) {
+      if (!VolumeViewer.utils.setPanelAxes(fallback, header, nifti.dimensions)) {
         throw new RangeError("Invalid NIfTI display spacing");
       }
     }
 
     // Classic NIfTI callers supply the slowest stored axis first.
     header.order.reverse();
-    header[header.order[2]].space_length = nifti.dimensions[0];
-    header[header.order[1]].space_length = nifti.dimensions[1];
-    header[header.order[0]].space_length = nifti.dimensions[2];
-
-    if (tlength >= 1) {
-      header.order.unshift("time");
-    }
-
     header.datatype = datatype;
     header.vox_offset = vox_offset;
     header.scl_slope = scl_slope;
     header.scl_inter = scl_inter;
 
-    if (BrainBrowser.utils.isFunction(callback)) {
-      callback(header);
-    }
+    return header;
   }
 
   /*! NIfTI-1 quaternion conversion
@@ -280,81 +256,6 @@
     m[2][3] = qz;
 
     return m;
-  }
-
-  function createNifti1Volume(header, raw_data, callback) {
-    var volume = VolumeViewer.createVolume(header,
-                                           createNifti1Data(header, raw_data));
-    volume.type = "nifti";
-    volume.intensity_min = volume.header.voxel_min;
-    volume.intensity_max = volume.header.voxel_max;
-    volume.saveOriginAndTransform(header);
-    if (BrainBrowser.utils.isFunction(callback)) {
-      callback(volume);
-    }
-  }
-
-  function createNifti1Data(header, raw_data) {
-    var DataType = {
-      2: Uint8Array, 4: Int16Array, 8: Int32Array, 16: Float32Array,
-      64: Float64Array, 256: Int8Array, 512: Uint16Array, 768: Uint32Array
-    }[header.datatype];
-    var dimensions = header.nifti.dimensions;
-    var frames = header.time ? header.time.space_length : 1;
-    var count = dimensions[0] * dimensions[1] * dimensions[2] * frames;
-    var offset = header.vox_offset;
-    var byte_count = count * header.bytes_per_voxel;
-    var native_data;
-    if (!DataType) {
-      var error_message = "Unsupported data type: " + header.datatype;
-      BrainBrowser.events.triggerEvent("error", { message: error_message });
-      throw new Error(error_message);
-    }
-    if (header.bytes_per_voxel !== DataType.BYTES_PER_ELEMENT) {
-      throw new RangeError("NIfTI datatype and bitpix disagree");
-    }
-    if (!isFinite(offset) || offset % header.bytes_per_voxel !== 0 ||
-        byte_count > raw_data.byteLength - offset) {
-      throw new RangeError("Invalid NIfTI data offset or truncated voxel data");
-    }
-
-    // Only the declared payload contributes to the volume and its range.
-    // Keep the caller's buffer intact so a second load sees the same bytes.
-    if (header.must_swap_data) {
-      raw_data = raw_data.slice(offset, offset + byte_count);
-      VolumeViewer.utils.swapn(new Uint8Array(raw_data), header.bytes_per_voxel);
-      offset = 0;
-    }
-    native_data = new DataType(raw_data, offset, count);
-
-    var slope = header.scl_slope;
-    var inter = header.scl_inter;
-
-    // Zero disables scaling. Identity scaling also preserves the original
-    // representation, including doubles and full-width integer samples.
-    if (slope !== 0.0 && (slope !== 1.0 || inter !== 0.0)) {
-      var unscaled = native_data;
-      native_data = VolumeViewer.utils.scaledData(count, function(index) {
-        return unscaled[index] * slope + inter;
-      });
-    }
-
-    VolumeViewer.utils.scanDataRange(native_data, header);
-
-    if(header.order.length === 4) {
-      header.order = header.order.slice(1);
-    }
-
-    // Incrementation offsets for each dimension of the volume.
-    header[header.order[0]].offset = header[header.order[1]].space_length * header[header.order[2]].space_length;
-    header[header.order[1]].offset = header[header.order[2]].space_length;
-    header[header.order[2]].offset = 1;
-
-    if(header.time) {
-      header.time.offset = header.xspace.space_length * header.yspace.space_length * header.zspace.space_length;
-    }
-
-    return native_data;
   }
 
 }());

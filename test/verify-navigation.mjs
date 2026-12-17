@@ -60,9 +60,9 @@ async function inspect(inputs) {
       (i, j, k, t) => 1000 * t + 100 * k + 10 * j + i);
     const header = new DataView(bytes);
     header.setUint8(123, units);
-    header.setInt16(254, sform ? 1 : 0, true);
+    header.setInt16(254, sform === "unknown" ? 6 : sform ? 1 : 0, true);
     if (qform) {
-      header.setInt16(252, 1, true);
+      header.setInt16(252, qform === "unknown" ? 6 : 1, true);
       header.setFloat32(76, -1, true); // qfac reflects the third axis.
       if (qform === "rotate") {
         header.setFloat32(264, 1, true); // 180 degrees about Z.
@@ -86,6 +86,8 @@ async function inspect(inputs) {
     return null;
   });
   const fallback = await forms("singular", true);
+  const unknown = await forms("unknown", true);
+  const unknownQ = await forms(false, "unknown");
   const tied = await forms("tied", false);
   const oblique = createNiftiGeometry(tied);
   const tiedWorld = tied.voxelToWorld(3, 2, 1);
@@ -102,6 +104,8 @@ async function inspect(inputs) {
     rotatedScaled: summary(await forms(false, "rotate")),
     qform: summary(await forms(false, true)),
     fallback: summary(fallback),
+    unknown: [unknown.header.nifti.displayTransform, unknown.voxelToWorld(3, 2, 1), summary(unknown)],
+    unknownQ: [unknownQ.header.nifti.displayTransform, summary(unknownQ)],
     requiredInvalid: summary(fallback, "sform"),
     missing: summary(await forms(false, false)),
     badUnits: summary(await forms(true, false, 4))
@@ -147,6 +151,8 @@ export async function verifyNavigation(page) {
   assert.ok(Math.hypot(world.x - 9, world.y - 23, world.z - 42) < 1e-5);
   assert.equal(result.outside, null);
   assert.equal(result.conflict, true);
+  assert.deepEqual(result.unknown, ["qform", { x: 12, y: 26, z: 18 }, ["qform", [12, 26, 18], 321]]);
+  assert.deepEqual(result.unknownQ, ["spacing", [null, null, 321]]);
   assert.deepEqual(result.both, ["sform", [12, 26, 42], 321]);
   assert.deepEqual(result.rotatedScaled, ["qform", [8, 14, 18], 635]);
   for (const key of ["explicit", "qform", "fallback"]) {
