@@ -148,6 +148,12 @@ for the computed names, descriptions, shortcuts, focus, live region
 properties, slider bounds and announcement text. These checks include
 the remounted Lightbox and final removal of the host controls.
 
+On macOS the optional [native accessibility check](../../test/accessibility/README.md)
+examines the installed viewer through the platform APIs in a separate
+WKWebView. It covers panel focus, registered values, slider notifications
+and disposal while the host window is inactive. The test requires existing
+accessibility permission. It leaves system settings unchanged.
+
 For a physical screen reader trial, open the [viewer demo](http://127.0.0.1:8011/viewer/)
 with the synthetic sample and record the browser, operating system and
 assistive software versions.
