@@ -11,7 +11,7 @@ try {
   writeFileSync(join(dir, "package.json"), '{"private":true,"type":"module"}');
   installCandidate(dir);
   writeFileSync(join(dir, "client.mts"), `
-    import { createViewer, createIndexedGzipReader, type Viewer, type GzipMember } from "@brainbrowser/viewer";
+    import { createViewer, createIndexedGzipReader, type Viewer, type GzipMember, type PNGOptions } from "@brainbrowser/viewer";
     import { decodeNifti, type RangeReader } from "@brainbrowser/viewer/geometry";
     import { defaultSliceDisplay } from "@brainbrowser/viewer/slices";
     import { faceOctant } from "@brainbrowser/viewer/volume3d";
@@ -27,6 +27,9 @@ try {
       instance.on("selection", point => point.storedVoxel);
       await instance.load(decodeNifti(bytes));
       await instance.setVolume("alongside", { cutaway: [1,-1,1] });
+      const settings: PNGOptions = { panels: "visible", maxSize: 1024, caption: ["Registered scan"] };
+      const png: Blob = await instance.exportPNG(settings);
+      if (!png.size) throw Error("Empty view");
       return instance.dispose;
     }`);
   run(resolve("../../test/node_modules/typescript/bin/tsc"), "--strict", "--module", "nodenext", "--target", "ES2022", "client.mts");

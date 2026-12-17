@@ -4,15 +4,17 @@ import type { MeasurementReport } from "../geometry/measurement.mjs";
 import type { ProgressiveHeader } from "../geometry/progressive.mjs";
 import { createSliceView, defaultSliceDisplay, normalizeSliceDisplay,
   type SliceDisplay, type SliceView } from "./slices.mjs";
+import { layoutSlices } from "./slice-layout.mjs";
 import type { VolumeDisplay, createVolumeView } from "./volume3d.mjs";
 import { readImage, type ImageSource, type LoadedImage, type LoadOptions } from "./input.mjs";
 import { playback, type PlaybackClock } from "./playback.mjs";
+import { composePNG, type PNGOptions } from "./png.mjs";
 import type { SourceRef } from "../geometry/viewer-state.mjs";
 import { captureSession, normalizeVolumeDisplay, restoreSession } from "./state.mjs";
 export type { SessionState } from "./state.mjs";
 export { createIndexedGzipReader, type GzipMember, type IndexedGzipOptions } from "./indexed-gzip.mjs";
 
-export type { ImageSource, LoadOptions, PlaybackClock, SliceDisplay, VolumeDisplay };
+export type { ImageSource, LoadOptions, PlaybackClock, PNGOptions, SliceDisplay, VolumeDisplay };
 export type { Octant, VolumeCamera } from "./volume3d.mjs";
 export type { SlicePlane } from "./slices.mjs";
 export type { Position, Point } from "../geometry/voxel-geometry.mjs";
@@ -42,6 +44,13 @@ export interface ViewerOptions {
   clock?: PlaybackClock;
 }
 
+interface PendingView {
+  origin: "reset" | "restore";
+  position: Position;
+  display: SliceDisplay;
+  scene?: ReturnType<typeof restoreSession>["scene"];
+}
+
 const cancelled = () => new DOMException("Superseded viewer request", "AbortError");
 
 /** Mount an independent viewer. The host retains ownership of the container. */
@@ -65,7 +74,9 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   let current: LoadedImage | undefined;
   let request: AbortController | undefined;
   let probe: AbortController | undefined;
-  let seek: AbortController | undefined;
+  let seek: { job: AbortController; target?: PendingView } | undefined;
+  let visible: Selection | null = null;
+  let pendingPosition: Position | undefined;
   let position: Position;
   let origin: Selection["origin"] = "load";
   let frame = 0, id = 0, navigation = 0, graphics = 0;
@@ -126,15 +137,25 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     draw();
     emit("error", { id, stage: "volume", cause });
   }
+  // A one-frame cache may reuse some visible pages during navigation.
+  // Keep the existing pixels and readout until a whole frame is available.
+  function frameResident() {
+    const series = current?.owned;
+    if (!series || !seek) return true;
+    const nz = series.dimensions[2];
+    const depth = series.pageBytes / (series.header.info.frameBytes / nz);
+    for (let k = 0; k < nz; k += depth) if (!series.isResident(frame, k)) return false;
+    return true;
+  }
   function draw() {
-    if (!current) return;
+    if (!current || !frameResident()) return;
     if (mode !== "only") {
       slices ??= createSliceView(planes, setPosition);
       slices.draw(current.image, position, frame, display);
     }
     if (volume && volumeDisplay) {
       try {
-        volume.draw(current.image, position, frame, volumeDisplay);
+        volume.draw(current.image, position, frame, volumeDisplay, display.colorMap);
       } catch (error) {
         fallback(error);
       }
@@ -143,36 +164,75 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   function changed(reason: Selection["origin"]) {
     origin = reason;
     draw();
-    if (current) emit("selection", snapshot());
+    if (current) {
+      visible = snapshot();
+      emit("selection", visible);
+    }
   }
   function setPosition(input: Position) {
     const xyz = loaded().image.locate(input).nearestStoredVoxel;
     if (!xyz) throw new RangeError("Selection outside image");
     probe?.abort();
-    position = { space: "storedVoxel", xyz };
+    pendingPosition = { space: "storedVoxel", xyz };
+    if (seek?.target) seek.target.position = pendingPosition;
+    if (!frameResident()) return;
+    position = pendingPosition;
+    pendingPosition = undefined;
     changed("position");
   }
 
-  async function prepareFrame(series: NonNullable<LoadedImage["owned"]>, next: number) {
-    seek?.abort();
-    const job = seek = new AbortController();
-    try {
-      await series.loadFrame(next, job.signal);
-    } finally {
-      if (seek === job) seek = undefined;
-    }
-  }
-  async function move(next: number, reason: "frame" | "reset" = "frame") {
+  async function navigate(next: number, target?: PendingView, run?: AbortSignal) {
     const item = loaded();
     if (!Number.isSafeInteger(next) || next < 0 || next >= item.image.frames) {
       throw new RangeError("Frame outside image");
     }
     const token = ++navigation;
-    if (item.owned) await prepareFrame(item.owned, next);
+    if (item.owned) {
+      seek?.job.abort();
+      const job = new AbortController();
+      seek = { job, target };
+      const stop = run ? AbortSignal.any([job.signal, run]) : job.signal;
+      try {
+        await item.owned.loadFrame(next, stop);
+        stop.throwIfAborted();
+      } catch (cause) {
+        if (seek?.job === job) seek.target = undefined;
+        // A superseding seek owns the cache now. Only recover a frame when
+        // playback paused or a read failed and the same image is still in use.
+        if (!job.signal.aborted && !frameResident()) {
+          try {
+            await item.owned.loadFrame(frame, job.signal);
+          } catch (error) {
+            if (!job.signal.aborted) {
+              clear();
+              emit("error", { id, stage: "load", cause: error });
+            }
+            throw error;
+          }
+          job.signal.throwIfAborted();
+          if (pendingPosition) setPosition(pendingPosition);
+          else draw();
+        }
+        throw cause;
+      } finally {
+        if (seek?.job === job) seek = undefined;
+      }
+    }
     if (token !== navigation || item !== current) throw cancelled();
     frame = next;
-    changed(reason);
+    const point = pendingPosition;
+    pendingPosition = undefined;
+    if (target) {
+      releaseVolume();
+      probe?.abort();
+      position = target.position;
+      display = target.display;
+      changed(target.origin);
+    } else if (point) setPosition(point);
+    else changed("frame");
+    return token;
   }
+  async function move(next: number, run?: AbortSignal) { await navigate(next, undefined, run); }
   const timer = playback(options.clock ?? {
     now: () => win.performance.now(),
     request: fn => win.requestAnimationFrame(fn),
@@ -185,12 +245,14 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   function clear() {
     pause();
     navigation++;
-    seek?.abort();
+    seek?.job.abort();
     seek = undefined;
     probe?.abort();
     probe = undefined;
     current?.owned?.dispose();
     current = undefined;
+    visible = null;
+    pendingPosition = undefined;
     slices?.dispose();
     slices = undefined;
     releaseVolume();
@@ -296,9 +358,9 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
 
   return {
     on, load, setPosition, pause, sampleSeries, setVolume,
-    get selection() { return current ? snapshot() : null; },
-    /** Slice counts in display order, falling back to storage order for unorientable grids. */
+    get selection() { return current && frameResident() ? snapshot() : visible; },
     get timing() { return current?.image.timing ?? null; },
+    /** Slice counts in display order, falling back to storage order for unorientable grids. */
     get sliceCounts() { return current?.image.rasDimensions ?? current?.image.dimensions ?? null; },
     get display() { return display; },
     get volumeMode() { return mode; },
@@ -307,22 +369,15 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     capture(source: SourceRef) {
       const { image } = loaded();
       if (provisional) throw new Error("Wait for complete image before capturing");
+      if (!frameResident()) throw new Error("Wait for the current frame before capturing");
       return captureSession(image, source, position, frame, display, mode, volumeDisplay);
     },
     async restore(source: SourceRef, input: unknown) {
       const item = loaded();
       if (provisional) throw new Error("Wait for complete image before restoring");
-      const next = restoreSession(item.image, source, input);
+      const next = { ...restoreSession(item.image, source, input), origin: "restore" as const };
       pause();
-      const token = ++navigation;
-      if (item.owned) await prepareFrame(item.owned, next.frame);
-      if (token !== navigation || item !== current) throw cancelled();
-      releaseVolume();
-      probe?.abort();
-      position = next.position;
-      frame = next.frame;
-      display = next.display;
-      changed("restore");
+      const token = await navigate(next.frame, next);
       if (next.scene && token === navigation) await setVolume(next.scene.mode, next.scene.settings);
       if (token !== navigation || item !== current) throw cancelled();
       return snapshot();
@@ -335,30 +390,47 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     setDisplay(update: Partial<SliceDisplay>) {
       assertLive();
       const next = normalizeSliceDisplay({ ...display, ...update });
+      // Apply only the edited fields to a pending reset or restore. The live
+      // view keeps the same edits if the new frame fails to load.
+      const target = seek?.target;
+      const staged = target && normalizeSliceDisplay({ ...target.display, ...update });
+      if (target && staged) layoutSlices(loaded().image, target.position, staged);
+      // Validate the layout now even if drawing must wait for a complete frame.
+      if (current && !frameResident()) layoutSlices(current.image, position, next);
       const previous = display, previousVolume = volumeDisplay;
       if (volumeDisplay && "window" in update) volumeDisplay = { ...volumeDisplay, window: next.window };
       display = next;
       try {
         draw();
+        if (target && staged) {
+          target.display = staged;
+          if (target.scene && "window" in update) {
+            target.scene.settings = { ...target.scene.settings, window: staged.window };
+          }
+        }
       } catch (error) {
         display = previous;
         volumeDisplay = previousVolume;
         throw error;
       }
     },
-    async exportPNG(maxSize?: number) {
+    async exportPNG(options: number | PNGOptions = {}) {
       loaded();
-      if (!slices || mode === "only") throw new Error("Show slices before exporting");
-      return slices.exportPNG(maxSize);
+      if (!frameResident()) throw new Error("Wait for the current frame before exporting");
+      if (typeof options !== "number" && (!options || typeof options !== "object" || Array.isArray(options))) {
+        throw new TypeError("Expected PNG options or a maximum edge");
+      }
+      const { maxSize, panels = "slices", caption } = typeof options === "number" ? { maxSize: options } : options;
+      if (panels !== "slices" && panels !== "visible") throw new RangeError("Unknown PNG panel selection");
+      const extra = panels === "visible" ? volume?.captureCanvas() : undefined;
+      if (mode === "only" && extra) return composePNG([extra], 1, maxSize, caption);
+      if (!slices || mode === "only") throw new Error("Show slices or export visible panels");
+      return slices.exportPNG(maxSize, caption, extra);
     },
     async reset() {
       loaded();
       pause();
-      releaseVolume();
-      display = initial;
-      position = center();
-      probe?.abort();
-      await move(0, "reset");
+      await navigate(0, { origin: "reset", display: initial, position: center() });
     },
     dispose() {
       if (lifetime.signal.aborted) return;

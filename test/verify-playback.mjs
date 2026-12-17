@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { reportFixture } from "./report.mjs";
+
+export async function verifyPlayback(page) {
+  await page.evaluate(async raw => {
+    const { createViewer } = await import("./lib/viewer/index.mjs");
+    const bytes = Uint8Array.from(raw);
+    const ref = { id: "phantom", revision: "1" };
+    async function edits(action, offset) {
+      const node = document.body.appendChild(document.createElement("div"));
+      const viewer = createViewer(node);
+      const started = Promise.withResolvers(), release = Promise.withResolvers();
+      let waiting = false;
+      const source = { size: bytes.length, async read(start, length) {
+        if (waiting && start === offset) {
+          started.resolve();
+          await release.promise;
+          if (action === "failed") throw Error("failed reset");
+        }
+        return bytes.slice(start, start + length);
+      } };
+      try {
+        await viewer.load(source, { mode: "paged", maxBytes: 422, chunkBytes: 70 });
+        viewer.setDisplay({ colorMap: "viridis" });
+        if (action === "restore" && offset === 492) await viewer.setVolume("alongside", { window: [0, 1000] });
+        const state = viewer.capture(ref);
+        if (state.volume) await viewer.setVolume("off");
+        await viewer.setFrame(1);
+        viewer.setDisplay({ colorMap: "hot", cursor: false });
+        waiting = true;
+        const pending = action === "restore" ? viewer.restore(ref, state) : viewer.reset();
+        await started.promise;
+        viewer.setDisplay({ zoom: 2 });
+        viewer.setPosition({ space: "storedVoxel", xyz: [2, 2, 0] });
+        viewer.setDisplay({ window: [0, 500] });
+        release.resolve();
+        const error = await pending.then(() => null, e => e.message);
+        const failed = action === "failed";
+        const map = { reset: "gray", restore: "viridis", failed: "hot" }[action];
+        if (error !== (failed ? "failed reset" : null) || viewer.selection.value !== (failed ? 1022 : 22) ||
+            viewer.display.zoom !== 2 || viewer.display.window?.join() !== "0,500" ||
+            viewer.display.colorMap !== map || viewer.display.cursor !== !failed) {
+          throw Error(action + " lost edits while waiting at " + offset);
+        }
+        if (state.volume && viewer.capture(ref).volume?.settings.window?.join() !== "0,500") {
+          throw Error("Restored volume lost the later window edit");
+        }
+        waiting = false;
+        await viewer.reset();
+        if (viewer.selection.value !== 232 || viewer.display.zoom !== 1 || viewer.display.window !== null) {
+          throw Error(action + " retained edits after navigation");
+        }
+      } finally {
+        release.resolve();
+        viewer.dispose();
+        node.remove();
+      }
+    }
+    async function exercise(action) {
+      const check = (ok, detail) => { if (!ok) throw Error(action + " " + detail); };
+      const node = document.body.appendChild(document.createElement("div"));
+      let tick, now = 0;
+      const viewer = createViewer(node, { clock: {
+        now: () => now,
+        request(fn) { tick = fn; return 1; },
+        cancel() { tick = undefined; }
+      } });
+      const errors = [], requests = [], selections = [];
+      viewer.on("error", event => errors.push(event.stage));
+      const started = Promise.withResolvers(), release = Promise.withResolvers();
+      const lifetime = new AbortController();
+      let failRecovery = false;
+      // 280 bytes per frame. With five 70-byte slots, the third page of
+      // frame one stalls after only the first page of frame zero was evicted.
+      const whole = action === "pause";
+      const source = { size: bytes.length, async read(offset, length, signal) {
+        requests.push(offset);
+        if (offset === (whole ? 632 : 772)) {
+          started.resolve(signal);
+          await release.promise;
+          if (action === "restore") throw Error("failed restore");
+        } else if (failRecovery && offset === 352) {
+          throw Error("failed recovery");
+        }
+        return bytes.slice(offset, offset + length);
+      } };
+      try {
+        await viewer.load(source, { mode: "paged", signal: lifetime.signal,
+          maxBytes: whole ? 704 : 422, chunkBytes: whole ? 280 : 70 });
+        viewer.setPosition({ space: "storedVoxel", xyz: [1, 2, 0] });
+        const pixels = () => [...node.querySelectorAll("canvas")].map(canvas => canvas.toDataURL()).join();
+        const before = pixels();
+        viewer.on("selection", event => selections.push(event.frame));
+        let pending;
+        if (action === "restore") {
+          const state = structuredClone(viewer.capture(ref));
+          state.selection.frame = 1;
+          state.selection.display.zoom = 2;
+          pending = viewer.restore(ref, state).catch(error => error.message);
+        } else {
+          viewer.play(5);
+          now = 220;
+          pending = tick();
+          tick = undefined;
+        }
+        const signal = await started.promise;
+        requests.length = 0;
+        failRecovery = action === "failure";
+        check(viewer.selection.frame === 0 && viewer.selection.value === 21, "retain visible scalar");
+        if (action === "hidden") {
+          let rejected = false;
+          try { viewer.capture(ref); } catch { rejected = true; }
+          check(rejected, "no partial session");
+          check(await viewer.exportPNG().then(() => false, () => true), "no partial PNG");
+          const lightbox = { ...viewer.display.lightbox, first: 99 };
+          try { viewer.setDisplay({ layout: "lightbox", lightbox }); } catch { /* invalid slice */ }
+          check(viewer.display.layout === "three", "reject invalid layout during page replacement");
+          viewer.setPosition({ space: "storedVoxel", xyz: [2, 2, 0] });
+          check(selections.length === 0 && pixels() === before, "no partial render or selection");
+          Object.defineProperty(document, "hidden", { value: true, configurable: true });
+          try { document.dispatchEvent(new Event("visibilitychange")); }
+          finally { delete document.hidden; }
+        } else if (action === "pagehide") window.dispatchEvent(new Event("pagehide"));
+        else if (action === "abort") lifetime.abort();
+        else if (action === "dispose") viewer.dispose();
+        else if (action === "manual") await viewer.setFrame(3);
+        else if (action === "replace") await viewer.load(bytes);
+        else if (action === "restore") {
+          viewer.pause();
+          check(!signal.aborted, "pause must not interrupt manual navigation");
+          release.resolve();
+          check(await pending === "failed restore" && viewer.display.zoom === 1, "reject failed restore");
+        } else viewer.pause();
+
+        // An uncooperative provider must not delay cancellation or publish
+        // the old frame when its promise eventually resolves.
+        if (action !== "restore") check(signal.aborted, "cancel range");
+        await pending;
+        release.resolve();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        check(!viewer.playing && !tick && !selections.includes(1), "ignore stale frame");
+        const expected = { manual: "1192,1262,1332,1402", pause: "", replace: "", abort: "", dispose: "" };
+        check(requests.join() === (expected[action] ?? "352"), "unexpected reads " + requests);
+        if (["failure", "abort", "dispose"].includes(action)) {
+          const expectedError = action === "failure" ? "load" : "";
+          check(errors.join() === expectedError && !viewer.selection && !node.querySelector("canvas"), "clear session");
+        } else {
+          const value = { manual: 3021, replace: 232, hidden: 22 }[action] ?? 21;
+          check(!errors.length && viewer.selection.value === value, "final value " + viewer.selection?.value);
+          check(viewer.capture(ref).selection.frame === (action === "manual" ? 3 : 0), "settled session");
+        }
+      } finally {
+        release.resolve();
+        viewer.dispose();
+        node.remove();
+      }
+    }
+    async function timed(action, run) {
+      let timer;
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(Error("Timed out during " + action)), 3000);
+      });
+      try { await Promise.race([run(), timeout]); }
+      finally { clearTimeout(timer); }
+    }
+    for (const action of ["pause", "hidden", "pagehide", "manual", "replace", "abort", "dispose", "restore", "failure"]) {
+      await timed(action, () => exercise(action));
+    }
+    // Stall before the first eviction and again once the visible frame is incomplete.
+    for (const action of ["reset", "restore", "failed"]) {
+      for (const offset of [352, 492]) await timed(action, () => edits(action, offset));
+    }
+  }, [...reportFixture()]);
+  console.log("Paged playback passed pause, visibility, replacement, navigation, reset and restore edits");
+}

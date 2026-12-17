@@ -2,11 +2,12 @@
 import type { ScalarImage } from "../geometry/scalar-image.mjs";
 import type { Point, Position } from "../geometry/voxel-geometry.mjs";
 import type { DisplayState } from "../geometry/viewer-state.mjs";
+import { palettes, type ColorMap } from "./palette.mjs";
 
 export type SlicePlane = Exclude<DisplayState["layout"], "three">;
 export interface SliceDisplay extends Omit<DisplayState, "layout"> {
   readonly layout: DisplayState["layout"] | "lightbox";
-  readonly colorMap: "gray" | "hot" | "viridis";
+  readonly colorMap: ColorMap;
   readonly cursor: boolean;
   /** Zero-based slices in display order, capped at the last available slice. */
   readonly lightbox: {
@@ -39,7 +40,7 @@ export function normalizeSliceDisplay(overrides: Partial<SliceDisplay> = {}): Sl
   const { layout, convention, window, zoom, colorMap, cursor, lightbox } = { ...defaultSliceDisplay, ...overrides };
   if (!["three", "lightbox", ...planes].includes(layout) ||
       !["neurological", "radiological"].includes(convention) ||
-      !["gray", "hot", "viridis"].includes(colorMap) || typeof cursor !== "boolean" ||
+      typeof colorMap !== "string" || !Object.hasOwn(palettes, colorMap) || typeof cursor !== "boolean" ||
       !Number.isFinite(zoom) || zoom <= 0) throw new RangeError("Invalid slice display");
   if (window !== null && (!Array.isArray(window) || window.length !== 2 ||
       !Number.isFinite(window[0]) || !Number.isFinite(window[1]) || window[0] >= window[1])) {

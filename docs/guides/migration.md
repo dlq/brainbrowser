@@ -67,7 +67,7 @@ the historical 2.5.6 name.
 ## Rehearse an upgrade and rollback
 
 From a full checkout of the fork after setup, run both browser checks
-against the [pinned dev.5 build](https://github.com/dlq/brainbrowser/commit/a8a545c27c54f23832d547435bebf0d3c99bcc4a).
+against the [pinned dev.6 build](https://github.com/dlq/brainbrowser/commit/85eb6d3e407113a850d0875625a7fe302c150925).
 The [upgrade script](../../test/verify-upgrade.mjs) rebuilds that revision
 from local Git objects in a temporary directory, verifies its archive
 SHA-256 and packs the current viewer. This requires `tar` and the installed
@@ -82,8 +82,8 @@ inventory before running the [rollback test](../../test/verify-rollback.mjs).
 
 ```sh
 node test/verify-rollback.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.5.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.6.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.6.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.7.tgz
 ```
 
 The check installs each archive offline, runs three isolated pages in
@@ -99,8 +99,8 @@ read individual modules from each archive.
 
 ```sh
 node test/verify-raster.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.5.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.6.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.6.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.7.tgz
 ```
 
 Both versions draw in the same browser with identical fonts, inputs

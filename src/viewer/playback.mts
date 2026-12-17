@@ -5,16 +5,16 @@ export interface PlaybackClock {
   cancel(id: number): void;
 }
 
-export function playback(clock: PlaybackClock, move: (frame: number) => Promise<void>,
+export function playback(clock: PlaybackClock, move: (frame: number, signal: AbortSignal) => Promise<void>,
   report: (cause: unknown) => void) {
   let pending: number | undefined;
-  let generation = 0;
-  let active = false;
+  let active: AbortController | undefined;
   function pause() {
-    generation++;
     if (pending !== undefined) clock.cancel(pending);
     pending = undefined;
-    active = false;
+    const previous = active;
+    active = undefined;
+    previous?.abort();
   }
 
   function play(frame: number, count: number, fps: number) {
@@ -23,22 +23,22 @@ export function playback(clock: PlaybackClock, move: (frame: number) => Promise<
     if (count <= 1) return;
     const first = frame === count - 1 ? 0 : frame;
     const start = clock.now();
-    const id = generation;
     let shown = frame;
-    active = true;
+    active = new AbortController();
+    const { signal } = active;
     async function tick() {
-      if (id !== generation) return;
+      if (signal.aborted) return;
       pending = undefined;
       // Derive the frame from elapsed time, including time spent on slow IO.
       const next = Math.min(count - 1, first + Math.floor((clock.now() - start) * fps / 1000));
       if (next !== shown) {
         try {
-          await move(next);
+          await move(next, signal);
         } catch (cause) {
-          if (id === generation) { pause(); report(cause); }
+          if (!signal.aborted) { pause(); report(cause); }
           return;
         }
-        if (id !== generation) return;
+        if (signal.aborted) return;
         shown = next;
       }
       if (next === count - 1) pause();
@@ -46,5 +46,5 @@ export function playback(clock: PlaybackClock, move: (frame: number) => Promise<
     }
     pending = clock.request(tick);
   }
-  return { pause, play, get active() { return active; } };
+  return { pause, play, get active() { return !!active; } };
 }

@@ -45,16 +45,40 @@ for (const fps of [1, 2, 5, 10]) {
 }
 
 test("pause during IO stops playback even after the outstanding frame resolves", async () => {
-  let finish;
-  const { control, tick } = fixture(() => new Promise(resolve => { finish = resolve; }));
+  let finish, signal;
+  const { control, tick } = fixture((_, stop) => {
+    signal = stop;
+    return new Promise(resolve => { finish = resolve; });
+  });
   control.play(0, 2, 1);
   const inflight = tick(1000);
   control.pause();
+  assert.equal(signal.aborted, true);
   finish();
   await inflight;
   assert.equal(control.active, false);
   assert.equal(tick(2000), undefined);
   assert.throws(() => control.play(0, 2, 0), RangeError);
+});
+
+test("a speed change cancels the previous read and ignores its late failure", async () => {
+  const blocked = Promise.withResolvers();
+  const frames = [];
+  const { control, tick } = fixture(async (frame, signal) => {
+    frames.push([frame, signal]);
+    if (frames.length === 1) await blocked.promise;
+  });
+  control.play(0, 3, 1);
+  const previous = tick(1000);
+  control.play(0, 3, 2);
+  assert.equal(frames[0][1].aborted, true);
+  await tick(1500);
+  blocked.reject(new Error("old request"));
+  await previous;
+  assert.equal(control.active, true);
+  await tick(2000);
+  assert.deepEqual(frames.map(([frame]) => frame), [1, 1, 2]);
+  assert.equal(control.active, false);
 });
 
 test("playback reports failed reads once and stops scheduling", async () => {

@@ -2,30 +2,15 @@
 import type { ScalarImage } from "../geometry/scalar-image.mjs";
 import type { Position } from "../geometry/voxel-geometry.mjs";
 import { createStatus, describeVoxel } from "./readout.mjs";
+import { composePNG } from "./png.mjs";
+import { lookup } from "./palette.mjs";
 import { layoutSlices, normalizeSliceDisplay, pageIndex, type SliceDisplay, type SliceTile } from "./slice-layout.mjs";
 export { defaultSliceDisplay, normalizeSliceDisplay, type SliceDisplay, type SlicePlane } from "./slice-layout.mjs";
 
 export interface SliceView {
   draw(image: ScalarImage, position: Position, frame: number, display: SliceDisplay): void;
-  exportPNG(maxSize?: number): Promise<Blob>;
+  exportPNG(maxSize?: number, caption?: readonly string[], extraPanel?: HTMLCanvasElement): Promise<Blob>;
   dispose(): void;
-}
-
-// Piecewise linear palettes. Use the same lookup table and intensity range
-// for every plane, including all tiles of a lightbox.
-const palettes = {
-  gray: [[0, 0, 0], [255, 255, 255]],
-  hot: [[0, 0, 0], [255, 0, 0], [255, 255, 0], [255, 255, 255]],
-  viridis: [[68, 1, 84], [71, 45, 123], [59, 82, 139], [44, 114, 142], [33, 145, 140],
-    [40, 174, 128], [94, 201, 98], [173, 220, 48], [253, 231, 37]]
-};
-function lookup(map: SliceDisplay["colorMap"]) {
-  const stops = palettes[map];
-  return Array.from({ length: 256 }, (_, index) => {
-    const t = index * (stops.length - 1) / 255;
-    const i = Math.min(stops.length - 2, Math.floor(t));
-    return stops[i].map((value, c) => value + (stops[i + 1][c] - value) * (t - i));
-  });
 }
 
 function context(canvas: HTMLCanvasElement) {
@@ -262,25 +247,11 @@ export function createSliceView(element: HTMLElement, select: (position: Positio
     if (focused >= tiles.length) canvases[entry].focus({ preventScroll: true });
   }
 
-  async function exportPNG(maxSize = 2048) {
+  async function exportPNG(maxSize?: number, caption?: readonly string[], extraPanel?: HTMLCanvasElement) {
     if (disposed || !canvases.length) throw new Error("No slice image to export");
-    if (!Number.isSafeInteger(maxSize) || maxSize < 1 || maxSize > 2048) {
-      throw new RangeError("PNG size must be between 1 and 2048");
-    }
-    const output = doc.createElement("canvas");
-    const rows = Math.ceil(canvases.length / columns);
-    const edge = Math.min(canvases[0].width, maxSize / Math.max(columns, rows));
-    output.width = Math.max(1, Math.round(columns * edge));
-    output.height = Math.max(1, Math.round(rows * edge));
-    const ctx = context(output);
-    ctx.fillStyle = "#060c15";
-    ctx.fillRect(0, 0, output.width, output.height);
-    canvases.forEach((canvas, index) => {
-      ctx.drawImage(canvas, index % columns * edge, Math.floor(index / columns) * edge, edge, edge);
-    });
-    return new Promise<Blob>((resolve, reject) => {
-      output.toBlob(blob => blob ? resolve(blob) : reject(new Error("PNG encoding failed")), "image/png");
-    });
+    if (!extraPanel) return composePNG(canvases, columns, maxSize, caption);
+    const panels = [...canvases, extraPanel];
+    return composePNG(panels, Math.ceil(Math.sqrt(panels.length)), maxSize, caption);
   }
 
   function dispose() {

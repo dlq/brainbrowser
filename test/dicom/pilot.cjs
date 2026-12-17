@@ -208,7 +208,7 @@ module.exports = async function verifyPilot(page) {
   page.on("console", watch);
   await page.route("https://display.test/**", route => {
     const file = new URL(route.request().url()).pathname.slice(1);
-    if (!["slice-layout.mjs", "slices.mjs", "volume3d.mjs", "readout.mjs"].includes(file)) return route.abort();
+    if (!["slice-layout.mjs", "slices.mjs", "volume3d.mjs", "readout.mjs", "palette.mjs", "png.mjs"].includes(file)) return route.abort();
     return route.fulfill({ path: join(__dirname, "../../build/viewer", file),
       contentType: "text/javascript", headers: { "Access-Control-Allow-Origin": "*" } });
   });

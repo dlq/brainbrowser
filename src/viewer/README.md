@@ -12,7 +12,10 @@ Run `npm run setup` and `npm run review` from the repository root with Node 24
 and npm 11. Open [the example](http://127.0.0.1:8011/viewer/). At stored
 voxel **56, 36, 36** the moving sphere has value **240** at frame zero,
 at **16, −12, 0 mm**. Change the display convention and compare the same point.
-Open **Voxel signal** and click the plot to move through time.
+Use the coordinate menu to enter stored indices, oriented RAS indices or
+world millimetres. Unavailable spaces are disabled. The current selection
+is rounded to the nearest voxel. Playback leaves unfinished entries alone.
+Open **Voxel signal** and click the plot or use its arrow, Home and End keys.
 The example samples up to 512 frames and shows the original frame numbers
 on the slider, starting at 1. The API uses zero-based indices.
 Advance to frame 11. Its location stays fixed and its intensity changes.
@@ -20,7 +23,7 @@ Advance to frame 11. Its location stays fixed and its intensity changes.
 `npm run pack:local` produces two tarballs. Install the viewer alone in a host.
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.6.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.7.tgz
 ```
 
 ## Mount and unmount
@@ -142,17 +145,20 @@ speed has no effect on these measurements.
 | --- | --- |
 | `setPosition({ space: "storedVoxel", xyz: [1, 2, 3] })` | Also accepts `rasVoxel` or `worldMM` when available. Selects the nearest in-bounds sample. Read `selection` for coordinates, frame, value and provisional status. |
 | `setDisplay({ layout: "axial", convention: "radiological", zoom: 2 })` | Layouts include three, axial, coronal, sagittal and lightbox. Uses native planes and nearest-neighbour sampling. Orientation follows available transforms. Arrows move the focused slice cursor. |
-| `setDisplay({ colorMap: "hot", cursor: true, window: [0, 500] })` | Gray, hot and a piecewise Viridis approximation. Window null uses the visible slice range and the full frame range in 3D. |
+| `setDisplay({ colorMap: "hot", cursor: true, window: [0, 500] })` | Gray, hot and a piecewise Viridis approximation apply to slices and 3D. With no explicit or source window, slices use the visible range and 3D uses the full frame range. |
 | `setDisplay({ layout: "lightbox", lightbox: { plane: "axial", first: 0, step: 2, count: 12 } })` | Up to 24 tiles in display order. Use `sliceCounts` for dimensions. A tile click selects its voxel. |
 | `await setFrame(3)`, `play(5)`, `pause()` | Frames start at zero. The clock skips missed frames and stops at the end. Playing again restarts. Hidden documents pause. |
 | `await sampleSeries({ maxSamples: 512, signal })` | Returns original frame indices and values. The default cap is 4096. A new probe or selection cancels the previous probe. |
 | `await setVolume("only", { camera: { yaw: 35, pitch: 25, zoom: 1 } })` | Modes are off, only and alongside. Returns whether 3D is active. Unsupported images and graphics failures revert to slices. |
 | `await exportPNG(1024)` | Returns a PNG Blob of slice tiles with labels and visible crosshairs. The maximum edge is 2048 pixels. Requires visible slices. Pixels can contain identifying content. |
+| `await exportPNG({ panels: "visible", caption: ["Frame 4"] })` | Capture all displayed panels together, including a linked or standalone volume. The caption is optional. |
 | `capture(ref)`, `await restore(ref, state)` | Provide an opaque `{ id, revision }`. Version 1 JSON includes the measurement, display, Lightbox and optional camera and cutaway. Restore validates source and geometry first. The host verifies access to that revision. |
 | `await reset()` | Stops playback, releases 3D, restores mount defaults and selects the centre on frame zero. |
 
-3D uses a single float32 texture, grayscale compositing and nearest-neighbour
-samples. The frame limit is 128 MiB and each dimension must fit both 2048
+3D uses a single float32 texture and nearest-neighbour samples. Colour is
+applied per sample. Opacity and picking depend on intensity, so a new map
+preserves the quantitative measurement and ray selection. The frame limit
+is 128 MiB and each dimension must fit both 2048
 and the device limit. Drag to rotate, scroll to zoom and click to select.
 Keyboard and pointer picks use the same ray. A cutaway removes one octant
 relative to the selection. Positive components mean right, anterior and
@@ -163,6 +169,39 @@ voxel orientation. Samples on a cut plane stay visible. Set `cutaway: null`
 for the full volume or use `faceOctant` from `@brainbrowser/viewer/volume3d`
 to orient the camera. Earlier viewer previews reject sessions with native cuts.
 Quantitative readouts use the CPU sampler. The GPU view is experimental.
+
+### Pausing a paged series
+
+`pause()` stops the clock and aborts its pending read. A manual seek
+continues. While a replacement is loading, the selection describes the
+last displayed frame. With a tight cache, the viewer may have to reload
+evicted pages of that frame after a pause or failed seek. Pending cursor
+changes wait for a complete frame. Wait for navigation to settle before
+capturing a session or PNG. If restoring missing pages fails, the viewer
+clears the image and emits a load error. A new load or disposal cancels
+recovery.
+
+### Saving a view
+
+The numeric argument and default `exportPNG()` keep the slice-only layout.
+Use `panels: "visible"` for the current view. Three planes and a volume form
+a 2 × 2 grid. The last panel keeps its aspect ratio. A standalone volume
+keeps its own dimensions up to the chosen bound. The viewer copies all
+pixels before returning the promise, so a later seek cannot change the file.
+
+```ts
+const image = await viewer.exportPNG({
+  panels: "visible", maxSize: 1024, caption: ["Registered comparison", "Frame 4"]
+});
+```
+
+The maximum edge includes the optional footer. Supply at most two lines
+of up to 256 characters each. Each line is clipped to its own text box.
+Captioned images need room for the footer and more than 16 pixels of
+width. The viewer never adds filenames, identifiers, notes or host
+controls automatically.
+Check both pixels and any caption before sharing a file. The demo's
+**Save PNG** includes display settings, frame and stored indices.
 
 ## Optional surface adapter
 

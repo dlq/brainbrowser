@@ -8,8 +8,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-const revision = "a8a545c27c54f23832d547435bebf0d3c99bcc4a";
-const expected = "d64a9c490ca9f90dbf39f67b6791b7a611e887d8da5c1161e9d3b1e7eeedce6b";
+const revision = "85eb6d3e407113a850d0875625a7fe302c150925";
+const expected = "ca15b5e629bc6d5eb16974b85954c1dfddd269e663ddb549e2c43ade74c2478a";
 const root = resolve(import.meta.dirname, "..");
 const engines = process.argv.slice(2);
 if (!engines.length) engines.push("chromium");

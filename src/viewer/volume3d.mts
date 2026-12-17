@@ -2,6 +2,7 @@
 import type { ScalarImage } from "../geometry/scalar-image.mjs";
 import type { Position } from "../geometry/voxel-geometry.mjs";
 import { createStatus, describeVoxel } from "./readout.mjs";
+import { palettes, type ColorMap } from "./palette.mjs";
 
 export interface VolumeCamera {
   /** Degrees around superior, from posterior towards right. */
@@ -53,6 +54,8 @@ uniform mat3 storedBasis;
 uniform vec3 across, up, direction, crosshair, corner;
 uniform vec2 viewport, range;
 uniform bool picking, nativeCuts, inverted;
+uniform vec3 stops[9];
+uniform int segments;
 out vec4 result;
 void main() {
   result = vec4(0.0, 0.0, 0.0, picking ? 0.0 : 1.0);
@@ -94,7 +97,8 @@ void main() {
   vec3 boundary = mix(vec3(0.0), error, equal(cutStep, vec3(0.0)));
   float count = clamp(ceil(steps - 4.0 * epsilon * steps), 1.0, 4096.0);
   float dt = (far - near) / count;
-  float remaining = 1.0, brightness = 0.0, strongest = 0.0;
+  float remaining = 1.0, strongest = 0.0;
+  vec3 brightness = vec3(0.0);
   uint hit = 0u;
   for (int i = 0; i < int(count); ++i) {
     float t = near + (float(i) + 0.5) * dt;
@@ -106,8 +110,15 @@ void main() {
     float level = range.y == 0.0 ? (raw > range.x ? 1.0 : 0.0) : clamp((raw - range.x) / range.y, 0.0, 1.0);
     if (inverted) level = 1.0 - level;
     float alpha = 1.0 - exp(-level * level * dt);
-    float light = remaining * alpha * level;
-    brightness += light;
+    // Opacity and picking depend on scalar intensity, independent of hue.
+    float weight = remaining * alpha;
+    float light = weight * level;
+    if (segments == 0) brightness += vec3(light);
+    else {
+      float t = floor(level * 255.0 + 0.5) * float(segments) / 255.0;
+      int j = min(segments - 1, int(t));
+      brightness += weight * mix(stops[j], stops[j + 1], t - float(j));
+    }
     if (picking && light > strongest) {
       strongest = light;
       hit = uint(1 + index.x + size.x * (index.y + size.y * index.z));
@@ -117,7 +128,7 @@ void main() {
   }
   // Encode a one-based stored index in RGBA8. Zero means an empty ray.
   if (picking) result = vec4(uvec4(hit, hit >> 8, hit >> 16, hit >> 24) & 255u) / 255.0;
-  else result = vec4(vec3(brightness), 1.0);
+  else result = vec4(brightness, 1.0);
 }`;
 
 type GL = WebGL2RenderingContext;
@@ -195,6 +206,7 @@ interface Scene {
   position: Position;
   frame: number;
   display: VolumeDisplay;
+  colorMap: ColorMap;
 }
 
 function renderer(gl: GL) {
@@ -212,7 +224,15 @@ function renderer(gl: GL) {
   const uniform = (name: string) => gl.getUniformLocation(program, name);
   let cached: { image: ScalarImage; frame: number; range: readonly [number, number] } | undefined;
 
-  function draw({ image, position, frame, display }: Scene) {
+  let activeMap: ColorMap | undefined;
+  function draw({ image, position, frame, display, colorMap }: Scene) {
+    if (activeMap !== colorMap) {
+      if (typeof colorMap !== "string" || !Object.hasOwn(palettes, colorMap)) throw new RangeError("Unknown colour map");
+      const stops = palettes[colorMap];
+      gl.uniform1i(uniform("segments"), colorMap === "gray" ? 0 : stops.length - 1);
+      if (colorMap !== "gray") gl.uniform3fv(uniform("stops[0]"), stops.flat().map(v => v / 255));
+      activeMap = colorMap;
+    }
     const { affineMM, inverseMM } = image.transform;
     if (!affineMM || !inverseMM) throw new RangeError("3D viewing requires physical world coordinates");
     const { yaw, pitch, zoom } = display.camera;
@@ -410,14 +430,14 @@ export function createVolumeView(
       throw error;
     }
   }
-  function draw(image: ScalarImage, position: Position, frame: number, display: VolumeDisplay) {
+  function draw(image: ScalarImage, position: Position, frame: number, display: VolumeDisplay, colorMap: ColorMap = "gray") {
     if (disposed) return;
     if (status.textContent) status.textContent = "";
     if (!gpu || gl.isContextLost()) {
-      scene = { image, position, frame, display };
+      scene = { image, position, frame, display, colorMap };
       throw new Error("WebGL2 context lost. Use slices until it recovers.");
     }
-    paint({ image, position, frame, display });
+    paint({ image, position, frame, display, colorMap });
   }
 
   function change(yaw: number, pitch: number, factor = 1) {
@@ -541,6 +561,13 @@ export function createVolumeView(
   resize.observe(element);
   return {
     draw,
+    /** Refresh at the current panel size and copy in the same task. */
+    captureCanvas() {
+      if (!scene || !gpu || disposed || gl.isContextLost()) throw new Error("No volume image to export");
+      paint(scene);
+      if (gl.isContextLost()) throw new Error("Lost volume image during export");
+      return canvas;
+    },
     dispose() {
       if (disposed) return;
       disposed = true;
