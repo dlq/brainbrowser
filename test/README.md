@@ -22,8 +22,11 @@ npm test
 For the other engines, run `npm run browsers -- firefox webkit`, then
 `BROWSER_ENGINE=firefox npm test` or `BROWSER_ENGINE=webkit npm test`.
 The [CI workflow](../.github/workflows/browser-tests.yml) runs each engine
-in a separate job. Playwright WebKit provides engine coverage. It does
-not replace testing in Safari.
+in a separate job on pushes and pull requests. The nightly cron at 06:23
+UTC covers all three Playwright engines. [GitHub schedules](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)
+depend on the workflow being enabled on the default branch. A feature
+branch alone will only run on its configured events such as a push.
+Native Safari runs separately on pushes, pull requests and manual runs.
 
 The test command compiles [the geometry modules](../docs/formats/nifti-affine.md) with the
 locked TypeScript compiler, checks the generated declarations against a strict

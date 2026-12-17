@@ -1,6 +1,11 @@
 name: Browser tests
 
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 6 * * *'
 
 permissions:
   contents: read
@@ -33,6 +38,7 @@ jobs:
           BROWSER_ENGINE: ${{ matrix.engine }}
 
   safari:
+    if: github.event_name != 'schedule'
     # The ARM VM rejected getImageData even on a standalone 4x4 canvas.
     runs-on: macos-15-intel
     timeout-minutes: 6
