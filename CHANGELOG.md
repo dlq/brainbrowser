@@ -9,6 +9,15 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- [Classic NIfTI](docs/formats/nifti-volume.md) now converts metres and
+  micrometres to millimetres for display. Remove manual conversions.
+  Recheck saved measurements near oblique voxel boundaries, comparisons
+  using classic overlays and results from chunked or sparse MINC 2 images.
+  Fixes cover physical plane selection, blend weights, chunk placement,
+  byte order and fill values.
+- [Classic viewers](docs/guides/classic.md) release failed file and URL loads
+  before a local retry and ignore late replies after replacement. GIFTI
+  and MNI OBJ readers reject fractional mesh indices before rounding.
 - Viewer dev.18 exposes [playback changes](src/viewer/README.md#keep-a-play-button-in-sync)
   for host controls. Play waits for a pending seek, and a speed change
   respects a replacement or disposal triggered during cancellation.

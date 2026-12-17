@@ -48,6 +48,18 @@ unsubscribe function returned from `viewer.addEventListener` if a host
 callback should end sooner. The host owns any intervals, external UI
 handlers and data caches it creates.
 
+For classic NIfTI, MGH, MINC and PNG file or URL loads, supply
+`onError(error)` in the volume description to retry a failed read or decode.
+The viewer releases the pending load before this callback. A page-wide
+`error` listener can run earlier. Aborting or replacing a load suppresses
+its late replies. Invalid in-memory inputs can still throw synchronously.
+If you specify `views`, list each desired axis once.
+
+Classic overlays sample the requested plane in world coordinates. They
+choose the nearest source voxel for each pixel and apply each layer's
+weight once. Use registered inputs with compatible units. The viewer
+cannot infer a registration from matching image dimensions.
+
 `BrainBrowser.loader.loadFromURL` uses the supplied URL for the request and
 passes the last path component to the callback as the filename. The label
 now omits the query and fragment. If surface models share a path and
@@ -55,9 +67,10 @@ differ only by query, give each a unique identifier using
 `viewer.loadModelFromURL(url, { name: "baseline" })`. An explicit name
 overrides any embedded model name. Treat filenames and successful
 responses as private. The loader reports HTTP status without the request
-URL, server text or body. If the callback throws, the `error` event,
-the document's `failedToLoad` event and the thrown error carry a generic
-processing message. Browser network diagnostics remain outside the viewer.
+URL, server text or body. If the callback throws, the `error` event and
+the document's `failedToLoad` event carry a generic processing message.
+The loader passes the sanitized error to `onError` or throws it if no
+handler is present. Browser network diagnostics remain outside the viewer.
 
 The classic viewers retain shared script configuration. Set
 `BrainBrowser.config.set("worker_dir", "/assets/brainbrowser/workers/")`

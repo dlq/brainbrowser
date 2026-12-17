@@ -34,6 +34,12 @@ its data buffer. Older bundles that omit the metadata fail explicitly.
   unavailable if the quaternion vector is nonfinite or its squared length
   exceeds 1 by more than 10⁻⁶. Both select only space codes 1 through 5.
   The classic reader retains the decoded metadata for unknown positive codes.
+- The classic panels, `voxelToWorld` and `worldToVoxel` now use millimetres
+  for NIfTI files that declare metres, millimetres or micrometres. Remove any
+  extra conversion in host code. The matrices in `header.nifti` keep their
+  file units. With unknown units or spacing alone, classic display coordinates
+  still work locally. Use the typed helper to check whether `worldMM` exists
+  before synchronizing scans.
 - The image offset must be a multiple of 16, at least 352 bytes, or 368
   when the extension flag is set. The classic loader now rejects offsets
   into the header and extension indicator instead of adjusting them.
