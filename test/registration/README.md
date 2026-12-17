@@ -138,7 +138,7 @@ the archives with `tar` through a local browser route. No scan is served.
 ```sh
 BB_REQUIRE_METAL=1 node test/registration/benchmark-mgz.mjs "$scratch/cortex" \
   build/viewer/brainbrowser-viewer-0.0.0-dev.9.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.12.tgz > comparison.json 2> device.log
+  build/viewer/brainbrowser-viewer-0.0.0-dev.13.tgz > comparison.json 2> device.log
 ```
 
 Omit `BB_REQUIRE_METAL` to use Playwright's default device. Both viewers

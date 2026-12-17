@@ -30,7 +30,7 @@ This example limits local maps to 64 MiB and 256³ voxels.
 `npm run pack:local` produces two tarballs. Install the viewer alone in a host.
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.12.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.13.tgz
 ```
 
 ## Mount and unmount
@@ -153,6 +153,32 @@ ring. Press Enter or Space again to select the voxel that contributes most
 to that ray. An empty ray leaves the selection unchanged. Escape cancels.
 Tab leaves the panel even while aiming. The focused canvas describes the
 current selection, camera or ring position and active cutaway.
+
+## Measure the loaded image
+
+`viewer.image` gives synchronous read-only access to the current scalar
+image, including a provisional preview. It is `null` before loading and
+after a failed load or disposal. Sampling never starts a range request.
+A nonresident voxel returns `null`. Use `sampleSeries()` to request a
+trace across pages.
+
+```js
+import { measureVoxel } from "@brainbrowser/viewer/geometry";
+
+const stop = viewer.on("ready", ({ storedVoxel, frame }) => {
+  const point = { space: "storedVoxel", xyz: storedVoxel };
+  const report = measureVoxel(viewer.image, point, [frame]);
+  console.log(report.samples[0].value);
+});
+```
+
+Reacquire `viewer.image` after preview promotion or replacement.
+The old view's methods throw `InvalidStateError` as soon as the source
+is released, including on cancellation or disposal. Copy a report for
+later use. If another viewer needs an independent lifetime, use
+`readScalarImage()` and supply that image to both viewers.
+Calling `stop()` or disposing the viewer releases the subscription even
+when the host retains the cleanup function.
 
 ## Frame timing
 
@@ -370,6 +396,10 @@ Custom Three.js adapters must support `BufferGeometry.setIndex(null)` and
 `deleteAttribute(name)`. Three.js r187 provides both. The viewer first
 dispatches geometry disposal so the renderer can free its GL buffers,
 then removes its attribute references.
+
+Bounding volumes and transparency use only the vertices referenced
+by each indexed shape. Other shapes can share the same file-wide
+position and RGBA arrays without affecting its depth order.
 
 ### Whole and split surface views
 
