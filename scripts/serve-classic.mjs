@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Serve the tracked classic examples with their precompressed sidecars. Do
-// not expose untracked local scans or depend on checkout symlink support.
-import { execFileSync } from "node:child_process";
+// Only serve the listed demo assets. Source archives may have no Git metadata,
+// and a developer's models directory can contain private scans.
 import { once } from "node:events";
-import { createReadStream, statSync } from "node:fs";
+import { createReadStream, readFileSync, realpathSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { extname, resolve } from "node:path";
 import { pipeline } from "node:stream";
@@ -14,12 +13,10 @@ const types = {
   ".js": "text/javascript", ".html": "text/html", ".css": "text/css",
   ".png": "image/png", ".gif": "image/gif", ".txt": "text/plain", ".json": "application/json"
 };
-const tracked = execFileSync("git", [
-  "ls-files", "-z", "--", "examples", "src/brainbrowser", "scripts/minc2volume-viewer.*"
-], { cwd: root, encoding: "utf8" });
-for (const file of tracked.split("\0")) {
-  if (!file || file.startsWith("examples/review/") || file === "examples/scripts" ||
-      file === "examples/js/brainbrowser") continue;
+const assets = readFileSync(new URL("./classic-assets.txt", import.meta.url), "utf8");
+for (const file of assets.trim().split(/\r?\n/)) {
+  if (!/^(?:examples\/|src\/brainbrowser\/|scripts\/minc2volume-viewer\.)/.test(file) ||
+      file.includes("..") || file.includes("\\")) throw new Error("Invalid classic asset path");
   const path = "/" + file.replace(/^examples\//, "").replace(/^src\//, "js/");
   files.set(path, file);
 }
@@ -32,7 +29,10 @@ function serveFile(request, response) {
   const gzip = !files.has(path);
   const file = files.get(gzip ? path + ".gz" : path);
   const name = file && resolve(root, file);
-  const info = name && statSync(name, { throwIfNoEntry: false });
+  let info;
+  try {
+    if (name && realpathSync(name) === name) info = statSync(name);
+  } catch { /* Missing or inaccessible asset. */ }
   if (!info?.isFile()) return response.writeHead(404).end();
   if (gzip) response.setHeader("Content-Encoding", "gzip");
   response.writeHead(200, {

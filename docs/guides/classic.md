@@ -1,12 +1,13 @@
 # Classic viewers
 
-From a Git checkout with Node 24, run `npm run classic`. Open
+From a checkout or source archive with Node 24, run `npm run classic`. Open
 [the classic examples](http://127.0.0.1:8000/) and choose the Volume Viewer
 or Surface Viewer. To change the port on macOS or Linux, run
 `PORT=8080 npm run classic`. Stop the server with Ctrl+C.
 
-The local server serves tracked example files, viewer source, workers and
-converter scripts on loopback. It serves compressed models and colour maps
+The local server serves only [listed assets](../../scripts/classic-assets.txt)
+on loopback. Add new public example assets to that list explicitly. Keep
+private scans outside these paths. The server refuses symlink targets. It serves compressed models and colour maps
 at their uncompressed names with the gzip content encoding. A plain static
 server needs the same mapping or uncompressed copies. Host the files over
 HTTP so workers and image requests share an origin.
