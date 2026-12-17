@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Location, Position } from "../geometry/voxel-geometry.mjs";
+import { signalFrames } from "../geometry/signal-frames.mjs";
 import type { MeasurementReport } from "../geometry/measurement.mjs";
 import type { ProgressiveHeader } from "../geometry/progressive.mjs";
 import { createSliceView, defaultSliceDisplay, normalizeSliceDisplay,
@@ -401,14 +402,10 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     const point = position;
     stop.throwIfAborted();
     if (owned) return owned.sampleSignal(point, { maxSamples, signal: stop });
-    const count = Math.min(maxSamples, image.frames);
-    // Match paged signals even when the product exceeds Number's integer precision.
-    const span = BigInt(image.frames - 1), intervals = BigInt(Math.max(1, count - 1));
     const values = [];
-    for (let n = 0; n < count; n++) {
-      if (n && n % 1024 === 0) await new Promise(resolve => setTimeout(resolve, 0));
+    for (const frame of signalFrames(image.frames, maxSamples)) {
+      if (values.length && values.length % 1024 === 0) await new Promise(resolve => setTimeout(resolve, 0));
       stop.throwIfAborted();
-      const frame = count === image.frames ? n : Number((BigInt(n) * span + intervals / 2n) / intervals);
       const value = image.sample(point, frame);
       values.push(Object.freeze({ frame, value: Number.isFinite(value) ? value : null }));
     }

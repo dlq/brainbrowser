@@ -2,6 +2,7 @@
 import { createSampledNiftiGeometry, type NiftiGeometry } from "./nifti-volume.mjs";
 import { createNiftiSampler, niftiHeaderSize, parseNiftiHeader, parseNiftiPrefix, type NiftiHeader } from "./nifti-codec.mjs";
 import { selectNiftiAffine } from "./nifti-affine.mjs";
+import { signalFrames } from "./signal-frames.mjs";
 import { hostTurns } from "./host-turn.mjs";
 import type { Point, Position } from "./voxel-geometry.mjs";
 import type { MeasurementReport } from "./measurement.mjs";
@@ -400,14 +401,9 @@ export async function openNiftiSeries<S extends CancellationSignal>(
     const [nx, ny] = image.dimensions;
     const width = header.bytesPerVoxel;
     const within = i + nx * (j + ny * k);
-    const count = Math.min(maxSamples, frames);
-    // NIfTI-2 allows enough frames for n * (frames - 1) to exceed integer
-    // precision. Round uniformly sampled indices with exact half ties up.
-    const span = BigInt(frames - 1), intervals = BigInt(Math.max(1, count - 1));
     const samples = [];
-    for (let n = 0; n < count; n++) {
+    for (const frame of signalFrames(frames, maxSamples)) {
       if (request.aborted) throw abortReason(request);
-      const frame = count === frames ? n : Number((BigInt(n) * span + intervals / 2n) / intervals);
       // Yield the queue after each scalar so navigation can proceed. Read
       // only the sought bytes on a miss, without evicting the displayed frame.
       const value = await enqueue(async () => {
