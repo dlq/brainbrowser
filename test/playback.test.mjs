@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import assert from "node:assert/strict";
+import test from "node:test";
+import { playback } from "../build/viewer/playback.mjs";
+
+function fixture(move, error = assert.fail) {
+  let now = 0, callback, sequence = 0;
+  const control = playback({
+    now: () => now,
+    request(fn) {
+      assert.equal(callback, undefined);
+      callback = fn;
+      return ++sequence;
+    },
+    cancel() { callback = undefined; }
+  }, move, error);
+  return { control, tick(time) {
+    now = time;
+    const fn = callback;
+    callback = undefined;
+    return fn?.();
+  } };
+}
+
+for (const fps of [1, 2, 5, 10]) {
+  test("playback at " + fps + " fps follows elapsed time and stops on the final frame", async () => {
+    const frames = [];
+    const { control, tick } = fixture(async frame => { frames.push(frame); });
+    control.play(0, 6, fps);
+    const dt = 1000 / fps;
+    await tick(dt - 1);
+    assert.deepEqual(frames, []);
+    await tick(dt + 5);
+    await tick(3 * dt);
+    await tick(7 * dt);
+    assert.deepEqual(frames, [1, 3, 5]);
+    assert.equal(control.active, false);
+    control.play(5, 6, fps);
+    await tick(7 * dt);
+    assert.equal(frames.at(-1), 0);
+    control.pause();
+    await tick(9 * dt);
+    assert.equal(frames.length, 4);
+  });
+}
+
+test("pause during IO stops playback even after the outstanding frame resolves", async () => {
+  let finish;
+  const { control, tick } = fixture(() => new Promise(resolve => { finish = resolve; }));
+  control.play(0, 2, 1);
+  const inflight = tick(1000);
+  control.pause();
+  finish();
+  await inflight;
+  assert.equal(control.active, false);
+  assert.equal(tick(2000), undefined);
+  assert.throws(() => control.play(0, 2, 0), RangeError);
+});
+
+test("playback reports failed reads once and stops scheduling", async () => {
+  const errors = [];
+  const { control, tick } = fixture(async () => { throw Error("broken frame"); }, e => errors.push(e.message));
+  control.play(0, 3, 2);
+  await tick(500);
+  await tick(1000);
+  assert.deepEqual(errors, ["broken frame"]);
+  assert.equal(control.active, false);
+});

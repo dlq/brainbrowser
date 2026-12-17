@@ -1,0 +1,166 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import assert from "node:assert/strict";
+import { gzipSync } from "node:zlib";
+import { serveReview } from "./review-server.mjs";
+import { reportFixture } from "./report.mjs";
+import { verifySlices } from "./verify-slices.mjs";
+import { verifyVolume3d } from "./verify-volume3d.mjs";
+import { verifyMesh } from "./verify-mesh.mjs";
+
+async function sessions(page) {
+  const raw = reportFixture();
+  await page.evaluate(async ({ raw, gzip }) => {
+    const { createViewer } = await import("./lib/viewer/index.mjs");
+    const check = (test, name) => { if (!test) throw new Error(name); };
+    const node = document.body.appendChild(document.createElement("div"));
+    const sentinel = node.appendChild(document.createElement("span"));
+    const viewer = createViewer(node);
+    const sibling = createViewer(node);
+    const xyz = [1, 2, 3];
+    const bytes = Uint8Array.from(raw);
+    const file = new Blob([bytes]);
+    const errors = [];
+    viewer.on("error", error => errors.push(error.stage));
+    const previews = [];
+    viewer.on("preview", sample => {
+      previews.push([sample.id, sample.frames, sample.provisional]);
+      viewer.setPosition({ space: "storedVoxel", xyz });
+      viewer.setDisplay({ convention: "radiological", zoom: 1.5 });
+    });
+
+    const initial = await viewer.load(file);
+    await sibling.load(bytes);
+    check(previews.length === 1 && previews[0][1] === 1 && previews[0][2], "provisional frame");
+    check(initial.value === 321 && initial.frames === 4 && !initial.provisional, "retained preview");
+    check(sibling.display.zoom === 1 && viewer.display.zoom === 1.5, "independent mounts");
+    let calls = 0;
+    const stop = viewer.on("selection", () => { calls++; });
+    await viewer.setFrame(3);
+    stop(); stop();
+    check(viewer.selection.value === 3321 && sibling.selection.frame === 0, "independent frames");
+    const trace = await viewer.sampleSeries({ maxSamples: 3 });
+    check(trace.map(p => p.value).join() === "321,2321,3321", "signal");
+    await viewer.load(new Blob([Uint8Array.from(gzip)]), { chunkBytes: 64 });
+    check(viewer.selection.value === 321 && calls === 1, "gzip selection and unsubscribe");
+
+    const broken = Uint8Array.from(gzip);
+    broken[broken.length - 6] ^= 1;
+    try { await viewer.load(broken); } catch { /* checked via the error event */ }
+    check(viewer.selection === null && errors.join() === "load", "failed gzip invalidates provisional selection");
+    let notify;
+    const started = new Promise(resolve => { notify = resolve; });
+    let cancelled = false;
+    const stalled = { size: bytes.length, read(_offset, _length, signal) {
+      signal.addEventListener("abort", () => { cancelled = true; });
+      notify();
+      return new Promise(() => {});
+    } };
+    const old = viewer.load(stalled).catch(error => error.name);
+    await started;
+    await viewer.load(file, { mode: "paged", maxBytes: 704, chunkBytes: 280 });
+    check(await old === "AbortError" && cancelled, "superseded range");
+    viewer.setPosition({ space: "worldMM", xyz: [12, 26, 42] });
+    await viewer.setFrame(3);
+    check((await viewer.sampleSeries({ maxSamples: 2 }))[0].value === 321, "nonresident signal");
+    check(viewer.selection.value === 3321, "resident frame survives probe");
+    viewer.setDisplay({ layout: "lightbox" });
+    const ref = { id: "phantom", revision: "1" };
+    const saved = JSON.parse(JSON.stringify(viewer.capture(ref)));
+    const blob = await viewer.exportPNG(512);
+    check(blob.type === "image/png" && blob.size > 50, "slice composition");
+    await viewer.reset();
+    check(viewer.display.zoom === 1 && viewer.selection.frame === 0, "reset");
+    try { await viewer.restore({ ...ref, revision: "2" }, saved); } catch { /* remains unchanged */ }
+    check(viewer.selection.frame === 0 && viewer.display.layout === "three", "reject changed revision");
+    await viewer.restore(ref, saved);
+    check(viewer.selection.value === 3321 && viewer.display.layout === "lightbox", "restore paged session");
+    await viewer.reset();
+    const original = HTMLCanvasElement.prototype.getContext;
+    try {
+      HTMLCanvasElement.prototype.getContext = function(type, ...args) {
+        return type === "webgl2" ? null : original.call(this, type, ...args);
+      };
+      check(!await viewer.setVolume("only") && viewer.volumeMode === "off", "WebGL fallback");
+      check(node.querySelectorAll("canvas").length === 6 && errors.at(-1) === "volume", "slices survive fallback");
+    } finally {
+      HTMLCanvasElement.prototype.getContext = original;
+    }
+    if (await viewer.setVolume("alongside", { cutaway: [1, -1, 1] })) {
+      check(node.querySelectorAll("canvas").length === 7, "volume beside three slices");
+      viewer.setPosition({ space: "storedVoxel", xyz });
+      await viewer.setFrame(2);
+      check(viewer.selection.value === 2321, "shared volume cursor");
+      const scene = viewer.capture(ref);
+      await viewer.reset();
+      await viewer.restore(ref, scene);
+      check(viewer.volumeMode === "alongside" && viewer.capture(ref).volume.settings.cutaway[1] === -1, "restore GPU and cuts");
+      await viewer.setVolume("off");
+    }
+    const abandoned = viewer.load(stalled).catch(error => error.name);
+    viewer.dispose();
+    viewer.dispose();
+    check(await abandoned === "AbortError", "dispose during load");
+    check(node.querySelectorAll("canvas").length === 3 && viewer.disposed, "only owned canvas removed");
+    sibling.dispose();
+    const fresh = createViewer(node);
+    await fresh.load(bytes);
+    fresh.dispose();
+    check(node.children.length === 1 && node.firstChild === sentinel, "preserve host DOM");
+    node.remove();
+  }, { raw: [...raw], gzip: [...gzipSync(raw)] });
+  console.log("Standalone viewer passed nested CSP, preview, gzip, cancellation, paged playback, PNG and teardown");
+}
+
+async function demo(page, url) {
+  await page.goto(url + "viewer/");
+  await page.waitForFunction(() => !document.getElementById("volume").disabled);
+  assert.equal(await page.inputValue("#point"), "40, 48, 36");
+  assert.equal(await page.textContent("#scalar"), "Value 136");
+  await page.selectOption("#volume", "off");
+  await page.fill("#point", "56, 36, 36");
+  await page.press("#point", "Enter");
+  assert.equal(await page.textContent("#scalar"), "Value 240");
+  assert.equal(await page.textContent("#world"), "RAS 16.0, -12.0, 0.0 mm");
+  await page.selectOption("#convention", "radiological");
+  await page.selectOption("#layout", "lightbox");
+  assert.equal(await page.locator("#mount .brainbrowser-slices canvas").count(), 12);
+  assert.equal(await page.inputValue("#step"), "6");
+  await page.locator("#time").press("End");
+  await page.waitForFunction(() => document.getElementById("frame-number").textContent === "12 / 12");
+  assert.equal(await page.inputValue("#point"), "56, 36, 36");
+  assert.notEqual(await page.textContent("#scalar"), "Value 240");
+  await page.selectOption("#layout", "axial");
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
+  await page.setInputFiles("#local", {
+    name: "private-synthetic.nii", mimeType: "application/octet-stream", buffer: Buffer.from(reportFixture())
+  });
+  await page.waitForFunction(() => document.getElementById("frame-number").textContent === "1 / 4");
+  assert(!(await page.textContent("body")).includes("private-synthetic"));
+  await page.fill("#point", "1, 2, 3");
+  await page.press("#point", "Enter");
+  assert.equal(await page.textContent("#scalar"), "Value 321");
+  console.log("Viewer demo passed sample, lightbox, mobile and local file checks");
+}
+
+export async function verifyViewer(browser) {
+  const { server, url } = await serveReview();
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  page.on("request", req => { if (!req.url().startsWith(url)) errors.push(req.url()); });
+  page.on("response", response => { if (!response.ok()) errors.push(response.status() + " " + response.url()); });
+  try {
+    await page.goto(url + "test-host/");
+    await sessions(page);
+    await verifySlices(page);
+    await verifyVolume3d(page);
+    await verifyMesh(page);
+    await demo(page, url);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+    server.closeAllConnections();
+    server.close();
+  }
+}

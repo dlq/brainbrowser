@@ -157,3 +157,32 @@ pre { font-size: .83em; white-space: pre-wrap; overflow-wrap: anywhere; }
   .meta { font-size: .75rem; }
   .reading { font-size: clamp(10px, 3.2vw, 13px); }
 }
+
+header a { color: var(--teal); font-weight: 600; }
+#standalone .controls, #jump { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; }
+#standalone input[type=number] { width: 5rem; }
+#point, #standalone input[type=number] { padding: .37rem; border: 1px solid #78808e; border-radius: .35rem; }
+#point, #world, #frame-number, #scalar { font: 500 1rem ui-monospace, monospace; }
+#time { flex: 1; min-width: 8rem; --progress: 0%; }
+#standalone .controls label { flex: none; padding: 0; border: 0; }
+#snapshot { margin-left: auto; }
+#play { min-width: 5rem; }
+#hint { margin: 0; color: #42495a; }
+#mount { background: var(--night); border-radius: .5rem; overflow: hidden; }
+#mount .brainbrowser-viewer { display: flex; gap: 2px; align-items: center; justify-content: center; }
+#mount .brainbrowser-viewer > div { min-width: 0; width: 100%; }
+#mount .brainbrowser-viewer > div:first-child { flex: 3; }
+#mount .brainbrowser-viewer > .brainbrowser-volume { flex: 1; aspect-ratio: 1; max-width: min(75vh,100%); }
+#mount canvas:focus-visible { outline-offset: -3px; }
+#mount .brainbrowser-slices:has(> :only-child) { max-width: min(70vh,100%); margin: auto; }
+@media (max-width: 850px) {
+  #mount .brainbrowser-viewer { flex-direction: column; }
+  #mount .brainbrowser-viewer > .brainbrowser-volume { max-width: 60vw; flex: none; }
+  #standalone .controls { flex-direction: row; }
+  #standalone .toolbar > label { flex: 1; justify-content: space-between; }
+  #snapshot { margin: 0; }
+}
+@media (max-width: 540px) {
+  #mount .brainbrowser-slices:has(> :nth-child(3):last-child) { grid-template-columns: 1fr !important; }
+  #mount .brainbrowser-viewer > .brainbrowser-volume { max-width: 100%; }
+}

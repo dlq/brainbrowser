@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { createViewer, defaultSliceDisplay } from "./viewer/index.mjs";
+import { faceOctant } from "./viewer/volume3d.mjs";
+
+const el = id => document.getElementById(id);
+const viewer = createViewer(el("mount"));
+const hint = el("hint").textContent;
+const status = text => { el("hint").textContent = text; };
+let generation = 0;
+const octants = new Map();
+for (const x of [1, -1]) for (const y of [-1, 1]) for (const z of [1, -1]) {
+  const label = (x > 0 ? "R" : "L") + (y > 0 ? "A" : "P") + (z > 0 ? "S" : "I");
+  octants.set(label, [x, y, z]);
+  el("cut").add(new Option(label, label));
+}
+
+// An asymmetric analytic shell, two cavities and a moving high-intensity sphere.
+function sampleVolume() {
+  return new Uint8Array(window.niftiFixture([80, 96, 72], [1, 1, 1], 12,
+    [[1, 0, 0, -40], [0, 1, 0, -48], [0, 0, 1, -36]], (i, j, k, t) => {
+      const x = i - 40, y = j - 48, z = k - 36;
+      const r = (x / 35) ** 2 + (y / 43) ** 2 + (z / 31) ** 2;
+      if (r > 1) return 0;
+      if (r > 0.92) return 30;
+      if (r > 0.86) return 178;
+      if (r > 0.81) return 22;
+      const wave = Math.sin((x + y) / 3) * Math.cos((z - y) / 4) * Math.sin((x + z) / 4);
+      if (r + 0.2 * wave > 0.6) return 95 + wave * 32;
+      if ((x - 16) ** 2 + (y + 12 - 2 * t) ** 2 + z ** 2 < 28) return 240;
+      if (((Math.abs(x) - 7) / 4) ** 2 + (y / 14) ** 2 + (z / 5) ** 2 < 1) return 18;
+      return 136 + 10 * wave + t;
+    }));
+}
+
+function playbackButton() {
+  el("play").textContent = viewer.playing ? "Pause" : "Play";
+}
+function controls() {
+  const ready = !!viewer.selection;
+  for (const id of ["point", "reset", "layout", "volume"]) el(id).disabled = !ready;
+  el("cut").disabled = !ready || el("volume").value === "off";
+  el("snapshot").disabled = !ready || viewer.volumeMode === "only";
+  el("tiles").hidden = el("layout").value !== "lightbox";
+  for (const id of ["time", "play", "speed"]) el(id).disabled = !(viewer.selection?.frames > 1);
+  playbackButton();
+}
+
+viewer.on("selection", ({ storedVoxel, worldMM, value, frame, frames }) => {
+  el("point").value = storedVoxel.join(", ");
+  el("world").textContent = worldMM ? "RAS " + worldMM.map(x => x.toFixed(1)).join(", ") + " mm" : "World position unavailable";
+  el("scalar").textContent = "Value " + (value === null ? "—" : Number(value.toPrecision(6)));
+  el("frame-number").textContent = (frame + 1) + " / " + frames;
+  el("time").max = frames - 1;
+  el("time").value = frame;
+  el("time").style.setProperty("--progress", (100 * frame / Math.max(1, frames - 1)) + "%");
+  if (frame === frames - 1) el("play").textContent = "Play";
+});
+viewer.on("error", ({ stage }) => {
+  if (stage === "volume") {
+    el("volume").value = "off";
+    status("3D is unavailable for this image or browser. The slices are still interactive.");
+  } else if (stage === "playback") status("Playback stopped. The requested frame was unavailable.");
+  controls();
+});
+
+async function volume() {
+  if (!viewer.selection) return;
+  const cutaway = octants.get(el("cut").value) ?? null;
+  await viewer.setVolume(el("volume").value, { cutaway, camera: faceOctant(cutaway ?? [1, -1, 1], 1.4) });
+  controls();
+}
+function settings() {
+  el("layout").value = "three";
+  el("convention").value = "neurological";
+  el("palette").value = "gray";
+  el("magnification").value = "1";
+  el("crosshair").checked = true;
+  el("low").value = el("high").value = "";
+  el("cut").value = "RPS";
+  el("volume").value = "alongside";
+  el("plane").value = "axial";
+  el("first").value = 0;
+  el("step").value = 1;
+  el("count").value = 12;
+  status(hint);
+}
+async function open(file) {
+  const ticket = ++generation;
+  settings();
+  el("phantom").hidden = !file;
+  el("dataset").textContent = file ? "Local NIfTI" : "Synthetic NIfTI";
+  el("point").value = el("world").textContent = el("scalar").textContent = el("frame-number").textContent = "";
+  const loading = viewer.load(file ?? sampleVolume(), { mode: file && /\.nii$/i.test(file.name) ? "paged" : "sequential" });
+  viewer.setDisplay(defaultSliceDisplay);
+  controls();
+  status("Loading volume…");
+  try {
+    await loading;
+    if (ticket !== generation) return;
+    status(hint);
+    await volume();
+  } catch {
+    if (ticket !== generation) return;
+    el("point").value = el("world").textContent = el("scalar").textContent = el("frame-number").textContent = "";
+    status("Cannot load this file. Check that it is a supported scalar NIfTI within the size limit.");
+    controls();
+  }
+}
+
+function display() {
+  if (!viewer.selection) return;
+  const plane = el("plane").value;
+  const slices = viewer.sliceCounts[{ axial: 2, coronal: 1, sagittal: 0 }[plane]];
+  el("first").max = slices - 1;
+  const number = id => el(id).valueAsNumber;
+  try {
+    viewer.setDisplay({
+      layout: el("layout").value, convention: el("convention").value,
+      colorMap: el("palette").value, zoom: Number(el("magnification").value), cursor: el("crosshair").checked,
+      window: !el("low").value && !el("high").value ? null : [number("low"), number("high")],
+      lightbox: { plane, first: number("first"), count: number("count"), step: number("step") }
+    });
+    status(hint);
+    controls();
+  } catch { status("Check the window and slice range. The minimum must be below the maximum."); }
+}
+for (const id of ["convention", "palette", "magnification", "crosshair", "low", "high", "first", "count", "step"]) {
+  el(id).onchange = display;
+}
+el("plane").onchange = () => { el("first").value = 0; display(); };
+el("layout").onchange = () => {
+  if (el("layout").value === "lightbox") {
+    const step = Math.max(1, Math.floor(viewer.sliceCounts[2] / 12));
+    el("first").value = Math.floor(step / 2);
+    el("step").value = step;
+    el("plane").value = "axial";
+  }
+  display();
+  if (viewer.volumeMode === "only") { el("volume").value = "alongside"; void volume(); }
+};
+el("volume").onchange = el("cut").onchange = volume;
+el("auto").onclick = () => { el("low").value = el("high").value = ""; display(); };
+el("jump").onsubmit = event => {
+  event.preventDefault();
+  if (!viewer.selection) return;
+  try {
+    const xyz = el("point").value.trim().split(/[,\s]+/).map(Number);
+    if (xyz.length !== 3 || !xyz.every(Number.isSafeInteger)) throw new RangeError();
+    viewer.setPosition({ space: "storedVoxel", xyz });
+    status(hint);
+  } catch { status("Enter three zero-based voxel indices within this volume."); }
+};
+el("open").onclick = () => el("local").click();
+el("local").onchange = event => {
+  const [file] = event.target.files;
+  event.target.value = "";
+  if (file) void open(file);
+};
+el("phantom").onclick = () => open();
+el("reset").onclick = async () => {
+  const ticket = generation;
+  try {
+    await viewer.reset();
+    if (ticket !== generation) return;
+    settings();
+    await volume();
+  } catch (error) { if (error.name !== "AbortError") status("Could not reset this image."); }
+};
+el("snapshot").onclick = async () => {
+  const ticket = generation;
+  try {
+    const blob = await viewer.exportPNG();
+    if (ticket !== generation) return;
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = "slices.png";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  } catch { status("Slice export failed. Check that slices are visible."); }
+};
+el("time").oninput = async () => {
+  try { await viewer.setFrame(el("time").valueAsNumber); }
+  catch (error) { if (error.name !== "AbortError") status("Could not load this frame."); }
+  playbackButton();
+};
+function play() { viewer.play(parseInt(el("speed").value, 10)); }
+el("play").onclick = () => {
+  if (viewer.playing) viewer.pause();
+  else play();
+  playbackButton();
+};
+el("speed").onchange = () => { if (viewer.playing) play(); };
+document.addEventListener("visibilitychange", playbackButton);
+window.addEventListener("pagehide", event => {
+  if (!event.persisted) { generation++; viewer.dispose(); }
+  playbackButton();
+});
+await open();

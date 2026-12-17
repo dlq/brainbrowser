@@ -8,6 +8,9 @@ import { reportFixture } from "./report.mjs";
 // Expose only the synthetic example and the code it needs, even in a checkout
 // with local scans, credentials or other files next to the example.
 const assets = new Map([
+  ["/test-host/", "./host.html"],
+  ["/viewer/", "../examples/review/viewer.html"],
+  ["/viewer-demo.mjs", "../examples/review/viewer-demo.mjs"],
   ["/", "../examples/review/index.html"],
   ["/review.css", "../examples/review/review.css"],
   ["/review.mjs", "../examples/review/review.mjs"],
@@ -44,7 +47,8 @@ export async function serveReview(port = 0) {
       response.once("close", () => clearTimeout(timer));
       return;
     }
-    const file = /^\/geometry\/[a-z-]+\.mjs$/.test(path) ? "../build" + path : assets.get(path);
+    const module = /^\/(?:test-host\/lib\/)?(geometry|viewer)\/([a-z0-9-]+\.mjs)$/.exec(path);
+    const file = module ? "../build/" + module[1] + "/" + module[2] : assets.get(path);
     if (!file || request.method !== "GET") return response.writeHead(404).end();
     try {
       const data = await readFile(new URL(file, import.meta.url));

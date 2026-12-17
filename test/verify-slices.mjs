@@ -1,0 +1,151 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import assert from "node:assert/strict";
+
+// The stored axes are +A, -R, +S. Although the shape is 5×7×4, each
+// physical side is 7 mm. All three displayed planes should fill a square.
+export async function verifySlices(page) {
+  await page.evaluate(async () => {
+    const { createSliceView, defaultSliceDisplay, normalizeSliceDisplay } = await import("/viewer/slices.mjs");
+    const { createNiftiGeometry } = await import("/geometry/index.mjs");
+    const matrix = [[0, -1, 0, 6], [1.4, 0, 0, 0], [0, 0, 1.75, 0]];
+    function fixture(matrix) {
+      const data = Int16Array.from({ length: 280 }, (_, index) =>
+        (index % 5) + 10 * (Math.floor(index / 5) % 7) + 100 * (Math.floor(index / 35) % 4) +
+        1000 * Math.floor(index / 140));
+      return createNiftiGeometry({
+        type: "nifti", data,
+        header: { time: { space_length: 2 }, nifti: {
+          dimensions: [5, 7, 4], xyztUnits: 2, qform: { code: 0, qfac: 1 },
+          sform: { code: matrix ? 1 : 0, matrix }
+        } }
+      });
+    }
+    const host = document.createElement("section");
+    host.id = "slice-test";
+    host.style.maxWidth = "600px";
+    document.body.prepend(host);
+    const picks = [];
+    const image = fixture(matrix);
+    const view = createSliceView(host, position => picks.push(position));
+    const position = { space: "worldMM", xyz: [3, 2.8, 1.75] };
+    const draw = (settings = {}) => view.draw(image, position, 1, {
+      ...defaultSliceDisplay, cursor: false, window: [1000, 1400], ...settings
+    });
+    draw();
+    window.sliceTest = { host, view, picks, draw, fixture, normalizeSliceDisplay };
+  });
+  const tiles = page.locator("#slice-test canvas");
+  const tile = tiles.first();
+  const picks = () => page.evaluate(() => window.sliceTest.picks.map(p => p.xyz));
+  const draw = settings => page.evaluate(options => window.sliceTest.draw(options), settings);
+  async function click(canvas, x, y) {
+    const box = await canvas.boundingBox();
+    await canvas.click({ position: { x: box.width * x, y: box.height * y } });
+  }
+  const pixel = (canvas, x, y) => canvas.evaluate((c, [x, y]) =>
+    [...c.getContext("2d").getImageData(x, y, 1, 1).data], [x, y]);
+  try {
+    assert.deepEqual(await tiles.evaluateAll(all => all.map(c => [c.dataset.plane, c.dataset.slice])),
+      [["axial", "1"], ["coronal", "2"], ["sagittal", "3"]]);
+    assert.match(await tile.getAttribute("aria-label"), /Left L, right R, top A, bottom P/);
+    assert.deepEqual(await pixel(tile, 40, 40), [105, 105, 105, 255]); // 1164
+    for (let n = 0; n < 3; n++) await click(tiles.nth(n), 0.1, 0.1);
+    assert.deepEqual(await picks(), [[4, 6, 1], [2, 6, 3], [4, 3, 3]]);
+    await tile.focus();
+    await draw({ layout: "axial", convention: "radiological" });
+    assert.ok(await tile.evaluate(c => c === document.activeElement));
+    assert.match(await tile.getAttribute("aria-label"), /Left R, right L/);
+    assert.deepEqual(await pixel(tile, 40, 40), [66, 66, 66, 255]); // 1104
+    await click(tile, 0.01, 0.01); // gutter
+    await click(tile, 0.1, 0.1);
+    await tile.press("ArrowRight");
+    await tile.press("ArrowUp");
+    assert.deepEqual((await picks()).slice(3), [[4, 0, 1], [2, 4, 1], [3, 3, 1]]);
+    await draw({ layout: "coronal", convention: "radiological" });
+    await click(tile, 0.1, 0.1);
+    assert.deepEqual((await picks()).at(-1), [2, 0, 3]);
+    await draw({ layout: "sagittal", convention: "radiological" });
+    await click(tile, 0.1, 0.1);
+    assert.deepEqual((await picks()).at(-1), [4, 3, 3]); // no left/right axis
+    await draw({ layout: "axial", zoom: 2, colorMap: "hot" });
+    await click(tile, 0.1, 0.1);
+    assert.deepEqual((await picks()).at(-1), [3, 5, 1]);
+    assert.equal((await pixel(tile, 40, 40))[0], 255);
+    await draw({ layout: "axial", colorMap: "viridis" });
+    const color = await pixel(tile, 40, 40);
+    assert.notEqual(color[0], color[1]);
+    await draw({ layout: "lightbox", lightbox: { plane: "axial", first: 1, count: 24, step: 2 } });
+    assert.deepEqual(await tiles.evaluateAll(all => all.map(c => c.dataset.slice)), ["1", "3"]);
+    await click(tiles.nth(1), 0.1, 0.1);
+    assert.deepEqual((await picks()).at(-1), [4, 6, 3]);
+    await draw({ cursor: true });
+    const png = await page.evaluate(async () => {
+      const blob = await window.sliceTest.view.exportPNG(768);
+      const bitmap = await createImageBitmap(blob);
+      const canvas = document.createElement("canvas");
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(bitmap, 0, 0);
+      bitmap.close();
+      return [blob.type, canvas.width, canvas.height, ...ctx.getImageData(128, 128, 1, 1).data];
+    });
+    assert.deepEqual(png.slice(0, 3), ["image/png", 768, 256]);
+    assert.ok(png[4] > png[3], "export includes cursor overlay");
+    const failures = await page.evaluate(async () => {
+      const { view, draw, normalizeSliceDisplay } = window.sliceTest;
+      const invalid = [
+        { layout: "unknown" }, { zoom: 0 }, { window: [4, 4] },
+        { lightbox: { plane: "axial", first: 0, count: 25, step: 1 } },
+        { lightbox: { plane: "axial", first: 0, count: 2, step: 0 } }
+      ];
+      const errors = [];
+      for (const options of invalid) {
+        try { normalizeSliceDisplay(options); } catch (e) { errors.push(e.name); }
+      }
+      try { draw({ layout: "lightbox", lightbox: { plane: "axial", first: 4, count: 1, step: 1 } }); }
+      catch (e) { errors.push(e.name); }
+      try { await view.exportPNG(2049); } catch (e) { errors.push(e.name); }
+      return errors;
+    });
+    assert.deepEqual(failures, Array(7).fill("RangeError"));
+    // Anterior rows shift right by half a voxel per row. Both ends of
+    // stored column 0 must remain pickable at their projected centres.
+    await page.evaluate(() => {
+      const { view, fixture, normalizeSliceDisplay } = window.sliceTest;
+      const sheared = fixture([[1, 0.5, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]]);
+      view.draw(sheared, { space: "storedVoxel", xyz: [2, 3, 1] }, 0,
+        normalizeSliceDisplay({ layout: "axial", window: [0, 255], cursor: false }));
+    });
+    assert.deepEqual(await pixel(tile, 230, 98), [160, 160, 160, 255]);
+    assert.deepEqual(await pixel(tile, 71, 414), [100, 100, 100, 255]);
+    const before = (await picks()).length;
+    await click(tile, 0.14, 0.19); // inside the bounding box, outside the sheared plane
+    await click(tile, 0.45, 0.19);
+    await click(tile, 0.14, 0.81);
+    assert.deepEqual((await picks()).slice(before), [[0, 6, 1], [0, 0, 1]]);
+    for (const matrix of [null, [[1, -1, 0, 0], [1, 1, 0, 0], [0, 0, 1, 0]]]) {
+      await page.evaluate(m => {
+        const { view, fixture, normalizeSliceDisplay } = window.sliceTest;
+        view.draw(fixture(m), { space: "storedVoxel", xyz: [2, 3, 1] }, 0,
+          normalizeSliceDisplay({ layout: "axial", convention: "radiological" }));
+      }, matrix);
+      assert.match(await tile.getAttribute("aria-label"), /Stored k 1. Left i−, right i\+, top j\+, bottom j−/);
+      await tile.press("ArrowRight");
+      assert.deepEqual((await picks()).at(-1), [3, 3, 1]);
+    }
+    assert.equal(await page.evaluate(() => {
+      const { view, host } = window.sliceTest;
+      view.dispose();
+      view.dispose();
+      return host.childElementCount;
+    }), 0);
+    console.log("Slices passed three planes, focus, radiological picks, zoom, maps, lightbox, PNG and unknown orientation");
+  } finally {
+    await page.evaluate(() => {
+      window.sliceTest.view.dispose();
+      window.sliceTest.host.remove();
+      delete window.sliceTest;
+    });
+  }
+}
