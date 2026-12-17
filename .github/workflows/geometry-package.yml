@@ -1,4 +1,4 @@
-name: Geometry package
+name: Packages and classic build
 
 on: [push, pull_request, workflow_dispatch]
 
@@ -27,3 +27,19 @@ jobs:
       - run: node ../../scripts/check-docs.mjs
       - run: npm ci --ignore-scripts
       - run: npm test
+      - run: npm ci --ignore-scripts --prefix ../../test
+      - run: npm test --prefix ../viewer
+  minc-converters:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: test/.nvmrc
+      - run: sudo apt-get update && sudo apt-get install --no-install-recommends -y minc-tools
+      - run: node --test test/minc-converter.test.mjs
+        env:
+          BB_REQUIRE_MINC_TOOLS: "1"

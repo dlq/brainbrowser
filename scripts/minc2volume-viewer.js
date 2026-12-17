@@ -71,14 +71,20 @@ function readHeader(filename, datatype) {
       info(["-dimlength", axis]),
       info(["-attval", axis + ":step"])
     ];
-    if (axis !== "time") fields.push(info(["-attval", axis + ":direction_cosines"]));
+    if (axis !== "time") {
+      // Directions are optional. A failed read of a declared attribute is not.
+      fields.push(info(["-varatts", axis]).then(function(names) {
+        return names.split(/\s+/).includes("direction_cosines") ?
+          info(["-attval", axis + ":direction_cosines"]) : undefined;
+      }));
+    }
     return Promise.all(fields).then(function(values) {
       var numbers = values.slice(0, 3).map(Number);
       if (!values[0] || !numbers.every(isFinite) || !Number.isInteger(numbers[1]) || numbers[1] < 1 || !numbers[2]) {
         throw new Error("Invalid MINC axis: " + axis);
       }
       var space = { start: numbers[0], space_length: numbers[1], step: numbers[2] };
-      if (values[3]) {
+      if (values[3] !== undefined) {
         var cosines = values[3].split(/\s+/).map(Number);
         if (cosines.length !== 3 || !cosines.every(isFinite)) throw new Error("Invalid direction cosines: " + axis);
         space.direction_cosines = cosines;
@@ -87,14 +93,9 @@ function readHeader(filename, datatype) {
     });
   }
 
-  // Some MINC files only expose the dimension names.
-  return info(["-attval", "image:dimorder"]).catch(function(error) {
-    if (error.code !== 1) throw error;
-    return "";
-  }).then(function(order) {
-    return order.indexOf(",") < 0 ? info(["-dimnames"]) : order;
-  }).then(function(names) {
-    var order = names.split(/[,\s]+/);
+  // The image variable defines storage order. Other variables may use extra dimensions.
+  return info(["-vardims", "image"]).then(function(names) {
+    var order = names.split(/\s+/);
     var spatial = order[0] === "time" ? order.slice(1) : order.slice();
     if (spatial.sort().join() !== "xspace,yspace,zspace") {
       throw new Error("Unsupported MINC dimension order: " + names);

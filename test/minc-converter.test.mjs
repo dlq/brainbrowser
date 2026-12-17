@@ -10,6 +10,7 @@ import { promisify } from "node:util";
 import converter from "../scripts/minc2volume-viewer.js";
 
 const script = resolve(import.meta.dirname, "../scripts/minc2volume-viewer");
+const converters = [[process.execPath, ".js"], ["python3", ".py"]];
 const name = "scan 'A' & B.mnc";
 
 function tools(t) {
@@ -18,16 +19,20 @@ function tools(t) {
   const source = join(cwd, name);
   writeFileSync(source, "");
   writeFileSync(join(cwd, "mincinfo"), `#!/bin/sh
-if [ "$1" = -dimnames ]; then
-  [ "$2" = "$SOURCE" ] || exit 9
-  echo 'zspace  xspace yspace'
+[ "$3" = "$SOURCE" ] || exit 9
+if [ "$1" = -vardims ]; then
+  [ "$2" = image ] || exit 9
+  if [ "$MODE" = static ]; then echo 'zspace  xspace yspace'; else echo 'time zspace xspace yspace'; fi
   exit 0
 fi
-[ "$3" = "$SOURCE" ] || exit 9
+if [ "$1" = -varatts ]; then
+  [ "$2" != time ] || exit 9
+  if [ "$MODE" = static ]; then echo 'start step'; else echo 'start step direction_cosines'; fi
+  exit 0
+fi
 case "$2" in
-  image:dimorder) [ "$MODE" = static ] && exit 1; echo 'time, zspace, xspace, yspace' ;;
   time:direction_cosines) exit 9 ;;
-  xspace:direction_cosines) echo '1 0 0' ;;
+  xspace:direction_cosines) [ "$MODE" = badcosines ] && exit 1; echo '1 0 0' ;;
   yspace:direction_cosines) echo '0 1 0' ;;
   zspace:direction_cosines) echo '0 0 1' ;;
   time:start) echo 5 ;;
@@ -51,7 +56,7 @@ if [ "$MODE" = badraw ]; then exit 8; fi
   return { cwd, SOURCE: source, PATH: cwd + ":" + process.env.PATH };
 }
 
-for (const [runtime, ext] of [[process.execPath, ".js"], ["python3", ".py"]]) {
+for (const [runtime, ext] of converters) {
   test("MINC converter " + ext + " handles paths, frames and tool failures", { skip: process.platform === "win32" }, t => {
     const { cwd, ...env } = tools(t);
     const run = (MODE, ...args) => {
@@ -73,7 +78,8 @@ for (const [runtime, ext] of [[process.execPath, ".js"], ["python3", ".py"]]) {
     assert.equal(previous.datatype, "uint8");
     assert.deepEqual(previous.order, ["zspace", "xspace", "yspace"]);
     assert.equal(previous.time, undefined);
-    for (const mode of ["badheader", "badaxis", "badraw", "badtype"]) {
+    assert.equal(previous.xspace.direction_cosines, undefined);
+    for (const mode of ["badheader", "badaxis", "badcosines", "badraw", "badtype"]) {
       run(mode, "-T", mode === "badtype" ? "unknown" : "int16");
       assert.deepEqual(header(), previous);
       assert.deepEqual(raw(), Buffer.from([0, 255]));
@@ -96,4 +102,48 @@ test("MINC module retains callbacks and readable stream", { skip: process.platfo
   assert.deepEqual(await buffer(converter.getRawDataStream(SOURCE)), Buffer.from([0, 255]));
   process.env.MODE = "badraw";
   await assert.rejects(buffer(converter.getRawDataStream(SOURCE)), /minctoraw/);
+});
+
+test("real MINC tools convert independent MINC 1 and 2 fixtures", t => {
+  for (const command of ["mincinfo", "minctoraw"]) {
+    const result = spawnSync(command, ["-version"]);
+    if (result.error?.code === "ENOENT" && process.env.BB_REQUIRE_MINC_TOOLS !== "1") {
+      return t.skip(command + " is unavailable");
+    }
+    assert.ifError(result.error);
+  }
+  for (const [runtime, ext] of converters) {
+    const cwd = mkdtempSync(join(tmpdir(), "brainbrowser real minc-"));
+    t.after(() => rmSync(cwd, { recursive: true, force: true }));
+    for (const fixture of ["float32", "signed32", "unsigned32", "records"]) {
+      const filename = fixture + ".mnc";
+      const source = resolve(import.meta.dirname, "formats", filename);
+      const dynamic = fixture === "records";
+      const result = spawnSync(runtime, [script + ext, source, "-T", "float32"], { cwd });
+      assert.ifError(result.error);
+      assert.equal(result.status, 0, result.stderr.toString());
+      const header = JSON.parse(readFileSync(join(cwd, filename + ".header")));
+      const axes = ["zspace", "yspace", "xspace"];
+      assert.equal(header.datatype, "float32");
+      assert.deepEqual(header.order, dynamic ? ["time", ...axes] : axes);
+      if (dynamic) assert.deepEqual(header.time, { start: 0, step: 1.5, space_length: 2 });
+      if (fixture === "float32") {
+        // This fixture declares dimensions in XYZ order but stores the image in ZYX order.
+        assert.deepEqual(axes.map(axis => header[axis].direction_cosines),
+          [[0, 0, 1], [0, 1, 0], [1, 0, 0]]);
+      }
+      assert.deepEqual(axes.map(axis => {
+        const { start, step, space_length } = header[axis];
+        return [start, step, space_length];
+      }), [[30, 4, 2], [-20, 3, 3], [11, -2, 4]]);
+      const raw = readFileSync(join(cwd, filename + ".raw"));
+      assert.equal(raw.length, (dynamic ? 48 : 24) * 4);
+      const values = new Float32Array(raw.buffer, raw.byteOffset, raw.byteLength / 4);
+      values.forEach((actual, index) => {
+        const ramp = index % 12 === 11 ? 15 : index % 12;
+        const expected = (index % 24 < 12 ? ramp - 5 : 10 + 2 * ramp) + (index >= 24 ? 100 : 0);
+        assert.ok(Math.abs(actual - expected) < 1e-5, `${runtime} ${filename} sample ${index}: ${actual} != ${expected}`);
+      });
+    }
+  }
 });

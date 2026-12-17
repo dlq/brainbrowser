@@ -43,16 +43,8 @@ def read_header(filename, datatype):
             ["mincinfo", *args, filename], universal_newlines=True
         ).strip()
 
-    # Some MINC files only expose the dimension names.
-    try:
-        names = info("-attval", "image:dimorder")
-    except subprocess.CalledProcessError as error:
-        if error.returncode != 1:
-            raise
-        names = ""
-    if "," not in names:
-        names = info("-dimnames")
-    order = names.replace(",", " ").split()
+    # Read storage order from the image variable, independently of other dimensions.
+    order = info("-vardims", "image").split()
     spatial = order[1:] if order[:1] == ["time"] else order
     if sorted(spatial) != ["xspace", "yspace", "zspace"]:
         raise ValueError("Unsupported MINC dimension order: " + names)
@@ -67,13 +59,11 @@ def read_header(filename, datatype):
         if (not math.isfinite(space["start"]) or not math.isfinite(space["step"])
                 or space["step"] == 0 or space["space_length"] < 1):
             raise ValueError("Invalid MINC axis: " + axis)
-        if axis != "time":
-            cosines = info("-attval", axis + ":direction_cosines")
-            if cosines:
-                values = list(map(float, cosines.split()))
-                if len(values) != 3 or not all(map(math.isfinite, values)):
-                    raise ValueError("Invalid direction cosines: " + axis)
-                space["direction_cosines"] = values
+        if axis != "time" and "direction_cosines" in info("-varatts", axis).split():
+            values = list(map(float, info("-attval", axis + ":direction_cosines").split()))
+            if len(values) != 3 or not all(map(math.isfinite, values)):
+                raise ValueError("Invalid direction cosines: " + axis)
+            space["direction_cosines"] = values
         header[axis] = space
     return header
 

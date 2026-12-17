@@ -28,6 +28,7 @@ def raw(dtype):
 def minc2(path):
     with h5py.File(path, "w", libver="earliest") as f:
         root = f.create_group("minc-2.0")
+        root.create_group("info")
         dims = root.create_group("dimensions")
         for name, (size, start, step) in AXES.items():
             axis = dims.create_dataset(name, data=np.int32(0), track_times=False)
@@ -52,10 +53,15 @@ def minc1(path, dtype):
             time.step = np.float64(1.5)
             time.start = np.float64(0)
             time[:] = [0., 1.5]
-        for name, (size, start, step) in AXES.items():
+        # NetCDF declaration order can differ from the image's storage order.
+        names = reversed(AXES) if dtype == np.float32 else AXES
+        for name in names:
+            size, start, step = AXES[name]
             f.createDimension(name, size)
             axis = f.createVariable(name, "d", (name,))
             axis.spacing = b"regular__"
+            if dtype == np.float32:
+                axis.direction_cosines = np.eye(3)["xyz".index(name[0])]
             axis.start = np.float64(start)
             axis.step = np.float64(step)
             axis[:] = start + step * np.arange(size)
