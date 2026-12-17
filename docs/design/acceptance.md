@@ -51,7 +51,9 @@ For P2–P3 use the [paired baseline](../guides/benchmark-baseline.md),
 [viewer](../guides/benchmark-viewer.md) protocols. For S3 run the
 [renderer checks](../../test/verify-modern-surface.mjs) with and without
 WebGL2. For R1 check the [private inventory](../guides/candidate-inventory.md)
-and [rollback procedure](../guides/migration.md). The
+and [rollback procedure](../guides/migration.md). The [upgrade check](../../test/verify-upgrade.mjs)
+rebuilds a pinned previous archive and compares rendered slices and saved
+sessions in each browser. The
 [decision records](decisions.md) document the preview's constraints.
 
 ## Independently reviewable work

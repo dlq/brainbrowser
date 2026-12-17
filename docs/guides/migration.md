@@ -13,7 +13,8 @@ a record of the previous artifact hash and settings in the host.
 | `getVoxelCoords` or `worldToVoxel` | `selection` and `setPosition` | Classic i,j,k use header order. Map through the file geometry before sending a stored or RAS point. Do not copy three numbers between APIs without checking their space. |
 | NIfTI-1 callback volume | [Decoded volume bridge](../formats/nifti-volume.md) | Keep the underlying data alive while borrowed. Geometry reads do not move the classic cursor. |
 | Overlays, labels and registration | [Comparison and findings](review.md) | The host resolves compatible source revisions and supplies explicit transforms. Validate both samples before saving. |
-| MINC, PNG, MGH and surface file loading | [Classic scripts and workers](classic.md) | Deploy the viewer and matching worker directory together. Preserve the original files and compare picks by vertex ID. |
+| MGH and MGZ | [Typed viewer](../formats/mgh.md) with `format: "mgh"` | Check scanner RAS positions separately from the surface registration. Wait for complete decoding. |
+| MINC, PNG and surface file loading | [Classic scripts and workers](classic.md) | Deploy the viewer and matching worker directory together. Preserve the original files and compare picks by vertex ID. Decoded scalar MINC volumes can also use the typed viewer. |
 | Local DICOM series | [Optional pilot](../formats/dicom.md) | Check input limits, regularity, transfer syntax and pixel policy. Use synthetic data until the host has reviewed privacy. |
 
 ## Ownership and fallback
@@ -65,16 +66,24 @@ the historical 2.5.6 name.
 
 ## Rehearse an upgrade and rollback
 
-Retain the previous trusted tarball and compare its SHA-256 against your
-saved inventory before running this opt-in [browser check](../../test/verify-rollback.mjs).
-Use the same procedure for the candidate. The paths below name the two
-development previews tested together on this fork. A fresh checkout only
-builds the current version.
+From a full checkout of the fork after setup, run both browser checks
+against the [pinned dev.5 build](https://github.com/dlq/brainbrowser/commit/a8a545c27c54f23832d547435bebf0d3c99bcc4a).
+The [upgrade script](../../test/verify-upgrade.mjs) rebuilds that revision
+from local Git objects in a temporary directory, verifies its archive
+SHA-256 and packs the current viewer. This requires `tar` and the installed
+browser engines. A shallow checkout may lack the reference commit.
+
+```sh
+node test/verify-upgrade.mjs chromium firefox webkit
+```
+
+To use retained archives instead, check each SHA-256 against its saved
+inventory before running the [rollback test](../../test/verify-rollback.mjs).
 
 ```sh
 node test/verify-rollback.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.4.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.5.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.5.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.6.tgz
 ```
 
 The check installs each archive offline, runs three isolated pages in
@@ -90,14 +99,14 @@ read individual modules from each archive.
 
 ```sh
 node test/verify-raster.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.4.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.5.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.5.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.6.tgz
 ```
 
 Both versions draw in the same browser with identical fonts, inputs
 and settings. Compare every RGBA byte across rotated and reflected grids,
 shear, missing samples, different zoom levels, palettes and Lightbox.
-The dev.4 to dev.5 comparison covers 81 tiles. Repeated rows in enlarged
+The comparison covers 81 tiles. Repeated rows in enlarged
 orthogonal planes now reuse painted pixels. Sheared planes still project
 each display row independently.
 
