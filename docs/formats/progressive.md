@@ -60,10 +60,19 @@ I/O. A missing page or an outside point returns `null`. Use
 Await each load and consume its samples before requesting more pages.
 An oblique plane or a time series may span many pages.
 
-Pages divide frames evenly. `cachedBytes` counts resident image bytes.
-`maxBytes` covers page buffers including any being filled and one range
-in flight. Slots are reused. Disposing clears the cache and invalidates
-pending work. Abort the controller to also signal the host transport.
+Pages contain whole stored slices and never cross a frame boundary.
+`pageBytes` is the maximum page size. A frame's last page can be shorter.
+For example, a 65,537-slice image with one byte per slice and 32 KiB
+transfers needs just three reads for a frame, including its final byte.
+`cachedBytes` counts the actual resident image bytes. `maxBytes` covers
+page buffers including any being filled and one range in flight.
+
+The cache holds at most 4,096 pages to bound the extra memory used by
+its index. When necessary, a page spans several transfers so a frame
+that fits alongside a range can still load in full. Replacing a page
+can evict several shorter pages. A partial read never publishes a new
+page. Disposing clears the cache and invalidates pending work. Abort the
+controller to also signal the host transport.
 The host owns authentication, stable revisions, retries and cleanup.
 
 ## Pin a remote scan and read its signal
@@ -105,6 +114,14 @@ has yet to return headers. If a response arrives later the reader cancels
 its body. The host still controls the underlying network request.
 For a transport that must also stop on unmount, pass the union of the probe
 and lifetime signals using `AbortSignal.any`.
+
+In-memory providers can return thousands of already-resolved promises
+without giving a keyboard event or abort timer a chance to run. In hosts
+with `setTimeout` and `clearTimeout`, the reader gives the host a turn
+every 1,024 range requests or page hits. A response body, compressed input
+and decoded stream each count their own chunks at the same interval.
+These are work counts per reader, not time guarantees. A host without
+timers must supply its own scheduling through the reader or decoder.
 
 The reader resolves one voxel centre before the first request. It returns
 all frames up to the cap. For longer scans it samples evenly across the

@@ -2,6 +2,7 @@
 import { createSampledNiftiGeometry, type NiftiGeometry } from "./nifti-volume.mjs";
 import { createNiftiSampler, niftiHeaderSize, parseNiftiHeader, parseNiftiPrefix, type NiftiHeader } from "./nifti-codec.mjs";
 import { selectNiftiAffine } from "./nifti-affine.mjs";
+import { hostTurns } from "./host-turn.mjs";
 import type { Point, Position } from "./voxel-geometry.mjs";
 import type { MeasurementReport } from "./measurement.mjs";
 
@@ -55,6 +56,7 @@ export interface NiftiSeries<S extends CancellationSignal = CancellationSignal> 
   readonly header: NiftiHeader;
   /** Currently resident file bytes, excluding request staging and metadata. */
   readonly cachedBytes: number;
+  /** Maximum bytes per page. The final page of each frame can be shorter. */
   readonly pageBytes: number;
   readonly capacityBytes: number;
   /** Load the stored Z slice containing the desired points. Both indices are zero-based. */
@@ -120,7 +122,14 @@ function transport<S extends CancellationSignal>(reader: RangeReader<S>, options
       if (request !== signal) request.removeEventListener("abort", stop);
     }
   }
+  const turns = hostTurns();
+  function checkpoint(request: S) {
+    const pause = turns.check();
+    if (pause) return step(() => pause, request).finally(turns.cancel);
+  }
   async function range(start: number, length: number, request: S = signal) {
+    const pause = checkpoint(request);
+    if (pause) await pause;
     const part = await step(() => check().read(start, length, request), request);
     if (!(part instanceof Uint8Array) || part.byteLength !== length) {
       throw new RangeError("Range reader returned an unexpected byte count or type");
@@ -160,7 +169,7 @@ function transport<S extends CancellationSignal>(reader: RangeReader<S>, options
     if (notify) await step(() => notify(info));
     check();
   }
-  return { check, close, step, range, fill, header, announce };
+  return { check, close, step, range, fill, header, announce, checkpoint };
 }
 
 type Sampler = (index: number) => number;
@@ -249,23 +258,22 @@ export async function openNiftiSeries<S extends CancellationSignal>(
   const sliceBytes = frameBytes / nz;
   if (sliceBytes >= maxBytes) throw new RangeError("One stored slice and a range must fit the memory budget");
 
-  // Pages divide a frame exactly, including at the last Z slice. Use smaller
-  // ranges where needed so an otherwise fitting frame remains accessible.
+  // Keep pages aligned to whole slices and clip the last page of each frame.
+  // Requiring page depth to divide nz can turn a prime depth into millions
+  // of one-slice slots. Bound slot metadata even for very small transfers.
   const staging = Math.min(chunkBytes, frameBytes, maxBytes - (frameBytes < maxBytes ? frameBytes : sliceBytes));
-  let depth = Math.min(nz, Math.max(1, Math.floor(Math.min(chunkBytes, maxBytes - staging) / sliceBytes)));
-  // Avoid an unbounded divisor search for large NIfTI-2 depths.
-  if (nz % depth) {
-    let d = 1;
-    while (2 * d <= depth && nz % (2 * d) === 0) d *= 2;
-    depth = d;
-  }
+  const maxSlots = 4096;
+  const minimum = frameBytes < maxBytes ? Math.ceil(nz / maxSlots) : 1;
+  const depth = Math.min(nz, Math.max(minimum, Math.floor(Math.min(chunkBytes, maxBytes - staging) / sliceBytes)));
   const pageBytes = depth * sliceBytes;
-  const capacity = Math.min(Math.floor((maxBytes - Math.min(staging, pageBytes)) / pageBytes),
-    (totalBytes - offset) / pageBytes);
-  const perFrame = nz / depth;
+  const capacityBytes = Math.min(maxBytes - Math.min(staging, pageBytes), totalBytes - offset, maxSlots * pageBytes);
+  const perFrame = Math.ceil(nz / depth);
   const pageVoxels = pageBytes / header.bytesPerVoxel;
+  const frameVoxels = frameBytes / header.bytesPerVoxel;
   type Slot = { bytes: Uint8Array; sample: (index: number) => number };
+  // Keys are byte offsets relative to the start of the voxel payload.
   const cache = new Map<number, Slot>();
+  let cachedBytes = 0;
   let spare: Slot | undefined;
   // Refresh recency on explicit requests. Synchronous sampling while a frame
   // arrives must not change its eviction order or evict its earlier pages.
@@ -278,43 +286,51 @@ export async function openNiftiSeries<S extends CancellationSignal>(
     return slot;
   }
   const image = createSampledNiftiGeometry(header.nifti, frames, index => {
-    const page = Math.floor(index / pageVoxels);
-    return cache.get(page)?.sample(index % pageVoxels) ?? null;
+    const local = (index % frameVoxels) % pageVoxels;
+    return cache.get((index - local) * header.bytesPerVoxel)?.sample(local) ?? null;
   }, preference);
   await io.announce(header);
 
   async function ensure(page: number, request: S = signal) {
     io.check();
-    if (touch(page)) return;
-    const start = offset + page * pageBytes;
-    let copied = 0;
-    if (cache.size === capacity) {
+    if (touch(page)) return io.checkpoint(request);
+    const start = offset + page;
+    const length = Math.min(pageBytes, frameBytes - page % frameBytes);
+    let first: Uint8Array | undefined;
+    if (cachedBytes + length > capacityBytes || cache.size === maxSlots) {
       // Reuse the existing staging allowance. A stalled or cancelled first
       // range must leave the oldest page readable until replacement starts.
-      const first = await io.range(start, Math.min(pageBytes, staging), request);
+      first = await io.range(start, Math.min(length, staging), request);
       io.check();
       if (request.aborted) throw abortReason(request);
-      const oldest = cache.keys().next().value!;
-      spare = cache.get(oldest)!;
-      cache.delete(oldest);
-      spare.bytes.set(first);
-      copied = first.length;
+      do {
+        const oldest = cache.keys().next().value!;
+        const slot = cache.get(oldest)!;
+        cache.delete(oldest);
+        cachedBytes -= slot.bytes.length;
+        if (slot.bytes.length === length) spare = slot;
+      } while (cachedBytes + length > capacityBytes);
     }
-    if (!spare) {
-      const bytes = new Uint8Array(pageBytes);
+    if (spare?.bytes.length !== length) {
+      spare = undefined;
+      const bytes = new Uint8Array(length);
       spare = { bytes, sample: createNiftiSampler(header, bytes) };
     }
     const slot = spare;
-    if (copied < pageBytes) await io.fill(slot.bytes.subarray(copied), start + copied, staging, request);
+    if (first) slot.bytes.set(first);
+    const copied = first?.length ?? 0;
+    first = undefined; // Release the staging range before requesting the rest.
+    if (copied < length) await io.fill(slot.bytes.subarray(copied), start + copied, staging, request);
     io.check();
     if (request.aborted) throw abortReason(request);
     cache.set(page, slot);
+    cachedBytes += length;
     spare = undefined;
   }
   function pageFor(frame: number, k: number) {
     if (!Number.isSafeInteger(frame) || frame < 0 || frame >= frames ||
         !Number.isSafeInteger(k) || k < 0 || k >= nz) throw new RangeError("Invalid frame or stored slice");
-    return frame * perFrame + Math.floor(k / depth);
+    return frame * frameBytes + Math.floor(k / depth) * pageBytes;
   }
   // Unlink cancelled waiters immediately. Chaining promises here retains
   // every superseded task and its signal until a stalled transfer settles.
@@ -361,15 +377,17 @@ export async function openNiftiSeries<S extends CancellationSignal>(
     return enqueue(async () => {
       const page = pageFor(frame, k ?? 0);
       const count = k === undefined ? perFrame : 1;
-      if (count > capacity) throw new RangeError("Frame exceeds cache capacity. Load individual slices instead");
+      if (k === undefined && frameBytes > capacityBytes) {
+        throw new RangeError("Frame exceeds cache capacity. Load individual slices instead");
+      }
       // During a partial retry, filling a missing prefix must not evict and
       // re-read the rest of the same frame from a one-frame cache.
-      if (count > 1 && cache.size + count > capacity) {
-        for (let n = 0; n < count; n++) touch(page + n);
+      if (count > 1 && (cachedBytes + frameBytes > capacityBytes || cache.size + count > maxSlots)) {
+        for (let n = 0; n < count; n++) touch(page + n * pageBytes);
       }
       for (let n = 0; n < count; n++) {
         if (request.aborted) throw abortReason(request);
-        await ensure(page + n, request);
+        await ensure(page + n * pageBytes, request);
       }
     }, request);
   }
@@ -395,13 +413,17 @@ export async function openNiftiSeries<S extends CancellationSignal>(
       const value = await enqueue(async () => {
         const page = pageFor(frame, k);
         const resident = cache.get(page);
-        if (resident) return resident.sample(within % pageVoxels);
+        if (resident) {
+          const pause = io.checkpoint(request);
+          if (pause) await pause;
+          return resident.sample(within % pageVoxels);
+        }
         const start = offset + frame * frameBytes + within * width;
         if (staging >= width) return createNiftiSampler(header, await io.range(start, width, request))(0);
         // Assemble one scalar from short transfers. Never evict the current
         // image to satisfy an optional signal request.
         spare = undefined;
-        if (cache.size * pageBytes + width + staging > maxBytes) {
+        if (cachedBytes + width + staging > maxBytes) {
           throw new RangeError("Insufficient staging space for a nonresident scalar");
         }
         const bytes = new Uint8Array(width);
@@ -418,13 +440,14 @@ export async function openNiftiSeries<S extends CancellationSignal>(
     io.close();
     signal.removeEventListener("abort", dispose);
     cache.clear();
+    cachedBytes = 0;
     spare = undefined;
   }
   io.check();
   signal.addEventListener("abort", dispose);
   return Object.freeze({
-    ...image, header, pageBytes, capacityBytes: capacity * pageBytes,
-    get cachedBytes() { return cache.size * pageBytes; },
+    ...image, header, pageBytes, capacityBytes,
+    get cachedBytes() { return cachedBytes; },
     isResident: (frame: number, k: number) => cache.has(pageFor(frame, k)),
     loadSlice: (frame: number, k: number, request?: S) => Number.isSafeInteger(k) ? schedule(frame, k, request) :
       Promise.reject(new RangeError("Invalid stored slice")),

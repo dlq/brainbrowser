@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { abortReason, loadSequentialNifti, type CancellationSignal, type ProgressiveOptions, type RangeReader } from "./progressive.mjs";
+import { hostTurns } from "./host-turn.mjs";
 
 /** The subset of a fetch Response needed for checking a range before reading its body. */
 export interface SnapshotResponse {
@@ -52,7 +53,11 @@ export function createSnapshotReader<S extends CancellationSignal = Cancellation
     const response = await request({ Range: "bytes=" + span, "If-Match": etag }, signal);
     const reader = response.body?.getReader();
     if (!reader) throw new Error("Missing snapshot response body");
-    const cancel = () => { void reader.cancel().catch(() => {}); };
+    const turns = hostTurns();
+    const cancel = () => {
+      turns.cancel();
+      void reader.cancel().catch(() => {});
+    };
     signal.addEventListener("abort", cancel);
     try {
       if (signal.aborted) throw abortReason(signal);
@@ -70,6 +75,9 @@ export function createSnapshotReader<S extends CancellationSignal = Cancellation
       const bytes = new Uint8Array(length);
       let cursor = 0;
       while (true) {
+        const pause = turns.check();
+        if (pause) await pause;
+        if (signal.aborted) throw abortReason(signal);
         const { done, value } = await reader.read();
         if (signal.aborted) throw abortReason(signal);
         if (done) break;
@@ -115,9 +123,13 @@ export async function loadGzipNifti<S extends CancellationSignal>(
   if (signal.aborted) throw abortReason(signal);
   let inputEnded = false, closed = false;
   const input = source[Symbol.asyncIterator]();
+  const turns = hostTurns();
   async function* boundedInput() {
     let remaining = maxCompressedBytes;
     while (!closed) {
+      const pause = turns.check();
+      if (pause) await pause;
+      if (closed || signal.aborted) return;
       const { value, done } = await input.next();
       if (closed || signal.aborted) return;
       if (done) {
@@ -138,6 +150,7 @@ export async function loadGzipNifti<S extends CancellationSignal>(
     return image;
   } finally {
     closed = true;
+    turns.cancel();
     void input.return?.().catch(() => {});
   }
 }
@@ -154,6 +167,7 @@ export async function loadNiftiStream<S extends CancellationSignal>(
   }
   if (signal.aborted) throw abortReason(signal);
   const output = source[Symbol.asyncIterator]();
+  const turns = hostTurns();
   let closed = false;
   let pending: Uint8Array | undefined;
   let received = 0;
@@ -163,6 +177,9 @@ export async function loadNiftiStream<S extends CancellationSignal>(
     for (let n = 0; n < length;) {
       if (closed || signal.aborted) throw abortReason(signal);
       if (!pending) {
+        const pause = turns.check();
+        if (pause) await pause;
+        if (closed || signal.aborted) throw abortReason(signal);
         const { done, value } = await output.next();
         if (done) throw new RangeError("Truncated image stream");
         if (!(value instanceof Uint8Array) || !value.length || value.length > chunkBytes ||
@@ -188,6 +205,7 @@ export async function loadNiftiStream<S extends CancellationSignal>(
       { ...options, maxBytes: maxBytes - chunkBytes }, finish);
   } finally {
     closed = true;
+    turns.cancel();
     // An uncooperative host may still have a pending next(). Never block
     // cancellation waiting for it to acknowledge iterator cleanup.
     void output.return?.().catch(() => {});

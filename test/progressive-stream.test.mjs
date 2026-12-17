@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { constants, createGzip, gzipSync } from "node:zlib";
 import { measureVoxel } from "../build/geometry/measurement.mjs";
-import { createSnapshotReader, loadGzipNifti } from "../build/geometry/stream.mjs";
+import { createSnapshotReader, loadGzipNifti, loadNiftiStream } from "../build/geometry/stream.mjs";
 import { openNiftiSeries } from "../build/geometry/progressive.mjs";
 import { reportFixture, headlessReport } from "./report.mjs";
 
@@ -126,6 +126,95 @@ function options(signal) {
     }
   };
 }
+
+test("an abort scheduled by the host interrupts in-memory ranges and tiny forward chunks", async t => {
+  const count = 4096;
+  const data = new Uint8Array(352 + 2 * count);
+  data.set(bytes);
+  const view = new DataView(data.buffer);
+  [1, 1, 1, count].forEach((n, i) => view.setInt16(42 + 2 * i, n, true));
+  const settings = { ...options(t.signal), maxBytes: 32768, maxDecodedBytes: data.length };
+  let reads = 0;
+  const series = await openNiftiSeries({
+    size: data.length,
+    async read(start, length) {
+      reads++;
+      return data.subarray(start, start + length);
+    }
+  }, settings);
+  t.after(() => series.dispose());
+  async function* chunks() {
+    for (let i = 0; i < data.length; i++) {
+      reads++;
+      yield data.subarray(i, i + 1);
+    }
+  }
+  for (const start of [
+    signal => series.sampleSignal({ space: "storedVoxel", xyz: [0, 0, 0] }, { maxSamples: count, signal }),
+    signal => createSnapshotReader({ size: data.length, etag, async request() {
+      const body = new ReadableStream({
+        pull(stream) {
+          if (reads === data.length) stream.close();
+          else {
+            stream.enqueue(data.subarray(reads, reads + 1));
+            reads++;
+          }
+        }
+      }, { highWaterMark: 0 });
+      return new Response(body, { status: 206, headers: {
+        ETag: etag, "Content-Range": `bytes 0-${data.length - 1}/${data.length}`
+      } });
+    } }).read(0, data.length, signal),
+    signal => loadNiftiStream(chunks(), { ...settings, signal }),
+    signal => loadGzipNifti(chunks(), { ...settings, signal, maxCompressedBytes: data.length,
+      // Simulate a decoder consuming many tiny inputs before producing output.
+      async *decompress(input) {
+        for await (const _ of input) { /* consume */ }
+        yield data;
+      }, chunkBytes: data.length })
+  ]) {
+    reads = 0;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 0);
+    try {
+      await assert.rejects(start(controller.signal), { name: "AbortError" });
+      assert.ok(reads > 0 && reads <= 1024, "too many reads before cancellation: " + reads);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  await series.loadFrame(0);
+  assert.equal(series.cachedBytes, 2);
+});
+
+test("small page loads avoid timers and disposal clears a pending host turn", async t => {
+  const started = Promise.withResolvers();
+  let scheduled = 0, cleared = 0;
+  const timer = {};
+  t.mock.method(globalThis, "setTimeout", () => {
+    scheduled++;
+    started.resolve();
+    return timer;
+  });
+  t.mock.method(globalThis, "clearTimeout", id => {
+    assert.equal(id, timer);
+    cleared++;
+  });
+  const series = await openNiftiSeries({
+    size: bytes.length,
+    async read(start, length) { return bytes.subarray(start, start + length); }
+  }, options(t.signal));
+  await series.loadFrame(0);
+  assert.equal(scheduled, 0);
+  const repeat = (async () => {
+    for (let n = 0; n < 1024; n++) await series.loadFrame(0);
+  })();
+  await Promise.race([started.promise, repeat]);
+  assert.equal(scheduled, 1);
+  series.dispose();
+  await assert.rejects(repeat, /disposed/);
+  assert.equal(cleared, 1);
+});
 
 async function* chunks(data, size = 64) {
   for (let i = 0; i < data.length; i += size) yield data.subarray(i, i + size);

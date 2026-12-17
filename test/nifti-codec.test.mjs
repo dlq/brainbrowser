@@ -303,6 +303,96 @@ test("both bounded readers reject bad NIfTI-2 magic without requesting extension
   }
 });
 
+test("an odd depth uses a short last page without crossing frames or losing cache capacity", async t => {
+  const depth = 65537, chunkBytes = 32768;
+  const { bytes, offset } = fixture({ version: 2, code: 2, bits: 8, shape: [1, 1, depth, 2] });
+  for (let n = 0; n < depth * 2; n++) bytes[offset + n] = n % 251;
+  const reads = [];
+  const series = await openNiftiSeries({
+    size: bytes.length,
+    async read(start, length) {
+      reads.push([start, length]);
+      return bytes.slice(start, start + length);
+    }
+  }, { signal: t.signal, chunkBytes, maxBytes: depth + chunkBytes });
+  t.after(() => series.dispose());
+  assert.equal(series.pageBytes, chunkBytes);
+  assert.equal(series.capacityBytes, depth);
+  const last = stored(0, 0, depth - 1);
+  for (const frame of [0, 1]) {
+    const at = offset + frame * depth;
+    reads.length = 0;
+    await series.loadFrame(frame);
+    assert.deepEqual(reads, [[at, chunkBytes], [at + chunkBytes, chunkBytes], [at + 2 * chunkBytes, 1]]);
+    assert.equal(series.cachedBytes, depth);
+    for (const k of [0, chunkBytes - 1, chunkBytes, depth - 2, depth - 1]) {
+      assert.equal(series.sample(stored(0, 0, k), frame), (frame * depth + k) % 251);
+    }
+    assert.equal(series.sample(last, 1 - frame), null);
+  }
+  reads.length = 0;
+  await series.loadSlice(0, depth - 1);
+  assert.deepEqual(reads, [[offset + depth - 1, 1]]);
+  assert.equal(series.cachedBytes, chunkBytes + 2);
+  assert.deepEqual(await series.sampleSignal(last, { maxSamples: 2 }), [
+    { frame: 0, value: (depth - 1) % 251 }, { frame: 1, value: (depth * 2 - 1) % 251 }
+  ]);
+  await series.loadFrame(1);
+  assert.deepEqual(reads, [[offset + depth - 1, 1], [offset + depth, chunkBytes]]);
+  assert.equal(series.cachedBytes, depth);
+  assert.equal(series.sample(last), null);
+});
+
+test("several short pages can make room for a larger page without publishing a cancelled read", async t => {
+  const { bytes, offset } = fixture({ shape: [11, 11, 5, 6] });
+  const slice = 242, frameBytes = 5 * slice;
+  const held = Promise.withResolvers(), started = Promise.withResolvers();
+  const series = await openNiftiSeries({
+    size: bytes.length,
+    async read(start, length, signal) {
+      if (start === offset + slice && signal !== t.signal) {
+        started.resolve();
+        await held.promise;
+      }
+      return bytes.slice(start, start + length);
+    }
+  }, { signal: t.signal, chunkBytes: 2 * slice, maxBytes: frameBytes + slice });
+  t.after(() => series.dispose());
+  // Five clipped, one-slice pages fill the cache. A full page takes two reads.
+  for (let i = 0; i < 5; i++) await series.loadSlice(i, 4);
+  assert.equal(series.cachedBytes, frameBytes);
+  const controller = new AbortController();
+  const pending = series.loadSlice(0, 0, controller.signal);
+  await started.promise;
+  controller.abort();
+  await assert.rejects(pending, { name: "AbortError" });
+  assert.equal(series.cachedBytes, 3 * slice);
+  assert.equal(series.sample(stored(0, 0, 0)), null);
+  for (let i = 0; i < 5; i++) assert.equal(series.isResident(i, 4), i >= 2);
+  await series.loadFrame(5);
+  held.resolve();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(series.cachedBytes, frameBytes);
+  assert.equal(series.sample(stored(0, 0, 0)), null);
+  assert.equal(series.sample(stored(0, 0, 0), 5), 0);
+});
+
+test("tiny transfers bound page metadata without preventing a fitting frame", async t => {
+  for (const [depth, frames] of [[1, 8193], [8193, 1]]) {
+    const { bytes } = fixture({ version: 2, shape: [1, 1, depth, frames], code: 2, bits: 8 });
+    const series = await openNiftiSeries({
+      size: bytes.length,
+      async read(start, length) { return bytes.slice(start, start + length); }
+    }, { signal: t.signal, chunkBytes: 2, maxBytes: 16384 });
+    t.after(() => series.dispose());
+    assert.ok(series.capacityBytes / series.pageBytes <= 4096);
+    assert.ok(series.capacityBytes >= depth);
+    await series.loadFrame(0);
+    assert.equal(series.cachedBytes, depth);
+    assert.equal(series.sample(stored(0, 0, depth - 1)), 0);
+  }
+});
+
 test("regular NIfTI time axes preserve offsets and do not assume units or playback speed", () => {
   for (const version of [1, 2]) for (const little of [false, true]) {
     const { bytes, view } = fixture({ version, little });
