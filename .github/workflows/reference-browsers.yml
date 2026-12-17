@@ -9,6 +9,7 @@ on:
       - test/portal/**
       - test/dicom/scanner/**
       - test/registration/check-https.mjs
+      - test/registration/check-ranges.mjs
       - test/verify-upgrade.mjs
       - test/verify-rollback.mjs
       - test/verify-raster.mjs
@@ -62,3 +63,5 @@ jobs:
           for engine in chromium firefox webkit; do
             BROWSER_ENGINE="$engine" node test/registration/check-https.mjs --download
           done
+      - name: Verify conditional ranges, cancellation and revision changes in the indexed scan
+        run: node test/registration/check-ranges.mjs --download chromium firefox webkit
