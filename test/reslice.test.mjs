@@ -99,6 +99,42 @@ test("a large common origin cannot round down half-voxel label boundaries", () =
   assert.deepEqual(Array.from({length: 8}, (_, i) => probe([i,0,0])), [0,1,1,2,2,3,3,4]);
 });
 
+test("registered rows preserve both half-open image edges and their immediate neighbours", () => {
+  const source = { dimensions: [2, 1, 1], frames: 1,
+    transform: { affineMM: [[.9, 0, 0, 100], [0, 1, 0, 0], [0, 0, 1, 0]] },
+    sample: ({ xyz }) => 10 + xyz[0] };
+  // Rows 1 and 5 project to 99.55 and 101.35 mm, the two support edges.
+  for (const from of ["a", "b"]) {
+    const aToB = [[1, 0, 0, from === "a" ? 10 : -10], [0, 1, 0, 0], [0, 0, 1, 0]];
+    const options = { ...nearest, from, registration: { aToB } };
+    for (const delta of [0, -(2 ** -46), 2 ** -46]) {
+      const start = 89.1 + delta;
+      const target = { dimensions: [1, 6, 1],
+        transform: { affineMM: [[0, .45, 0, start], [1, 0, 0, 0], [0, 0, 1, 0]] } };
+      const sample = createGridSampler(target, source, options);
+      const plane = { origin: [start, 0, 0], column: [0, 1, 0], row: [.45, 0, 0], width: 1, height: 6 };
+      const { valid, data } = reslice(source, plane, options);
+      const edges = delta < 0 ? [null, 11] : [10, null];
+      assert.deepEqual([1, 5].map(y => sample([0, y, 0])), edges);
+      assert.deepEqual([1, 5].map(y => valid[y] ? data[y] : null), edges);
+    }
+  }
+});
+
+test("translated half ties on independent axes reuse coordinates without reusing labels", () => {
+  const source = image([[.7, 0, 0, 100], [0, .7, 0, 100], [0, 0, .7, 100]]);
+  const target = image([[.35, 0, 0, 99.3], [0, .35, 0, 99.3], [0, 0, .35, 99.3]]);
+  const sample = createGridSampler(target, source, nearest);
+  // Index 3 maps to 100.35 mm on each axis. Index 5 maps to 101.05 mm.
+  assert.equal(sample([3, 3, 3]), 111);
+  assert.equal(sample([3, 5, 3]), 121);
+  assert.equal(sample([3, 3, 2]), 11);
+  const plane = { width: 4, height: 6, origin: [99.3, 99.3, 100.35], column: [.35, 0, 0], row: [0, .35, 0] };
+  const { data } = reslice(source, plane, nearest);
+  assert.equal(data[3 * 4 + 3], 111);
+  assert.equal(data[5 * 4 + 3], 121);
+});
+
 test("plane and grid origins at a translated half tie choose the higher label only for nearest", () => {
   const grid = origin => ({ dimensions: [5, 1, 1], frames: 1,
     transform: { affineMM: [[.7, 0, 0, origin], [0, 1, 0, 0], [0, 0, 1, 0]] },

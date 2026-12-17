@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { validateAffine, type Matrix, type MatrixInput } from "./affine.mjs";
-import { checkedRegistration, type Registration } from "./comparison.mjs";
+import { checkedRegistration, mapRegisteredPoint, type Registration } from "./comparison.mjs";
 import { recoverHalfTies } from "./sampling.mjs";
 import { identicalGrid } from "./scalar-image.mjs";
 import { nearestTransformed, type Point, type Position } from "./voxel-geometry.mjs";
@@ -64,57 +64,90 @@ function checkPlane({ origin, column, row, width, height }: ReslicePlane) {
 }
 
 // Apply translation to points only. Pixel steps transform as vectors.
-function project(matrix: Matrix, point: Point, translate: boolean): Point {
-  const [x, y, z] = point;
+function projectVector(matrix: Matrix, [x, y, z]: Point): Point {
   function component(r: number) {
-    const [a, b, c, t] = matrix[r];
-    return a * x + b * y + c * z + (translate ? t : 0);
+    const [a, b, c] = matrix[r];
+    return a * x + b * y + c * z;
   }
   return [component(0), component(1), component(2)];
 }
 
 function unproject(matrix: Matrix, inverse: Matrix, point: Point) {
   // Subtract the origin before inversion, as in createVoxelGeometry.
-  return project(inverse, [point[0] - matrix[0][3], point[1] - matrix[1][3], point[2] - matrix[2][3]], false);
+  return projectVector(inverse, [point[0] - matrix[0][3], point[1] - matrix[1][3], point[2] - matrix[2][3]]);
 }
 
 type Basis = Pick<ReslicePlane, "origin" | "column" | "row"> & { depth?: Point };
 
-// Transform the origin once and apply only the linear parts to steps. Adding a
-// large world origin to each voxel separately can move half ties across cells.
-function storedBasis(image: ResliceVolume, basis: Basis, { registration, from = "a", interpolation }: ResliceOptions) {
+function nearHalf(value: number) {
+  return Math.abs(value - (Math.floor(value) + .5)) <= 1e-10;
+}
+
+function registeredSampler(image: ResliceVolume, basis: Basis, options: ResliceOptions) {
+  const sample = storedSampler(image, options);
+  const { registration, from = "a", interpolation } = options;
   const transform = validateAffine(image.transform?.affineMM);
   if (!transform.valid) throw new RangeError("Image world coordinates unavailable");
   const { inverse: inverseMM, matrix: affineMM } = transform;
+  const { origin, column, row, depth = [0,0,0] } = basis;
+  if (from !== "a" && from !== "b") throw new RangeError("Expected target side a or b");
+  const mapping = checkedRegistration(registration);
+  if (!mapping) throw new RangeError("Expected explicit target-to-image registration");
   function toStored(world: Point) {
     const stored = unproject(affineMM, inverseMM, world);
     return interpolation === "nearest" ? recoverHalfTies(stored, world, affineMM) : stored;
   }
-  let { origin, column, row, depth = [0,0,0] } = basis;
-  if (from !== "a" && from !== "b") throw new RangeError("Expected target side a or b");
-  const mapping = checkedRegistration(registration);
-  if (!mapping) throw new RangeError("Expected explicit target-to-image registration");
-  if (mapping !== "same-world") {
-    if ("deformation" in mapping) {
-      const field = from === "a" ? mapping.aToB : mapping.bToA;
-      if (!field) throw new RangeError("Missing registration direction");
-      // Nonlinear pullbacks must transform every target pixel independently.
-      return { origin, column, row, depth, warp(point: Point) {
-        const xyz = field.map(point);
-        return xyz && toStored(xyz);
-      } };
+
+  // Match the probe's evaluation order, including adding the world origin last.
+  const viaWorld = (x: number, y: number, z: number) => {
+    function component(i: number) {
+      if (interpolation === "linear") return origin[i] + z * depth[i] + y * row[i] + x * column[i];
+      return x * column[i] + y * row[i] + z * depth[i] + origin[i];
     }
-    const matrix = from === "a" ? mapping.matrix : mapping.inverse;
-    origin = from === "a" ? project(matrix, origin, true) : unproject(mapping.matrix, matrix, origin);
-    column = project(matrix, column, false);
-    row = project(matrix, row, false);
-    depth = project(matrix, depth, false);
+    const world = mapRegisteredPoint(mapping, from, [component(0), component(1), component(2)]);
+    return typeof world === "string" ? NaN : sample(...toStored(world));
+  };
+  if (mapping !== "same-world" && "deformation" in mapping) {
+    const field = from === "a" ? mapping.aToB : mapping.bToA;
+    if (!field) throw new RangeError("Missing registration direction");
+    return viaWorld;
   }
-  return {
-    origin: toStored(origin),
-    column: project(inverseMM, column, false),
-    row: project(inverseMM, row, false),
-    depth: project(inverseMM, depth, false)
+
+  // At 2:1 resolution, most pixels can be ties. On diagonal grids each axis
+  // is independent, so reuse its boundary coordinates within a bounded cache.
+  const axes = [column, row, depth];
+  const diagonal = interpolation === "nearest" && mapping === "same-world" &&
+    affineMM.every((r, i) => r.every((v, j) => i === j || j === 3 || v === 0)) &&
+    axes.every((r, i) => r.every((v, j) => i === j || v === 0));
+  const cache: number[][] = [[], [], []];
+  const resolveAxis = (i: number, index: number, value: number) => {
+    if (!nearHalf(value)) return value;
+    if (cache[i][index] !== undefined) return cache[i][index];
+    const world: [number, number, number] = [...origin];
+    world[i] += index * axes[i][i];
+    const result = toStored(world)[i];
+    if (index < 2048) cache[i][index] = result;
+    return result;
+  };
+
+  // Compose affine steps once. At nearest-neighbour boundaries, rounding in
+  // this composition can change the selected label. Recheck the actual world
+  // point there, without snapping adjacent representable points to a tie.
+  const world = mapRegisteredPoint(mapping, from, origin);
+  if (typeof world === "string") throw new RangeError("Missing registration direction");
+  const matrix = mapping === "same-world" ? null : from === "a" ? mapping.matrix : mapping.inverse;
+  const step = (v: Point) => projectVector(inverseMM, matrix ? projectVector(matrix, v) : v);
+  const start = unproject(affineMM, inverseMM, world);
+  const dx = step(column), dy = step(row), dz = step(depth);
+  return (x: number, y: number, z: number) => {
+    const i = start[0] + z * dz[0] + y * dy[0] + x * dx[0];
+    const j = start[1] + z * dz[1] + y * dy[1] + x * dx[1];
+    const k = start[2] + z * dz[2] + y * dy[2] + x * dx[2];
+    if (interpolation === "nearest" && (nearHalf(i) || nearHalf(j) || nearHalf(k))) {
+      if (diagonal) return sample(resolveAxis(0, x, i), resolveAxis(1, y, j), resolveAxis(2, z, k));
+      return viaWorld(x, y, z);
+    }
+    return sample(i, j, k);
   };
 }
 
@@ -172,7 +205,6 @@ function storedSampler(image: ResliceVolume, options: ResliceOptions) {
  * Missing support returns null. No full target plane or volume is allocated. */
 export function createGridSampler(target: Pick<ResliceVolume, "dimensions" | "transform">,
   image: ResliceVolume, options: ResliceOptions) {
-  const sample = storedSampler(image, options);
   const grid = validateAffine(target.transform?.affineMM);
   if (!grid.valid) throw new RangeError("Target world coordinates unavailable");
   const [nx, ny, nz] = target.dimensions;
@@ -181,7 +213,7 @@ export function createGridSampler(target: Pick<ResliceVolume, "dimensions" | "tr
   }
   const m = grid.matrix;
   const axis = (i: number): Point => [m[0][i], m[1][i], m[2][i]];
-  const { origin, column, row, depth, warp } = storedBasis(image, {
+  const sample = registeredSampler(image, {
     origin: axis(3), column: axis(0), row: axis(1), depth: axis(2)
   }, options);
   // Common for native segmentations. Keep exact centres exact, avoid
@@ -200,12 +232,7 @@ export function createGridSampler(target: Pick<ResliceVolume, "dimensions" | "tr
   };
   return (point: Point): number | null => {
     if (!supported(point)) return null;
-    const x = point[0], y = point[1], z = point[2];
-    const i = origin[0] + z * depth[0] + y * row[0] + x * column[0];
-    const j = origin[1] + z * depth[1] + y * row[1] + x * column[1];
-    const k = origin[2] + z * depth[2] + y * row[2] + x * column[2];
-    const stored = warp?.([i, j, k]);
-    const value = warp ? (stored ? sample(...stored) : null) : sample(i, j, k);
+    const value = sample(point[0], point[1], point[2]);
     return Number.isFinite(value) ? value : null;
   };
 }
@@ -213,26 +240,13 @@ export function createGridSampler(target: Pick<ResliceVolume, "dimensions" | "tr
 /** Sample one bounded plane. No extrapolation, padding or value normalization. */
 export function reslice(image: ResliceVolume, plane: ReslicePlane, options: ResliceOptions): ResliceResult {
   checkPlane(plane);
-  const sample = storedSampler(image, options);
-  const { origin, column, row, warp } = storedBasis(image, plane, options);
+  const sample = registeredSampler(image, plane, options);
   const { width, height } = plane;
   const data = new Float64Array(width * height);
   const valid = new Uint8Array(data.length);
   for (let v = 0, index = 0; v < height; v++) {
-    const x0 = origin[0] + v * row[0];
-    const y0 = origin[1] + v * row[1];
-    const z0 = origin[2] + v * row[2];
     for (let u = 0; u < width; u++, index++) {
-      let x = x0 + u * column[0], y = y0 + u * column[1], z = z0 + u * column[2];
-      if (warp) {
-        const point = warp([x, y, z]);
-        if (!point) {
-          data[index] = NaN;
-          continue;
-        }
-        [x, y, z] = point;
-      }
-      const value = sample(x, y, z);
+      const value = sample(u, v, 0);
       valid[index] = Number.isFinite(value) ? 1 : 0;
       data[index] = valid[index] ? value : NaN;
     }

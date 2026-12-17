@@ -52,18 +52,19 @@ test("snap the anchor first, then map to the nearest partner on its own grid", (
   assert.throws(() => parsePairedFinding({ ...pair, from: "b" }), /anchor/);
 });
 
-test("the paired record, live probe and overlaid label agree at a translated half voxel", () => {
-  const grid = step => createScalarImage({
-    dimensions: [8, 1, 1], affineMM: [[step, 0, 0, 100], [0, 1, 0, 0], [0, 0, 1, 0]],
+function checkTranslatedTie(origin, x) {
+  const grid = (step, start) => createScalarImage({
+    dimensions: [8, 1, 1], affineMM: [[step, 0, 0, start], [0, 1, 0, 0], [0, 0, 1, 0]],
     read: i => i
   });
-  const fine = grid(.35), coarse = grid(.7);
+  const fine = grid(.35, origin), coarse = grid(.7, 100);
   const comparison = createComparison(fine, coarse, expected);
   const overlay = createGridSampler(fine, coarse, {
     registration: "same-world", frame: 0, interpolation: "nearest"
   });
   // 100.35 mm is exactly halfway between the first two coarse voxel centres.
-  const anchor = state(fine, sourceA, 1, 0);
+  const anchor = state(fine, sourceA, x, 0);
+  assert.deepEqual(anchor.worldMM, [100.35, 0, 0]);
   const partner = captureViewerState(coarse, {
     source: sourceB, position: { space: "worldMM", xyz: anchor.worldMM }
   });
@@ -77,6 +78,11 @@ test("the paired record, live probe and overlaid label agree at a translated hal
   // A stale record can have a correct scalar and world point for the wrong neighbour.
   decoded.b = { ...decoded.b, state: state(coarse, sourceB, 0, 0), value: 0 };
   assert.throws(() => verifyPairedFinding(fine, coarse, expected, decoded), /anchor/);
+}
+
+test("paired record, probe and overlay agree at a half voxel with equal and differing origins", () => {
+  checkTranslatedTie(100, 1);
+  checkTranslatedTie(99.3, 3);
 });
 
 test("reverse anchor uses the inverse registration and retains a static boundary view", () => {
