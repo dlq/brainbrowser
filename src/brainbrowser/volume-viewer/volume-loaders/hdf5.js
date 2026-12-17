@@ -2146,10 +2146,11 @@
     var attrs = image.attributes;
     var range = attrs.valid_range;
     if (!defined(range)) {
-      if (!defined(attrs.valid_min) || !defined(attrs.valid_max)) {
-        return [lower, upper];
-      }
-      range = [attrs.valid_min[0], attrs.valid_max[0]];
+      range = [defined(attrs.valid_min) ? attrs.valid_min[0] : lower,
+               defined(attrs.valid_max) ? attrs.valid_max[0] : upper];
+    }
+    if (range.length === 2 && range[0] > range[1]) {
+      range = [range[1], range[0]];
     }
     if (range.length !== 2 || !Number.isFinite(range[0]) || !Number.isFinite(range[1]) ||
         range[0] < lower || range[1] > upper || range[0] >= range[1]) {

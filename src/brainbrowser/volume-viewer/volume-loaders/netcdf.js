@@ -56,22 +56,33 @@
     throw 'Unknown type ' + typ;
   }
 
-  /* This function collects up all of the MINC-specific processing
-   * we do in this library. We should figure out a way to abstract
-   * it out completely.
-   */
+  // NetCDF classic encodes signedness separately in MINC. Interpret the
+  // image and its integer bounds with the same sign, preserving each width.
+  function withSign(data, unsigned) {
+    var Type;
+    if (unsigned && data instanceof Int16Array) {
+      Type = Uint16Array;
+    } else if (unsigned && data instanceof Int32Array) {
+      Type = Uint32Array;
+    } else if (!unsigned && data instanceof Uint8Array) {
+      Type = Int8Array;
+    } else {
+      return data;
+    }
+    return new Type(data.buffer, data.byteOffset, data.length);
+  }
+
   function mincify(link, dimids, file_dimensions, numrec) {
-    // MINC 1 stores signedness separately from the NetCDF type code.
     var data = link.array;
     var sign = link.attributes.signtype;
     if (link.name === "image" && data) {
-      if (sign === "unsigned" && data instanceof Int16Array) {
-        link.array = new Uint16Array(data.buffer, data.byteOffset, data.length);
-      } else if (sign === "unsigned" && data instanceof Int32Array) {
-        link.array = new Uint32Array(data.buffer, data.byteOffset, data.length);
-      } else if (sign === "signed__" && data instanceof Uint8Array) {
-        link.array = new Int8Array(data.buffer, data.byteOffset, data.length);
-      }
+      var unsigned = sign === "unsigned" || (!sign && data instanceof Uint8Array);
+      link.array = withSign(data, unsigned);
+      ["valid_range", "valid_min", "valid_max"].forEach(function(key) {
+        if (link.attributes[key]) {
+          link.attributes[key] = withSign(link.attributes[key], unsigned);
+        }
+      });
     }
 
     var i;

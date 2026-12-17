@@ -132,9 +132,10 @@ vertex IDs when [linking to a volume](surface-link.md).
 
 The [binary loader](../../src/brainbrowser/volume-viewer/volume-loaders/hdf5.js)
 reads MINC 1 (NetCDF) and MINC 2 (HDF5). Floating samples retain their
-stored precision. For integer data, the loader clips codes to `valid_range`,
-the `valid_min` and `valid_max` pair, or the storage type's range, in that
-order. It then applies `image-min` and `image-max` for the matching block
+stored precision. For integer data, the loader clips codes to `valid_range`.
+If absent, it uses `valid_min` and `valid_max`, taking any missing endpoint
+from the storage type. MINC 1 integer bounds use the image's signedness.
+The loader then applies `image-min` and `image-max` for the matching block
 of voxels. A missing pair defaults to 0 and 1. Incomplete or inconsistent
 tables raise an error.
 
@@ -159,5 +160,5 @@ The default output type is uint8. Supply `scan.mnc.header` and
 `scan.mnc.raw` together to the viewer. The [converter tests](../../test/minc-converter.test.mjs)
 cover argument handling and failures with stand-ins. When both tools
 are on PATH, the suite also checks the JavaScript and Python converters
-against four independently generated MINC 1 and 2 inputs. Force this
+against seven independently generated MINC 1 and 2 inputs. Force this
 check with `BB_REQUIRE_MINC_TOOLS=1 node --test test/minc-converter.test.mjs`.

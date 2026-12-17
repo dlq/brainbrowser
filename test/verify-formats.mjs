@@ -2,7 +2,7 @@
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
-// Generated independently by formats/generate-minc.py and checked with NiBabel.
+// Generated independently by formats/generate-minc.py with NiBabel and NumPy checks.
 async function verifyMinc({ name, bytes }) {
   const { createClassicImage } = await import("https://geometry.test/geometry/classic.mjs");
   const { utils, volume_loaders } = BrainBrowser.VolumeViewer;
@@ -58,9 +58,9 @@ export async function verifyFormats(page) {
     }
   }
   for (const name of ["signed32", "unsigned32", "float32", "records",
-                      "double1", "double2", "limits1", "limits2"]) {
+                      "double1", "double2", "limits1", "limits2", "byte", "ushort", "uint"]) {
     const file = await readFile(new URL("./formats/" + name + ".mnc", import.meta.url));
     await page.evaluate(verifyMinc, { name, bytes: Array.from(file) });
   }
-  console.log("MINC 1 and 2: 216 analytical samples on each of two reads");
+  console.log("MINC 1 and 2: 288 analytical samples on each of two reads");
 }

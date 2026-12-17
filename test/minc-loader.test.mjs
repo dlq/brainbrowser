@@ -25,6 +25,16 @@ function load(files) {
 }
 
 for (const [name, files] of Object.entries({ source, bundle })) {
+  test(name + " interprets integer range attributes with MINC 1 signedness", () => {
+    const { decode } = load(files);
+    for (const fixture of ["byte", "ushort", "uint"]) {
+      const { header_text, raw_data } = decode(fixture);
+      assert.equal(JSON.parse(header_text).datatype, "float32", fixture);
+      const values = new Float32Array(raw_data);
+      assert.deepEqual([values[0], values[1], values[12], values[23]], [-5, -4, 10, 40]);
+    }
+  });
+
   test(name + " reads MINC without installing Array.prototype.find on the host", () => {
     const { context, decode } = load(files);
     for (const fixture of ["double1", "double2", "limits1", "limits2"]) {
@@ -62,6 +72,27 @@ test("MINC rejects incomplete or misaligned integer calibration before returning
       return root;
     };
     assert.throws(() => decode("signed32"), /MINC (valid range|calibration)/, change.toString());
+  }
+});
+
+test("MINC gives valid_range priority and supplies each missing integer limit independently", () => {
+  const { utils, decode } = load(source);
+  const readNetCDF = utils.netcdfReader;
+  for (const [attrs, lo, hi] of [
+    [{ valid_range: [12, -4], valid_min: [1], valid_max: [5] }, -4, 12],
+    [{ valid_min: [0] }, 0, 2 ** 31 - 1],
+    [{ valid_max: [0] }, -(2 ** 31), 0]
+  ]) {
+    utils.netcdfReader = (...args) => {
+      const root = readNetCDF(...args);
+      const image = Array.from(root.children).find(link => link.name === "image");
+      Object.assign(image.attributes, attrs);
+      image.array.set([lo, hi]);
+      return root;
+    };
+    const { header_text, raw_data } = decode("signed32");
+    const Type = JSON.parse(header_text).datatype === "float64" ? Float64Array : Float32Array;
+    assert.deepEqual(Array.from(new Type(raw_data, 0, 2)), [-5, 10]);
   }
 });
 

@@ -58,8 +58,7 @@ def scale_tables(calibrated):
     return [("image-min", [-5., 10.]), ("image-max", [10., 40.])]
 
 
-def minc1(path, dtype, calibrated):
-    records = dtype == np.uint16
+def minc1(path, dtype, calibrated, *, records=False, stored_range=False):
     with netcdf_file(path, "w", version=1) as f:
         if records:
             f.createDimension("time", None)
@@ -81,10 +80,23 @@ def minc1(path, dtype, calibrated):
             axis.step = np.float64(step)
             axis[:] = start + step * np.arange(size)
         order = (("time",) if records else ()) + tuple(AXES)
-        image = f.createVariable("image", {np.int32: "i", np.uint16: "h", np.float32: "f", np.float64: "d"}[dtype], order)
+        types = {np.int8: "b", np.uint16: "h", np.int32: "i",
+                 np.uint32: "i", np.float32: "f", np.float64: "d"}
+        image = f.createVariable("image", types[dtype], order)
         if records:
             image.signtype = b"unsigned"
             image[:] = np.stack([raw(dtype), raw(dtype)]).view(np.int16)
+        elif stored_range:
+            # NetCDF classic uses signed storage even for MINC unsigned data.
+            storage = np.dtype(types[dtype])
+            image.signtype = b"signed__" if dtype == np.int8 else b"unsigned"
+            limits = np.iinfo(dtype)
+            bounds = np.array([limits.min, limits.max], dtype=dtype).view(storage)
+            if dtype == np.uint16:
+                image.valid_min, image.valid_max = bounds
+            else:
+                image.valid_range = bounds
+            image[:] = raw(dtype).view(storage)
         elif dtype in (np.float32, np.float64):
             image[:] = DOUBLES if dtype == np.float64 else VALUES
         else:
@@ -113,7 +125,7 @@ for name, dtype, version in [("signed32", np.int32, 1), ("unsigned32", np.uint32
             samples = raw(dtype)
         minc2(path, samples, calibrated)
     else:
-        minc1(path, dtype, calibrated)
+        minc1(path, dtype, calibrated, records=name == 'records')
     read = nib.load(path)
     if calibrated or dtype == np.float64:
         np.testing.assert_array_equal(read.get_fdata(), CALIBRATED if calibrated else DOUBLES)
@@ -123,3 +135,21 @@ for name, dtype, version in [("signed32", np.int32, 1), ("unsigned32", np.uint32
     np.testing.assert_allclose(read.affine, [
         [0, 0, -2, 11], [0, 3, 0, -20], [4, 0, 0, 30], [0, 0, 0, 1]
     ])
+
+
+# NiBabel 5.5 treats unsigned MINC range attributes as signed NetCDF values.
+# Verify the actual wire representation independently of its scaling path.
+for name, dtype in [("byte", np.int8), ("ushort", np.uint16), ("uint", np.uint32)]:
+    path = ROOT / (name + ".mnc")
+    minc1(path, dtype, False, stored_range=True)
+    with netcdf_file(path, "r", mmap=False) as f:
+        data = f.variables["image"]
+        storage = np.dtype(dtype).newbyteorder(">")
+        np.testing.assert_array_equal(data[:].view(storage), raw(dtype))
+        if name == "ushort":
+            bounds = np.array([data.valid_min, data.valid_max])
+        else:
+            bounds = data.valid_range
+        limits = np.iinfo(dtype)
+        np.testing.assert_array_equal(bounds.astype(data.typecode()).view(dtype),
+                                      [limits.min, limits.max])

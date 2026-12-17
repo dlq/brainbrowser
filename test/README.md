@@ -154,13 +154,17 @@ The [shared volume tests](volume-coordinates-test.js) also verify cursor
 placement and intensity lookup using all six MINC axis orders, a two-layer
 overlay, a big-endian MGH image with Y varying fastest and a single-slice
 PNG. Some MINC inputs use JSON headers and raw bytes. A second
-[format check](verify-formats.mjs) exercises 216 samples on each of two
-reads of eight [independently generated files](formats/generate-minc.py)
-through HDF5 and NetCDF. NiBabel verifies the affine and the expected values,
+[format check](verify-formats.mjs) exercises 288 samples on each of two
+reads of eleven [independently generated files](formats/generate-minc.py)
+through HDF5 and NetCDF. NiBabel verifies eight files' affines and values,
 including adjacent doubles separated by 2⁻⁴⁰, a finite value above the
 Float32 range and clipped integer codes with distinct per-slice offsets.
-The [loader tests](minc-loader.test.mjs) reject inconsistent scale tables
-and run without a host `Array.prototype.find`.
+The other three files encode integer bounds in the image storage type.
+NumPy verifies the raw values and bounds. NiBabel 5.5.0 treated the unsigned
+16- and 32-bit upper limits as −1. The loader follows
+[libminc's signedness convention](https://github.com/BIC-MNI/libminc/blob/master/libsrc/minc_convenience.c#L313-L347).
+The [loader tests](minc-loader.test.mjs) also reject inconsistent scale
+tables and run without a host `Array.prototype.find`.
 
 Additional tests exercise mixed static and dynamic layers, navigation at the last
 pixel, overlay playback, truncated MINC frames, anisotropic zoom and known
