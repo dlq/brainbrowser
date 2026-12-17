@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from "node:assert/strict";
+import { verifyTextureUpload } from "./verify-texture-upload.mjs";
 import { verifyTint } from "./verify-tint.mjs";
 
 async function verifyFocus(page) {
@@ -432,6 +433,7 @@ export async function verifyVolume3d(page) {
   await host.evaluate(element => element.remove());
   await verifyFocus(page);
   await verifyTint(page);
+  if (await page.evaluate(() => devicePixelRatio === 1)) await verifyTextureUpload(page);
   console.log("WebGL2 volume passed " + stats.rays + " analytical rays, pointer and keyboard picks, focus, limits and teardown." +
     (stats.restored ? " Context restored." : " Context loss extension unavailable."));
 }

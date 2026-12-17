@@ -4,7 +4,7 @@ import { checkedRegistration, type Registration } from "../geometry/comparison.m
 import type { SavedRegistration } from "../geometry/paired-finding.mjs";
 import { segmentationBoundaries } from "../geometry/qc.mjs";
 import { createGridSampler } from "../geometry/reslice.mjs";
-import type { ScalarImage } from "../geometry/scalar-image.mjs";
+import { identicalGrid, nativeFrame, type ScalarImage } from "../geometry/scalar-image.mjs";
 import { sourceRef, type SourceRef } from "../geometry/viewer-state.mjs";
 import type { Point, Position } from "../geometry/voxel-geometry.mjs";
 import { colorIndex, lookup, palettes, type ColorMap } from "./palette.mjs";
@@ -96,6 +96,8 @@ export function prepareOverlay(base: ScalarImage, input: SliceOverlay) {
   const colors = style.kind === "scalar" ? lookup(style.colorMap) : null;
   const interpolation = style.kind === "scalar" ? style.interpolation : "nearest";
   const binding = { image, registration, source };
+  const aligned = volume && registration === "same-world" &&
+    identicalGrid(base.dimensions, base.transform.affineMM, image.dimensions, affineMM);
 
   function color(value: number) {
     if (style.kind !== "scalar") return value === 0 ? null : style.color;
@@ -105,18 +107,21 @@ export function prepareOverlay(base: ScalarImage, input: SliceOverlay) {
   function forFrame(current: number) {
     const index = frame === "linked" ? current : frame;
     const read = createGridSampler(base, image, { registration, frame: index, interpolation });
-    function sample(xyz: Point) {
-      const value = read(xyz);
+    const direct = aligned && nativeFrame(image, index);
+    function checked(value: number | null) {
+      if (!Number.isFinite(value)) return null;
       if (style.kind !== "scalar" && value !== null && (!Number.isSafeInteger(value) || value < 0)) {
         throw new RangeError("Expected nonnegative integer segmentation labels");
       }
       return value;
     }
+    const contiguous = direct ? (i: number) => checked(direct(i)) : undefined;
+    function sample(xyz: Point) { return checked(read(xyz)); }
     // A frozen selection has a different array representation from the
     // dense raster coordinates. Normalize the occasional readout once so
     // engines can keep the inner loop specialized across frame changes.
     function selected(p: Point) { return sample([p[0], p[1], p[2]]); }
-    return { binding, index, sample, selected, color, opacity, label: style.kind === "scalar" ? null : style.color };
+    return { binding, index, sample, contiguous, selected, color, opacity, label: style.kind === "scalar" ? null : style.color };
   }
 
   function blend(pixels: Uint8ClampedArray, data: Float64Array, width: number) {

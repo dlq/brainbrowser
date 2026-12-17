@@ -86,6 +86,19 @@ async function prepare({ large, tint }) {
     }
     const mountMS = now() - start;
     const gl = host.querySelector("canvas").getContext("webgl2");
+    const buffers = new Set();
+    let transfers = 0;
+    for (const name of ["texImage3D", "texSubImage3D"]) {
+      const original = gl[name];
+      gl[name] = function(...args) {
+        const data = args.at(-1);
+        if (data) {
+          buffers.add(data.buffer);
+          transfers++;
+        }
+        return original.apply(this, args);
+      };
+    }
     const debug = gl.getExtension("WEBGL_debug_renderer_info");
     const timer = gl.getExtension("EXT_disjoint_timer_query_webgl2");
     const device = {
@@ -101,6 +114,7 @@ async function prepare({ large, tint }) {
       const query = timer && gl.createQuery();
       if (query) gl.beginQuery(timer.TIME_ELAPSED_EXT, query);
       try {
+        const startTransfers = transfers;
         const t = now();
         view.draw(image, position, frame, settings, "gray", layer?.tint(frame));
         const submitMS = now() - t;
@@ -121,7 +135,7 @@ async function prepare({ large, tint }) {
           });
         });
         // Never substitute wall time for a missing, disjoint or invalid GPU query.
-        const result = { submitMS, readbackMS, rays, gpuMS: null, timer: "unavailable" };
+        const result = { submitMS, readbackMS, transfers: transfers - startTransfers, rays, gpuMS: null, timer: "unavailable" };
         if (query) {
           while (!gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE) && now() - t < 2000) await tick();
           if (gl.getParameter(timer.GPU_DISJOINT_EXT)) result.timer = "disjoint";
@@ -141,6 +155,12 @@ async function prepare({ large, tint }) {
       const first = await draw(0, false);
       const upload = large ? undefined : await draw(1, false);
       const rotate = await draw(frames - 1, true);
+      const stagingBytes = [...buffers][0]?.byteLength;
+      if (buffers.size !== 1 || stagingBytes !== Math.min(nx * ny * nz * 4, 4 * 1024 * 1024) ||
+          !first.transfers || (upload && !upload.transfers) || rotate.transfers) {
+        throw new Error("Unexpected texture staging, frame transfer or camera re-upload");
+      }
+      buffers.clear();
       const texture = gl.getParameter(gl.TEXTURE_BINDING_3D);
       gl.activeTexture(gl.TEXTURE1);
       const mask = gl.getParameter(gl.TEXTURE_BINDING_3D);
@@ -158,7 +178,7 @@ async function prepare({ large, tint }) {
       if (!released.canvas || !released.texture || !released.program || released.mask === false) {
         throw new Error("Incomplete WebGL teardown");
       }
-      return { device, mountMS, first, upload, rotate, disposeMS, released };
+      return { device, stagingBytes, mountMS, first, upload, rotate, disposeMS, released };
     } finally {
       view.dispose();
     }
@@ -166,10 +186,10 @@ async function prepare({ large, tint }) {
   const sha = async bytes => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
     x => x.toString(16).padStart(2, "0")).join("");
   const textureBytes = nx * ny * nz * Float32Array.BYTES_PER_ELEMENT;
-  return { dimensions, matrix, frames, inputBytes: data.byteLength, textureBytes, stagingBytes: textureBytes,
+  return { dimensions, matrix, frames, inputBytes: data.byteLength, textureBytes,
     inputSHA256: await sha(data),
     ...(tint && { mask: { bytes: labels.byteLength, textureBytes: nx * ny * nz,
-      stagingBytes: nx * ny * nz, inputSHA256: await sha(labels) } }),
+      inputSHA256: await sha(labels) } }),
     display, raster: [256, 256], deviceScale: devicePixelRatio, slabs, planes };
 }
 

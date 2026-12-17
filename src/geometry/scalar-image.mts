@@ -30,6 +30,29 @@ export interface ScalarImage extends VoxelGeometry {
   sample(position: Position, frame?: number): number | null;
 }
 
+// Recognize only our unmodified sampler and grid. A host can wrap sample()
+// to mask or transform values, and images can come from a separate package.
+// Those cases must always go through the host's public sampler.
+type Grid = Pick<ScalarImage, "dimensions" | "frames">;
+type Sampler = (position: Position, frame: number) => number | null;
+const readers = new WeakMap<Sampler, Grid & { read(index: number): number | null }>();
+
+/** @internal Both transforms must already be validated in the same world space. */
+export function identicalGrid(target: Point, affine: Matrix, dimensions: Point, other: MatrixInput) {
+  return target.every((v, i) => v === dimensions[i]) &&
+    affine.slice(0, 3).every((axis, r) => axis.every((v, c) => v === other[r][c]));
+}
+
+/** @internal Use only after checking the frame and the bounds of the traversal. */
+export function nativeFrame(image: Grid & { sample: Sampler }, frame: number) {
+  const source = readers.get(image.sample);
+  if (!source || source.dimensions !== image.dimensions || source.frames !== image.frames) return;
+  const [nx, ny, nz] = source.dimensions;
+  const start = nx * ny * nz * frame;
+  const { read } = source;
+  return (index: number) => read(start + index);
+}
+
 /** Adapt a host decoder. Stored index i varies fastest, followed by j,
  * k and frame. The caller owns the sample source and its lifetime. */
 export function createScalarImage(
@@ -74,5 +97,6 @@ export function sampledImage<T extends ScalarImage["transform"]>(
     return read(i + nx * (j + ny * (k + nz * frame)));
   }
 
+  readers.set(sample, { dimensions: geometry.dimensions, frames, read });
   return Object.freeze({ ...geometry, transform, frames, timing, sample });
 }

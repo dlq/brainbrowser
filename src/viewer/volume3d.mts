@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { ScalarImage } from "../geometry/scalar-image.mjs";
+import { nativeFrame, type ScalarImage } from "../geometry/scalar-image.mjs";
 import type { Position } from "../geometry/voxel-geometry.mjs";
 import { createStatus, describeOverlay, describeVoxel } from "./readout.mjs";
 import type { VolumeTint } from "./overlay.mjs";
@@ -172,45 +172,101 @@ function compile(gl: GL) {
   }
 }
 
-function upload(gl: GL, image: ScalarImage, frame: number): readonly [number, number] {
+// WebGL copies the client data before returning. Reuse one bounded staging
+// buffer across the base volume, registered layer and subsequent frames.
+// Prefer whole planes, splitting rows only if a plane exceeds the budget.
+function textureUploader(gl: GL) {
+  const limit = 4 * 1024 * 1024;
+  let buffer: ArrayBuffer;
+  return function transfer(dimensions: ScalarImage["dimensions"], internal: number,
+    fill: (buffer: ArrayBuffer, start: number, count: number) => void) {
+    const [nx, ny, nz] = dimensions;
+    const format = internal === gl.RGBA8 ? gl.RGBA : gl.RED;
+    const floating = internal === gl.R32F;
+    const type = floating ? gl.FLOAT : gl.UNSIGNED_BYTE;
+    const rowBytes = nx * (internal === gl.R8 ? 1 : 4);
+    const bytes = rowBytes * ny * nz;
+    const size = Math.min(bytes, limit);
+    if (!buffer || buffer.byteLength < size) buffer = new ArrayBuffer(size);
+    const data = floating ? new Float32Array(buffer) : new Uint8Array(buffer);
+    if (bytes <= limit) {
+      fill(buffer, 0, nx * ny * nz);
+      gl.texImage3D(gl.TEXTURE_3D, 0, internal, nx, ny, nz, 0, format, type, data);
+      check();
+      return;
+    }
+    gl.texImage3D(gl.TEXTURE_3D, 0, internal, nx, ny, nz, 0, format, type, null);
+    check();
+    const rows = Math.floor(limit / rowBytes);
+    const depth = Math.max(1, Math.floor(rows / ny));
+    for (let z = 0; z < nz; z += depth) {
+      const endZ = Math.min(z + depth, nz);
+      for (let y = 0; y < ny; y += rows) {
+        const endY = Math.min(y + rows, ny);
+        fill(buffer, nx * (y + ny * z), nx * (endY - y) * (endZ - z));
+        gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, y, z, nx, endY - y, endZ - z, format, type, data);
+      }
+    }
+    // Querying GL errors after each slab stalls the command queue.
+    check();
+    function check() {
+      if (gl.getError() !== gl.NO_ERROR) throw new Error("Cannot upload WebGL2 volume texture. Use slices.");
+    }
+  };
+}
+
+type Transfer = ReturnType<typeof textureUploader>;
+
+// Hosts and registered reslices may need coordinates rather than flat
+// offsets. Reuse one triplet throughout the traversal in that case.
+function coordinates(image: ScalarImage) {
+  const [nx, ny] = image.dimensions;
+  const xyz: [number, number, number] = [0, 0, 0];
+  return (index: number) => {
+    xyz[0] = index % nx;
+    xyz[1] = Math.floor(index / nx) % ny;
+    xyz[2] = Math.floor(index / (nx * ny));
+    return xyz;
+  };
+}
+
+function upload(gl: GL, transfer: Transfer, image: ScalarImage, frame: number): readonly [number, number] {
   const [nx, ny, nz] = image.dimensions;
   if (!Number.isSafeInteger(frame) || frame < 0 || frame >= image.frames) {
     throw new RangeError("Frame outside image");
   }
   const limit = Math.min(2048, gl.getParameter(gl.MAX_3D_TEXTURE_SIZE));
   const count = nx * ny * nz;
-  if (Math.max(nx, ny, nz) > limit || count > 128 * 1024 * 1024 / Float32Array.BYTES_PER_ELEMENT) {
+  if (![nx, ny, nz].every(n => Number.isSafeInteger(n) && n > 0 && n <= limit) ||
+      count > 128 * 1024 * 1024 / Float32Array.BYTES_PER_ELEMENT) {
     throw new RangeError("Frame exceeds the 3D texture dimension or 128 MiB frame limit. Use slices.");
   }
   // R32F with nearest sampling is core WebGL2. No float filtering or float
   // framebuffer extensions are required. Measurement APIs retain source precision.
-  const data = new Float32Array(count);
-  const xyz: [number, number, number] = [0, 0, 0];
-  const point: Position = { space: "storedVoxel", xyz };
-  let min = Infinity, max = -Infinity, index = 0;
-  for (xyz[2] = 0; xyz[2] < nz; xyz[2]++) {
-    for (xyz[1] = 0; xyz[1] < ny; xyz[1]++) {
-      for (xyz[0] = 0; xyz[0] < nx; xyz[0]++) {
-        const sample = image.sample(point, frame);
-        if (sample === null) {
-          if (!image.presentation?.isPadding?.(point, frame)) {
-            throw new RangeError("Load the entire frame for 3D viewing or use slices.");
-          }
-          data[index++] = NaN; // Skip explicit padding before applying polarity.
-          continue;
+  const xyz = coordinates(image);
+  const direct = nativeFrame(image, frame);
+  let min = Infinity, max = -Infinity;
+  transfer(image.dimensions, gl.R32F, (buffer, start, length) => {
+    const data = new Float32Array(buffer);
+    for (let i = 0; i < length; i++) {
+      const index = start + i;
+      const sample = direct ? direct(index) : image.sample({ space: "storedVoxel", xyz: xyz(index) }, frame);
+      if (sample === null) {
+        if (!image.presentation?.isPadding?.({ space: "storedVoxel", xyz: xyz(index) }, frame)) {
+          throw new RangeError("Load the entire frame for 3D viewing or use slices.");
         }
-        const value = Math.fround(sample);
-        if (Number.isFinite(value)) {
-          min = Math.min(min, value);
-          max = Math.max(max, value);
-        }
-        data[index++] = value;
+        data[i] = NaN; // Skip explicit padding before applying polarity.
+        continue;
       }
+      const value = Math.fround(sample);
+      if (Number.isFinite(value)) {
+        min = Math.min(min, value);
+        max = Math.max(max, value);
+      }
+      data[i] = value;
     }
-  }
+  });
   if (!Number.isFinite(min)) throw new RangeError("Frame has no finite float32 samples");
-  gl.texImage3D(gl.TEXTURE_3D, 0, gl.R32F, nx, ny, nz, 0, gl.RED, gl.FLOAT, data);
-  if (gl.getError() !== gl.NO_ERROR) throw new Error("Cannot upload WebGL2 volume texture. Use slices.");
   return min !== max ? [min, max] : [Math.min(0, min), Math.max(0, max) || 1];
 }
 
@@ -226,32 +282,26 @@ interface Scene {
 // The base upload has already checked the dimensions and 128 MiB R32F limit.
 // Resolve registration in double precision at exactly the same base centres
 // as the slices. Only display bytes go to the GPU, never quantitative labels.
-function uploadTint(gl: GL, image: ScalarImage, tint: VolumeTint) {
-  const [nx, ny, nz] = image.dimensions;
+function uploadTint(gl: GL, transfer: Transfer, image: ScalarImage, tint: VolumeTint) {
   const mask = tint.label !== null;
-  const stride = mask ? 1 : 4;
-  const bytes = new Uint8Array(nx * ny * nz * stride);
-  const xyz: [number, number, number] = [0, 0, 0];
-  let offset = 0;
-  for (xyz[2] = 0; xyz[2] < nz; xyz[2]++) {
-    for (xyz[1] = 0; xyz[1] < ny; xyz[1]++) {
-      for (xyz[0] = 0; xyz[0] < nx; xyz[0]++, offset += stride) {
-        const value = tint.sample(xyz);
-        if (value === null) continue;
-        if (mask) bytes[offset] = value === 0 ? 0 : 255;
-        else {
-          const color = tint.color(value)!;
-          for (let c = 0; c < 3; c++) bytes[offset + c] = Math.round(color[c]);
-          bytes[offset + 3] = 255;
-        }
+  const xyz = coordinates(image);
+  const read = tint.contiguous ?? ((index: number) => tint.sample(xyz(index)));
+  function fill(buffer: ArrayBuffer, start: number, length: number) {
+    const bytes = new Uint8Array(buffer);
+    for (let i = 0; i < length; i++) {
+      const value = read(start + i);
+      if (mask) bytes[i] = value === null || value === 0 ? 0 : 255;
+      else if (value === null) bytes.fill(0, 4 * i, 4 * i + 4);
+      else {
+        const color = tint.color(value)!;
+        for (let c = 0; c < 3; c++) bytes[4 * i + c] = Math.round(color[c]);
+        bytes[4 * i + 3] = 255;
       }
     }
   }
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
   try {
-    gl.texImage3D(gl.TEXTURE_3D, 0, mask ? gl.R8 : gl.RGBA8, nx, ny, nz, 0,
-      mask ? gl.RED : gl.RGBA, gl.UNSIGNED_BYTE, bytes);
-    if (gl.getError() !== gl.NO_ERROR) throw new Error("Cannot upload the registered 3D layer. Use slices.");
+    transfer(image.dimensions, mask ? gl.R8 : gl.RGBA8, fill);
   } finally {
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
   }
@@ -259,6 +309,7 @@ function uploadTint(gl: GL, image: ScalarImage, tint: VolumeTint) {
 
 function renderer(gl: GL) {
   const program = compile(gl);
+  const transfer = textureUploader(gl);
   const texture = gl.createTexture();
   if (!texture) {
     gl.deleteProgram(program);
@@ -284,6 +335,9 @@ function renderer(gl: GL) {
         prior?.image === next.image && prior.registration === next.registration &&
         prior.source.id === next.source.id && prior.source.revision === next.source.revision;
       if (!reuse) {
+        // A failed transfer can already have replaced part of the texture.
+        // Never reuse a previous mask after a host reader throws mid-frame.
+        activeTint = undefined;
         tintTexture ??= gl.createTexture();
         if (!tintTexture) throw new Error("Cannot allocate the registered 3D texture");
         gl.activeTexture(gl.TEXTURE1);
@@ -291,7 +345,13 @@ function renderer(gl: GL) {
           gl.bindTexture(gl.TEXTURE_3D, tintTexture);
           gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
           gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-          uploadTint(gl, image, tint);
+          uploadTint(gl, transfer, image, tint);
+        } catch (error) {
+          gl.deleteTexture(tintTexture);
+          tintTexture = null;
+          gl.uniform1i(uniform("tintMap"), 0);
+          gl.uniform1f(uniform("tintOpacity"), 0);
+          throw error;
         } finally {
           gl.activeTexture(gl.TEXTURE0);
         }
@@ -364,7 +424,7 @@ function renderer(gl: GL) {
     }
     if (cached?.image !== image || cached.frame !== frame) {
       cached = undefined;
-      cached = { image, frame, range: upload(gl, image, frame) };
+      cached = { image, frame, range: upload(gl, transfer, image, frame) };
     }
     updateTint(image, tint);
     const [lo, hi] = display.window ?? image.presentation?.window ?? cached.range;

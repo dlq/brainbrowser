@@ -2,6 +2,7 @@
 import { validateAffine, type Matrix, type MatrixInput } from "./affine.mjs";
 import { checkedRegistration, type Registration } from "./comparison.mjs";
 import { recoverHalfTies } from "./sampling.mjs";
+import { identicalGrid } from "./scalar-image.mjs";
 import { nearestTransformed, type Point, type Position } from "./voxel-geometry.mjs";
 
 /** File-format independent. The affine maps stored centres to world millimetres. */
@@ -186,8 +187,7 @@ export function createGridSampler(target: Pick<ResliceVolume, "dimensions" | "tr
   // Common for native segmentations. Keep exact centres exact, avoid
   // computing another affine and nearest neighbours at every voxel.
   const aligned = options.registration === "same-world" &&
-    target.dimensions.every((v, i) => v === image.dimensions[i]) &&
-    m.slice(0, 3).every((axis, r) => axis.every((v, c) => v === image.transform.affineMM![r][c]));
+    identicalGrid(target.dimensions, m, image.dimensions, image.transform.affineMM!);
   function supported(p: Point) {
     return p?.length === 3 && Number.isInteger(p[0]) && Number.isInteger(p[1]) && Number.isInteger(p[2]) &&
       p[0] >= 0 && p[0] < nx && p[1] >= 0 && p[1] < ny && p[2] >= 0 && p[2] < nz;

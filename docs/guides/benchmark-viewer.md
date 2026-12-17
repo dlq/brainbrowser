@@ -122,7 +122,7 @@ texture and program handles. `released.contextLost` records whether the
 context was lost at that point.
 
 The default fixture contains two 128 × 128 × 64 int16 frames with 1 mm spacing.
-The host holds 4 MiB of samples. One R32F texture and a temporary staging
+The host holds 4 MiB of samples. One R32F texture and a reusable staging
 array each take another 4 MiB. Each half of the volume contains two emitting
 slabs one voxel thick at y = 24 and 96. After each draw, the benchmark
 reads a horizontal strip from the 256 × 256 canvas. It compares the rays
@@ -131,7 +131,7 @@ The expected grayscale pairs are (116, 52), (154, 89) and (84, 172) in
 draw order, with a tolerance of one channel level.
 
 Use `--large` for one 256³ int16 frame with 1 mm spacing. Allow 32 MiB for
-the source, 64 MiB for the staging array and 64 MiB for the R32F texture,
+the source, 4 MiB for staging and 64 MiB for the R32F texture,
 plus browser and driver overhead. The first draw includes the entire upload.
 There is no replacement frame. The two intensity patterns occupy opposite
 halves along Z, with emitting faces at y = 0 and 255. Each of the four
@@ -171,7 +171,16 @@ both halves. The expected RGB integral uses the same transmittance as the
 plain run and replaces the labelled slab's emitted colour by pure red.
 The benchmark checks all three channels through camera reversal and
 verifies that disposal releases the additional mask texture. That R8
-texture and its temporary staging buffer each cost one byte per base voxel.
+texture costs one byte per base voxel. The mask and R32F image share
+one CPU upload buffer. Each cycle records its observed `stagingBytes` and
+counts transfers with pixel data. A 256³ tinted draw requires 16 base
+and four mask transfers. Rotation must reuse the textures. These counts
+exclude driver-managed buffers and the caller's input arrays.
+
+The [browser test](../../test/verify-texture-upload.mjs) also checks
+uneven final transfers, missing labels, a late error and retry, a host
+sampler overriding the decoded values and a plane wider than the buffer
+on devices supporting the 1025 × 1025 × 1 fixture.
 
 On macOS, request Chromium's Metal backend explicitly to measure an
 available device. The [launcher](../../test/graphics-browser.mjs) checks
