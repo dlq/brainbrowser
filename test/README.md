@@ -89,6 +89,12 @@ Commit the matching artifacts after changing classic source. Preserve
 the [historical baseline](https://github.com/aces/brainbrowser/tree/671e08bf3581ed72bcf68114ee867dde4fe713c4/build/brainbrowser-2.5.6)
 for comparisons. Both trees retain the 2.5.6 directory name.
 
+The [surface worker tests](worker-formats.test.mjs) compare transferred
+arrays from both source and minified scripts. Cases include GIFTI XML,
+binary endianness, gzip and zlib trailers, output limits, labels and MNI
+OBJ triangle and polyline topology. [Modern surface checks](verify-modern-surface.mjs)
+compare Three.js r187 and r69 using the same worker-decoded hemisphere.
+
 ## DICOM
 
 The command-line runner also loads the [optional plugin](../docs/formats/dicom.md)

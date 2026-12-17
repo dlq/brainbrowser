@@ -52,6 +52,28 @@ script policies. Check the legacy examples separately for inline scripts.
 The [typed viewer](../../src/viewer/README.md) uses independent mount
 settings and supports linked voxel volume rendering.
 
+## Surface input limits
+
+The [GIFTI worker](../../src/brainbrowser/workers/gifti.worker.js) accepts
+Float32 points with Int32 triangles, or the first one-dimensional scalar
+or label array. ASCII, Base64 and compressed Base64 are covered, including
+column-major arrays and big-endian samples. Compression requires native
+`DecompressionStream` with gzip or zlib framing. Output must match the
+declared dimensions and the decoder must finish cleanly.
+
+The default and maximum decoded budget is 512 MiB across the selected
+arrays. A model's `parse.maxDecodedBytes` can lower it. The worker rejects
+XML over 536,870,912 UTF-16 code units. Apply a smaller transfer limit at
+the host as appropriate. XML, strings, decoder scratch space and array
+transposition require additional memory. The vendored XML parser still
+needs separate provenance and dependency review.
+
+The [MNI OBJ worker](../../src/brainbrowser/workers/mniobj.worker.js)
+handles triangles and polylines. It validates indices and preserves line
+boundaries. Conflicting per-item colours at a shared vertex cannot be
+represented by a single vertex colour and are rejected. Keep original
+vertex IDs when [linking to a volume](surface-link.md).
+
 ## Convert MINC files
 
 Install the external MINC tools `mincinfo` and `minctoraw` on PATH.

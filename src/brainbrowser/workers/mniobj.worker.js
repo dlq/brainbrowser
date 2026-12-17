@@ -28,266 +28,130 @@
 (function() {
   "use strict";
 
-  var stack;
-  var stack_index;
-  
   self.addEventListener("message", function(e) {
-    var input = e.data;
-
-    var result = parse(input.data, input.options) || {
-      error: true,
-      error_message: "Error parsing data."
-    };
-
-    var data = {
-      type: result.type,
-      vertices: result.vertices,
-      normals: result.normals,
-      colors: result.colors,
-      surface_properties: result.surface_properties,
-      split: result.split,
-      error: result.error,
-      error_message: result.error_message
-    };
-
-    var transfer = [
-      data.vertices.buffer,
-      data.colors.buffer
-    ];
-
-    if (data.normals) {
-      transfer.push(data.normals.buffer);
+    try {
+      var result = parse(e.data.data, e.data.options || {});
+      var transfer = [result.vertices.buffer, result.colors.buffer];
+      if (result.normals) transfer.push(result.normals.buffer);
+      result.shapes.forEach(function(shape) { transfer.push(shape.indices.buffer); });
+      self.postMessage(result, transfer);
+    } catch (error) {
+      self.postMessage({ error: true, error_message: error.message || "Invalid MNI OBJ data." });
     }
-
-    if (data.split) {
-      data.shapes = [
-        { indices: result.left.indices },
-        { indices: result.right.indices }
-      ];
-
-      transfer.push(
-        result.left.indices.buffer,
-        result.right.indices.buffer
-      );
-    } else {
-      data.shapes = [
-        { indices: result.indices }
-      ];
-      transfer.push(
-        result.indices.buffer
-      );
-    }
-
-    self.postMessage(data, transfer);
   });
-  
+
   function parse(data, options) {
-    stack = data.trim().split(/\s+/).reverse();
-    stack_index = stack.length - 1;
-    
-    var split_hemispheres = options.split;
-    var result = {};
-    var object_class = popStack();
-    var i, j, start, end, nitems;
-    var indices, end_indices;
-    var line_indices;
-    var line_index_size, line_index_counter;
+    var tokens = data.trim().split(/\s+/);
+    var cursor = 0;
 
-    // By default models are not split
-    // (this option allows us to split hemispheres
-    // into two separate models.)
-    result.split = false;
-  
-    result.type = object_class === "P" ? "polygon" :
-                  object_class === "L" ? "line" :
-                  object_class;
-
-    if(result.type === "polygon") {
-      parseSurfProp(result);
-      result.num_vertices = parseInt(popStack(), 10);
-      parseVertices(result);
-      parseNormals(result);
-      result.nitems = parseInt(popStack(), 10);
-    } else if (result.type === "line") {
-      parseSurfProp(result);
-      result.num_vertices = parseInt(popStack(), 10);
-      parseVertices(result);
-      result.nitems = parseInt(popStack(), 10);
-    } else {
-      result.error = true;
-      result.error_message = 'Invalid MNI Object class: must be "polygon" or "line"';
-      return;
+    function number() {
+      var value = Number(tokens[cursor++]);
+      if (!Number.isFinite(value)) throw new Error("Invalid MNI OBJ number.");
+      return value;
     }
 
-    parseColors(result);
-    parseEndIndices(result);
-    parseIndices(result);
-  
-    if (result.type === "polygon" ) {
-      if (split_hemispheres){
-        result.split = true;
-        splitHemispheres(result);
+    function integer(min, max) {
+      var value = number();
+      if (!Number.isSafeInteger(value) || value < min || value > max) {
+        throw new Error("Invalid MNI OBJ count or index.");
       }
-    } else if (result.type === "line") {
-      line_indices = [];
-      indices = result.indices;
-      end_indices = result.end_indices;
-      nitems = result.nitems;
-      line_index_size = line_index_counter = 0;
-
-      for (i = 0; i < nitems; i++){
-        
-        if (i === 0){
-          start = 0;
-        } else {
-          start = end_indices[i - 1];
-        }
-        
-        end = end_indices[i];
-
-        line_index_size += (end - start - 1) * 2;
-      }
-
-      line_indices = new Uint32Array(line_index_size);
-
-      for (i = 0; i < nitems; i++){
-        
-        if (i === 0){
-          start = 0;
-        } else {
-          start = end_indices[i - 1];
-        }
-        
-        line_indices[line_index_counter++] = indices[start];
-        end = end_indices[i];
-        
-        for (j = start + 1; j < end - 1; j++) {
-          line_indices[line_index_counter++] = indices[j];
-          line_indices[line_index_counter++] = indices[j];
-        }
-        
-        line_indices[line_index_counter++] = indices[end - 1];
-      }
-      
-      result.indices = line_indices;
+      return value;
     }
-  
+
+    function floats(count) {
+      if (count > tokens.length - cursor) throw new Error("Truncated MNI OBJ data.");
+      var array = new Float32Array(count);
+      for (var n = 0; n < count; n++) {
+        array[n] = number();
+        if (!Number.isFinite(array[n])) throw new Error("MNI OBJ number out of range.");
+      }
+      return array;
+    }
+
+    var kind = tokens[cursor++];
+    var polygon = kind === "P" || kind === "polygon";
+    if (!polygon && kind !== "L" && kind !== "line") {
+      throw new Error("Expected an MNI polygon or line object.");
+    }
+
+    var properties = polygon ? {
+      ambient: number(), diffuse: number(), specular_reflectance: number(),
+      specular_scattering: number(), transparency: number()
+    } : { width: number() };
+    var vertexCount = integer(1, tokens.length - cursor);
+    var vertices = floats(vertexCount * 3);
+    var normals = polygon ? floats(vertexCount * 3) : undefined;
+    var items = integer(1, tokens.length - cursor);
+    var flag = integer(0, 2);
+    var colors = floats(4 * [1, items, vertexCount][flag]);
+
+    // Each end index is the cumulative count of vertex IDs through this item.
+    var count = tokens.length - cursor - items;
+    if (count < items * (polygon ? 3 : 2)) throw new Error("Incomplete MNI OBJ indices.");
+    var ends = new Uint32Array(items);
+    var start = 0, i, j;
+    for (i = 0; i < items; i++) {
+      var end = integer(start + (polygon ? 3 : 2), count);
+      if (polygon && end !== start + 3) throw new Error("Expected MNI OBJ triangles.");
+      ends[i] = end;
+      start = end;
+    }
+    if (start !== count) throw new Error("Incorrect MNI OBJ index count.");
+    var indices = new Uint32Array(count);
+    for (i = 0; i < count; i++) indices[i] = integer(0, vertexCount - 1);
+    if (flag === 1) colors = vertexColors(colors, ends, indices, vertexCount);
+
+    if (!polygon) {
+      // Emit adjacent pairs inside each line, never across line boundaries.
+      var pairs = new Uint32Array(2 * (count - items));
+      var out = 0;
+      start = 0;
+      for (i = 0; i < items; i++) {
+        for (j = start + 1; j < ends[i]; j++) {
+          pairs[out++] = indices[j - 1];
+          pairs[out++] = indices[j];
+        }
+        start = ends[i];
+      }
+      indices = pairs;
+    }
+
+    var split = polygon && !!options.split;
+    if (split && items % 2) throw new Error("Expected two equal groups of MNI OBJ triangles.");
+    return {
+      type: polygon ? "polygon" : "line",
+      surface_properties: properties,
+      vertices: vertices,
+      normals: normals,
+      colors: colors,
+      split: split,
+      shapes: split ? [
+        { indices: indices.slice(0, count / 2) },
+        { indices: indices.slice(count / 2) }
+      ] : [{ indices: indices }]
+    };
+  }
+
+  // Indexed rendering has one colour per vertex. Do not silently overwrite
+  // a shared vertex when its incident faces have incompatible colours.
+  function vertexColors(colors, ends, indices, count) {
+    var result = new Float32Array(count * 4);
+    var assigned = new Uint8Array(count);
+    var cursor = 0;
+    for (var i = 0; i < ends.length; i++) {
+      while (cursor < ends[i]) {
+        var vertex = indices[cursor++];
+        for (var c = 0; c < 4; c++) {
+          var value = colors[4 * i + c];
+          var offset = 4 * vertex + c;
+          if (assigned[vertex] && result[offset] !== value) {
+            throw new Error("Conflicting per-item colours at a shared MNI OBJ vertex.");
+          }
+          result[offset] = value;
+        }
+        assigned[vertex] = 1;
+      }
+    }
     return result;
   }
-  
-  function parseSurfProp(result) {
-    if (result.type === "polygon") {
-      result.surface_properties = {
-        ambient: parseFloat(popStack()),
-        diffuse: parseFloat(popStack()),
-        specular_reflectance: parseFloat(popStack()),
-        specular_scattering: parseFloat(popStack()),
-        transparency: parseFloat(popStack())
-      };
-    }else if (result.type === "line") {
-      result.surfaceProperties = {
-        width: popStack()
-      };
-    }
-  }
-  
-  function parseVertices(result) {
-    var count = result.num_vertices * 3;
-    var vertices = new Float32Array(count);
-    var i;
-    
-    for (i = 0; i < count; i++) {
-      vertices[i] = parseFloat(popStack());
-    }
-    
-    result.vertices = vertices;
-  }
-  
-  
-  function parseNormals(result) {
-    var count = result.num_vertices * 3;
-    var normals = new Float32Array(count);
-    var i;
-    
-    for (i = 0; i < count; i++) {
-      normals[i] = parseFloat(popStack());
-    }
-    
-    result.normals = normals;
-  }
-  
-  function parseColors(result) {
-    var color_flag = parseInt(popStack(), 10);
-    var colors;
-
-    var i, count;
-    
-    if (color_flag === 0) {
-      colors = new Float32Array(4);
-      for (i = 0; i < 4; i++){
-        colors[i] = parseFloat(popStack());
-      }
-    } else if (color_flag === 1) {
-      count = result.num_polygons * 4;
-      colors = new Float32Array(count);
-      for (i = 0; i < count; i++){
-        colors[i] = parseFloat(popStack());
-      }
-    } else if (color_flag === 2) {
-      count = result.num_vertices * 4;
-      colors = new Float32Array(count);
-      for (i = 0; i < count; i++){
-        colors[i] = parseFloat(popStack());
-      }
-    } else {
-      result.error = true;
-      result.error_message = "Invalid color flag: " + color_flag;
-    }
-    
-    result.color_flag = color_flag;
-    result.colors = colors;
-  }
-  
-  function parseEndIndices(result) {
-    var count = result.nitems;
-    var end_indices = new Uint32Array(count);
-    var i;
-    
-    for(i = 0; i < count; i++){
-      end_indices[i] = parseInt(popStack(), 10);
-    }
-    
-    result.end_indices = end_indices;
-  }
-  
-  function parseIndices(result) {
-    var count = stack_index + 1;
-    var indices = new Uint32Array(count);
-    var i;
-    
-    for (i = 0; i < count; i++) {
-      indices[i] = parseInt(popStack(), 10);
-    }
-
-    result.indices = indices;
-  }
-  
-  function splitHemispheres(result) {
-    var num_indices = result.indices.length;
-
-    result.left = {
-      indices: new Uint32Array(Array.prototype.slice.call(result.indices, 0, num_indices / 2))
-    };
-
-    result.right = {
-      indices: new Uint32Array(Array.prototype.slice.call(result.indices, num_indices / 2))
-    };
-  }
-
-  function popStack() {
-    return stack[stack_index--];
-  }
-
 })();
-
-
