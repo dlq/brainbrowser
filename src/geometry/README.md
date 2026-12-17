@@ -19,14 +19,14 @@ npm run pack:local --prefix src/geometry
 The test runs npm pack, installs the tarball offline in a temporary consumer,
 checks the source, maps, declarations and license, then runs a JavaScript
 example and compiles a strict TypeScript client. The last command retains
-`build/geometry/brainbrowser-geometry-0.0.0-dev.9.tgz` for local use.
+`build/geometry/brainbrowser-geometry-0.0.0-dev.10.tgz` for local use.
 The package build writes to `src/geometry/dist`. The separate browser test
 build can continue to emit modules into `build/geometry`.
 
 ## Install in an ESM consumer
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/geometry/brainbrowser-geometry-0.0.0-dev.9.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/geometry/brainbrowser-geometry-0.0.0-dev.10.tgz
 ```
 
 ```js
@@ -114,7 +114,7 @@ repository's `docs/` directory use the same contracts as the installed clients.
 | Module | Use |
 | --- | --- |
 | `/paired-finding` | Capture both states and samples. Verify them against independently supplied source revisions, registration, intensity policy and any visible label map. |
-| `/reslice` | Sample an arbitrary physical plane in any scalar `ResliceVolume` using nearest or trilinear interpolation. Missing pixels have a separate validity mask. |
+| `/reslice` | Sample a bounded physical plane with `reslice`, or only requested voxel centres with `createGridSampler`. The two paths share their interpolation and registration rules. |
 | `/qc` | Measure landmark residuals by ID, combine aligned planes with checkerboard tiles or signed differences, and extract inside label boundaries. |
 | `/measurement` | Generate a deterministic report of a sampled voxel centre, transform, diagnostics and requested frames in Node or a browser. |
 | `/nifti-codec` | Decode a borrowed uncompressed single-file scalar NIfTI-1 or NIfTI-2 buffer with either byte order, scaling, sform and qform support. |
@@ -125,7 +125,13 @@ repository's `docs/` directory use the same contracts as the installed clients.
 | `/surface-link` | Link a registered mesh vertex to a volume sample and find the nearest vertex for a volume cursor within an explicit distance. |
 
 ```js
-import { reslice, measureVoxel } from "@brainbrowser/geometry";
+import { createGridSampler, reslice, measureVoxel } from "@brainbrowser/geometry";
+
+// The host has verified that the anatomy and labels share a world frame.
+const labelAt = createGridSampler(image, labels, {
+  registration: "same-world", frame: 0, interpolation: "nearest"
+});
+const label = labelAt([1, 2, 3]); // Stored indices on image, never on labels.
 
 const report = measureVoxel(image, selection, [0, image.frames - 1]);
 if (report.worldMM) {

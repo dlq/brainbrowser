@@ -76,11 +76,15 @@ function unproject(matrix: Matrix, inverse: Matrix, point: Point) {
   return project(inverse, [point[0] - matrix[0][3], point[1] - matrix[1][3], point[2] - matrix[2][3]], false);
 }
 
-function storedPlane(image: ResliceVolume, plane: ReslicePlane, { registration, from = "a" }: ResliceOptions) {
+type Basis = Pick<ReslicePlane, "origin" | "column" | "row"> & { depth?: Point };
+
+// Transform the origin once and apply only the linear parts to steps. Adding a
+// large world origin to each voxel separately can move half ties across cells.
+function storedBasis(image: ResliceVolume, basis: Basis, { registration, from = "a" }: ResliceOptions) {
   const transform = validateAffine(image.transform?.affineMM);
   if (!transform.valid) throw new RangeError("Image world coordinates unavailable");
   const { inverse: inverseMM, matrix: affineMM } = transform;
-  let { origin, column, row } = plane;
+  let { origin, column, row, depth = [0,0,0] } = basis;
   if (from !== "a" && from !== "b") throw new RangeError("Expected target side a or b");
   const mapping = checkedRegistration(registration);
   if (!mapping) throw new RangeError("Expected explicit target-to-image registration");
@@ -89,7 +93,7 @@ function storedPlane(image: ResliceVolume, plane: ReslicePlane, { registration, 
       const field = from === "a" ? mapping.aToB : mapping.bToA;
       if (!field) throw new RangeError("Missing registration direction");
       // Nonlinear pullbacks must transform every target pixel independently.
-      return { origin, column, row, warp(point: Point) {
+      return { origin, column, row, depth, warp(point: Point) {
         const xyz = field.map(point);
         return xyz && unproject(affineMM, inverseMM, xyz);
       } };
@@ -98,11 +102,13 @@ function storedPlane(image: ResliceVolume, plane: ReslicePlane, { registration, 
     origin = from === "a" ? project(matrix, origin, true) : unproject(mapping.matrix, matrix, origin);
     column = project(matrix, column, false);
     row = project(matrix, row, false);
+    depth = project(matrix, depth, false);
   }
   return {
     origin: unproject(affineMM, inverseMM, origin),
     column: project(inverseMM, column, false),
-    row: project(inverseMM, row, false)
+    row: project(inverseMM, row, false),
+    depth: project(inverseMM, depth, false)
   };
 }
 
@@ -113,9 +119,7 @@ function centre(value: number) {
   return Math.abs(value - nearest) <= 1e-10 ? nearest : value;
 }
 
-/** Sample one bounded plane. No extrapolation, padding or value normalization. */
-export function reslice(image: ResliceVolume, plane: ReslicePlane, options: ResliceOptions): ResliceResult {
-  checkPlane(plane);
+function storedSampler(image: ResliceVolume, options: ResliceOptions) {
   const { frame, interpolation } = options;
   if (image.dimensions?.length !== 3 ||
       !Array.from(image.dimensions).every(n => Number.isSafeInteger(n) && n > 0)) {
@@ -127,11 +131,7 @@ export function reslice(image: ResliceVolume, plane: ReslicePlane, options: Resl
   if (interpolation !== "nearest" && interpolation !== "linear") {
     throw new RangeError("Expected nearest or linear interpolation");
   }
-  const { origin, column, row, warp } = storedPlane(image, plane, options);
   const [nx, ny, nz] = image.dimensions;
-  const { width, height } = plane;
-  const data = new Float64Array(width * height);
-  const valid = new Uint8Array(data.length);
 
   function read(i: number, j: number, k: number) {
     if (!(i >= 0 && i < nx && j >= 0 && j < ny && k >= 0 && k < nz)) return NaN;
@@ -158,6 +158,48 @@ export function reslice(image: ResliceVolume, plane: ReslicePlane, options: Resl
     return dz === 0 ? first : first * (1 - dz) + slice(k + 1) * dz;
   }
 
+  return interpolation === "nearest" ? nearest :
+    (x: number, y: number, z: number) => linear(centre(x), centre(y), centre(z));
+}
+
+/** Sample an image at stored voxel centres on a different registered grid.
+ * Missing support returns null. No full target plane or volume is allocated. */
+export function createGridSampler(target: Pick<ResliceVolume, "dimensions" | "transform">,
+  image: ResliceVolume, options: ResliceOptions) {
+  const sample = storedSampler(image, options);
+  const grid = validateAffine(target.transform?.affineMM);
+  if (!grid.valid) throw new RangeError("Target world coordinates unavailable");
+  const [nx, ny, nz] = target.dimensions;
+  if (target.dimensions.length !== 3 || ![nx, ny, nz].every(n => Number.isSafeInteger(n) && n > 0)) {
+    throw new RangeError("Expected three positive target dimensions");
+  }
+  const m = grid.matrix;
+  const axis = (i: number): Point => [m[0][i], m[1][i], m[2][i]];
+  const { origin, column, row, depth, warp } = storedBasis(image, {
+    origin: axis(3), column: axis(0), row: axis(1), depth: axis(2)
+  }, options);
+  return (point: Point): number | null => {
+    if (point?.length !== 3) return null;
+    const [x, y, z] = point;
+    if (!Number.isInteger(x) || !Number.isInteger(y) || !Number.isInteger(z) ||
+        x < 0 || x >= nx || y < 0 || y >= ny || z < 0 || z >= nz) return null;
+    const i = origin[0] + z * depth[0] + y * row[0] + x * column[0];
+    const j = origin[1] + z * depth[1] + y * row[1] + x * column[1];
+    const k = origin[2] + z * depth[2] + y * row[2] + x * column[2];
+    const stored = warp?.([i, j, k]);
+    const value = warp ? (stored ? sample(...stored) : null) : sample(i, j, k);
+    return Number.isFinite(value) ? value : null;
+  };
+}
+
+/** Sample one bounded plane. No extrapolation, padding or value normalization. */
+export function reslice(image: ResliceVolume, plane: ReslicePlane, options: ResliceOptions): ResliceResult {
+  checkPlane(plane);
+  const sample = storedSampler(image, options);
+  const { origin, column, row, warp } = storedBasis(image, plane, options);
+  const { width, height } = plane;
+  const data = new Float64Array(width * height);
+  const valid = new Uint8Array(data.length);
   for (let v = 0, index = 0; v < height; v++) {
     const x0 = origin[0] + v * row[0];
     const y0 = origin[1] + v * row[1];
@@ -172,9 +214,7 @@ export function reslice(image: ResliceVolume, plane: ReslicePlane, options: Resl
         }
         [x, y, z] = point;
       }
-      const value = interpolation === "nearest"
-        ? nearest(x, y, z)
-        : linear(centre(x), centre(y), centre(z));
+      const value = sample(x, y, z);
       valid[index] = Number.isFinite(value) ? 1 : 0;
       data[index] = valid[index] ? value : NaN;
     }

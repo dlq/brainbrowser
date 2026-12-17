@@ -25,7 +25,7 @@ export type {
 } from "./comparison.mjs";
 export { capturePairedFinding, parsePairedFinding, verifyPairedFinding } from "./paired-finding.mjs";
 export type { PairedFinding, PairedFindingOptions, PairedFindingSources, PairedFindingView, SavedRegistration } from "./paired-finding.mjs";
-export { reslice } from "./reslice.mjs";
+export { createGridSampler, reslice } from "./reslice.mjs";
 export type { ResliceOptions, ReslicePlane, ResliceResult, ResliceVolume } from "./reslice.mjs";
 export { checkerboard, compareLandmarks, differencePlane, segmentationBoundaries } from "./qc.mjs";
 export type { Landmark, LandmarkReport, LandmarkResidual } from "./qc.mjs";

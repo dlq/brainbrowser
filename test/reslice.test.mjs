@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createNiftiGeometry } from "../build/geometry/nifti-volume.mjs";
-import { reslice } from "../build/geometry/reslice.mjs";
+import { createGridSampler, reslice } from "../build/geometry/reslice.mjs";
 import { createDisplacementField } from "../build/geometry/deformation.mjs";
 
 const identity = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]];
@@ -50,6 +50,52 @@ test("origin is the first centre, pixels are row-major, frame selection is expli
   assert.equal(result.height, 2);
   assert.deepEqual(result.data, new Float64Array([1000, 1001, 1002, 1010, 1011, 1012]));
   assert.deepEqual(result.valid, new Uint8Array(6).fill(1));
+});
+
+test("a sparse target sampler uses stored centres, unequal grids and directed registration", () => {
+  const target = image([[0,-1,0,6],[1,0,0,0],[0,0,1,0]]);
+  const source = image([[2,0,0,0],[0,1,0,0],[0,0,1,0]]);
+  const registration = { aToB: [[1,0,0,1],[0,1,0,1],[0,0,1,0]] };
+  // Target [2, 4, 1] → world [2, 2, 1] → [3, 3, 1] → source [1.5, 3, 1].
+  const sample = createGridSampler(target, source, { ...linear, registration, frame: 1 });
+  const round = createGridSampler(target, source, { ...nearest, registration });
+  const back = createGridSampler(target, source, { ...linear, registration, from: "b" });
+  registration.aToB[0][3] = 42;
+  assert.equal(sample([2, 4, 1]), 1131.5);
+  assert.equal(round([2, 4, 1]), 132);
+  assert.equal(back([2, 4, 1]), 110.5);
+  assert.equal(back([0, 0, 1]), null, "outside the mapped source");
+  for (const point of [[1, 0.1, 0], [-1, 0, 0], [1, 7, 0], [0, 0, NaN], [0, 0, 0, 0], null]) {
+    assert.equal(sample(point), null);
+  }
+  for (const invalid of [{ frame: 2 }, { registration: undefined }, { from: "left" }, { interpolation: "auto" }]) {
+    assert.throws(() => createGridSampler(target, source, { ...nearest, ...invalid }));
+  }
+  assert.throws(() => createGridSampler(image(identity, 0), source, nearest), /world/);
+  assert.throws(() => createGridSampler(target, image(identity, 0), nearest), /world/);
+});
+
+test("a large common origin cannot round down half-voxel label boundaries", () => {
+  const grid = step => ({ dimensions: [8,1,1], frames: 1,
+    transform: { affineMM: [[step,0,0,-100],[0,1,0,0],[0,0,1,0]] },
+    sample: ({ xyz }) => xyz[0] });
+  const probe = createGridSampler(grid(.8), grid(1.6), nearest);
+  assert.deepEqual(Array.from({length: 8}, (_, i) => probe([i,0,0])), [0,1,1,2,2,3,3,4]);
+});
+
+test("sparse probes never read unsupported neighbours or guess a missing field direction", () => {
+  const target = image();
+  const calls = [];
+  const source = { ...target, sample({ xyz }) { calls.push(xyz); return xyz[0]; } };
+  const field = createDisplacementField({ dimensions: [2,1,1], affineMM: identity,
+    vectorsMM: Float64Array.of(.25,0,0, 2,0,0), valid: Uint8Array.of(1,0) });
+  const registration = { aToB: field, deformation: { id: "field", revision: "1" } };
+  const sample = createGridSampler(target, source, { ...linear, registration });
+  assert.equal(sample([0, 0, 0]), .25);
+  assert.equal(sample([1, 0, 0]), null);
+  assert.equal(sample([2, 0, 0]), null);
+  assert.deepEqual(calls, [[0,0,0],[1,0,0]]);
+  assert.throws(() => createGridSampler(target, source, { ...nearest, registration, from: "b" }), /direction/);
 });
 
 test("reflected, permuted and anisotropic stored axes with unequal pixel steps", () => {
