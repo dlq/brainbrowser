@@ -201,6 +201,17 @@ async function sessions(page) {
   console.log("Standalone viewer passed nested CSP, preview, gzip, cancellation, paged playback, PNG and teardown");
 }
 
+async function interruptDraw(page, once) {
+  await page.locator("#mount .brainbrowser-slices canvas").nth(1).evaluate((canvas, once) => {
+    const context = canvas.getContext("2d"), paint = context.putImageData;
+    context.putImageData = () => {
+      if (once) context.putImageData = paint;
+      throw Error("Interrupted draw");
+    };
+  }, once);
+  await page.locator("#time").press("ArrowRight");
+}
+
 async function demo(page, url) {
   await page.goto(url + "viewer/");
   await page.waitForFunction(() => !document.getElementById("volume").disabled);
@@ -216,10 +227,25 @@ async function demo(page, url) {
   await page.click("#trace");
   await page.waitForFunction(() => document.getElementById("curve").hasAttribute("d"));
   assert.equal(await page.textContent("#summary"), "Voxel 40, 48, 36 · 12 frames · 1 s per frame · 136 to 147");
+  const hint = await page.textContent("#hint");
+  await interruptDraw(page, true);
+  assert.match(await page.textContent("#hint"), /Could not load this frame/);
+  assert.equal(await page.inputValue("#time"), "1");
+  assert.equal(await page.getAttribute("#time", "aria-valuetext"), "Frame 1 of 12, 0 seconds");
+  assert.equal(await page.textContent("#scalar"), "Value 136");
   const signal = page.locator("#signal");
   await signal.click({ position: { x: (await signal.boundingBox()).width * 0.55, y: 20 } });
   assert.equal(await page.textContent("#scalar"), "Value 142");
+  assert.equal(await page.textContent("#hint"), hint);
   assert.equal(await page.getAttribute("#time", "aria-valuetext"), "Frame 7 of 12, 6 seconds");
+  await interruptDraw(page, false);
+  assert.equal(await page.locator("#mount canvas").count(), 0);
+  assert(await page.isDisabled("#time"));
+  assert(await page.isHidden("#signal-panel"));
+  for (const id of ["world", "scalar", "frame-number"]) assert.equal(await page.textContent("#" + id), "");
+  await page.click("#phantom");
+  await page.waitForFunction(() => !document.getElementById("time").disabled);
+  await page.click("#trace");
   await page.locator("#time").press("Home");
   await page.fill("#point", "56, 36, 36");
   await page.press("#point", "Enter");

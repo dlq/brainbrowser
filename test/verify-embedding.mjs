@@ -90,6 +90,16 @@ async function controls(page, touch) {
   assert.deepEqual(await values(), ["123", "122"]);
   await accessibility(page);
   await tab("#a input[type=range]");
+  await page.evaluate(() => {
+    const { source } = embedding.a, read = source.read;
+    source.read = async () => { source.read = read; throw Error("Interrupted range read"); };
+  });
+  await page.keyboard.press("End");
+  await page.waitForFunction(() => embedding.errors.length);
+  assert.deepEqual(await page.evaluate(() => embedding.errors.splice(0)), ["seek"]);
+  assert.deepEqual(await values(), ["123", "122"]);
+  assert.equal(await page.inputValue("#a input"), "1");
+  assert.equal(await page.getAttribute("#a input", "aria-valuetext"), "Frame 1 of 4");
   await page.keyboard.press("ArrowRight");
   assert.deepEqual(await values(), ["1123", "122"]);
   await accessibility(page, true);

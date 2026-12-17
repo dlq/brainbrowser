@@ -6,7 +6,11 @@ import { faceOctant } from "./viewer/volume3d.mjs";
 const el = id => document.getElementById(id);
 const viewer = createViewer(el("mount"));
 const hint = el("hint").textContent;
-const status = text => { el("hint").textContent = text; };
+let retryFrame = false;
+function status(text, retry = false) {
+  retryFrame = retry;
+  el("hint").textContent = text;
+}
 let generation = 0;
 const octants = new Map();
 let probe;
@@ -168,6 +172,7 @@ function controls() {
   el("tiles").hidden = el("layout").value !== "lightbox";
   for (const id of ["time", "play", "speed", "trace"]) el(id).disabled = !(viewer.selection?.frames > 1);
   if (!ready) {
+    el("point").value = el("world").textContent = el("scalar").textContent = el("frame-number").textContent = "";
     el("time").max = 1;
     el("time").removeAttribute("aria-valuetext");
     el("time").style.setProperty("--progress", "0%");
@@ -261,6 +266,7 @@ el("space").onchange = () => showCoordinates(viewer.selection);
 
 viewer.on("selection", selection => {
   const { value, frame, frames, timeSeconds, origin } = selection;
+  if (retryFrame && origin === "frame") status(hint);
   const moved = origin !== "frame" && origin !== "overlay";
   if (moved) showCoordinates(selection);
   el("scalar").textContent = "Value " + (value === null ? "—" : Number(value.toPrecision(6)));
@@ -284,10 +290,17 @@ viewer.on("selection", selection => {
   if (!el("signal-panel").hidden && moved) void showSignal();
 });
 viewer.on("error", ({ stage }) => {
-  if (stage === "volume") {
+  if (stage === "load") {
+    stopMaskRead();
+    closeSignal();
+    mask = undefined;
+    el("mask-value").hidden = true;
+    el("phantom").hidden = false;
+    status("Could not display this image. Reopen it or choose another file.");
+  } else if (stage === "volume") {
     el("volume").value = "off";
     status("3D is unavailable for this image or browser. The slices are still interactive.");
-  } else if (stage === "playback") status("Playback stopped. The requested frame was unavailable.");
+  } else if (stage === "playback" && viewer.selection) status("Playback stopped. The requested frame was unavailable.", true);
   controls();
 });
 
@@ -329,7 +342,6 @@ async function open(file) {
   el("phantom").hidden = !file;
   const mgh = file && /\.mg[hz]$/i.test(file.name);
   el("dataset").textContent = mgh ? "Local MGH" : file ? "Local NIfTI" : "Synthetic NIfTI";
-  el("point").value = el("world").textContent = el("scalar").textContent = el("frame-number").textContent = "";
   const loading = viewer.load(file ?? sampleVolume(), mgh ? { format: "mgh" } :
     { mode: file && /\.nii$/i.test(file.name) ? "paged" : "sequential" });
   viewer.setDisplay(defaultSliceDisplay);
@@ -342,7 +354,6 @@ async function open(file) {
     await volume();
   } catch {
     if (ticket !== generation) return;
-    el("point").value = el("world").textContent = el("scalar").textContent = el("frame-number").textContent = "";
     status("Cannot load this file. Choose a supported scalar NIfTI, MGH or MGZ within the size limit.");
     controls();
   }
@@ -559,9 +570,9 @@ el("snapshot").onclick = async () => {
 el("time").oninput = async () => {
   try { await viewer.setFrame(el("time").valueAsNumber - 1); }
   catch (error) {
-    if (error.name !== "AbortError") {
-      if (viewer.selection) el("time").value = viewer.selection.frame + 1;
-      status("Could not load this frame.");
+    if (error.name !== "AbortError" && viewer.selection) {
+      el("time").value = viewer.selection.frame + 1;
+      status("Could not load this frame.", true);
     }
   }
 };

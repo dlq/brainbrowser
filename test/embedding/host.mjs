@@ -30,10 +30,21 @@ async function mount(id, colorMap, convention) {
   });
   frame.addEventListener("input", async () => {
     try { await viewer.setFrame(frame.valueAsNumber - 1); }
-    catch (error) { if (error.name !== "AbortError") errors.push("seek"); }
+    catch (error) {
+      if (error.name === "AbortError" || lifetime.signal.aborted) return;
+      if (viewer.selection) frame.value = String(viewer.selection.frame + 1);
+      errors.push("seek");
+    }
   }, { signal: lifetime.signal });
   lifetime.signal.addEventListener("abort", () => label.remove(), { once: true });
-  viewer.on("error", event => errors.push(event.stage));
+  viewer.on("error", event => {
+    if (event.stage === "load") {
+      output.value = "";
+      frame.disabled = true;
+      frame.removeAttribute("aria-valuetext");
+    }
+    errors.push(event.stage);
+  });
   const source = {
     size: bytes.length,
     async read(offset, length, signal) {

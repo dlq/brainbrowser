@@ -134,6 +134,13 @@ change hides the focused slice, focus moves to the volume. Turning 3D off
 or losing its graphics context returns focus to a visible slice. A host
 control outside the viewer keeps focus during a mode change.
 
+An input event moves a native slider before the viewer draws the frame.
+Update its value and accessible text on `selection`. If `setFrame` fails,
+return the thumb to `viewer.selection.frame` in the host's numbering and
+clear the warning on a successful retry. Ignore superseded requests
+(`AbortError`). If recovery fails, the viewer emits a load error and
+clears the image. Disable the slider and clear the host readouts too.
+
 ## Verify the package in a browser
 
 The [embedding test](../../test/verify-embedding.mjs) packs the current
