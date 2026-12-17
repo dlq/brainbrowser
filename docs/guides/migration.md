@@ -63,6 +63,27 @@ has its own byte-for-byte check and preserved attribution blocks. Pin an
 exact commit when deploying classic assets because the directory retains
 the historical 2.5.6 name.
 
+## Rehearse an upgrade and rollback
+
+Retain the previous trusted tarball and compare its SHA-256 against your
+saved inventory before running this opt-in [browser check](../../test/verify-rollback.mjs).
+Use the same procedure for the candidate. The paths below name the two
+development previews tested together on this fork. A fresh checkout only
+builds the current version.
+
+```sh
+node test/verify-rollback.mjs \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.0.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.1.tgz
+```
+
+The check installs each archive offline, runs three isolated pages in
+sequence and passes JSON state from the previous build to the candidate
+and back. It verifies a paged signal of 3121 at stored voxel (1, 2, 1) on
+frame 3, display settings, PNG output, removal of all owned DOM and
+rejection of mismatched source revisions. Use `BROWSER_ENGINE=webkit`
+for a second engine. Repeat in the real host before switching any default.
+
 ## Release decisions still required
 
 1. Record the commit, package and deployment hashes, tested browser builds,
