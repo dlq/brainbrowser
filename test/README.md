@@ -197,9 +197,12 @@ absolute RAS positions, inverse transforms, cursor and slice agreement,
 rejected geometry, mixed series, rescaling and byte budgets. The bundle
 page also exercises the viewer's three-panel loading callback.
 
-For 315 axial, sagittal and oblique locations, an independently encoded NIfTI
+For 420 axial, sagittal, reflected and oblique locations, an independently encoded NIfTI
 image stores the same values in a different order. Check each absolute RAS
 position within 0.00001 mm and use the DICOM world position to sample NIfTI.
+The [export checks](dicom/pilot.cjs) reopen a JSON finding and decode the
+exported PNG. They look for the synthetic identifiers and private tag in
+the artifacts. Text already burned into the pixels can still be visible.
 
 ## Research review
 

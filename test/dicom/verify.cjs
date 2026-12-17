@@ -91,6 +91,7 @@ async function verifyVolume({ name, input, axes, signs, invalid }) {
   const sform = {
     axial: [[0, 0, -2, -10], [-3, 0, 0, -20], [0, -4, 0, 38]],
     sagittal: [[0, 4, 0, -18], [0, 0, -2, -20], [3, 0, 0, 30]],
+    reflected: [[0, 0, 2, -10], [-3, 0, 0, -20], [0, 4, 0, 22]],
     oblique: [[1.44, 1.44, -1.6, -12.88], [-1.92, -1.92, -1.2, -16.16], [1.8, -3.2, 0, 36.4]]
   }[name];
   let nifti;
@@ -103,7 +104,7 @@ async function verifyVolume({ name, input, axes, signs, invalid }) {
     nifti = createNiftiGeometry(decoded);
   }
 
-  let count = 0;
+  let count = 0, paired = 0;
   for (let k = 0; k < files.length; k++) {
     for (let j = 0; j < 7; j++) {
       for (let i = 0; i < 5; i++) {
@@ -125,6 +126,7 @@ async function verifyVolume({ name, input, axes, signs, invalid }) {
               nifti.sample({ space: "worldMM", xyz: [x, y, z] }) !== expected) {
             throw new Error(label + ": NIfTI and DICOM disagree at patient landmark");
           }
+          paired++;
         }
         volume.setWorldCoords(...mm);
         if (volume.getIntensityValue() !== expected || volume.getIntensityValue(i, j, k) !== expected) {
@@ -144,7 +146,7 @@ async function verifyVolume({ name, input, axes, signs, invalid }) {
       }
     }
   }
-  return count;
+  return { count, paired };
 }
 
 async function verifyInputs(buffers) {
@@ -216,17 +218,21 @@ module.exports = async function verifyDicom(page) {
       phantom(0, { photometric: "RGB" }), phantom(0, { bits: 12, highBit: 15 }),
       phantom(1, { time: 2 }), phantom(0, { allocated: 8, unsigned: true, base: 180 }),
       phantom(0, { allocated: 8, base: -40 })].map(bytes => Array.from(bytes)));
-  let points = 0;
+  let points = 0, comparisons = 0;
   for (const [name, config] of Object.entries(cases)) {
     // Shuffle files and reverse Instance Numbers to test physical ordering.
     const input = (name === "single" ? [0] : [2, 0, 1]).map(k => Array.from(phantom(k, {
       ...config, descending: true, position: config.position?.(k)
     })));
-    points += await page.evaluate(verifyVolume, { name, input, axes: config.axes, signs: config.signs });
+    const { count, paired } = await page.evaluate(verifyVolume, { name, input, axes: config.axes, signs: config.signs });
+    points += count;
+    comparisons += paired;
   }
+  if (comparisons !== 4 * 5 * 7 * 3) throw new Error("Missing DICOM and NIfTI landmark checks");
   for (const [name, config] of Object.entries(invalid)) {
     const input = [phantom(0), phantom(1, config), phantom(2)].map(bytes => Array.from(bytes));
     await page.evaluate(verifyVolume, { name, input, invalid: true });
   }
-  console.log("DICOM", points, "patient-space samples and", Object.keys(invalid).length, "geometry rejections passed");
+  console.log("DICOM", points, "patient-space samples,", comparisons, "NIfTI matches and",
+    Object.keys(invalid).length, "geometry rejections passed");
 };

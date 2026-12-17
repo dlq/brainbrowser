@@ -6,6 +6,8 @@ const phantom = require("./phantom.cjs");
 async function pilot({ generated, padding, invalidPadding, threshold, invalidWindow, compressed, enhanced, stack, gap }) {
   const { createVoxelGeometry } = await import("https://geometry.test/geometry/voxel-geometry.mjs");
   const { createClassicImage } = await import("https://geometry.test/geometry/classic.mjs");
+  const { captureViewerState } = await import("https://geometry.test/geometry/viewer-state.mjs");
+  const { captureFinding, verifyFinding } = await import("https://geometry.test/geometry/finding.mjs");
   const { createSliceView, defaultSliceDisplay } = await import("https://geometry.test/viewer/slices.mjs");
   const { createVolumeView } = await import("https://geometry.test/viewer/volume3d.mjs");
   const loader = BrainBrowser.VolumeViewer.volume_loaders.dicom;
@@ -43,7 +45,7 @@ async function pilot({ generated, padding, invalidPadding, threshold, invalidWin
   // All three are one slice, 2 × 3 × 4 mm. An axial ray crosses exactly
   // 4 mm of one level, giving a closed form independent of sample count.
   let gpuChecks = 0;
-  function checkPixels(scalar, values, inverted, binary = false) {
+  async function checkPixels(scalar, values, inverted, binary = false) {
     const host = document.body.appendChild(document.createElement("div"));
     host.style.width = host.style.height = "151px";
     const slices = createSliceView(host, () => {});
@@ -81,6 +83,23 @@ async function pilot({ generated, padding, invalidPadding, threshold, invalidWin
           gpuChecks++;
         }
       }
+      if (!binary) {
+        // Check the encoded artifact for plain-text sentinels. Burned-in
+        // text is part of the source pixels and outside this metadata check.
+        const png = await slices.exportPNG(512);
+        privateData(await png.text());
+        const bitmap = await createImageBitmap(png);
+        try {
+          check(bitmap.width === 512 && bitmap.height === 512, "wrong PNG dimensions");
+          const pixel = document.createElement("canvas").getContext("2d");
+          // Stored (2,1,0) is one millimetre left of centre, with value 1.
+          pixel.drawImage(bitmap, 206, 256, 1, 1, 0, 0, 1, 1);
+          const red = pixel.getImageData(0, 0, 1, 1).data[0];
+          check(Math.abs(red - (inverted ? 115 : 140)) <= 1, "wrong PNG polarity");
+        } finally {
+          bitmap.close();
+        }
+      }
       if (view) {
         let refused = false;
         try { view.draw({ ...scalar, sample: () => null }, position, 0, { camera, window: null, cutaway: null }); }
@@ -100,6 +119,9 @@ async function pilot({ generated, padding, invalidPadding, threshold, invalidWin
   await reject({ ...options, selectSeries: () => 2 }, "DICOM_SERIES");
   const gray = Array.from({ length: 256 }, (_, i) => [i/255, i/255, i/255].join(" ")).join("\n");
   for (let n = 0; n < 2; n++) {
+    const input = await files[n].text();
+    check(["TESTONLY-ID", "TESTONLY-PRIVATE", "302719010001234567890"].every(tag => input.includes(tag)),
+      "missing synthetic privacy sentinels");
     const volume = await loader({ ...options, async selectSeries(choices) {
       check(JSON.stringify(choices) === "[[0],[1]]", "unexpected series groups");
       check(Object.isFrozen(choices) && choices.every(Object.isFrozen), "mutable selection");
@@ -108,11 +130,19 @@ async function pilot({ generated, padding, invalidPadding, threshold, invalidWin
     const scalar = createClassicImage(volume, { units: "mm" });
     const sample = loader.createSampler(volume, createVoxelGeometry);
     const values = [null, null, -15, -9, -5, -1, 1, 5, 9, 11, 13, 15];
-    checkPixels(scalar, values, n === 0);
+    await checkPixels(scalar, values, n === 0);
     check(volume.header.voxel_min === -15 && volume.header.voxel_max === 15, "padding changed data range");
     check(volume.intensity_min === -10 && volume.intensity_max === 10, "incorrect LINEAR window");
     check(volume.dicom.photometric === "MONOCHROME" + (n + 1), "wrong selected series");
     privateData([volume.header, volume.dicom, sample, scalar]);
+    const source = { id: "series-" + n, revision: "1" };
+    const position = { space: "worldMM", xyz: [-8.4, -15.8, 13] };
+    const state = captureViewerState(scalar, { source, position });
+    const json = JSON.stringify(captureFinding(scalar, source, state));
+    privateData(json);
+    const reopened = verifyFinding(scalar, source, JSON.parse(json));
+    check(reopened.value === 1 && reopened.state.storedVoxel.join() === "2,1,0",
+      "exported finding lost the patient-space measurement");
     volume.color_map = BrainBrowser.createColorMap(gray, { scale: 255 });
     const image = volume.getSliceImage(volume.slice("zspace", 0));
     check(image.width === 8 && image.height === 9, "wrong physical slice dimensions");
@@ -160,7 +190,7 @@ async function pilot({ generated, padding, invalidPadding, threshold, invalidWin
   check(scaled.getIntensityValue(0, 0, 0) === 1000 && scaled.getIntensityValue(0, 0, 1) === 2193,
     "per-slice scaling incorrect");
   const binary = await loader({ dicom_source: buffer(threshold) });
-  checkPixels(createClassicImage(binary, { units: "mm" }), [1000, 1001], false, true);
+  await checkPixels(createClassicImage(binary, { units: "mm" }), [1000, 1001], false, true);
   check(binary.displayValue(1000) === 0 && binary.displayValue(1001) === 1, "width-one threshold");
   await reject({ dicom_source: buffer(invalidWindow) }, "DICOM_PIXELS");
   await reject({ dicom_source: buffer(enhanced) }, "DICOM_UNSUPPORTED");
@@ -218,6 +248,11 @@ module.exports = async function verifyPilot(page) {
   let disclosure = false;
   const watch = message => { if (/TESTONLY|302719010001234567890/i.test(message.text())) disclosure = true; };
   page.on("console", watch);
+  for (const file of ["viewer-state.mjs", "finding.mjs", "record.mjs"]) {
+    await page.route("https://geometry.test/geometry/" + file, route =>
+      route.fulfill({ path: join(__dirname, "../../build/geometry", file),
+        contentType: "text/javascript", headers: { "Access-Control-Allow-Origin": "*" } }));
+  }
   await page.route("https://geometry.test/viewer/**", route => {
     const file = new URL(route.request().url()).pathname.slice("/viewer/".length);
     if (!["slice-layout.mjs", "slices.mjs", "volume3d.mjs", "readout.mjs", "palette.mjs", "png.mjs"].includes(file)) return route.abort();
@@ -246,6 +281,6 @@ module.exports = async function verifyPilot(page) {
     page.off("console", watch);
   }
   if (disclosure) throw new Error("Synthetic identifier in DICOM console output");
-  console.log("DICOM pydicom, classic and typed presentation, selection, bounds, cancellation and privacy passed.",
+  console.log("DICOM pydicom, presentation, selection, bounds, cancellation, finding and PNG privacy passed.",
     rays ? rays + " WebGL2 rays." : "WebGL2 unavailable.");
 };
