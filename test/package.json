@@ -17,6 +17,7 @@
     "daikon": "1.2.45",
     "playwright": "1.66.0",
     "qunit": "3.0.0",
+    "three": "0.187.0",
     "typescript": "7.0.2"
   }
 }

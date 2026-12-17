@@ -15,6 +15,8 @@ try {
     import { decodeNifti } from "@brainbrowser/viewer/geometry";
     import { defaultSliceDisplay } from "@brainbrowser/viewer/slices";
     import { faceOctant } from "@brainbrowser/viewer/volume3d";
+    import { createSurface } from "@brainbrowser/viewer/surface";
+    if (typeof createSurface !== "function") throw Error("Missing surface adapter");
     if (defaultSliceDisplay.layout !== "three" || faceOctant([1,1,1]).zoom !== 1) throw Error("Bad entry");
     export async function mount(element: HTMLElement, bytes: Uint8Array) {
       const instance: Viewer = createViewer(element);

@@ -6,6 +6,7 @@ import { reportFixture } from "./report.mjs";
 import { verifySlices } from "./verify-slices.mjs";
 import { verifyVolume3d } from "./verify-volume3d.mjs";
 import { verifyMesh } from "./verify-mesh.mjs";
+import { verifyModernSurface } from "./verify-modern-surface.mjs";
 
 async function sessions(page) {
   const raw = reportFixture();
@@ -21,6 +22,8 @@ async function sessions(page) {
     const file = new Blob([bytes]);
     const errors = [];
     viewer.on("error", error => errors.push(error.stage));
+    const headers = [];
+    viewer.on("header", info => headers.push(info));
     const previews = [];
     viewer.on("preview", sample => {
       previews.push([sample.id, sample.frames, sample.provisional]);
@@ -31,6 +34,8 @@ async function sessions(page) {
     const initial = await viewer.load(file);
     await sibling.load(bytes);
     check(previews.length === 1 && previews[0][1] === 1 && previews[0][2], "provisional frame");
+    check(headers.length === 1 && headers[0].frames === 4 && headers[0].id === initial.id &&
+      headers[0].totalBytes === raw.length, "expected series size before preview");
     check(initial.value === 321 && initial.frames === 4 && !initial.provisional, "retained preview");
     check(sibling.display.zoom === 1 && viewer.display.zoom === 1.5, "independent mounts");
     let calls = 0;
@@ -57,10 +62,23 @@ async function sessions(page) {
     } };
     const old = viewer.load(stalled).catch(error => error.name);
     await started;
-    await viewer.load(file, { mode: "paged", maxBytes: 704, chunkBytes: 280 });
+    let blocked, stalledSignal;
+    const seeking = new Promise(resolve => { blocked = resolve; });
+    const remote = { size: bytes.length, async read(offset, length, signal) {
+      if (offset === 632) {
+        stalledSignal = signal;
+        blocked();
+        return new Promise(() => {});
+      }
+      return bytes.slice(offset, offset + length);
+    } };
+    await viewer.load(remote, { mode: "paged", maxBytes: 704, chunkBytes: 280 });
     check(await old === "AbortError" && cancelled, "superseded range");
     viewer.setPosition({ space: "worldMM", xyz: [12, 26, 42] });
+    const abandonedSeek = viewer.setFrame(1).catch(error => error.name);
+    await seeking;
     await viewer.setFrame(3);
+    check(await abandonedSeek === "AbortError" && stalledSignal.aborted, "supersede blocked frame navigation");
     check((await viewer.sampleSeries({ maxSamples: 2 }))[0].value === 321, "nonresident signal");
     check(viewer.selection.value === 3321, "resident frame survives probe");
     viewer.setDisplay({ layout: "lightbox" });
@@ -104,6 +122,12 @@ async function sessions(page) {
     sibling.dispose();
     const fresh = createViewer(node);
     await fresh.load(bytes);
+    const unknown = bytes.slice();
+    new DataView(unknown.buffer).setInt16(254, 0, true);
+    await fresh.load(new Blob([unknown]), { mode: "paged" });
+    fresh.setPosition({ space: "storedVoxel", xyz });
+    check(fresh.selection.value === 321 && fresh.selection.worldMM === null &&
+      fresh.selection.rasVoxel === null && !(await fresh.setVolume("only")), "stored-only navigable local file");
     fresh.dispose();
     check(node.children.length === 1 && node.firstChild === sentinel, "preserve host DOM");
     node.remove();
@@ -156,6 +180,7 @@ export async function verifyViewer(browser) {
     await verifySlices(page);
     await verifyVolume3d(page);
     await verifyMesh(page);
+    await verifyModernSurface(page);
     await demo(page, url);
     assert.deepEqual(errors, []);
   } finally {

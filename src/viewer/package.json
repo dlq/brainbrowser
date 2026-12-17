@@ -10,6 +10,7 @@
   "exports": {
     ".": "./dist/viewer/index.mjs",
     "./slices": "./dist/viewer/slices.mjs",
+    "./surface": "./dist/viewer/surface.mjs",
     "./volume3d": "./dist/viewer/volume3d.mjs",
     "./geometry": "./dist/geometry/index.mjs"
   },
