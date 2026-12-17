@@ -25,6 +25,15 @@ async function checkHost() {
   const canvas = document.querySelector("#a canvas");
   // Wait for a paint after both mounts, including in a fresh automation window.
   await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  // Distinguish a machine with no functional canvas backing store from
+  // an incorrect pixel in the viewer. Fail the smoke test in either case.
+  document.title = "standalone canvas";
+  const probe = document.createElement("canvas");
+  probe.width = probe.height = 4;
+  const control = probe.getContext("2d");
+  control.fillStyle = "#00ff00";
+  control.fillRect(0, 0, 4, 4);
+  if (control.getImageData(1, 1, 1, 1).data[1] !== 255) throw new Error("Canvas readback unavailable");
   const ctx = canvas.getContext("2d");
   document.title = "read pixel " + canvas.width + "x" + canvas.height + " lost=" + ctx.isContextLost?.();
   const pixel = ctx.getImageData(64, 64, 1, 1).data[0];
