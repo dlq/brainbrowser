@@ -7,6 +7,7 @@ on:
     paths:
       - .github/workflows/reference-browsers.yml
       - test/portal/**
+      - test/explorer/**
       - test/dicom/scanner/**
       - test/registration/check-https.mjs
       - test/registration/check-ranges.mjs
@@ -40,6 +41,20 @@ jobs:
             BrainPortal/app/helpers
             BrainPortal/app/views/userfiles
             BrainPortal/public/swagger/lib
+      - uses: actions/checkout@v7
+        with:
+          repository: dlq/bids-explorer
+          ref: 10cde4f7b747c8ab97c9766cd6238edaafdf1e78
+          path: explorer-source
+          persist-credentials: false
+          sparse-checkout: |
+            src/core
+            src/ui
+            src/test
+            src/webview
+            media
+            prototype/web
+            prototype/icons
       - uses: actions/setup-node@v7
         with:
           node-version-file: test/.nvmrc
@@ -56,6 +71,8 @@ jobs:
         run: node test/portal/check.mjs portal-source chromium firefox webkit
       - name: Render the pinned CBRAIN quality control action and ERB templates
         run: node test/portal/check.mjs portal-source --templates chromium firefox webkit
+      - name: Replay the web prototype and native imaging controls on the installed viewer
+        run: node test/explorer/check.mjs explorer-source chromium firefox webkit
       - name: Verify licensed physical phantom acquisitions
         run: |
           python -m pip install --only-binary=:all: -r test/dicom/scanner/requirements.txt

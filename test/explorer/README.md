@@ -14,7 +14,9 @@ node test/explorer/check.mjs ../bids-explorer --control chromium webkit
 `--control` also exercises the original NiiVue adapter. It requires
 WebGL2 and the existing NiiVue 0.69.0 ESM bundle in that clone's
 `node_modules`. The [runner](check.mjs) verifies its SHA-256 before use.
-The default replay needs only Git objects from that clone. Both modes
+The default replay needs only Git objects from that clone. The
+[reference workflow](../../.github/workflows/reference-browsers.yml) runs
+that mode in Chromium, Firefox and WebKit. Both modes
 use synthetic inputs and intercept all browser requests locally.
 
 ## What runs
@@ -46,6 +48,41 @@ Both backends must reproduce the readouts across all eight frames and
 return to the same point by physical coordinate entry. BrainBrowser
 also checks axial pixels, accessible stored indices, a keyboard move and
 a pointer pick. A singular transform must leave no viewer iframe.
+
+## Native imaging sidebar
+
+The [sidebar replay](sidebar.mjs) loads the same revision’s imaging and
+signal plot clients, CSS and toolbar markup. Two same-origin documents
+use a [message bridge](bridge.mjs) in place of the VS Code extension
+process. The [test adapter](native.mts) uses the installed viewer and
+the host’s own coordinate validation and voxel inspection. The
+`--control` run also loads the original NIfTI client with the pinned
+NiiVue bundle. All data, screenshots and messages stay in the fixture.
+
+On the reflected 32 × 40 × 24 scan, two valid centres differ by one voxel.
+BrainBrowser's default stored centre (16, 20, 12) corresponds to RAS
+(15, 20, 12) at X = −64 mm and has value 112. With
+[`centerSpace: "rasVoxel"`](../../src/viewer/README.md#choose-a-centre-on-load-and-reset)
+the initial and reset selection is RAS (16, 20, 12), X = −62 mm, value
+111, matching the original client. Saved and entered points remain exact.
+
+- Enter RAS (9, 17, 8) and check X = −76 mm and the series 100 through
+  128 in steps of four at times 0 through 14 seconds. Advance to volume
+  4, move one voxel right, and return by physical coordinates.
+- Exercise the three singles, three planes together, orientation, crosshair,
+  window and colour map, playback and reset. Check the 24-slice coronal
+  mosaic, rejection of 25 slices and a captioned PNG.
+- With WebGL2, verify the quad, full volume and all eight corners. The
+  original client exposes clip depths and camera angles. BrainBrowser
+  exposes the [native voxel cut](../../docs/guides/cutaway.md) and camera
+  in session state. Rendering correctness is tested separately with
+  [analytical rays](../verify-volume3d.mjs). Raster sizes and transfer
+  functions can differ between renderers.
+
+The sidebar receives one complete synthetic scan. This check does not
+exercise a running extension, file access, metadata delivery or the
+extension’s own transport. Use the [installed editor check](../../docs/guides/webview.md)
+for the independent viewer webview trial.
 
 ## Progressive input
 

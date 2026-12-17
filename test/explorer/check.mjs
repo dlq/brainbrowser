@@ -6,6 +6,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { launchGraphicsBrowser } from "../graphics-browser.mjs";
+import { nativeAssets, verifyNative } from "./sidebar.mjs";
 import { installViewer } from "../embedding/install.mjs";
 import { embeddingAssets } from "../verify-embedding.mjs";
 
@@ -30,16 +31,23 @@ function compile(dist, read, add) {
   const paths = [
     ...sharedBids.map(name => "src/core/" + name),
     ...sharedViewer.map(name => "src/webview/" + name),
-    "src/test/viewerFixture", "src/webview/niftiStream",
+    "src/test/viewerFixture", "src/webview/niftiStream", "src/webview/niftiClient",
+    "src/webview/imageViewClient", "src/webview/signalPlotClient",
     ...["viewer", "provider", "bids-explorer", "synthetic", "descriptions", "niivue"].map(n => "prototype/web/" + n)
   ];
   for (const path of paths) writeFileSync(join(root, path + ".ts"), read(path + ".ts"));
-  const adapter = "prototype/web/adapter.mts";
-  copyFileSync(new URL("adapter.mts", import.meta.url), join(root, adapter));
+  const adapters = ["adapter", "native"];
+  for (const name of adapters) copyFileSync(new URL(name + ".mts", import.meta.url), join(root, "prototype/web/" + name + ".mts"));
+  const types = "src/webview/imageViewTypes.d.ts";
+  writeFileSync(join(root, types), read(types));
   const tsc = (...args) => execFileSync(process.execPath, [join(import.meta.dirname, "../node_modules/typescript/bin/tsc"),
     "--module", "esnext", "--moduleResolution", "bundler", "--target", "ES2022", ...args], { cwd: root, stdio: "inherit" });
-  tsc("--strict", adapter);
-  add("prototype/web/brainbrowser.js", readFileSync(join(root, "prototype/web/adapter.mjs")));
+  tsc("--strict", ...adapters.map(name => "prototype/web/" + name + ".mts"));
+  for (const name of adapters) {
+    const path = "prototype/web/" + name + ".mjs";
+    add(path, readFileSync(join(root, path)));
+  }
+  add("prototype/web/brainbrowser.js", 'export { openBrainBrowser } from "./adapter.mjs";');
   // Transpile only the selected host modules. The host has its own type
   // checks, package dependencies and build. None are invoked here.
   tsc("--noCheck", "--noResolve", ...paths.map(path => path + ".ts"));
@@ -53,6 +61,7 @@ function assets(dist) {
     { env: { ...process.env, GIT_NO_LAZY_FETCH: "1" } }).toString();
   const read = path => git("cat-file", "blob", source + ":" + path);
   compile(dist, read, add);
+  nativeAssets(read, add);
   for (const path of ["prototype/web/viewer.css", "prototype/web/explorer.css"]) add(path, read(path), "text/css");
   add("prototype/web/viewer.html", read("prototype/web/viewer.html"), "text/html");
   for (const path of git("ls-tree", "-r", "--name-only", source, "prototype/icons").trim().split("\n")) {
@@ -209,6 +218,7 @@ async function check(engine, files) {
         }
       }
     }
+    await verifyNative(page, base, engine, control, errors);
     assert.deepEqual(errors, []);
     console.log(engine, "verified both NIfTI-1/2 first-frame readers, selection recovery and truncated tail rejection");
   } finally {

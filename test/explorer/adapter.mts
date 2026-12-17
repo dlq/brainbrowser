@@ -5,8 +5,12 @@ import { createViewer, readScalarImage, type Point } from "../../vendor/viewer/i
 import type { ViewerAdapter } from "../../src/webview/viewerState.js";
 
 export async function openBrainBrowser(bytes: ArrayBuffer, mount: HTMLElement): Promise<ViewerAdapter> {
+  return (await openImage(bytes, mount)).adapter;
+}
+
+export async function openImage(bytes: ArrayBuffer, mount: HTMLElement) {
   const lifetime = new AbortController();
-  const viewer = createViewer(mount, { display: { cursor: false, window: [0, 255] } });
+  const viewer = createViewer(mount, { centerSpace: "rasVoxel", display: { cursor: false, window: [0, 255] } });
   function close() {
     lifetime.abort();
     viewer.dispose();
@@ -21,7 +25,7 @@ export async function openBrainBrowser(bytes: ArrayBuffer, mount: HTMLElement): 
       return [values[0], values[1], values[2]];
     }
     await viewer.load(image);
-    return {
+    const adapter: ViewerAdapter = {
       frames: image.frames,
       dimensions: () => dimensions,
       coordinates() {
@@ -41,6 +45,7 @@ export async function openBrainBrowser(bytes: ArrayBuffer, mount: HTMLElement): 
         viewer.on("selection", selected => { if (selected.origin === "position") change(); });
       }
     };
+    return { adapter, viewer, image };
   } catch (error) {
     close();
     throw error;
