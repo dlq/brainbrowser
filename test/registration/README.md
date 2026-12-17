@@ -7,6 +7,48 @@ templates, meshes or fields are added to the repository or npm packages.
 The [separate CI job](../../.github/workflows/atlas.yml) runs when relevant
 inputs change. The default test suite keeps using the offline
 [small analytical and SciPy fixtures](../../docs/guides/deformation.md).
+The [diffusion check](diffusion.md) uses motion and gradient tables from
+the same public dataset as the cortical reconstruction.
+
+## Individual cortical surfaces
+
+Use the same [Python environment](#reproduce) for this separate check.
+It downloads about 23 MiB from the [CC0 reconstruction](https://github.com/dfsp-spirit/sub-01-derived/tree/2c40f9587990324ca13cc750854df89b275d0768/bids/derivatives/freesurfer-7.4.1/sub-01)
+and verifies each file's [SHA-256](cortex.py). Use an empty directory outside
+the checkout. Omit `--download` to rerun offline with the verified files.
+
+```sh
+npm run build:geometry --prefix test
+"$scratch/env/bin/python" -I test/registration/cortex.py "$scratch/cortex" --download
+node test/registration/check-cortex.mjs "$scratch/cortex"
+```
+
+The inputs are the brain and cortical ribbon volumes plus white, T2 pial
+and thickness files from the two hemispheres of a single FreeSurfer 7.4.1
+reconstruction. [Source and terms](https://github.com/dfsp-spirit/sub-01-derived/blob/2c40f9587990324ca13cc750854df89b275d0768/LICENSE).
+
+1. The [check](check-cortex.mjs) compares the MGH scanner affine and
+   [surface registration](../../docs/formats/mgh.md) with NiBabel. Verify the
+   exact bytes of XYZ coordinates, triangle IDs and thickness values from
+   both source and built FreeSurfer workers.
+2. Take the midpoint of corresponding white and pial vertices. Query the
+   original vertex ID through `createSurfaceLink`. Compare every nearest
+   stored voxel, brain value and ribbon label with NiBabel's inverse
+   tkregister mapping. Also sample the ribbon without registration.
+   Count out-of-volume controls as misses.
+3. Offset 256 points per hemisphere in scanner space. Compare nearest
+   vertex IDs and distances to SciPy's cKDTree within 10⁻¹⁰ mm. Break
+   exact ties by lowest original index.
+
+| Hemisphere | Vertex pairs | Midpoints in the corresponding ribbon | Without registration | Outside volume without registration |
+| --- | ---: | ---: | ---: | ---: |
+| Left (label 3) | 146,406 | 137,472 | 12,910 | 30,188 |
+| Right (label 42) | 149,113 | 139,854 | 14,388 | 30,724 |
+
+All 295,519 stored indices and samples must match the independent calculation.
+The ribbon comes from the same reconstruction. Nearest-voxel sampling, thin
+cortex and medial wall vertices affect these counts. This tests coordinate
+handling and file interpretation. Expert review of the anatomy remains open.
 
 ## Reproduce
 

@@ -55,6 +55,14 @@ settings and supports linked voxel volume rendering.
 
 ## Surface input limits
 
+The FreeSurfer binary workers check declared counts against the supplied
+bytes before allocating output arrays. The triangle reader also rejects
+nonfinite coordinates and indices outside the vertex array. Limit file
+size in the host before sending a worker its input. The
+[binary fixtures](../../test/freesurfer-worker.test.mjs) check both scripts
+and the [cortical reconstruction](../../test/registration/README.md#individual-cortical-surfaces)
+exercises full-size inputs.
+
 The [GIFTI worker](../../src/brainbrowser/workers/gifti.worker.js) accepts
 Float32 points with Int32 triangles, or the first one-dimensional scalar
 or label array. ASCII, Base64 and compressed Base64 are covered, including

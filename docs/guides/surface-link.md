@@ -63,8 +63,9 @@ The demonstration uses a software depth buffer and orthographic projection.
 The [MNI template check](../../test/registration/README.md) also tests a
 354,450-vertex white matter interface and a T1 image from the same reference
 space. It checks the worker geometry and verifies both probe directions.
-Expert review of cortical alignment on an independently registered pair
-remains outstanding.
+The [individual reconstruction check](../../test/registration/README.md#individual-cortical-surfaces)
+uses two hemispheres, original thickness values and the matching
+[MGH surface transform](../formats/mgh.md). Expert anatomical review remains outstanding.
 
 ## Index cost and benchmark
 

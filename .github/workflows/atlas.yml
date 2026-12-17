@@ -1,4 +1,4 @@
-name: MNI template checks
+name: Registration and diffusion checks
 
 on:
   push:
@@ -9,6 +9,8 @@ on:
       - src/geometry/**
       - src/brainbrowser/workers/gifti*
       - build/brainbrowser-2.5.6/workers/gifti*
+      - src/brainbrowser/workers/freesurferbin*
+      - build/brainbrowser-2.5.6/workers/freesurferbin*
   pull_request:
     paths: *inputs
   workflow_dispatch:
@@ -37,3 +39,11 @@ jobs:
       - name: Generate independent references from pinned public templates
         run: python -I test/registration/atlas.py "$RUNNER_TEMP/atlas" --download
       - run: node test/registration/check-atlas.mjs "$RUNNER_TEMP/atlas"
+      - name: Compare both cortical hemispheres with NiBabel and SciPy
+        run: |
+          python -I test/registration/cortex.py "$RUNNER_TEMP/cortex" --download
+          node test/registration/check-cortex.mjs "$RUNNER_TEMP/cortex"
+      - name: Check frame rotations and relative directions against QSIPrep
+        run: |
+          python -I test/registration/diffusion.py "$RUNNER_TEMP/diffusion" --download
+          node test/registration/diffusion.mjs "$RUNNER_TEMP/diffusion"
