@@ -43,6 +43,7 @@ jobs:
       # self-hosted runners keep their existing browser preferences.
       - name: Prepare Safari on GitHub-hosted macOS
         if: runner.environment == 'github-hosted'
+        working-directory: /
         run: sudo -n /usr/bin/safaridriver --enable
       - uses: actions/checkout@v7
         with:
