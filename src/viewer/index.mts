@@ -383,6 +383,9 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     : Promise<MeasurementReport["samples"]> {
     const { image, owned } = loaded();
     if (!Number.isSafeInteger(maxSamples) || maxSamples < 1) throw new RangeError("Invalid sample count");
+    // A paged seek has already superseded the visible voxel. Do not queue
+    // its stale trace ahead of the read that may need to restore this frame.
+    if (pendingPosition) throw cancelled();
     probe?.abort();
     probe = new AbortController();
     const stop = signal ? AbortSignal.any([probe.signal, signal]) : probe.signal;

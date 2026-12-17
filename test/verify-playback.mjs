@@ -159,6 +159,54 @@ export async function verifyPlayback(page) {
         node.remove();
       }
     }
+    async function pendingCursor(outcome) {
+      const node = document.body.appendChild(document.createElement("div"));
+      const viewer = createViewer(node);
+      const started = Promise.withResolvers(), release = Promise.withResolvers();
+      let recovering = false, probeReads = 0;
+      try {
+        await viewer.load({ size: bytes.length, async read(offset, length) {
+          if (length === 2) probeReads++;
+          if (offset === 772) {
+            started.resolve();
+            await release.promise;
+            if (outcome !== "success") {
+              recovering = true;
+              throw Error("seek failed");
+            }
+          }
+          if (recovering && offset === 352 && outcome === "failure") throw Error("recovery failed");
+          return bytes.slice(offset, offset + length);
+        } }, { mode: "paged", maxBytes: 422, chunkBytes: 70 });
+        viewer.setPosition({ space: "storedVoxel", xyz: [1, 2, 0] });
+        const pending = viewer.setFrame(1).then(() => "ready", e => e.message);
+        await started.promise;
+        probeReads = 0; // Exclude the short final header read.
+        viewer.setPosition({ space: "storedVoxel", xyz: [2, 2, 0] });
+        if (viewer.selection.value !== 21) throw Error("Partial frame changed selection");
+        // The old voxel is still displayed. A probe must not publish its
+        // signal for the new cursor or hold up any frame recovery.
+        const stale = viewer.sampleSeries().then(() => "published", e => e.name);
+        release.resolve();
+        const result = await pending;
+        if (await stale !== "AbortError" || probeReads) throw Error("Read a stale cursor trace");
+        if (outcome === "failure") {
+          if (result !== "recovery failed" || viewer.selection) throw Error("Retained failed frame");
+          return;
+        }
+        const frame = outcome === "success" ? 1 : 0;
+        const trace = await viewer.sampleSeries();
+        if (result !== (frame ? "ready" : "seek failed") || viewer.selection.frame !== frame ||
+            viewer.selection.value !== trace[frame].value ||
+            trace.map(sample => sample.value).join() !== "22,1022,2022,3022") {
+          throw Error("Trace does not match the settled cursor");
+        }
+      } finally {
+        release.resolve();
+        viewer.dispose();
+        node.remove();
+      }
+    }
     async function lostContext(moveFocus) {
       const node = document.body.appendChild(document.createElement("div"));
       const viewer = createViewer(node);
@@ -214,6 +262,9 @@ export async function verifyPlayback(page) {
     }
     for (const action of ["pause", "hidden", "pagehide", "manual", "replace", "abort", "dispose", "restore", "failure"]) {
       await timed(action, () => exercise(action));
+    }
+    for (const outcome of ["success", "recovered", "failure"]) {
+      await timed("pending cursor " + outcome, () => pendingCursor(outcome));
     }
     for (const moveFocus of [false, true]) {
       await timed("context loss during page eviction", () => lostContext(moveFocus));
