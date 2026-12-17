@@ -1,0 +1,88 @@
+# Measure slice viewer latency and retention
+
+Run this opt-in [Playwright benchmark](../../test/benchmark-viewer.mjs) from
+the repository root with the [locked test tools](../../test/README.md#command-line).
+The command compiles the typed viewer and starts a temporary loopback server.
+It writes one JSON report to stdout. Keep each run in a separate file.
+
+```sh
+npm ci --prefix test --ignore-scripts
+npm run browsers --prefix test -- chromium
+npm run benchmark:viewer --prefix test --silent > /tmp/series.json
+npm run benchmark:viewer --prefix test --silent -- --volume > /tmp/volume.json
+```
+
+The default run uses 100 warm cycles of a 32 × 40 × 24 × 8 series. The
+optional volume run uses 20 warm cycles of a 256³ image with a 32 MiB payload.
+Allow space for both the source and decoded volume plus canvas and browser
+overhead. Run one browser at a time. After installing the corresponding
+Playwright browser, pass `-- --browser webkit` or `-- --browser firefox` to
+repeat the timing checks without Chromium's memory instrumentation.
+
+## What one cycle checks
+
+Each cycle mounts a three-plane viewer, starts a stalled read, replaces it
+and checks that cancellation reaches the provider. The replacement reads
+uncompressed little-endian int16 NIfTI-1 from a host-owned byte array in
+sequential ranges of at most 256 KiB. The series provider withholds the tail
+until the provisional axial slice shows the correct landmark. Both cases
+verify the full image, click the landmark with the browser mouse, and verify
+the selected voxel, world position, value and newly visible sagittal landmark.
+The series also seeks to the last frame, checks its pixel and schedules
+playback. Double disposal must leave zero pending playback callbacks, stalled
+reads, attached viewer elements and dedicated workers on the page.
+
+For dimensions `X × Y × Z`, the stored landmark is `(X/4, Y/4, Z/2)`.
+Its value at zero-based frame `t` is `9200 + 100t`. Elsewhere the value is
+`(x + 13y + 59z + 1501t) % 18000 - 10000`. The sform maps stored coordinates
+to `(100 - x, y - 10, z - 15)` mm. This reflected axis, the high marker value
+and the fixed grayscale window make incorrect picks or stale frames visible.
+The test calculates expected screen positions independently of viewer code.
+
+## Read the report
+
+The report separates the first mount (`cold`, after loading modules and
+generating the fixture), three warmup cycles and all measured `samples`.
+`summaryMS` gives the median and nearest-rank p95 of the measured cycles.
+Each sample also records delivered ranges, bytes and remaining resources.
+Check the command exit status and `failures` before using any result. A
+failed check stops the run and preserves the completed samples.
+
+| Time in milliseconds | Interval |
+| --- | --- |
+| `mount`, `dispose` | Synchronous creation and first disposal, measured separately |
+| `abort` | Replacement request to rejection of the old load |
+| `headerRead`, `firstFrameRead` | Replacement request to delivery of header bytes or the last range of frame zero |
+| `usable` | Replacement request to verified axial pixel, during preview for the series |
+| `tailHold` | Deliberate wait before returning the first range after frame zero |
+| `ready` | Replacement request to full load resolution, including the series tail hold |
+| `pick`, `pickVerified` | Canvas click handler to selection event or verified sagittal pixel |
+| `seekVerified` | Last-frame command to verified axial pixel |
+
+Pixel checks wait for two animation callbacks and read the canvas raster.
+This includes scheduling and readback time. Physical display latency and
+exact decoder milestones remain unavailable. Very short timings can round
+to zero at browser timer precision.
+
+Chromium records `memory` just after full load and again after disposal and
+forced garbage collection. Cycle zero is the last warmup. Compare the
+disposed samples at ten-cycle intervals. `retention` reports the highest
+sampled value and the difference between final and warmup post-collection
+values. Heap, native backing storage, DOM nodes and JavaScript listener counts
+cover the page, including Playwright instrumentation and the retained source.
+Backing storage includes ArrayBuffers and other V8 data. A positive heap delta
+alone cannot establish a leak. Investigate sustained growth across batches
+and repeat runs. Short-lived allocations between samples can go unobserved.
+
+For comparisons, match fixture SHA-256, browser, viewport, device scale, OS,
+CPU, graphics backend and settings. `buildSHA256` hashes the sorted list of
+served script paths and their SHA-256 digests. Alternate baseline and
+candidate runs on the same idle machine before deciding whether a change
+exceeds normal variation. There is no absolute speed gate.
+
+This measures the typed 2D viewer with an in-memory source. The
+[progressive reader benchmark](../formats/progressive.md#reproduce-the-measurements)
+and [mesh benchmark](surface-link.md#index-cost-and-benchmark) cover other
+parts of the [acceptance protocol](../design/acceptance.md#testing-and-benchmarking).
+Remote transport, gzip, playback cadence and GPU rendering require separate
+measurements.
