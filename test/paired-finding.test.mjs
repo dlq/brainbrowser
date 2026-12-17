@@ -2,6 +2,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createNiftiGeometry } from "../build/geometry/nifti-volume.mjs";
+import { createScalarImage } from "../build/geometry/scalar-image.mjs";
+import { createComparison } from "../build/geometry/comparison.mjs";
+import { createGridSampler } from "../build/geometry/reslice.mjs";
 import { captureViewerState } from "../build/geometry/viewer-state.mjs";
 import { capturePairedFinding, parsePairedFinding, verifyPairedFinding } from "../build/geometry/paired-finding.mjs";
 import { createDisplacementField } from "../build/geometry/deformation.mjs";
@@ -47,6 +50,33 @@ test("snap the anchor first, then map to the nearest partner on its own grid", (
   assert.ok(Object.isFrozen(opened) && Object.isFrozen(opened.view));
   assert.throws(() => capturePairedFinding(a, b, { ...options, b: state(b, sourceB, 1, 0) }), /anchor/);
   assert.throws(() => parsePairedFinding({ ...pair, from: "b" }), /anchor/);
+});
+
+test("the paired record, live probe and overlaid label agree at a translated half voxel", () => {
+  const grid = step => createScalarImage({
+    dimensions: [8, 1, 1], affineMM: [[step, 0, 0, 100], [0, 1, 0, 0], [0, 0, 1, 0]],
+    read: i => i
+  });
+  const fine = grid(.35), coarse = grid(.7);
+  const comparison = createComparison(fine, coarse, expected);
+  const overlay = createGridSampler(fine, coarse, {
+    registration: "same-world", frame: 0, interpolation: "nearest"
+  });
+  // 100.35 mm is exactly halfway between the first two coarse voxel centres.
+  const anchor = state(fine, sourceA, 1, 0);
+  const partner = captureViewerState(coarse, {
+    source: sourceB, position: { space: "worldMM", xyz: anchor.worldMM }
+  });
+  const position = { space: "storedVoxel", xyz: anchor.storedVoxel };
+  assert.equal(overlay(position.xyz), 1);
+  assert.equal(comparison.probe({ from: "a", position, frameA: 0, frameB: 0 }).b.value, 1);
+  assert.deepEqual(partner.storedVoxel, [1, 0, 0]);
+  const pair = capturePairedFinding(fine, coarse, { ...options, a: anchor, b: partner });
+  const decoded = JSON.parse(JSON.stringify(pair));
+  assert.equal(verifyPairedFinding(fine, coarse, expected, decoded).b.value, 1);
+  // A stale record can have a correct scalar and world point for the wrong neighbour.
+  decoded.b = { ...decoded.b, state: state(coarse, sourceB, 0, 0), value: 0 };
+  assert.throws(() => verifyPairedFinding(fine, coarse, expected, decoded), /anchor/);
 });
 
 test("reverse anchor uses the inverse registration and retains a static boundary view", () => {

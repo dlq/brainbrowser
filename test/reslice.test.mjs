@@ -99,6 +99,20 @@ test("a large common origin cannot round down half-voxel label boundaries", () =
   assert.deepEqual(Array.from({length: 8}, (_, i) => probe([i,0,0])), [0,1,1,2,2,3,3,4]);
 });
 
+test("plane and grid origins at a translated half tie choose the higher label only for nearest", () => {
+  const grid = origin => ({ dimensions: [5, 1, 1], frames: 1,
+    transform: { affineMM: [[.7, 0, 0, origin], [0, 1, 0, 0], [0, 0, 1, 0]] },
+    sample: ({ xyz }) => xyz[0] });
+  const source = grid(100);
+  const plane = { ...axial, column: [.7, 0, 0], height: 1, origin: [100.35, 0, 0] };
+  assert.deepEqual([...reslice(source, plane, nearest).data], [1, 2, 3]);
+  assert.equal(createGridSampler(grid(100.35), source, nearest)([0, 0, 0]), 1);
+  const below = 100.35 - 2 ** -46;
+  assert.deepEqual([...reslice(source, { ...plane, origin: [below, 0, 0] }, nearest).data], [0, 1, 2]);
+  assert.equal(createGridSampler(grid(below), source, nearest)([0, 0, 0]), 0);
+  assert.ok(Math.abs(reslice(source, plane, linear).data[0] - (100.35 - 100) / .7) <= Number.EPSILON);
+});
+
 test("sparse probes never read unsupported neighbours or guess a missing field direction", () => {
   const target = image();
   const calls = [];

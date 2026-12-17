@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { toMillimeters, validateAffine } from "./affine.mjs";
 import type { Matrix, MatrixInput, SpatialUnits } from "./affine.mjs";
+import { recoverHalfTies } from "./sampling.mjs";
 
 export type Point = readonly [number, number, number];
 export interface Position {
@@ -114,7 +115,8 @@ export function createVoxelGeometry(
     }
 
     // Only sampling rounds. Half ties go toward the higher stored index.
-    const nearest = space === "worldMM" ? stored.map(nearestTransformed) : stored.map(value => Math.round(value) + 0);
+    const nearest = space === "worldMM" && world?.valid ?
+      recoverHalfTies(stored, input, world.matrix).map(nearestTransformed) : stored.map(value => Math.round(value) + 0);
     const inside = nearest.every((value, i) => value >= 0 && value < size[i]);
     return Object.freeze({
       storedVoxel: stored,

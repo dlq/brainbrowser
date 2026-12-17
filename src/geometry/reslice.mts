@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { validateAffine, type Matrix, type MatrixInput } from "./affine.mjs";
 import { checkedRegistration, type Registration } from "./comparison.mjs";
+import { recoverHalfTies } from "./sampling.mjs";
 import { nearestTransformed, type Point, type Position } from "./voxel-geometry.mjs";
 
 /** File-format independent. The affine maps stored centres to world millimetres. */
@@ -80,10 +81,14 @@ type Basis = Pick<ReslicePlane, "origin" | "column" | "row"> & { depth?: Point }
 
 // Transform the origin once and apply only the linear parts to steps. Adding a
 // large world origin to each voxel separately can move half ties across cells.
-function storedBasis(image: ResliceVolume, basis: Basis, { registration, from = "a" }: ResliceOptions) {
+function storedBasis(image: ResliceVolume, basis: Basis, { registration, from = "a", interpolation }: ResliceOptions) {
   const transform = validateAffine(image.transform?.affineMM);
   if (!transform.valid) throw new RangeError("Image world coordinates unavailable");
   const { inverse: inverseMM, matrix: affineMM } = transform;
+  function toStored(world: Point) {
+    const stored = unproject(affineMM, inverseMM, world);
+    return interpolation === "nearest" ? recoverHalfTies(stored, world, affineMM) : stored;
+  }
   let { origin, column, row, depth = [0,0,0] } = basis;
   if (from !== "a" && from !== "b") throw new RangeError("Expected target side a or b");
   const mapping = checkedRegistration(registration);
@@ -95,7 +100,7 @@ function storedBasis(image: ResliceVolume, basis: Basis, { registration, from = 
       // Nonlinear pullbacks must transform every target pixel independently.
       return { origin, column, row, depth, warp(point: Point) {
         const xyz = field.map(point);
-        return xyz && unproject(affineMM, inverseMM, xyz);
+        return xyz && toStored(xyz);
       } };
     }
     const matrix = from === "a" ? mapping.matrix : mapping.inverse;
@@ -105,7 +110,7 @@ function storedBasis(image: ResliceVolume, basis: Basis, { registration, from = 
     depth = project(matrix, depth, false);
   }
   return {
-    origin: unproject(affineMM, inverseMM, origin),
+    origin: toStored(origin),
     column: project(inverseMM, column, false),
     row: project(inverseMM, row, false),
     depth: project(inverseMM, depth, false)

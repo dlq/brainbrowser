@@ -112,6 +112,28 @@ test("inversion roundoff preserves half ties at both image edges and the origina
   }
 });
 
+test("world half ties after origin subtraction preserve adjacent representable points and both edges", () => {
+  // Adjacent doubles near 100 mm are 2^-46 mm apart. Translation loses more
+  // than four voxel ulps here, even for otherwise well-conditioned grids.
+  for (const step of [.7, -.7, .8, -.8]) {
+    const geometry = createVoxelGeometry(size, { units: "mm", affine: [
+      [0, 2.5, 0, 0], [step, 0, 0, 100], [0, 0, 1.2, 0]
+    ] });
+    const delta = Math.sign(step) * 2 ** -46;
+    for (const x of [-.5, .5, 1.5, 3.5]) {
+      const y = 100 + step * x;
+      const at = v => geometry.locate({ space: "worldMM", xyz: [2.5, v, 1.2] });
+      const lower = x < 0 ? null : [x - .5, 1, 1];
+      const higher = x === 3.5 ? null : [x + .5, 1, 1];
+      assert.deepEqual(at(y - delta).nearestStoredVoxel, lower);
+      assert.deepEqual(at(y).nearestStoredVoxel, higher);
+      assert.deepEqual(at(y + delta).nearestStoredVoxel, higher);
+      assert.deepEqual(at(y).worldMM, [2.5, y, 1.2]);
+      assert.ok(Math.abs(at(y).storedVoxel[0] - (y - 100) / step) <= 4 * Number.EPSILON);
+    }
+  }
+});
+
 test("ambiguous oblique axes disable only the oriented readout", () => {
   const geometry = createVoxelGeometry(size, { units: "mm", affine: [
     [1, -1, 0, 0], [1, 1, 0, 0], [0, 0, 2, 0]
