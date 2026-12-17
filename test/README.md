@@ -40,6 +40,13 @@ An isolated [retention test](benchmark-retention.mjs) runs with explicit
 garbage collection to catch retained readers and host callbacks after
 disposal and cancellation.
 
+Run the [MNI and AFIDs comparison](registration/README.md) separately
+to check paired measurements, tissue surface probes, nonlinear reslicing
+and landmark distances against independent tools. It uses public reference
+files in a temporary directory. The [paired browser benchmark](../docs/guides/benchmark-baseline.md)
+and [offline raster comparison](../docs/guides/migration.md#rehearse-an-upgrade-and-rollback)
+exercise the historical viewer and two typed package versions respectively.
+
 The runner visits each local *-test.html page in a fresh browser context and
 exits nonzero on failed requests, uncaught page errors, missing results or
 failed assertions. Each volume loader callback has a three-second deadline.

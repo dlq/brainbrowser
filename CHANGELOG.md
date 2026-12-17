@@ -28,6 +28,13 @@ when comparing builds. Keep related scripts and workers together.
   volumes with reslicing, checkerboard, flicker, segmentation outlines
   and [paired measurements](docs/guides/review.md). Hosts provide
   registration, permissions and persistence.
+- Measure [landmark distances](docs/guides/deformation.md#measure-landmark-distances)
+  by ID in either direction, with explicit missing results. Apply
+  [per-frame rotations](docs/guides/inspection.md#preserve-diffusion-frame-identity)
+  to diffusion gradients by original acquisition ID.
+- Select a 3D ray with the keyboard and return focus to a slice after
+  context loss. Use [six surface view presets](src/viewer/README.md#whole-and-split-surface-views)
+  on whole and split models with independent styles and depth-ordered picks.
 - The optional [DICOM pilot](docs/formats/dicom.md) handles coherent
   monochrome stacks, explicit group selection, patient-space ordering,
   padding, scaling, windowing and cancellation. Compressed transfer
@@ -40,6 +47,12 @@ when comparing builds. Keep related scripts and workers together.
   original data and [known coordinates](docs/formats/nifti-volume.md).
 - Added explicit teardown of classic and typed viewers. Call `dispose()`
   on removal. Continue to release host-owned UI, listeners and data.
+- Released the host header callback that could retain a full source
+  buffer after disposal or cancellation of a paged series. The default
+  suite now [checks actual collection](test/benchmark-retention.mjs).
+- Reuse magnified display rows on orthogonal planes. The
+  [paired benchmark](docs/guides/benchmark-baseline.md) measures the
+  first usable slice and linked pick against the pinned classic viewer.
 - Corrected oblique cut-plane boundary loss and ray sample counts.
   Surface picking uses original vertex IDs, including signed GIFTI indices.
 - The classic GIFTI worker now uses locked SAX with native gzip and zlib
