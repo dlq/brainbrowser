@@ -9,6 +9,15 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Viewer dev.18 exposes [playback changes](src/viewer/README.md#keep-a-play-button-in-sync)
+  for host controls. Play waits for a pending seek, and a speed change
+  respects a replacement or disposal triggered during cancellation.
+  Repeated keyboard moves during a paged read now accumulate.
+- Geometry dev.19 resolves nearest samples on oblique grids when roundoff
+  affects several coordinates at a half-voxel boundary. Recheck previously
+  saved pairs near those boundaries against the original images.
+- Replacing a classic surface annotation removes the old marker and frees
+  its geometry and material. Repeated removal is safe.
 - The [classic MINC reader](docs/guides/classic.md#read-minc-values)
   preserves doubles and calibrated values that would lose precision in
   Float32. It clips integer codes before scaling, rejects inconsistent

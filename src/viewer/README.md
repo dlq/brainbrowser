@@ -30,7 +30,7 @@ This example limits local maps to 64 MiB and 256³ voxels.
 `npm run pack:local` produces two tarballs. Install the viewer alone in a host.
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.17.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.18.tgz
 ```
 
 ## Mount and unmount
@@ -126,11 +126,11 @@ order and reports `selection.rasVoxel` as null.
   16 MiB for `maxPreviewBytes`, 256 KiB for `chunkBytes` and `maxBytes`
   for `maxCompressedBytes`. These bound loader operations. Browser,
   host buffers, decoder scratch space and renderer allocations are extra.
-- Subscribe with `on("loading" | "header" | "preview" | "ready" | "selection" | "error", callback)`.
+- Subscribe with `on("loading" | "header" | "preview" | "ready" | "selection" | "playback" | "error", callback)`.
   Each returns an unsubscribe function. Load IDs distinguish generations.
   Streamed inputs emit a `header` with the expected frame count before
-  preview. Selection `origin` distinguishes load, frame, position, reset
-  and restore. Error events report a stage and cause. Treat host errors as private.
+  preview. Selection `origin` distinguishes load, frame, position, reset,
+  restore and overlay. Error events report a stage and cause. Treat host errors as private.
   Handle rejected operations, including AbortError on supersession.
   Call `dispose()` on removal, even after a failed load. Repeated disposal is safe.
 
@@ -263,10 +263,35 @@ and 3D. Use a [paired record](https://github.com/dlq/brainbrowser/blob/bf16f1b5b
 to preserve a comparison. Verification checks the measurement. The host remains
 responsible for authenticating the author and protecting the record.
 
+### Keep a Play button in sync
+
+Read `playing` for the current state. Subscribe to `playback` for changes,
+including the end of the series, a failed read or a hidden document. Each
+event carries the current load ID and a boolean. Notifications run in a
+microtask so replacing a clock or changing speed avoids a spurious Pause.
+Hidden documents ignore Play. Once visible, the host can offer Play again.
+
+```ts
+function attachPlayback(viewer: Viewer, button: HTMLButtonElement) {
+  const update = () => { button.textContent = viewer.playing ? "Pause" : "Play"; };
+  const toggle = () => viewer.playing ? viewer.pause() : viewer.play(5);
+  update();
+  const off = viewer.on("playback", update);
+  button.addEventListener("click", toggle);
+  return () => { off(); button.removeEventListener("click", toggle); };
+}
+```
+
+Attach the control to a loaded series with multiple frames. Disable it
+during replacement and remove the host handler on unmount. Keep the same
+button focused across label changes. Frame values come from `selection`.
+
 ### Pausing a paged series
 
 `pause()` stops the clock and aborts its pending read. A manual seek
-continues. While a replacement is loading, the selection describes the
+continues. Play requested during that seek waits for the selected frame
+before starting the clock. A failed seek cancels the queued Play.
+While a replacement is loading, the selection describes the
 last displayed frame. With a tight cache, the viewer may have to reload
 evicted pages of that frame after a pause or failed seek. Pending cursor
 changes wait for a complete frame. While a cursor change is queued,

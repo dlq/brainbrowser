@@ -31,9 +31,14 @@ This is the active plan for the fork. See the [changelog](CHANGELOG.md),
 
 ## Milestone status
 
-The identifiers refer to the [acceptance checks](docs/design/acceptance.md).
-These results cover the fork's test inputs. Keep the release gates open
-until their independent evidence is available.
+The [acceptance checks](docs/design/acceptance.md) cover 32 core items
+and six DICOM items. Each has implementation or evaluation evidence.
+The release gates still require independent review and deployment checks.
+Viewer dev.18 and geometry dev.19 add [oblique sampling checks](test/voxel-geometry.test.mjs),
+[playback notifications](test/verify-playback-controls.mjs) and
+[keyboard checks during paged reads](test/verify-deferred-keys.mjs).
+The host trials below used dev.17. Revalidate those integrations before
+changing either host's package pin.
 
 | Workstream | Implemented and checked | Remaining validation or work |
 | --- | --- | --- |
