@@ -21,24 +21,47 @@ export function copyLocation({ storedVoxel, nearestStoredVoxel, rasVoxel, worldM
   });
 }
 
-// A translated grid can lose many voxel ulps when mapping world back to
-// stored coordinates. For nearest sampling only, recover a half tie if its
-// forward projection exactly reproduces every affected world coordinate.
-// The search radius bounds the correction. Proximity alone is insufficient.
-export function recoverHalfTies(stored: Point, world: Point, affine: Matrix): Point {
-  let result = stored;
-  for (let axis = 0; axis < 3; ++axis) {
-    const value = stored[axis];
-    const half = Math.floor(value) + .5;
-    if (!(half > value && half - value <= 1e-10)) continue;
-    const x = axis === 0 ? half : result[0];
-    const y = axis === 1 ? half : result[1];
-    const z = axis === 2 ? half : result[2];
-    // Roundoff on an independent axis cannot disprove the tie.
-    if (affine.every((row, i) => row[axis] === 0 ||
-        row[0] * x + row[1] * y + row[2] * z + row[3] === world[i])) {
-      result = [x, y, z];
+const radius = 1e-10;
+
+export function nearHalf(value: number) {
+  return Math.abs(value - (Math.floor(value) + .5)) <= radius;
+}
+
+// Only for nearest sampling. On oblique grids the inverse can lose a few
+// ulps on several axes together. Project a nearby boundary using the same
+// evaluation order as locate(), including any other near centres or ties.
+export function recoverHalfTies(stored: Point, world: Point, affine: Matrix, inverse: Matrix): Point {
+  if (!stored.some(nearHalf)) return stored;
+  const reference = stored.map(value => {
+    const grid = Math.round(2 * value) / 2;
+    if (Math.abs(grid - value) <= radius) return grid;
+    // Differing grid spacings can put a companion axis at e.g. 7.25.
+    // Use a nearby binary32 fraction only as a reference for subtraction.
+    const fraction = Math.fround(value);
+    return Math.abs(fraction - value) <= radius ? fraction : null;
+  });
+  const [x, y, z] = reference.map((value, i) => value ?? stored[i]);
+  const residual = [0, 1, 2].map(i => {
+    const [a, b, c, t] = affine[i];
+    return world[i] - (a * x + b * y + c * z + t);
+  });
+  function sample(i: number) {
+    const value = stored[i];
+    if (!nearHalf(value)) return value;
+    // Project the small displacement separately. Adding it back to the
+    // half index could erase the distinction between adjacent world points.
+    let delta = 0, magnitude = 0;
+    for (let j = 0; j < 3; j++) {
+      if (inverse[i][j] === 0 || residual[j] === 0) continue;
+      // A freely varying companion coordinate can itself carry inverse
+      // roundoff. Only a known grid reference can establish the side.
+      if (reference.some((v, k) => affine[j][k] !== 0 && v === null)) return value;
+      const part = inverse[i][j] * residual[j];
+      delta += part;
+      magnitude += Math.abs(part);
     }
+    // Bound cancellation in the dot product by the displacement alone.
+    return Math.floor(value) + (delta < -4 * Number.EPSILON * magnitude ? 0 : 1);
   }
-  return result;
+  return [sample(0), sample(1), sample(2)];
 }

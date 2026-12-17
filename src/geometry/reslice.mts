@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { validateAffine, type Matrix, type MatrixInput } from "./affine.mjs";
 import { checkedRegistration, mapRegisteredPoint, type Registration } from "./comparison.mjs";
-import { recoverHalfTies } from "./sampling.mjs";
+import { nearHalf, recoverHalfTies } from "./sampling.mjs";
 import { identicalGrid, nativeFrame } from "./scalar-image.mjs";
 import { nearestTransformed, type Point, type Position } from "./voxel-geometry.mjs";
 
@@ -79,10 +79,6 @@ function unproject(matrix: Matrix, inverse: Matrix, point: Point) {
 
 type Basis = Pick<ReslicePlane, "origin" | "column" | "row"> & { depth?: Point };
 
-function nearHalf(value: number) {
-  return Math.abs(value - (Math.floor(value) + .5)) <= 1e-10;
-}
-
 function registeredSampler(image: ResliceVolume, basis: Basis, options: ResliceOptions) {
   const { read, sample } = storedSampler(image, options);
   const { registration, from = "a", interpolation } = options;
@@ -95,7 +91,7 @@ function registeredSampler(image: ResliceVolume, basis: Basis, options: ResliceO
   if (!mapping) throw new RangeError("Expected explicit target-to-image registration");
   function toStored(world: Point) {
     const stored = unproject(affineMM, inverseMM, world);
-    return interpolation === "nearest" ? recoverHalfTies(stored, world, affineMM) : stored;
+    return interpolation === "nearest" ? recoverHalfTies(stored, world, affineMM, inverseMM) : stored;
   }
 
   // Match the probe's evaluation order, including adding the world origin last.

@@ -134,6 +134,51 @@ test("world half ties after origin subtraction preserve adjacent representable p
   }
 });
 
+test("oblique half ties distinguish adjacent world points on both coupled axes", () => {
+  // Orthogonal columns. All coefficients, ties and projected millimetres
+  // are exact binary fractions. Inverse XY is proportional to [[9,4],[-4,9]].
+  for (const [tx, ty] of [[0, 0], [-80, 84]]) {
+    const geometry = createVoxelGeometry([16, 16, 2], { units: "mm", affine: [
+      [1.125, -.5, 0, tx], [.5, 1.125, 0, ty], [0, 0, 1, 0]
+    ] });
+    const x = tx - 5.1875, y = ty + 13.1875; // stored [.5, 11.5, 0]
+    const dx = tx ? 2 ** -46 : 2 ** -50, dy = ty ? 2 ** -46 : 2 ** -49;
+    for (const i of [-1, 0, 1]) for (const j of [-1, 0, 1]) {
+      const xyz = [x + i * dx, y + j * dy, .25];
+      const location = geometry.locate({ space: "worldMM", xyz });
+      assert.deepEqual(location.worldMM, xyz);
+      near(location.storedVoxel, [.5, 11.5, .25]);
+      assert.deepEqual(location.nearestStoredVoxel, [
+        9 * i * dx + 4 * j * dy < 0 ? 0 : 1,
+        9 * j * dy - 4 * i * dx < 0 ? 11 : 12, 0
+      ], String(xyz));
+    }
+    for (const z of [.5 - 2 ** -54, .5, .5 + 2 ** -53]) {
+      const location = geometry.locate({ space: "worldMM", xyz: [x, y, z] });
+      assert.deepEqual(location.nearestStoredVoxel, [1, 12, z < .5 ? 0 : 1]);
+    }
+  }
+});
+
+test("a fractional coordinate on a coupled axis cannot move an exact tie below the boundary", () => {
+  const geometry = createVoxelGeometry([16, 16, 2], { units: "mm", affine: [
+    [.5, -.125, 0, 0], [.125, .5, 0, 0], [0, 0, 1, 0]
+  ] });
+  // The projection of [3.5, 7.25, 0] is exact, but inversion gives
+  // 7.249999999999999 on the second axis. Keep that continuous readout.
+  const locate = dx => geometry.locate({ space: "worldMM", xyz: [.84375 + dx, 4.0625, 0] });
+  assert.deepEqual(locate(0).nearestStoredVoxel, [4, 7, 0]);
+  assert.deepEqual(locate(-(2 ** -53)).nearestStoredVoxel, [3, 7, 0]);
+  assert.deepEqual(locate(2 ** -53).nearestStoredVoxel, [4, 7, 0]);
+  // The only displacement is along the second stored axis. It must not
+  // displace the first axis on either side of the reference.
+  for (const dy of [-(2 ** -38), 2 ** -38]) {
+    const location = geometry.locate({ space: "worldMM", xyz: [.84375 - dy / 8, 4.0625 + dy / 2, 0] });
+    assert.deepEqual(location.nearestStoredVoxel, [4, 7, 0]);
+    assert.ok(Math.abs(location.storedVoxel[1] - (7.25 + dy)) < 1e-14);
+  }
+});
+
 test("ambiguous oblique axes disable only the oriented readout", () => {
   const geometry = createVoxelGeometry(size, { units: "mm", affine: [
     [1, -1, 0, 0], [1, 1, 0, 0], [0, 0, 2, 0]

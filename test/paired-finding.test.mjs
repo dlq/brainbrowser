@@ -2,6 +2,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createNiftiGeometry } from "../build/geometry/nifti-volume.mjs";
+import { decodeNifti } from "../build/geometry/nifti-codec.mjs";
+import { loadProgressiveNifti, openNiftiSeries } from "../build/geometry/progressive.mjs";
+import niftiFixture from "./nifti1-fixture.js";
 import { createScalarImage } from "../build/geometry/scalar-image.mjs";
 import { createComparison } from "../build/geometry/comparison.mjs";
 import { createGridSampler } from "../build/geometry/reslice.mjs";
@@ -83,6 +86,53 @@ function checkTranslatedTie(origin, x) {
 test("paired record, probe and overlay agree at a half voxel with equal and differing origins", () => {
   checkTranslatedTie(100, 1);
   checkTranslatedTie(99.3, 3);
+});
+
+test("oblique nearest samples agree from preview through paired replay on a resident image", async () => {
+  const scan = scale => new Uint8Array(niftiFixture([16, 16, 2], [1, 1, 1], 2,
+    [[1.125 * scale, -.5, 0, 0], [.5 * scale, 1.125, 0, 0], [0, 0, 1, 0]],
+    (i, j, k, t) => i + 10 * j + 1000 * k + 2000 * t));
+  const fine = decodeNifti(scan(.5));
+  const bytes = scan(1);
+  const resident = decodeNifti(bytes);
+  const reader = { size: bytes.length, read: async (at, count) => bytes.slice(at, at + count) };
+  const limits = { signal: new AbortController().signal, maxBytes: 3072, chunkBytes: 160 };
+  const position = { space: "storedVoxel", xyz: [1, 15, 0] };
+  // Exactly halfway between i=0 and i=1 at j=15 on the coarse image.
+  const world = { space: "worldMM", xyz: [-6.9375, 17.125, 0] };
+  const anchor = captureViewerState(fine, { position, source: sourceA });
+  assert.deepEqual(anchor.worldMM, world.xyz);
+  let preview;
+  const full = await loadProgressiveNifti(reader, {
+    ...limits, maxPreviewBytes: 1376, onPreview(image) { preview = image.sample(world); }
+  });
+  assert.equal(preview, 151);
+  const series = await openNiftiSeries(reader, limits);
+  try {
+    await series.loadFrame(0);
+    assert.deepEqual(await series.sampleSignal(world, { maxSamples: 2 }),
+      [{ frame: 0, value: 151 }, { frame: 1, value: 2151 }]);
+    for (const coarse of [resident, full, series]) {
+      const partner = captureViewerState(coarse, { source: sourceB, position: world });
+      assert.deepEqual(partner.storedVoxel, [1, 15, 0]);
+      const probe = createComparison(fine, coarse, expected).probe({ from: "a", position, frameA: 0, frameB: 0 });
+      assert.equal(probe.b.value, 151);
+      const sample = createGridSampler(fine, coarse, { registration: "same-world", frame: 0, interpolation: "nearest" });
+      assert.equal(sample(position.xyz), 151);
+      const pair = capturePairedFinding(fine, coarse, { ...options, a: anchor, b: partner });
+      const replay = JSON.parse(JSON.stringify(pair));
+      assert.equal(verifyPairedFinding(fine, resident, expected, replay).b.value, 151);
+      // A record made with the lower neighbour can have a self-consistent
+      // partner position and value, yet disagree with the registered anchor.
+      replay.b.state = captureViewerState(coarse, {
+        source: sourceB, position: { space: "storedVoxel", xyz: [0, 15, 0] }
+      });
+      replay.b.value = 150;
+      assert.throws(() => verifyPairedFinding(fine, resident, expected, replay), /anchor/);
+    }
+  } finally {
+    series.dispose();
+  }
 });
 
 test("capture checks the live partner even within the portable world-coordinate tolerance", () => {
