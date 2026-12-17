@@ -8,7 +8,7 @@ import { resolve } from "node:path";
 import playwright from "playwright";
 import { serveGeometry } from "../../verify-navigation.mjs";
 
-async function compare({ size, spacing, padding, padded, probes, samples }) {
+async function compare({ name, size, spacing, padding, padded, probes, samples, origins }) {
   const { createVoxelGeometry } = await import("https://geometry.test/voxel-geometry.mjs");
   const { createClassicImage } = await import("https://geometry.test/classic.mjs");
   const { createNiftiGeometry } = await import("https://geometry.test/nifti-volume.mjs");
@@ -35,24 +35,49 @@ async function compare({ size, spacing, padding, padded, probes, samples }) {
   const hash = await crypto.subtle.digest("SHA-256", control.data);
   const hex = Array.from(new Uint8Array(hash), v => v.toString(16).padStart(2, "0")).join("");
   check(hex === samples, "Decoded NIfTI samples disagree with SimpleITK");
-  let missing = 0;
-  for (let i = 0; i < count; i++) {
-    const value = control.data[i];
-    if (value === padding) missing++;
-    if (value === padding ? !Number.isNaN(volume.data[i]) : volume.data[i] !== value) {
-      throw new Error("Incorrect modality sample at offset " + i);
-    }
-  }
-  check(missing === padded, "Incorrect padding count");
-
-  // The MRI has different presets across slices. The CT has one common
+  // MRI presets differ across slices. The CT has one common
   // LINEAR window centred at 40 HU with a width of 400 HU.
-  const [low, high] = padding === null ? [0, 734] : [-160, 239];
+  const [low, high] = { mr: [0, 734], ct: [-160, 239], cor: [0, 1343], sag: [0, 1982] }[name];
   check(volume.intensity_min === low && volume.intensity_max === high, "Window mismatch");
   const gray = Array.from({ length: 256 }, (_, i) => [i/255, i/255, i/255].join(" ")).join("\n");
   volume.color_map = BrainBrowser.createColorMap(gray, { scale: 255 });
-  let last, pixels;
-  let dicomMaxMM = 0, niftiMaxMM = 0;
+  const plane = { mr: "zspace", ct: "zspace", cor: "yspace", sag: "xspace" }[name];
+  let dicomMaxMM = 0, niftiMaxMM = 0, positionMaxMM = 0, missing = 0;
+  check(origins.length === depth, "Missing scanner positions");
+  for (const [k, ras] of origins.entries()) {
+    const { x, y, z } = volume.voxelToWorld(0, 0, k);
+    positionMaxMM = Math.max(positionMaxMM, Math.hypot(x - ras[0], y - ras[1], z - ras[2]));
+    const back = volume.worldToVoxel(...ras);
+    check(back.i === 0 && back.j === 0 && back.k === k, "Wrong plane at scanner position");
+
+    // Both Aera series reverse slice order. In the sagittal series file
+    // columns also increase inferiorly and rows posteriorly.
+    const slice = plane === "zspace" ? k : depth - 1 - k;
+    const pixels = volume.getSliceImage(volume.slice(plane, slice), 1 / spacing[0]);
+    check(pixels.width === width && pixels.height === height, "Display size mismatch");
+    for (let j = 0; j < height; j++) for (let i = 0; i < width; i++) {
+      const index = i + width * (j + height * k);
+      const value = control.data[index];
+      const col = width - 1 - (name === "sag" ? j : i);
+      const row = name === "sag" ? i : j;
+      const offset = 4 * (col + width * row);
+      const rgba = pixels.data;
+      if (value === padding) {
+        missing++;
+        check(Number.isNaN(volume.data[index]) && rgba[offset + 3] === 0, "Padding mismatch");
+      } else {
+        check(volume.data[index] === value, "Incorrect modality sample");
+        const level = Math.max(0, Math.min(1, (value - low) / (high - low)));
+        const gray = Math.min(255, Math.floor(Math.fround(level) * 256));
+        check(rgba[offset] === gray && rgba[offset + 1] === gray &&
+          rgba[offset + 2] === gray && rgba[offset + 3] === 255, "Grayscale pixel mismatch");
+      }
+    }
+  }
+  check(missing === padded, "Incorrect padding count");
+  // Scanner tags are rounded independently for each slice. Check the
+  // original positions separately from the regular SimpleITK grid below.
+  check(positionMaxMM < 1e-3, "Slice origin differs from scanner position");
   for (const [ijk, ras, value] of probes) {
     const [i, j, k] = ijk;
     const world = { space: "worldMM", xyz: ras };
@@ -72,23 +97,9 @@ async function compare({ size, spacing, padding, padded, probes, samples }) {
     for (const grid of [dicom, image]) {
       check(grid.sample(world, 0) === (value === padding ? null : value), "DICOM probe mismatch");
     }
-
-    if (k !== last) {
-      pixels = volume.getSliceImage(volume.slice("zspace", k), 1 / spacing[0]);
-      check(pixels.width === width && pixels.height === height, "Axial display size mismatch");
-      last = k;
-    }
-    // In these two stacks only the horizontal pixel order reverses.
-    const offset = 4 * (width - i - 1 + width * j);
-    check(pixels.data[offset + 3] === (value === padding ? 0 : 255), "Opacity mismatch");
-    if (value !== padding) {
-      const level = Math.max(0, Math.min(1, (value - low) / (high - low)));
-      const gray = Math.min(255, Math.floor(Math.fround(level) * 256));
-      check([0, 1, 2].every(c => pixels.data[offset + c] === gray), "Displayed intensity mismatch");
-    }
   }
   check(dicomMaxMM < 1e-5 && niftiMaxMM < 1e-5, "Physical landmark mismatch");
-  return { count, missing, landmarks: probes.length, dicomMaxMM, niftiMaxMM };
+  return { count, missing, landmarks: probes.length, dicomMaxMM, niftiMaxMM, positionMaxMM };
 }
 
 if (process.argv.length !== 3) throw new Error("Pass the reference folder created by reference.py");
@@ -96,7 +107,7 @@ const root = resolve(process.argv[2]);
 const here = import.meta.dirname;
 const expected = JSON.parse(readFileSync(resolve(root, "reference.json"), "utf8"));
 const manifest = readFileSync(resolve(here, "series.sha256"), "utf8").trim().split("\n");
-const files = { mr: [], ct: [] };
+const files = { mr: [], ct: [], cor: [], sag: [] };
 function verified(name, hash) {
   const file = resolve(root, name);
   assert.equal(createHash("sha256").update(readFileSync(file)).digest("hex"), hash, "Changed scanner input");
@@ -108,6 +119,8 @@ for (const row of manifest) {
 }
 assert.equal(expected.mr.probes.length, 179);
 assert.equal(expected.ct.probes.length, 343);
+assert.equal(expected.cor.probes.length, 77);
+assert.equal(expected.sag.probes.length, 77);
 
 const engine = process.env.BROWSER_ENGINE ?? "chromium";
 assert.ok(["chromium", "firefox", "webkit"].includes(engine));
@@ -119,7 +132,7 @@ try {
     const scripts = Array.from(html.matchAll(/<script src="((?:brainbrowser|\.\.\/build)\/[^"]+)"/g),
       ([, src]) => resolve(here, src.startsWith("brainbrowser/") ? "../../../src" : "../..", src));
     assert.ok(scripts.length > 0);
-    for (const name of ["mr", "ct"]) {
+    for (const name of Object.keys(files)) {
       const page = await browser.newPage();
       let errors = 0;
       page.on("pageerror", () => errors++);
@@ -133,10 +146,10 @@ try {
       for (const path of scripts) await page.addScriptTag({ path });
       await page.addScriptTag({ path: createRequire(import.meta.url).resolve("daikon/release/current/daikon-min.js") });
       await page.addScriptTag({ path: resolve(here, "../../../src/plugins/dicom.js") });
-      // File names are random object keys. Reverse that order on the second pass.
+      // Reverse the manifest order on the second pass.
       await page.setInputFiles("#slices", build === "source" ? files[name] : files[name].toReversed());
       await page.setInputFiles("#reference", verified(name + ".nii", expected[name].sha256));
-      const result = await page.evaluate(compare, expected[name]);
+      const result = await page.evaluate(compare, { name, ...expected[name] });
       assert.equal(errors, 0, "Unexpected browser errors");
       console.log(JSON.stringify({ engine, version: browser.version(), build, name, ...result }));
       await page.close();

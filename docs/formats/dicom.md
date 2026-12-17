@@ -151,9 +151,11 @@ events, errors and exported metadata. The [landmark tests](../../test/dicom/veri
 and [original comparison](../../test/dicom/README.md) cover the spatial
 regressions.
 
-An [opt-in scanner check](../../test/dicom/scanner/README.md) compares two
-physical phantom series from The Cancer Imaging Archive with SimpleITK
-and GDCM. It covers all 15,400,960 samples and 522 physical probes across
-Siemens MRI and GE CT, including reversed instance ordering and CT padding.
-These axial scans supplement the synthetic oblique and reflected controls.
+An [opt-in scanner check](../../test/dicom/scanner/README.md) compares four
+physical phantom series with SimpleITK and GDCM. It checks 16,842,752
+samples and displayed pixels, 676 physical probes and 83 slice origins.
+Two axial acquisitions cover Siemens MRI, GE CT, reversed instance ordering
+and CT padding. An oblique coronal MRI and a sagittal MRI add reversed
+slice axes and a swap of the two in-plane axes. These latter series are
+single-frame exports. They do not exercise multi-frame decoding.
 Clinical and wider scanner validation remain open.
