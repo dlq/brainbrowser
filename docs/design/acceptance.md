@@ -22,8 +22,8 @@ gates below still apply. CBRAIN and BIDS Explorer remain independent hosts.
 | 3. Progressive remote viewing | [Bounded reader](../formats/progressive.md) accepts a host provider, aborts reads and presents a first frame before the delayed HTTP or gzip tail. The browser retains selection. A benchmark records transferred bytes and process memory. | Both NIfTI versions support incremental preview and on-demand reads. Strong ETag checks and bounded gzip are covered. [Seekable gzip members](../formats/progressive.md#seek-across-independent-gzip-members) require a trusted host index. Validate deployment budgets separately. |
 | 4a. Temporal QC | [Frame inspection](../guides/inspection.md) aligns motion, events and confounds. The browser recovers a spike and dip at frames 4099 and 4101 from a single bin over 8,193 frames. | Cancellable bounded series sampling retains original frame indices. [Header timing](../formats/nifti-codec.md#frame-times) and [throttled loopback measurements](../guides/benchmark-remote.md) are available. Profile remote latency in hosts. |
 | 4b. Multi-contrast inspection | [Variant sampling](../../test/acquisition.test.mjs) keeps values, parameters, units and missing reasons with their original IDs after shuffling. | Evaluate host-specific acquisition metadata adapters separately. |
-| 4c. Diffusion inspection | [Per-frame rotations](../guides/inspection.md#preserve-diffusion-frame-identity) match SciPy after reordering. Tables preserve explicit spaces, original frame IDs and baselines. Invalid counts and duplicate frame IDs are rejected. | Validate supplied motion transforms against independently reviewed data. |
-| 5. Linked surfaces and volumes | [Bidirectional probing](../guides/surface-link.md) uses original vertices with a supplied registration and distance cutoff. A FreeSurfer ASCII worker fixture verifies a labelled sample. The interactive patch supports independent navigation when linking is off. | A folded 163,330-vertex mesh has an exact-search benchmark and interactive picks. Indexed and expanded classic FreeSurfer picks and a [354,450-vertex MNI interface](../../test/registration/README.md) are covered. Verify subject-specific cortical registration against an independently reviewed pair. |
+| 4c. Diffusion inspection | [Per-frame rotations](../guides/inspection.md#preserve-diffusion-frame-identity) match SciPy after reordering. Tables preserve explicit spaces, original frame IDs and baselines. Invalid counts and duplicate frame IDs are rejected. | [QSIPrep pairwise directions](../../test/registration/diffusion.md) match for 64 gradients. Confirm the absolute frame and motion estimates independently. |
+| 5. Linked surfaces and volumes | [Bidirectional probing](../guides/surface-link.md) uses original vertices with a supplied registration and distance cutoff. A FreeSurfer ASCII worker fixture verifies a labelled sample. The interactive patch supports independent navigation when linking is off. | A folded 163,330-vertex mesh has an exact-search benchmark and interactive picks. Indexed and expanded classic FreeSurfer picks and a [354,450-vertex MNI interface](../../test/registration/README.md) are covered. [Individual FreeSurfer volumes and both hemispheres](../../test/registration/README.md#individual-cortical-surfaces) agree with NiBabel. Expert anatomical review remains open. |
 
 **Headless measurement** supports all five steps. Run `npm run report --prefix test --silent`
 after installing the test dependencies. The [browser check](../../test/verify-remote.mjs)
@@ -42,7 +42,9 @@ with [NiBabel landmarks](../../test/nifti-reference/README.md) and
 use the [installed browser package](../guides/embedding.md) and
 [VS Code extension fixture](../guides/webview.md). The remote Code OSS
 check separates the UI and workspace processes over loopback. Host
-acceptance requires the intended portal and remote deployment.
+acceptance requires the intended portal and remote deployment. The
+[CBRAIN replay](../guides/portal.md) tests pinned browser scripts with
+synthetic partials and listener counts through repeated AJAX replacement.
 
 For P2–P3 use the [paired baseline](../guides/benchmark-baseline.md),
 [remote](../guides/benchmark-remote.md) and
@@ -107,6 +109,10 @@ The original [upstream dev](https://github.com/aces/brainbrowser/tree/a2c5e9e) a
 | D4. Preserve pixel values | Verify signedness, bits stored, slope/intercept, padding, windowing and MONOCHROME1 inversion. Keep display inversion separate from quantitative sampling |
 | D5. Make limitations visible | Reject unsupported compressed and enhanced multi-frame inputs explicitly. Add each variant only with fixtures, cancellation, size bounds and codec review |
 | D6. Protect privacy | Use synthetic fixtures in CI. Test that identifiers, private tags and paths stay out of logs, errors and exports. Document that burned-in text can remain in pixels. Check sample provenance before redistribution |
+
+The [physical phantom check](../../test/dicom/scanner/README.md) uses an
+independent decoder for two complete DICOM series. Standalone reference
+jobs use licensed public inputs. The default DICOM suite stays synthetic.
 
 ## Testing and benchmarking
 

@@ -9,6 +9,14 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Load [MGH or MGZ](docs/formats/mgh.md) with `format: "mgh"`. Link native
+  FreeSurfer vertices through the reconstruction's surface-to-scanner matrix.
+- Pass [decoded scalar images](src/geometry/README.md#other-scalar-sources)
+  from MINC, DICOM or host readers to the typed viewer, measurements and
+  findings. DICOM display respects polarity, threshold windows and padding.
+- Select [slice-aligned cutaways](docs/guides/cutaway.md) with
+  `cutawaySpace: "rasVoxel"`. The default stays in world millimetres.
+  Earlier previews reject the new native cut field and affine-only grids.
 - Use the private [viewer](src/viewer/README.md) and
   [geometry](src/geometry/README.md) packages for ES modules and TypeScript.
   Existing classic viewers remain available. The new geometry API uses

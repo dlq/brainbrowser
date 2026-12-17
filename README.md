@@ -35,6 +35,7 @@ on frame zero and 3321 on frame three.
 
 | I want to… | Start here |
 | --- | --- |
+| Link cortical surfaces to a volume | See [FreeSurfer and MGH](docs/formats/mgh.md) and [probe a registered mesh](docs/guides/surface-link.md). |
 | Embed linked slices, playback and optional WebGL2 | [Install the typed viewer and mount it in a host](src/viewer/README.md). |
 | Embed under a strict content security policy | Try the [plain HTML host](docs/guides/embedding.md) or the [VS Code webview](docs/guides/webview.md). |
 | Open the original volume or surface viewer | Run `npm run classic` and open [the examples](http://127.0.0.1:8000/). See [embedding and MINC conversion](docs/guides/classic.md). |
