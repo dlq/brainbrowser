@@ -88,6 +88,9 @@ export async function checkMgzOverlay(page, brain, ribbon, ref, volume) {
           maximum = Math.max(maximum, error);
         }
       }
+      // Finish the base draw before timing the additional layer. Leave the
+      // upload and both the rendered pixels and their checks in the interval.
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
       const start = performance.now();
       viewer.setOverlay({ ...layer, volume: "tint" });
       checkRays(2);

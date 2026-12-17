@@ -128,6 +128,35 @@ the voxel depth at the cut. Check all 512 RGB results within one byte
 per channel. This tolerance covers rounding and the shader's 0.001
 transmission stop. The reported first application time is one observation.
 
+### Compare two viewer archives
+
+After generating the inputs above, run the [paired benchmark](benchmark-mgz.mjs)
+with two trusted viewer archives that support tinting. Check the SHA-256
+hashes against each private inventory first. The test imports modules from
+the archives with `tar` through a local browser route. No scan is served.
+
+```sh
+BB_REQUIRE_METAL=1 node test/registration/benchmark-mgz.mjs "$scratch/cortex" \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.9.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.10.tgz > comparison.json 2> device.log
+```
+
+Omit `BB_REQUIRE_METAL` to use Playwright's default device. Both viewers
+share the same browser version and have separate pages. Each trial starts
+a fresh mount with a new GL context, decodes both scans, checks the slice
+landmarks and finishes the base render. The timed interval starts when the
+host attaches the tint and ends after reading and checking all 256 posterior
+rays. Each trial also checks the 256 cutaway rays before disposal. The
+reports exclude decompression and physical display latency from that interval.
+
+After three warmup pairs the test alternates which archive goes first for
+24 pairs. Side 0 is the first argument after the directory. Read the median
+and nearest-rank p95 only when `status` is `verified`. Each trial records the
+sum of distinct CPU staging buffer sizes observed at the GL boundary across
+both uploads. This excludes driver copies, source arrays and GPU textures.
+It measures the storage allocated for transfers during one mount. Peak
+resident memory requires independent profiling.
+
 The [registration workflow](../../.github/workflows/atlas.yml) requires
 WebGL2 in Chromium and WebKit. Firefox runs twice on Linux. The headless
 pass permits slice fallback and CPU mesh picks. The second pass uses a
