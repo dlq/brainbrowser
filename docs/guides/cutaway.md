@@ -9,7 +9,10 @@ Choose the three half-spaces by sign in right, anterior, superior (RAS)
 order. A positive sign selects right, anterior or superior. A negative sign
 selects left, posterior or inferior. The [WebGL2 renderer](../../src/viewer/volume3d.mts)
 removes a sample only when all three signed distances from the selection
-are strictly positive. Rotating the camera and changing the 2D display
+are strictly positive. A ray lying in a plane stays visible with either
+cut direction. For a parallel ray the shader treats a screen offset within
+the float32 projection error as on the plane. Crossing rays keep the
+strict sign test. Rotating the camera and changing the 2D display
 convention leave the planes fixed. Moving the crosshair moves the planes.
 
 | `cutawaySpace` | Plane through the crosshair | Example use |
@@ -64,8 +67,9 @@ Readers predating native cuts reject the additional field.
 The [default browser test](../../test/verify-volume3d.mjs) verifies the
 rendered intensities for all eight choices on a sheared, permuted and
 reflected grid. It checks a pick, moves the selection and reverses the
-camera. The [session tests](../../test/cutaway.test.mjs) also run without
-a GPU.
+camera. It also checks a 1 mm marker on parallel rays at the cut and
+one millionth of a voxel on either side. The [session tests](../../test/cutaway.test.mjs)
+also run without a GPU.
 
 The [optional comparison](../../test/compare-cutaways.mjs) takes the local
 `dist/index.js` from `@niivue/niivue@0.69.0`. It validates the file hash

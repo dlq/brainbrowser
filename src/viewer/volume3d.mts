@@ -49,7 +49,7 @@ const fragment = `#version 300 es
 precision highp float;
 precision highp int;
 uniform highp sampler3D volume;
-uniform mat3 toStored;
+uniform mat3 storedBasis;
 uniform vec3 across, up, direction, crosshair, corner;
 uniform vec2 viewport, range;
 uniform bool picking, nativeCuts, inverted;
@@ -60,11 +60,12 @@ void main() {
   vec2 pixel = gl_FragCoord.xy - 0.5 * viewport;
   // Coordinates are relative to the physical image centre. The stored box
   // runs from 0 to size, with voxel centres at half-integers.
-  vec3 plane = across * pixel.x + up * pixel.y;
-  vec3 storedPlane = toStored * plane;
+  vec3 storedPlane = storedBasis[0] * pixel.x + storedBasis[1] * pixel.y;
   vec3 origin = storedPlane + 0.5 * vec3(size);
-  vec3 stepDir = toStored * direction;
-  vec3 cutPlane = nativeCuts ? storedPlane : plane;
+  vec3 stepDir = storedBasis[2];
+  vec3 cutX = (nativeCuts ? storedBasis[0] : across) * pixel.x;
+  vec3 cutY = (nativeCuts ? storedBasis[1] : up) * pixel.y;
+  vec3 cutPlane = cutX + cutY;
   vec3 cutStep = nativeCuts ? stepDir : direction;
   float near = -1e30, far = 1e30;
   for (int axis = 0; axis < 3; ++axis) {
@@ -87,6 +88,10 @@ void main() {
   // multiplication can round it just above 2n. An extra midpoint would
   // overweight the centre voxel and move every sample on the ray.
   const float epsilon = 1.1920929e-7;
+  // A parallel ray can lose its entire chord to a rounded screen offset.
+  // Bound only that projection's rounding error. Crossing rays stay strict.
+  vec3 error = epsilon * (abs(cutX) + abs(cutY) + abs(crosshair));
+  vec3 boundary = mix(vec3(0.0), error, equal(cutStep, vec3(0.0)));
   float count = clamp(ceil(steps - 4.0 * epsilon * steps), 1.0, 4096.0);
   float dt = (far - near) / count;
   float remaining = 1.0, brightness = 0.0, strongest = 0.0;
@@ -94,7 +99,7 @@ void main() {
   for (int i = 0; i < int(count); ++i) {
     float t = near + (float(i) + 0.5) * dt;
     vec3 point = cutPlane + t * cutStep;
-    if (all(greaterThan(corner * (point - crosshair), vec3(0.0)))) continue;
+    if (all(greaterThan(corner * (point - crosshair), boundary))) continue;
     ivec3 index = clamp(ivec3(floor(origin + stepDir * t)), ivec3(0), size - 1);
     float raw = texelFetch(volume, index, 0).r;
     if (isnan(raw) || isinf(raw)) continue;
@@ -238,8 +243,20 @@ function renderer(gl: GL) {
     });
     const width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
     const mm = Math.hypot(...size) / (zoom * Math.min(width, height));
-    const toStored = [0, 1, 2].flatMap(c => [inverseMM[0][c], inverseMM[1][c], inverseMM[2][c]]);
-    if (!(Math.fround(mm) > 0) || ![mm, ...centre, ...toStored].every(v => Number.isFinite(Math.fround(v)))) {
+    const a = yaw / degrees, b = pitch / degrees;
+    // Keep exact axial views on their boundary planes at right angles.
+    const snap = (n: number) => Math.abs(n) < 1e-14 ? 0 : n;
+    const ca = snap(Math.cos(a)), sa = snap(Math.sin(a)), cb = snap(Math.cos(b)), sb = snap(Math.sin(b));
+    const across = [ca*mm, sa*mm, 0], up = [-sa*sb*mm, ca*sb*mm, cb*mm], direction = [-sa*cb, ca*cb, -sb];
+    // Project once in double precision. Rounding the inverse and camera
+    // separately to float32 can tilt a ray out of a native cut plane.
+    const inverse = inverseMM.slice(0, 3);
+    const storedBasis = [across, up, direction].flatMap(([u, v, w]) => inverse.map(([r, s, t]) => {
+      const dot = r*u + s*v + t*w;
+      const scale = Math.abs(r*u) + Math.abs(s*v) + Math.abs(t*w);
+      return Math.abs(dot) <= 8 * Number.EPSILON * scale ? 0 : dot;
+    }));
+    if (!(Math.fround(mm) > 0) || ![mm, ...centre, ...storedBasis].every(v => Number.isFinite(Math.fround(v)))) {
       throw new RangeError("Physical geometry exceeds float32 display limits");
     }
     if (cached?.image !== image || cached.frame !== frame) {
@@ -252,21 +269,17 @@ function renderer(gl: GL) {
         !Number.isFinite(Math.fround(hi - lo)) || (!threshold && Math.fround(hi) <= Math.fround(lo))) {
       throw new RangeError("Expected an increasing float32 intensity window");
     }
-    const a = yaw / degrees, b = pitch / degrees;
-    // Keep exact axial views on their boundary planes at right angles.
-    const snap = (n: number) => Math.abs(n) < 1e-14 ? 0 : n;
-    const ca = snap(Math.cos(a)), sa = snap(Math.sin(a)), cb = snap(Math.cos(b)), sb = snap(Math.sin(b));
     gl.viewport(0, 0, width, height);
     gl.uniform2f(uniform("viewport"), width, height);
     gl.uniform2f(uniform("range"), lo, hi - lo);
     gl.uniform1i(uniform("inverted"), Number(image.presentation?.inverted === true));
-    gl.uniform3f(uniform("across"), ca*mm, sa*mm, 0);
-    gl.uniform3f(uniform("up"), -sa*sb*mm, ca*sb*mm, cb*mm);
-    gl.uniform3f(uniform("direction"), -sa*cb, ca*cb, -sb);
+    gl.uniform3fv(uniform("across"), across);
+    gl.uniform3fv(uniform("up"), up);
+    gl.uniform3fv(uniform("direction"), direction);
     gl.uniform3fv(uniform("crosshair"), centre);
     gl.uniform1i(uniform("nativeCuts"), Number(nativeCuts));
     gl.uniform3fv(uniform("corner"), signs ?? [0, 0, 0]);
-    gl.uniformMatrix3fv(uniform("toStored"), false, toStored);
+    gl.uniformMatrix3fv(uniform("storedBasis"), false, storedBasis);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 

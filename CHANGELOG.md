@@ -50,6 +50,9 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Fixes and compatibility
 
+- Keep a marker visible when the viewing ray lies on a world or native
+  cut plane. An oblique view or noninteger pixel spacing could previously
+  hide the whole ray on one side of the crosshair.
 - Corrected classic world-to-voxel inversion, negative-axis cursor
   placement, overlay and mixed 3D/4D sampling. Recheck saved points against
   original data and [known coordinates](docs/formats/nifti-volume.md).

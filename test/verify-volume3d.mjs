@@ -67,7 +67,7 @@ async function verifyFocus(page) {
 // If a machine has no WebGL2 context, require the explicit slice fallback.
 export async function verifyVolume3d(page) {
   const stats = await page.evaluate(async () => {
-    const { createNiftiGeometry } = await import("/geometry/index.mjs");
+    const { createNiftiGeometry, createScalarImage } = await import("/geometry/index.mjs");
     const { createVolumeView, faceOctant } = await import("/viewer/volume3d.mjs");
     const host = document.createElement("div");
     host.id = "volume-test";
@@ -244,6 +244,33 @@ export async function verifyVolume3d(page) {
     const rotated = { yaw: yaw + 180, pitch: -pitch, zoom };
     const at = xyz => ({ space: "worldMM", xyz });
     const emit = (level, mm) => Math.round(255 * level * (1 - Math.exp(-level * level * mm)));
+
+    // A ray parallel to a cut plane must keep the entire 1 mm marker
+    // when it lies on that plane. Check both signs and both nearby sides.
+    function parallel(i, affineMM, camera, cutawaySpace, column, boundary, raySpan) {
+      const marker = createScalarImage({ dimensions: [5, 5, 5], affineMM,
+        read: n => Number(n === i + 5 * (3 + 5 * 2)) });
+      for (const side of signs) for (const delta of [0, -1e-6, 1e-6]) {
+        view.draw(marker, { space: "storedVoxel", xyz: [boundary + delta, 2, 1] }, 0,
+          { ...display, camera, cutawaySpace, cutaway: [side, 1, 1] });
+        compare(column, 0, delta * side < 0 ? 0 : emit(1, 1), raySpan);
+      }
+    }
+    const halfPixel = canvas.width % 2 ? 0 : 0.5;
+    // The rotated ray travels along j. Float32 matrix multiplication
+    // leaves a spurious i component of opposite signs for these spacings.
+    for (const step of [1, 1.25]) {
+      const raySpan = canvas.width / 16;
+      const camera = { yaw, pitch: 0, zoom: Math.hypot(4*step + 3, 3*step + 4, 5) / raySpan };
+      parallel(2, [[0.8*step, -0.6, 0, 0], [0.6*step, 0.8, 0, 0], [0, 0, 1, 0]],
+        camera, "rasVoxel", 0, 2 + halfPixel / (16*step), raySpan);
+    }
+    // At 41 pixels/mm the rounded pixel size times 41 falls short of 1.
+    for (const space of ["worldMM", "rasVoxel"]) {
+      const raySpan = canvas.width / (41 + halfPixel);
+      parallel(3, [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]],
+        { yaw: 0, pitch: 0, zoom: Math.sqrt(75) / raySpan }, space, 1, 3, raySpan);
+    }
     for (const reversed of [false, true]) {
       const camera = reversed ? rotated : { yaw, pitch, zoom };
       for (const cutaway of [null, ...octants]) {
