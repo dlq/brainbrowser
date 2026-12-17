@@ -19,16 +19,21 @@ function unavailable(reason) {
   process.exitCode = 2;
 }
 
-export async function checkHost() {
-  for (let n = 0; n < 50 && !window.embedding; n++) await new Promise(resolve => setTimeout(resolve, 100));
+async function checkHost() {
+  document.title = "mounted";
   const { a, b, errors } = window.embedding;
   const canvas = document.querySelector("#a canvas");
+  document.title = "read pixel";
   const pixel = canvas.getContext("2d").getImageData(64, 64, 1, 1).data[0];
   const center = a.viewer.selection.value;
+  document.title = "set selection";
   a.viewer.setPosition({ space: "storedVoxel", xyz: [1, 2, 1] });
+  document.title = "set frame";
   await b.viewer.setFrame(3);
   const values = [a.viewer.selection.value, b.viewer.selection.value];
+  document.title = "export PNG";
   const type = (await a.viewer.exportPNG(256)).type;
+  document.title = "dispose";
   a.viewer.dispose();
   a.viewer.dispose();
   b.viewer.dispose();
@@ -45,17 +50,27 @@ async function test(command) {
     const origin = "http://" + loopback + ":" + server.address().port;
     const url = origin + "/portal/tools/scan/";
     const files = embeddingAssets(dist, url);
+    // Run after both mounts inside the permitted host module. Only read
+    // the title via WebDriver, avoiding injected async scripts under CSP.
+    const module = files.get(url + "host.mjs");
+    module.body += "\n(" + checkHost + `)().then(
+      result => { document.title = JSON.stringify(result); },
+      failure => { document.title = JSON.stringify({ stage: document.title, name: failure.name }); }
+    );`;
     server.on("request", (request, response) => {
       const asset = files.get(origin + request.url);
       if (!asset || request.method !== "GET") return response.writeHead(404).end();
       response.writeHead(200, { ...asset.headers, "Content-Type": asset.contentType }).end(asset.body);
     });
     await command("url", { url });
-    const result = await command("execute/async", {
-      script: "const done = arguments[0]; (" + checkHost + ")().then(done, e => done({ error: e.message }));",
-      args: []
-    });
-    assert.deepEqual(result, { pixel: 140, center: 122, values: [121, 3122], type: "image/png", remaining: 0, errors: [] });
+    let title;
+    for (let n = 0; n < 100; n++) {
+      title = await command("title", undefined, "GET");
+      if (title.startsWith("{")) break;
+      await wait(100);
+    }
+    assert.ok(title.startsWith("{"), "Safari did not complete the smoke check at " + title);
+    assert.deepEqual(JSON.parse(title), { pixel: 140, center: 122, values: [121, 3122], type: "image/png", remaining: 0, errors: [] });
   } finally {
     server.closeAllConnections();
     server.close();
@@ -100,7 +115,7 @@ async function run() {
     }
     assert.ok(started.sessionId, "Expected a WebDriver session ID");
     session = "session/" + encodeURIComponent(started.sessionId);
-    await test((path, body) => request(session + "/" + path, body));
+    await test((path, body, method) => request(session + "/" + path, body, method));
     console.log("Safari", started.capabilities.browserVersion, "passed packaged viewer, landmarks, PNG and disposal");
   } finally {
     try {
