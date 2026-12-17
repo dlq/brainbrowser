@@ -44,6 +44,39 @@ for (const fps of [1, 2, 5, 10]) {
   });
 }
 
+test("restart reaches frame zero even when the first tick is later than a two-frame study", async () => {
+  const frames = [];
+  const { control, tick } = fixture(async frame => { frames.push(frame); });
+  control.play(1, 2, 10);
+  await tick(180);
+  assert.deepEqual(frames, [0]);
+  assert.equal(control.active, true);
+  await tick(279);
+  assert.deepEqual(frames, [0]);
+  await tick(280);
+  assert.deepEqual(frames, [0, 1]);
+  assert.equal(control.active, false);
+});
+
+test("a slow first read after restart still counts toward elapsed playback time", async () => {
+  const frames = [];
+  const ready = Promise.withResolvers();
+  const { control, tick } = fixture(async frame => {
+    frames.push(frame);
+    if (frame === 0) await ready.promise;
+  });
+  control.play(4, 5, 10);
+  const pending = tick(150);
+  await tick(460);
+  ready.resolve();
+  await pending;
+  await tick(480);
+  assert.deepEqual(frames, [0, 3]);
+  await tick(550);
+  assert.deepEqual(frames, [0, 3, 4]);
+  assert.equal(control.active, false);
+});
+
 test("pause during IO stops playback even after the outstanding frame resolves", async () => {
   let finish, signal;
   const { control, tick } = fixture((_, stop) => {

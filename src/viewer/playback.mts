@@ -21,8 +21,11 @@ export function playback(clock: PlaybackClock, move: (frame: number, signal: Abo
     if (!Number.isFinite(fps) || fps <= 0 || fps > 120) throw new RangeError("Invalid playback rate");
     pause();
     if (count <= 1) return;
-    const first = frame === count - 1 ? 0 : frame;
-    const start = clock.now();
+    const restart = frame === count - 1;
+    const first = restart ? 0 : frame;
+    // On restart the initial frame is not on screen yet. Anchor elapsed
+    // time to its request so a delayed first tick cannot skip it entirely.
+    let start = restart ? undefined : clock.now();
     let shown = frame;
     active = new AbortController();
     const { signal } = active;
@@ -30,7 +33,9 @@ export function playback(clock: PlaybackClock, move: (frame: number, signal: Abo
       if (signal.aborted) return;
       pending = undefined;
       // Derive the frame from elapsed time, including time spent on slow IO.
-      const next = Math.min(count - 1, first + Math.floor((clock.now() - start) * fps / 1000));
+      const now = clock.now();
+      start ??= now;
+      const next = Math.min(count - 1, first + Math.floor((now - start) * fps / 1000));
       if (next !== shown) {
         try {
           await move(next, signal);
