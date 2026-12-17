@@ -59,7 +59,12 @@ In the [review example](../../examples/review/index.html), choose **Folded · 16
 - Select ID **81409** to inspect the reference landmark at (34, 0, 0) mm. The linked scan controls move to the nearest voxel centre. Multiple vertices can map to that voxel. The demo retains the chosen ID until the reference point moves or the link changes.
 - Move the reference cursor to see the closest registered vertex within 5 mm. Turn off **Link to reference A** to inspect vertex labels and scalar values independently. Re-enabling the link follows the current reference position.
 
-The demonstration uses a software depth buffer and orthographic projection. It exercises selection independently of the legacy surface renderer. A separate integration test with a registered human cortical dataset would be needed to assess anatomical alignment.
+The demonstration uses a software depth buffer and orthographic projection.
+The [MNI template check](../../test/registration/README.md) also tests a
+354,450-vertex white matter interface and a T1 image from the same reference
+space. It checks the worker geometry and verifies both probe directions.
+Expert review of cortical alignment on an independently registered pair
+remains outstanding.
 
 ## Index cost and benchmark
 

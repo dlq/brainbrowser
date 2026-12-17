@@ -106,3 +106,8 @@ To regenerate it from the repository root, run
 The analytical tests in [deformation](../../test/deformation.test.mjs),
 [comparison](../../test/comparison.test.mjs), [reslicing](../../test/reslice.test.mjs)
 and [paired findings](../../test/paired-finding.test.mjs) run in the default suite.
+
+The separate [MNI template check](../../test/registration/README.md) exercises
+a 97 × 115 × 97 displacement grid and compares a complete oblique plane with
+SciPy. The estimate comes from two T1 templates. It is used only to test
+the mapping and sampling code.

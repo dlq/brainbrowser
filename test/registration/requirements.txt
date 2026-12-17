@@ -1,0 +1,11 @@
+# Optional numerical reference environment, Python 3.14.
+imageio==2.38.2
+lazy-loader==0.6
+networkx==3.7
+nibabel==5.5.0
+numpy==2.5.5
+packaging==26.4
+pillow==13.0.0
+scikit-image==0.26.0
+scipy==1.18.1
+tifffile==2026.12.12
