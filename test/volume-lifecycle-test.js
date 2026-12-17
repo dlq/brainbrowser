@@ -248,6 +248,33 @@
     assert.ok(viewer.disposed);
   });
 
+  QUnit.test("abort handlers and failed reads cannot overwrite a newer color map", function(assert) {
+    var viewer = mount();
+    viewer.loadVolume(fixture());
+    var load = BrainBrowser.loader.loadColorMapFromURL;
+    var replies = {};
+    function select(name) { viewer.loadVolumeColorMapFromURL(0, name, "#fff"); }
+    try {
+      BrainBrowser.loader.loadColorMapFromURL = function(name, reply, options) {
+        replies[name] = reply;
+        if (name === "old") options.signal.addEventListener("abort", function() { select("new"); });
+        if (name === "bad") throw new Error("map interrupted");
+      };
+      select("old");
+      select("interrupted");
+      assert.strictEqual(replies.interrupted, undefined, "superseded read never started");
+      var chosen = {};
+      replies.new(chosen);
+      assert.strictEqual(viewer.volumes[0].color_map, chosen);
+      assert.throws(function() { select("bad"); }, /map interrupted/);
+      replies.bad({});
+      assert.strictEqual(viewer.volumes[0].color_map, chosen, "failed read cannot commit later");
+    } finally {
+      BrainBrowser.loader.loadColorMapFromURL = load;
+      viewer.dispose();
+    }
+  });
+
   QUnit.test("a failed synchronous decode does not consume a volume slot", function(assert) {
     var viewer = mount();
     var short = fixture();
@@ -257,5 +284,123 @@
     assert.strictEqual(viewer.volumes.length, 1);
     assert.strictEqual(viewer.containers[0].parentNode, viewer.dom_element);
     viewer.dispose();
+  });
+
+  QUnit.test("a replacement started by an abort handler supersedes the interrupted batch", function(assert) {
+    var viewer = mount();
+    loaders.interrupted = function(options) {
+      options.signal.addEventListener("abort", function() {
+        viewer.loadVolumes({ volumes: [fixture()] });
+      });
+    };
+    try {
+      viewer.loadVolume({ type: "interrupted" });
+      viewer.loadVolumes({ volumes: [fixture(), fixture()] });
+      assert.strictEqual(viewer.volumes.length, 1, "only the newest batch was installed");
+      assert.strictEqual(viewer.dom_element.childNodes.length, 1);
+    } finally {
+      delete loaders.interrupted;
+      viewer.dispose();
+    }
+  });
+
+  QUnit.test("late and duplicate loader replies cannot overwrite a reserved slot", function(assert) {
+    var viewer = mount();
+    var late;
+    loaders.failing = function(options, reply) {
+      late = reply;
+      throw new Error("decode failed");
+    };
+    try {
+      assert.throws(function() { viewer.loadVolume({ type: "failing" }); }, /decode failed/);
+      viewer.loadVolume(fixture());
+      var valid = viewer.volumes[0];
+      loaders.minc(fixture(), late);
+      assert.strictEqual(viewer.volumes[0], valid, "a retry owns its slot");
+      viewer.clearVolumes();
+      var reply;
+      loaders.failing = function(options, done) { reply = done; };
+      viewer.loadVolume({ type: "failing", views: ["zspace"] });
+      loaders.minc(fixture(), reply);
+      var first = viewer.volumes[0];
+      loaders.minc(fixture(), reply);
+      assert.strictEqual(viewer.volumes[0], first, "only the first reply was accepted");
+      assert.strictEqual(viewer.dom_element.childNodes.length, 1, "no orphan containers");
+    } finally {
+      delete loaders.failing;
+      viewer.dispose();
+    }
+  });
+
+  QUnit.test("batch and caller cancellation both reach readers without AbortSignal.any", function(assert) {
+    var viewer = mount();
+    var caller = new AbortController();
+    var any = AbortSignal.any;
+    var signal;
+    loaders.waiting = function(options) { signal = options.signal; };
+    try {
+      AbortSignal.any = undefined;
+      var description = { type: "waiting", signal: caller.signal };
+      viewer.loadVolume(description);
+      viewer.clearVolumes();
+      assert.ok(signal.aborted, "batch replacement stopped the reader");
+      assert.notOk(caller.signal.aborted, "host still owns its signal");
+      viewer.loadVolume(description);
+      assert.notOk(signal.aborted);
+      caller.abort();
+      assert.ok(signal.aborted, "caller stopped the reader");
+    } finally {
+      AbortSignal.any = any;
+      delete loaders.waiting;
+      viewer.dispose();
+    }
+  });
+
+  QUnit.test("abort during initial panel setup releases the slot before a retry", function(assert) {
+    var viewer = mount();
+    var controller = new AbortController();
+    var description = fixture();
+    description.signal = controller.signal;
+    var stop = viewer.addEventListener("volumeuiloaded", function() {
+      controller.abort();
+    });
+    viewer.loadVolume(description);
+    stop();
+    assert.strictEqual(viewer.volumes.length, 0);
+    assert.strictEqual(viewer.dom_element.childNodes.length, 0);
+    viewer.loadVolume(fixture());
+    assert.strictEqual(viewer.volumes.length, 1);
+    assert.strictEqual(viewer.dom_element.childNodes.length, 1);
+    viewer.dispose();
+  });
+
+  QUnit.test("a delayed template failure releases its panel and reservation", function(assert) {
+    var viewer = mount();
+    var reply, panel;
+    var template = document.getElementById("qunit-fixture").appendChild(document.createElement("template"));
+    template.id = "failing-template";
+    template.innerHTML = '<div class="panels"></div>';
+    loaders.delayed = function(options, done) { reply = done; };
+    try {
+      viewer.loadVolume({
+        type: "delayed", views: ["zspace"],
+        template: {
+          element_id: template.id, viewer_insert_class: "panels",
+          complete: function(volume) {
+            panel = volume.display.getPanel("zspace");
+            throw new Error("template interrupted");
+          }
+        }
+      });
+      assert.throws(function() { loaders.minc(fixture(), reply); }, /template interrupted/);
+      assert.strictEqual(panel.directPropagationTargets().length, 0);
+      assert.strictEqual(viewer.volumes.length, 0);
+      viewer.loadVolume(fixture());
+      assert.strictEqual(viewer.volumes.length, 1);
+      assert.strictEqual(viewer.containers[0], viewer.dom_element.firstChild, "retry uses the first slot");
+    } finally {
+      delete loaders.delayed;
+      viewer.dispose();
+    }
   });
 })();

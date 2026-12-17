@@ -43,7 +43,7 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
 
   viewer.addEventListener("eventmodelcleanup", function() {
     viewer.clearVolumes();
-    cancelMap("default");
+    replaceMapRequest("default");
     default_color_map = null;
   });
 
@@ -109,8 +109,7 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
     var num_descriptions = options.volumes.length;
     var complete = options.complete;
     var num_loaded = 0;
-    if (batch.next) viewer.clearVolumes();
-    var request = batch;
+    var request = replaceBatch();
 
     function finish() {
       if (BrainBrowser.utils.isFunction(complete)) complete();
@@ -229,8 +228,8 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
   */
   viewer.setVolumeColorMap = function(vol_id, color_map) {
     if (viewer.disposed) return;
-    cancelMap(vol_id);
     viewer.volumes[vol_id].color_map = color_map;
+    replaceMapRequest(vol_id);
   };
 
   /**
@@ -285,26 +284,39 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
   * ```
   */
   viewer.clearVolumes = function() {
-    if (!batch) return;
+    if (batch) replaceBatch();
+  };
+
+  // Publish the new batch before aborting the previous one. An abort or
+  // cleanup listener can synchronously start another replacement.
+  function replaceBatch() {
     var old = batch;
     var volumes = viewer.volumes;
     var containers = viewer.containers;
-    batch = viewer.disposed ? null : newBatch();
+    var request = viewer.disposed ? null : newBatch();
+    batch = request;
     viewer.volumes = [];
     viewer.containers = [];
     viewer.active_panel = null;
 
-    Object.keys(maps).forEach(function(key) {
-      if (key !== "default") cancelMap(key);
+    // Do not cancel maps started by an abort listener for the next batch.
+    var previous = maps;
+    maps = Object.create(null);
+    if (previous.default) maps.default = previous.default;
+    Object.keys(previous).forEach(function(key) {
+      if (key !== "default" && previous[key].abort) previous[key].abort();
     });
     if (old.controller) old.controller.abort();
-    volumes.forEach(function(volume) {
-      volume.disposeEventModel();
+    volumes.forEach(function(volume, id) {
+      releaseVolume(volume, containers[id]);
     });
-    containers.forEach(function(container) {
-      if (container.parentNode) container.parentNode.removeChild(container);
-    });
-  };
+    return request;
+  }
+
+  function releaseVolume(volume, container) {
+    if (volume) volume.disposeEventModel();
+    if (container && container.parentNode) container.parentNode.removeChild(container);
+  }
 
   /**
   * @doc function
@@ -386,29 +398,73 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
     }
 
     var request = batch;
-    var signal = description.signal;
+    var caller = description.signal;
+    var signal = caller;
+    var forwardAbort;
+    if (signal && signal.aborted) return;
     if (request.controller) {
       if (!signal) {
         signal = request.controller.signal;
       } else if (window.AbortSignal && window.AbortSignal.any) {
         signal = window.AbortSignal.any([signal, request.controller.signal]);
+      } else {
+        // Older browsers must still cancel the transport on either signal.
+        var combined = new window.AbortController();
+        forwardAbort = function() { combined.abort(); };
+        signal.addEventListener("abort", forwardAbort);
+        request.controller.signal.addEventListener("abort", forwardAbort);
+        signal = combined.signal;
       }
     }
-    if (signal && signal.aborted) return;
     var options = Object.assign({}, description, { signal: signal });
     var vol_id = request.next++;
+    var pending = true;
+    if (signal) signal.addEventListener("abort", discard);
     try {
       loader(options, loaded);
     } catch (error) {
-      // A synchronous decode error must not leave a hole on retry.
-      if (batch === request && request.next === vol_id + 1 && !viewer.volumes[vol_id]) {
-        request.next--;
-      }
+      discard();
       throw error;
     }
 
+    function settle() {
+      pending = false;
+      if (signal) signal.removeEventListener("abort", discard);
+      if (forwardAbort) {
+        caller.removeEventListener("abort", forwardAbort);
+        request.controller.signal.removeEventListener("abort", forwardAbort);
+      }
+    }
+
+    // A loader can fail before replying or while installing the display.
+    // Reclaim a trailing reservation without renumbering later volumes.
+    function discard() {
+      if (!pending) return;
+      settle();
+      if (batch !== request) return;
+      var volume = viewer.volumes[vol_id];
+      var container = viewer.containers[vol_id];
+      if (request.next === vol_id + 1) request.next--;
+      [viewer.volumes, viewer.containers].forEach(function(items) {
+        if (items.length === vol_id + 1) items.pop();
+        else delete items[vol_id];
+      });
+      if (viewer.active_panel && viewer.active_panel.volume === volume) viewer.active_panel = null;
+      replaceMapRequest(vol_id);
+      releaseVolume(volume, container);
+    }
+
     function loaded(volume) {
-      if (batch !== request || (signal && signal.aborted)) return;
+      if (!pending || batch !== request || (signal && signal.aborted) || viewer.volumes[vol_id]) return;
+      try {
+        install(volume);
+      } catch (error) {
+        discard();
+        throw error;
+      }
+    }
+
+    function install(volume) {
       var slices_loaded = 0;
       var views = options.views || ["xspace","yspace","zspace"];
 
@@ -426,19 +482,14 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
         volume.position[axis] = Math.floor(volume.header[axis].space_length / 2);
       });
 
-      try {
-        createVolumeDisplay(viewer.dom_element, vol_id, options, views);
-      } catch (error) {
-        volume.disposeEventModel();
-        if (batch === request) delete viewer.volumes[vol_id];
-        throw error;
-      }
+      createVolumeDisplay(viewer.dom_element, vol_id, options, views);
 
       // A template or UI listener can synchronously clear or dispose the viewer.
-      if (batch !== request) return;
+      if (!pending || batch !== request) return;
       volume.display.forEach(function(panel) {
         panel.updateSlice(function() {
-          if (++slices_loaded === views.length) {
+          if (pending && request === batch && ++slices_loaded === views.length) {
+            settle();
             viewer.triggerEvent("volumeloaded", { volume: volume });
             if (batch === request && BrainBrowser.utils.isFunction(callback)) {
               callback(volume);
@@ -449,17 +500,26 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
     }
   }
 
-  function cancelMap(key) {
-    var request = maps[key];
-    delete maps[key];
-    if (request && request.abort) request.abort();
+  function replaceMapRequest(key, next) {
+    var previous = maps[key];
+    if (next) maps[key] = next;
+    else delete maps[key];
+    if (previous && previous.abort) previous.abort();
   }
 
   function loadMap(loader, source, key, cursor_color, callback) {
     if (viewer.disposed) return;
-    cancelMap(key);
-    var request = maps[key] = window.AbortController ? new window.AbortController() : {};
-    loader(source, function(color_map) {
+    var request = window.AbortController ? new window.AbortController() : {};
+    replaceMapRequest(key, request);
+    if (maps[key] !== request) return;
+    try {
+      loader(source, loaded, { scale: 255, signal: request.signal });
+    } catch (error) {
+      if (maps[key] === request) replaceMapRequest(key);
+      throw error;
+    }
+
+    function loaded(color_map) {
       if (maps[key] !== request) return;
       delete maps[key];
       color_map.cursor_color = cursor_color;
@@ -473,7 +533,7 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
         viewer.volumes[key].color_map = color_map;
         if (BrainBrowser.utils.isFunction(callback)) callback(viewer.volumes[key], color_map);
       }
-    }, { scale: 255, signal: request.signal });
+    }
   }
 
   function getTemplate(dom_element, vol_id, template_id, viewer_insert_class) {
