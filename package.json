@@ -6,6 +6,7 @@
     "jquery": "4.1.0",
     "jquery-ui": "1.14.2",
     "pako": "3.0.3",
+    "sax": "1.8.1",
     "terser": "5.51.4"
   },
   "scripts": {

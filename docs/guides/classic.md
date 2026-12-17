@@ -61,6 +61,16 @@ column-major arrays and big-endian samples. Compression requires native
 `DecompressionStream` with gzip or zlib framing. Output must match the
 declared dimensions and the decoder must finish cleanly.
 
+Keep `gifti.worker.js` and `gifti-reader.js` together from the same build.
+The latter now supplies the locked SAX parser. Its internal global changed
+from `gifti` to `sax`. The worker message and transfer formats stay the same.
+The parser skips metadata and coordinate matrices. Supply any registration
+explicitly. The conventional external DOCTYPE is accepted without fetching
+a DTD. Internal subsets, custom entities, nested data, a mismatched array
+count and invalid colours are refused. Input limits include 64 XML levels,
+16,384 arrays, and 65,536 label entries. [NiBabel fixtures](../../test/gifti-reference/README.md)
+cover compressed surfaces, shapes and labels.
+
 The default and maximum decoded budget is 512 MiB across the selected
 arrays. A model's `parse.maxDecodedBytes` can lower it. The worker rejects
 XML over 536,870,912 UTF-16 code units. Apply a smaller transfer limit at

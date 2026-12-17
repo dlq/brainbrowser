@@ -18,6 +18,11 @@ const pako = "/*! pako " + devDependencies.pako + " · https://github.com/nodeca
   read("node_modules/pako/LICENSE").trimEnd() + "\n*/\n" +
   read("node_modules/pako/dist/browser/pako.umd.min.js").split("//# sourceMappingURL=")[0].trimEnd() + "\n";
 
+// Keep the legacy relative URL for the worker's private XML dependency.
+const xmlReader = source + "/workers/gifti-reader.js";
+const sax = "/*! sax " + devDependencies.sax + " · https://github.com/isaacs/sax-js\n" +
+  read("node_modules/sax/LICENSE.md").trimEnd() + "\n*/\n" + read("node_modules/sax/lib/sax.js").trimEnd() + "\n";
+
 function emit(file, contents) {
   const destination = join(root, file);
   if (check) {
@@ -53,17 +58,14 @@ async function compile(files, destination) {
   // third-party license text and avoid compressing across vendor boundaries.
   const input = files.map(file => file === join(source, "lib/pako.js") ? pako :
     read(file).replace("<%= BRAINBROWSER_VERSION %>", version)).join("\n;\n");
-  // GIFTI contains whole MIT notices split across line comments. Terser
-  // tests each comment separately, so lift these blocks into its banner.
-  const notices = [...new Set(input.match(/^\/\/ Copyright Joyent,[^\n]*\n(?:\/\/[^\n]*\n)+/gm))];
   const result = await minify(input, {
     compress: false,
     format: {
-      preamble: [banner, ...notices].join("\n"),
-      comments: /^!|The MIT License|@license|@preserve|Daniel Guerrero|License:\s+MIT/i
+      preamble: files[0] === xmlReader ? "" : banner,
+      comments: /^!|The MIT License|@license|@preserve|License:\s+MIT/i
     }
   });
-  for (const credit of ["Daniel Guerrero", "Copyright Joyent", "Feross Aboukhadijeh",
+  for (const credit of ["Blue Oak Model License",
     "three.js authors", "Vitaly Puzrin and Andrei Tuputcyn"]) {
     if (input.includes(credit) && !result.code.includes(credit)) throw new Error("Missing credit for " + credit);
   }
@@ -71,6 +73,7 @@ async function compile(files, destination) {
 }
 
 emit(source + "/lib/pako.js", pako);
+emit(xmlReader, sax);
 const shared = [source + "/brainbrowser.js", ...scripts("core"), ...scripts("lib")];
 for (const name of ["volume-viewer", "surface-viewer"]) {
   await compile([...shared, source + "/" + name + ".js", ...scripts(name)],

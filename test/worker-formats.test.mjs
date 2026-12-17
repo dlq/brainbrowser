@@ -107,6 +107,37 @@ test("GIFTI labels preserve sparse numeric IDs and RGBA entries", async () => {
   assert.equal(labels.colors, "7 1 0 0.5 1\n");
 });
 
+test("NiBabel GIFTI files preserve winding, scalars, sparse labels and RGBA", async () => {
+  const load = kind => parse("gifti", readFileSync(new URL("./gifti-reference/patch." + kind + ".gii", import.meta.url), "utf8"));
+  const mesh = await load("surf");
+  assert.deepEqual(mesh.vertices, Float32Array.of(-2.5, -1, .25, 4, -1, .25, 4, 3, 1.25, -2.5, 3, 1.25));
+  assert.deepEqual(mesh.shapes[0].indices, Int32Array.of(2, 0, 1, 2, 3, 0));
+  assert.deepEqual(await load("shape"), { values: Float32Array.of(-2.5, 0, .125, 12.25), min: -2.5, max: 12.25 });
+  assert.deepEqual(await load("label"), { values: Int32Array.of(7, 0, 42, 7), min: 0, max: 42,
+    colors: "0 0 0 0 0\n7 1 0 0.5 1\n42 0.25 0.75 1 0.5\n" });
+});
+
+test("GIFTI XML accepts chunked text and CDATA while rejecting invalid structures privately", async () => {
+  const shape = array("SHAPE", scalar);
+  const text = shape.replace("<Data>", "<Data>" + " ".repeat(135000) + "<![CDATA[").replace("</Data>", "]]></Data>");
+  assert.deepEqual([...(await gifti(text)).values], scalar);
+  const valid = xml(shape);
+  for (const invalid of [
+    valid.replace("</Data>", "</PrivateSentinel>"),
+    valid.replace("<Data>", "<Data/><Data>"),
+    valid.replace("<Data>", "<Data><Name/>"),
+    valid.replace('Arrays="1"', 'Arrays="2"'),
+    valid.replace("<Data>", "<Data>&PrivateSentinel;"),
+    '<!DOCTYPE GIFTI [<!ENTITY x "PrivateSentinel">]>' + valid,
+    valid.replace("<Data>", "<DataArray><Data>"),
+    xml("<MD>".repeat(64) + "</MD>".repeat(64) + shape)
+  ]) {
+    const result = await parse("gifti", invalid);
+    rejected(result);
+    assert.equal(result.error_message, "Invalid GIFTI XML.");
+  }
+});
+
 function rejected(result) {
   assert.equal(result.error, true);
   assert.ok(result.error_message);

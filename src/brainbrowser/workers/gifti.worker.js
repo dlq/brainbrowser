@@ -21,27 +21,10 @@
 */
 
 /**
-  * @author: Robert D Vincent
-  * 
-  * This module is a small wrapper to permit the loading of GIFTI
-  * files in a BrainBrowser web worker. GIFTI is an XML-based format
-  * for surfaces and surface statistics, most of the supporting
-  * documentation is available at the NITRC web site here:
-  *
-  * https://www.nitrc.org/projects/gifti/ 
-  *
-  * Almost all of the actual parsing is handled by this library:
-  *
-  * https://github.com/rii-mango/GIFTI-Reader-JS
-  * 
-  * To operate inside a web worker, the library has to be loaded within
-  * the worker itself. To the best of my knowledge this must be done with
-  * the "importScripts()" call. To complicate matters, the environment in
-  * which workers operate is isolated in a peculiar way, such that we can't
-  * load the script without knowing the base URL of the _original_ BB, so
-  * that has to be passed into the worker as the "url" property of the 
-  * message data.
-  */
+ * @author Robert D Vincent
+ * GIFTI shape and scalar worker. The private gifti-reader.js dependency
+ * supplies the pinned SAX XML parser. Binary decoding stays in this worker.
+ */
 
 (function() {
   "use strict";
@@ -52,7 +35,7 @@
   self.addEventListener("message", async function(e) {
     var input = e.data;
     try {
-      importScripts(input.url + "gifti-reader.js");
+      if (!self.sax) importScripts(input.url + "gifti-reader.js");
       var result = await parse(input.data, input.options || {});
       var transfer = result.vertices ?
         [result.vertices.buffer, result.shapes[0].indices.buffer] : [result.values.buffer];
@@ -61,6 +44,69 @@
       self.postMessage({ error: true, error_message: error.message || "Invalid GIFTI data." });
     }
   });
+
+  // Read only the payloads and numeric colour entries used by the classic
+  // viewer. Never expose XML excerpts or parser errors to the caller.
+  function readXML(text) {
+    var parser = self.sax.parser(true, { strictEntities: true });
+    var stack = [], arrays = [], labels = new Map();
+    var declared, array, root = false;
+
+    function invalid() { throw new Error("Invalid GIFTI XML."); }
+    parser.onerror = parser.onsgmldeclaration = invalid;
+    // A SYSTEM identifier is conventional. SAX never fetches the resource.
+    // Reject internal subsets and custom entities.
+    parser.ondoctype = function(value) {
+      if (value.includes("[") || !/^\s*GIFTI(?:\s|$)/.test(value)) invalid();
+    };
+    parser.onopentag = function({ name, attributes }) {
+      var parent = stack[stack.length - 1];
+      if (stack.length >= 64 || parent === "Data" || (parent && name === "GIFTI")) invalid();
+      if (!parent) {
+        if (root || name !== "GIFTI") invalid();
+        root = true;
+        declared = attributes.NumberOfDataArrays;
+      } else if (name === "DataArray") {
+        if (parent !== "GIFTI" || arrays.length >= 16384) invalid();
+        array = { attributes, data: null };
+        arrays.push(array);
+      } else if (name === "Data") {
+        if (parent !== "DataArray" || array.data !== null) invalid();
+        array.data = "";
+      } else if (name === "Label") {
+        if (parent !== "LabelTable" || labels.size >= 65536) invalid();
+        var id = attributes.Key ?? attributes.Index;
+        var key = Number(id);
+        if (!id?.trim() || !Number.isSafeInteger(key) || labels.has(key)) invalid();
+        var channels = [attributes.Red, attributes.Green, attributes.Blue, attributes.Alpha];
+        // Label names without a colour table still carry valid scalar values.
+        if (channels.every(value => value === undefined)) {
+          labels.set(key, "");
+        } else {
+          var rgba = channels.map((value, i) => Number(i === 3 ? value ?? 1 : value));
+          if (rgba.some(value => !Number.isFinite(value) || value < 0 || value > 1)) invalid();
+          labels.set(key, [key, ...rgba].join(" ") + "\n");
+        }
+      }
+      stack.push(name);
+    };
+    parser.ontext = parser.oncdata = function(value) {
+      if (stack[stack.length - 1] === "Data") array.data += value;
+    };
+    parser.onclosetag = function(name) {
+      if (stack.pop() !== name) invalid();
+      if (name === "DataArray") {
+        if (array.data === null) invalid();
+        array = null;
+      }
+    };
+    try {
+      for (var n = 0; n < text.length; n += 32768) parser.write(text.slice(n, n + 32768));
+      parser.close();
+    } catch (error) { invalid(); }
+    if (!root || stack.length || (declared !== undefined && Number(declared) !== arrays.length)) invalid();
+    return { arrays, labels };
+  }
 
   function describe(array, width, budget) {
     var attr = array.attributes;
@@ -71,8 +117,8 @@
         !(shape === 1 && width === 1 || shape === 2 && Number(attr.Dim1) === width)) {
       throw new Error("Invalid GIFTI array dimensions.");
     }
-    var Type = array.isFloat32() ? Float32Array : array.isInt32() ? Int32Array :
-      array.isUnsignedInt8() ? Uint8Array : null;
+    var Type = attr.DataType === "NIFTI_TYPE_FLOAT32" ? Float32Array :
+      attr.DataType === "NIFTI_TYPE_INT32" ? Int32Array : attr.DataType === "NIFTI_TYPE_UINT8" ? Uint8Array : null;
     if (!Type) throw new Error("Unsupported GIFTI data type.");
     var size = count * Type.BYTES_PER_ELEMENT;
     if (!Number.isSafeInteger(size) || size > budget.remaining) {
@@ -98,7 +144,7 @@
     }
     var bytes = text.length / 4 * 3 - (text.endsWith("==") ? 2 : text.endsWith("=") ? 1 : 0);
     if (bytes > MAX_BYTES) throw new RangeError("GIFTI binary input exceeds byte limit.");
-    if (array.isBase64Binary()) {
+    if (array.attributes.Encoding === "Base64Binary") {
       if (bytes !== size) throw new Error("Incorrect GIFTI byte count.");
       var plain = new Uint8Array(size);
       for (var i = 0; i < text.length; i += 4096) plain.set(decodeBlock(text, i), i / 4 * 3);
@@ -148,8 +194,7 @@
   async function readArray({ array, rows, count, width, size, Type }) {
     var attr = array.attributes;
     var values, i;
-    if (array.isAscii()) {
-      // The bundled reader's numeric pattern splits exponents into two values.
+    if (attr.Encoding === "ASCII") {
       var tokens = /\S+/g;
       if (array.data.length < count * 2 - 1) throw new Error("Incorrect GIFTI element count.");
       values = new Type(count);
@@ -161,7 +206,7 @@
         if (Type !== Float32Array && values[i] !== value) throw new Error("Invalid GIFTI number.");
       }
       if (tokens.test(array.data)) throw new Error("Incorrect GIFTI element count.");
-    } else if (array.isBase64Encoded()) {
+    } else if (attr.Encoding === "Base64Binary" || attr.Encoding === "GZipBase64Binary") {
       values = new Type(await binaryData(array, size));
       var little = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
       if (Type !== Uint8Array && little !== (attr.Endian !== "BigEndian")) {
@@ -196,12 +241,13 @@
       throw new RangeError("Invalid or oversized GIFTI XML input.");
     }
     var budget = { remaining: limit };
-    var gii = gifti.parse(data);
-    if (!gii || !gii.dataArrays.length) throw new Error("Missing GIFTI arrays.");
-    var points = gii.getPointsDataArray();
-    var triangles = gii.getTrianglesDataArray();
+    var { arrays, labels } = readXML(data);
+    if (!arrays.length) throw new Error("Missing GIFTI arrays.");
+    var points = arrays.find(item => item.attributes.Intent === "NIFTI_INTENT_POINTSET");
+    var triangles = arrays.find(item => item.attributes.Intent === "NIFTI_INTENT_TRIANGLE");
     if (points || triangles) {
-      if (!points || !triangles || !points.isFloat32() || !triangles.isInt32()) {
+      if (!points || !triangles || points.attributes.DataType !== "NIFTI_TYPE_FLOAT32" ||
+          triangles.attributes.DataType !== "NIFTI_TYPE_INT32") {
         throw new Error("Expected GIFTI points and triangle indices.");
       }
       // Check the complete geometry before allocating either typed array.
@@ -215,18 +261,14 @@
       return { type: "polygon", vertices: vertices, shapes: [{ indices: indices }] };
     }
 
-    var values = await readArray(describe(gii.dataArrays[0], 1, budget));
+    var values = await readArray(describe(arrays[0], 1, budget));
     var result = { values: values, min: values[0], max: values[0] };
     for (var i = 1; i < values.length; i++) {
       result.min = Math.min(result.min, values[i]);
       result.max = Math.max(result.max, values[i]);
     }
-    var text = "";
-    Object.keys(gii.labelTable).forEach(function(name) {
-      var label = gii.labelTable[name];
-      text += [label.key, label.r, label.g, label.b, label.a].join(" ") + "\n";
-    });
-    if (text) result.colors = text;
+    var colors = Array.from(labels.keys()).sort((a, b) => a - b).map(key => labels.get(key)).join("");
+    if (colors) result.colors = colors;
     return result;
   }
 })();
