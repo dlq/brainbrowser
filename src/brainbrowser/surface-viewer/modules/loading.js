@@ -571,7 +571,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
     var object_description = {is_line: is_line};
     var position_buffer, normal_buffer, color_buffer;
 
-    if (BrainBrowser.WEBGL_UINT_INDEX_ENABLED) {
+    if (!model_data.deindexed) {
 
       position_buffer = new THREE.BufferAttribute(new Float32Array(model_data.vertices), 3);
 
@@ -596,7 +596,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
           continue;
         }
 
-        if (BrainBrowser.WEBGL_UINT_INDEX_ENABLED) {
+        if (!model_data.deindexed) {
           setShapeColors(color_buffer.array, shape_data.color, shape_data.indices);
 
           object_description = {
@@ -639,6 +639,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
         shape.userData.model_name = model_data.name;
 
         shape.userData.original_data = {
+          deindexed: !!model_data.deindexed,
           vertices: model_data.vertices,
           indices:  shape_data.indices,
           normals:  model_data.normals,

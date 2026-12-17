@@ -237,8 +237,9 @@ BrainBrowser.SurfaceViewer.modules.views = function(viewer) {
 
   function createWireframe(shape) {
     var geometry = shape.geometry.attributes;
-    var message = BrainBrowser.WEBGL_UINT_INDEX_ENABLED ?
-      { indices: geometry.index.array } :
+    var index = shape.geometry.index || geometry.index;
+    var message = index ?
+      { indices: index.array } :
       { positions: geometry.position.array, colors: geometry.color.array };
     shape.userData.creating_wireframe = true;
     viewer.runWorker("wireframe", message, function(data) {

@@ -299,104 +299,39 @@ BrainBrowser.SurfaceViewer.modules.color = function(viewer) {
 
   // Apply a color array to a model.
   function colorModel(color_array, shapes) {
-    var geometry, shape, indices;
-    var color_attribute, geometry_color;
-    var i, j, count, shape_count;
-    var wireframe;
-    var wireframe_color;
-    var ic, iwc;
+    shapes.forEach(function(shape) {
+      var original = shape.userData.original_data;
+      var wire = shape.getObjectByName("__WIREFRAME__");
+      var overlay = shape.geometry.attributes.color;
+      var values = overlay.array;
+      var edges = wire && wire.geometry.attributes.color;
+      var i, c;
 
-    var has_wireframe;
-
-    for (j = 0, shape_count = shapes.length; j < shape_count; j++) {
-      shape = shapes[j];
-      wireframe = shape.getObjectByName("__WIREFRAME__");
-
-      has_wireframe = !!wireframe;
-
-      if (has_wireframe) {
-        wireframe_color = wireframe.geometry.attributes.color.array;
-      }
-
-      geometry = shape.geometry;
-      indices = shape.userData.original_data.indices;
-      color_attribute = geometry.attributes.color;
-      geometry_color = color_attribute.array;
-
-      if (BrainBrowser.WEBGL_UINT_INDEX_ENABLED) {
-        // Fixed bug introduced by commit ce8d3c277fef (Skip deindexing if uint indices supported.)
-        // Just use the first colors present in color_array, ignored left-over.
-        for (i = 0; i < geometry_color.length ; i++ ) {
-          geometry_color[i] = color_array[i];
-        }
-        if (has_wireframe) {
-          wireframe.geometry.attributes.color.array.set(color_array);
-        }
+      if (!original.deindexed) {
+        // Indexed wireframes share the surface color attribute.
+        for (i = 0; i < values.length; i++) values[i] = color_array[i];
       } else {
-      // This looks a little messy but it's just going from an indexed color map
-      // to an unindexed geometry.
-      // And it's skipping the alphas (every 4th element).
-        for (i = 0, count = indices.length; i < count; i += 3) {
-          ic = i * 4;
-          iwc = ic * 2;
-
-          geometry_color[ic]    = color_array[indices[i]*4];
-          geometry_color[ic+1]  = color_array[indices[i]*4+1];
-          geometry_color[ic+2]  = color_array[indices[i]*4+2];
-          geometry_color[ic+3]  = 1.0;
-          geometry_color[ic+4]  = color_array[indices[i+1]*4];
-          geometry_color[ic+5]  = color_array[indices[i+1]*4+1];
-          geometry_color[ic+6]  = color_array[indices[i+1]*4+2];
-          geometry_color[ic+7]  = 1.0;
-          geometry_color[ic+8]  = color_array[indices[i+2]*4];
-          geometry_color[ic+9]  = color_array[indices[i+2]*4+1];
-          geometry_color[ic+10] = color_array[indices[i+2]*4+2];
-          geometry_color[ic+11] = 1.0;
-
-          if (!has_wireframe) {
-            continue;
+        var indices = original.indices;
+        for (i = 0; i < indices.length; i++) {
+          var source = indices[i] * 4;
+          var target = i * 4;
+          for (c = 0; c < 3; c++) values[target + c] = color_array[source + c];
+          values[target + 3] = 1;
+          if (edges) {
+            // Triangle A,B,C expands to the edges AB, BC, CA.
+            var first = Math.floor(i / 3) * 6;
+            var vertex = i % 3;
+            var from = (first + vertex * 2) * 4;
+            var to = (first + (vertex * 2 + 5) % 6) * 4;
+            for (c = 0; c < 4; c++) {
+              edges.array[from + c] = edges.array[to + c] = values[target + c];
+            }
           }
-          // Treat wireframe
-          // v1 -v2
-          wireframe_color[iwc]     = geometry_color[ic];
-          wireframe_color[iwc + 1] = geometry_color[ic + 1];
-          wireframe_color[iwc + 2] = geometry_color[ic + 2];
-          wireframe_color[iwc + 3] = geometry_color[ic + 3];
-          wireframe_color[iwc + 4] = geometry_color[ic + 4];
-          wireframe_color[iwc + 5] = geometry_color[ic + 5];
-          wireframe_color[iwc + 6] = geometry_color[ic + 6];
-          wireframe_color[iwc + 7] = geometry_color[ic + 7];
-
-          // v2 - v3
-          wireframe_color[iwc + 8]  = geometry_color[ic + 4];
-          wireframe_color[iwc + 9]  = geometry_color[ic + 5];
-          wireframe_color[iwc + 10] = geometry_color[ic + 6];
-          wireframe_color[iwc + 11] = geometry_color[ic + 7];
-          wireframe_color[iwc + 12] = geometry_color[ic + 8];
-          wireframe_color[iwc + 13] = geometry_color[ic + 9];
-          wireframe_color[iwc + 14] = geometry_color[ic + 10];
-          wireframe_color[iwc + 15] = geometry_color[ic + 11];
-
-          // v3 - v1
-          wireframe_color[iwc + 16] = geometry_color[ic + 8];
-          wireframe_color[iwc + 17] = geometry_color[ic + 9];
-          wireframe_color[iwc + 18] = geometry_color[ic + 10];
-          wireframe_color[iwc + 19] = geometry_color[ic + 11];
-          wireframe_color[iwc + 20] = geometry_color[ic];
-          wireframe_color[iwc + 21] = geometry_color[ic + 1];
-          wireframe_color[iwc + 22] = geometry_color[ic + 2];
-          wireframe_color[iwc + 23] = geometry_color[ic + 3];
         }
       }
-
-
-      color_attribute.needsUpdate = true;
-
-      if (has_wireframe) {
-        wireframe.geometry.attributes.color.needsUpdate = true;
-      }
-    }
-
+      overlay.needsUpdate = true;
+      if (edges) edges.needsUpdate = true;
+    });
   }
 
   // Blend a set of colors.

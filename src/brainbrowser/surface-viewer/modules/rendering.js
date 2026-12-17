@@ -599,142 +599,51 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
     x = (x / viewer.dom_element.offsetWidth) * 2 - 1;
     y = (-y / viewer.dom_element.offsetHeight) * 2 + 1;
 
-    var model = viewer.model;
-    var raycaster    = new THREE.Raycaster();
-    var vector       = new THREE.Vector3(x, y, camera.near);
-    var intersection = null;
-    var intersects, vertex_data;
-    var intersect_object, intersect_point, intersect_indices, intersect_face;
-    var intersect_vertex_index, intersect_vertex_coords;
-    var min_distance;
-    var original_vertices, original_indices;
-    var index, coords, distance;
-    var i, count;
-    var centroid, cx, cy, cz;
-
-    // Because we're comparing against
-    // the vertices in their original positions,
-    // we have move everything to place the model at its
-    // original position.
-    var inv_matrix = new THREE.Matrix4();
-
+    var raycaster = new THREE.Raycaster();
+    var vector = new THREE.Vector3(x, y, camera.near);
     vector.unproject(camera);
     raycaster.set(camera.position, vector.sub(camera.position).normalize());
-    intersects = raycaster.intersectObject(model, true);
 
-    for (i = 0; i < intersects.length; i++) {
-      intersects[i].object.userData.pick_ignore = (intersects[i].object.material.opacity < opacity_threshold);
-      if (!intersects[i].object.userData.pick_ignore) {
-        intersection = intersects[i];
-        break;
-      }
+    // Keep helper lines, axes and hidden or ignored shapes out of the query.
+    // Filtering must not overwrite pick_ignore on the model.
+    var targets = [];
+    viewer.model.traverseVisible(function(shape) {
+      var data = shape.userData;
+      if ((data.original_data || data.annotation_info) && !data.pick_ignore &&
+          shape.material.opacity >= opacity_threshold) targets.push(shape);
+    });
+    var hits = raycaster.intersectObjects(targets, false);
+    for (var i = 0; i < hits.length; i++) {
+      var hit = hits[i];
+      var shape = hit.object;
+      var marker = shape.userData.annotation_info;
+      if (marker) return { index: marker.vertex, point: marker.position, object: shape };
+      if (hit.face) return nearestVertex(shape, hit.face, hit.point);
     }
-
-    if (intersection !== null) {
-
-      intersect_object = intersection.object;
-      intersect_face = intersection.face;
-      intersect_indices = [
-        intersect_face.a,
-        intersect_face.b,
-        intersect_face.c
-      ];
-
-      if (intersect_object.userData.annotation_info) {
-        vertex_data = {
-          index: intersect_object.userData.annotation_info.vertex,
-          point: intersect_object.userData.annotation_info.position,
-          object: intersect_object
-        };
-      } else {
-        // We're dealing with an imported model.
-
-        if (intersect_object.userData.recentered) {
-          // Objects have their origins centered
-          // to help with transparency, so to check
-          // check against original vertices we have
-          // move them back.
-          centroid = intersect_object.userData.centroid;
-          cx = centroid.x;
-          cy = centroid.y;
-          cz = centroid.z;
-        } else {
-          cx = cy = cz = 0;
-        }
-
-
-        inv_matrix.getInverse(intersect_object.matrixWorld);
-        intersect_point = intersection.point.applyMatrix4(inv_matrix);
-
-        original_vertices = intersect_object.userData.original_data.vertices;
-        original_indices = intersect_object.userData.original_data.indices;
-
-
-        index = intersect_indices[0];
-        if (!BrainBrowser.WEBGL_UINT_INDEX_ENABLED) {
-          // Have to get the vertex pointed to by the original index because of
-          // the de-indexing (see workers/deindex.worker.js)
-          index = original_indices[index];
-        }
-        intersect_vertex_index = index;
-
-        intersect_vertex_coords = new THREE.Vector3(
-          original_vertices[index*3],
-          original_vertices[index*3+1],
-          original_vertices[index*3+2]
-        );
-
-        //Compensate for a translated center.
-        min_distance = intersect_point.distanceTo(
-          new THREE.Vector3(
-            intersect_vertex_coords.x - cx,
-            intersect_vertex_coords.y - cy,
-            intersect_vertex_coords.z - cz
-          )
-        );
-
-        for (i = 1, count = intersect_indices.length; i < count; i++) {
-          index = intersect_indices[i];
-          if (!BrainBrowser.WEBGL_UINT_INDEX_ENABLED) {
-            // Have to get the vertex pointed to by the original index because of
-            // the de-indexing (see workers/deindex.worker.js)
-            index = original_indices[index];
-          }
-          coords = new THREE.Vector3(
-            original_vertices[index*3],
-            original_vertices[index*3+1],
-            original_vertices[index*3+2]
-          );
-          distance = intersect_point.distanceTo(
-            new THREE.Vector3(
-              coords.x - cx,
-              coords.y - cy,
-              coords.z - cz
-            )
-          );
-
-          if (distance < min_distance) {
-            intersect_vertex_index = index;
-            intersect_vertex_coords = coords;
-            min_distance = distance;
-          }
-
-        }
-
-        vertex_data = {
-          index: intersect_vertex_index,
-          point: intersect_vertex_coords,
-          object: intersect_object
-        };
-      }
-
-
-    } else {
-      vertex_data = null;
-    }
-
-    return vertex_data;
+    return null;
   };
+
+  // Both indexed and expanded triangles must return original file IDs.
+  // worldToLocal removes display motion. Restore the optional shape offset
+  // before comparing with the unmodified coordinates from the worker.
+  function nearestVertex(shape, face, point) {
+    var data = shape.userData.original_data;
+    var local = shape.worldToLocal(point.clone());
+    if (shape.userData.recentered) local.add(shape.userData.centroid);
+    var ids = [face.a, face.b, face.c];
+    var vertex = new THREE.Vector3();
+    var index, best = Infinity;
+    for (var i = 0; i < ids.length; i++) {
+      var id = data.deindexed ? data.indices[ids[i]] : ids[i];
+      vertex.fromArray(data.vertices, 3 * id);
+      var distance = local.distanceToSquared(vertex);
+      if (distance < best) {
+        best = distance;
+        index = id;
+      }
+    }
+    return { index: index, point: vertex.fromArray(data.vertices, 3 * index), object: shape };
+  }
 
   /**
   * @doc function
@@ -761,36 +670,21 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
   * ```
   */
   viewer.pickByVertex = function(index, options) {
-    var model = viewer.model;
-    options   = options || {};
+    var model = viewer.model_data.get(options && options.model_name);
+    // Existing hosts may pass the value of a numeric text input.
+    if (typeof index === "string" && /^\d+$/.test(index)) index = Number(index);
+    if (!model || !Number.isSafeInteger(index) || index < 0 || index >= model.vertices.length / 3) return null;
 
-    if (index === undefined) {return null;}
-
-    var vector = viewer.getVertex(index, {model_name: options.model_name});
-
-    var intersect_object;
-    var vertex_data;
-    model.children.forEach(function(child) {
-      if (Object.keys(child.userData).length === 0 && child.userData.constructor === Object) { return ; }
-      if (Object.keys(child.userData).length !== 0 && child.userData.model_name !== options.model_name) { return ; }
-
-      var vertices = child.geometry.attributes.index.array;
-      var j;
-
-      index = parseInt(index,0);
-      for (j = 0; j < vertices.length; j++) {
-        if (vertices[j] === index){
-          intersect_object = child;
-          vertex_data = {
-            index: index,
-            point: vector,
-            object: intersect_object,
-          };
-          break;
-        }
+    var children = viewer.model.children;
+    for (var i = 0; i < children.length; i++) {
+      var shape = children[i];
+      var data = shape.userData.original_data;
+      if (!data || shape.userData.model_name !== model.name) continue;
+      if (data.indices.indexOf(index) !== -1) {
+        return { index: index, point: viewer.getVertex(index, { model_name: model.name }), object: shape };
       }
-    });
-    return vertex_data;
+    }
+    return null;
   };
 
   /**
