@@ -1,0 +1,52 @@
+name: Portal and scanner references
+
+# Separate from the synthetic browser suite. Only changes to these reference
+# checks (or a manual run) need the external browser scripts and phantom data.
+on:
+  push:
+    paths:
+      - .github/workflows/reference-browsers.yml
+      - test/portal/**
+      - test/dicom/scanner/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  references:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/checkout@v7
+        with:
+          repository: aces/cbrain
+          ref: d47750c02b71b5d318296af33ef7c7cf9bb30e15
+          path: portal-source
+          persist-credentials: false
+          sparse-checkout: |
+            BrainPortal/app/assets/javascripts
+            BrainPortal/public/swagger/lib
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: test/.nvmrc
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+      - run: npm install --global npm@11.21.3
+      - run: npm ci --ignore-scripts --prefix test
+      - run: npm run build:geometry --prefix test
+      - run: npm run browsers --prefix test -- --with-deps chromium firefox webkit
+      - name: Replay pinned CBRAIN scripts with synthetic fragments
+        run: node test/portal/check.mjs portal-source chromium firefox webkit
+      - name: Verify licensed physical phantom acquisitions
+        run: |
+          python -m pip install --only-binary=:all: -r test/dicom/scanner/requirements.txt
+          python -I test/dicom/scanner/reference.py "$RUNNER_TEMP/scan" --download
+          for engine in chromium firefox webkit; do
+            BROWSER_ENGINE="$engine" node test/dicom/scanner/check.mjs "$RUNNER_TEMP/scan"
+          done

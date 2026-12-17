@@ -82,6 +82,28 @@ const nearest = sampler.locate(position).nearestStoredVoxel;
 const modalityValue = sampler.sample(position, 0);
 ```
 
+## Typed viewer
+
+Pass a decoded volume directly into the typed APIs after selecting one series.
+
+```js
+import { createClassicImage } from "@brainbrowser/viewer/geometry";
+
+const image = createClassicImage(volume, { units: "mm" });
+await viewer.load(image);
+```
+
+The bridge borrows the decoded modality array. It uses the plugin's
+photometric interpretation and shared LINEAR window or non-padding range.
+An explicit viewer window overrides that preset. Resetting the window to
+null restores it. MONOCHROME1 polarity applies in both cases. A width-one
+preset selects values strictly above the centre minus 0.5 before inversion.
+
+Padding yields null for measurements. Slices render padding transparently
+and volume rays skip it. An unavailable page still prevents a 3D upload.
+This distinction is checked with [synthetic pixels and rays](../../test/dicom/pilot.cjs).
+Keep source selection, file reads and de-identification policy in the host.
+
 ## Display
 
 The first common [LINEAR window](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.11.2.html)
@@ -127,4 +149,11 @@ identifier sentinels. They check both VR encodings, sampled and rendered
 values, cancellation, memory limits and disclosure through console messages,
 events, errors and exported metadata. The [landmark tests](../../test/dicom/verify.cjs)
 and [original comparison](../../test/dicom/README.md) cover the spatial
-regressions. Validation so far uses synthetic data only.
+regressions.
+
+An [opt-in scanner check](../../test/dicom/scanner/README.md) compares two
+physical phantom series from The Cancer Imaging Archive with SimpleITK
+and GDCM. It covers all 15,400,960 samples and 522 physical probes across
+Siemens MRI and GE CT, including reversed instance ordering and CT padding.
+These axial scans supplement the synthetic oblique and reflected controls.
+Clinical and wider scanner validation remain open.

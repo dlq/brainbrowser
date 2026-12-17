@@ -28,6 +28,14 @@ depend on the workflow being enabled on the default branch. A feature
 branch alone will only run on its configured events such as a push.
 Native Safari runs separately on pushes, pull requests and manual runs.
 
+The [external browser checks](../.github/workflows/reference-browsers.yml)
+run on pushes that change those checks, or by manual dispatch. They replay
+[pinned CBRAIN scripts](../docs/guides/portal.md) against local synthetic
+responses and compare licensed [physical phantoms](dicom/scanner/README.md)
+with SimpleITK. No deployed portal or scanner access is required.
+The [registration checks](registration/README.md) include a separate
+FreeSurfer reconstruction. None of these downloads run in `npm test`.
+
 The test command compiles [the geometry modules](../docs/formats/nifti-affine.md) with the
 locked TypeScript compiler, checks the generated declarations against a strict
 consumer and runs the Node tests before the browser suites. The browser
