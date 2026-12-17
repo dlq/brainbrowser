@@ -39,6 +39,9 @@ jobs:
             BrainPortal/app/assets/javascripts
             BrainPortal/app/controllers
             BrainPortal/app/helpers
+            BrainPortal/app/models
+            BrainPortal/config
+            BrainPortal/lib
             BrainPortal/app/views/userfiles
             BrainPortal/public/swagger/lib
       - uses: actions/checkout@v7
@@ -71,6 +74,19 @@ jobs:
         run: node test/portal/check.mjs portal-source chromium firefox webkit
       - name: Render the pinned CBRAIN quality control action and ERB templates
         run: node test/portal/check.mjs portal-source --templates chromium firefox webkit
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1
+        with:
+          ruby-version: '4.0'
+          bundler: '4.1.0'
+      - name: Exercise the QC form, Rails permissions and jQuery UJS
+        env:
+          BUNDLE_GEMFILE: test/portal/rails/Gemfile
+          BUNDLE_FROZEN: 'true'
+          BUNDLE_PATH: ${{ runner.temp }}/portal-gems
+          BUNDLE_DISABLE_VERSION_CHECK: 'true'
+        run: |
+          bundle install --jobs=4
+          node test/portal/rails/check.mjs portal-source chromium firefox webkit
       - name: Replay the web prototype and native imaging controls on the installed viewer
         run: node test/explorer/check.mjs explorer-source chromium firefox webkit
       - name: Verify licensed physical phantom acquisitions

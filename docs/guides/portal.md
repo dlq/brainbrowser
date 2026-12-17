@@ -3,7 +3,8 @@
 The [portal check](../../test/portal/check.mjs) exercises an installed viewer
 with the original [CBRAIN browser script](https://github.com/aces/cbrain/blob/d47750c02b71b5d318296af33ef7c7cf9bb30e15/BrainPortal/app/assets/javascripts/cbrain.js).
 It can replay synthetic fragments or render the pinned portal's QC responses
-with in-memory records. Both modes put two portal screens on the same page.
+with in-memory records. A [separate Rails trial](#exercise-rails-and-jquery-ujs)
+also dispatches form submissions and display requests through the pinned routes.
 The application can replace a panel without unloading the surrounding document.
 A mount that relies on `pagehide` alone would keep its listeners and reads alive.
 
@@ -111,5 +112,55 @@ the replacement target and the activation selector. The retry must open
 two independently navigable viewers and preserve the first mount.
 
 The scoped ID is a host-side trial in the fixture. CBRAIN is unchanged.
-The outer Rails form, UJS transport, asset pipeline, authentication, real
-file plugins, network and deployed policies still need a portal trial.
+Keep the panel name in a hidden form field on each response. The initial
+requests include `target`, but jQuery UJS omits the form's `data-target`
+from subsequent submissions. Validate the name against the two known
+panels before using it to build an ID.
+
+## Exercise Rails and jQuery UJS
+
+This optional [browser check](../../test/portal/rails/check.mjs) also needs
+Ruby, Bundler and the CBRAIN model, library and route objects at the same
+commit. We used Ruby 4.0.10 and Bundler 4.1.0. Run these commands from
+the BrainBrowser root after installing the browser dependencies above.
+The first install fetches the [locked gems](../../test/portal/rails/Gemfile.lock)
+from RubyGems. Reuse the same bundle path for offline runs.
+
+```sh
+portal_gems="$(mktemp -d)"
+BUNDLE_GEMFILE="$PWD/test/portal/rails/Gemfile" BUNDLE_PATH="$portal_gems" \
+  BUNDLE_FROZEN=true bundle install --jobs=4
+BUNDLE_PATH="$portal_gems" node test/portal/rails/check.mjs ../cbrain chromium webkit firefox
+```
+
+The [fixture](../../test/portal/rails/fixture.rb) verifies the Git object
+IDs before extracting the userfile routes, login gate, selected controller
+methods, access scopes, helpers and templates. It uses Action Pack, Action
+View and Active Record with a fresh in-memory SQLite database per browser.
+The [Rack session](../../test/portal/rails/serve.rb) receives requests
+over pipes. Playwright intercepts browser traffic locally. The fixture
+never opens a port, boots CBRAIN or connects to a host database.
+
+1. Check that unauthenticated display requests and missing CSRF tokens fail.
+   The synthetic reader can read an owned file, a group file and a public
+   file. Only the owned file passes the write scope. Both panel and display
+   requests must deny a file in another group and one on a private provider.
+2. Render the original panel. With Action View 8.1.4.1 the
+   [relative file include](https://github.com/aces/cbrain/blob/d47750c02b71b5d318296af33ef7c7cf9bb30e15/BrainPortal/app/views/userfiles/_quality_control_panel.html.erb)
+   raises `ArgumentError` because `render file:` requires an absolute path.
+   The template rescues it and displays a QC error. Verify both outcomes,
+   then map only `userfiles/_default_qc_panel.html.erb` to
+   `render partial: "userfiles/default_qc_panel"` in the fixture.
+3. Submit the synthetic start form and let the real QC page load two
+   viewers. The installed jQuery and jQuery UJS from `jquery-rails` handle
+   100 Next and Previous clicks on the right. Verify each display request
+   and keep the left viewer selected at 123. Expect 102 mounts and
+   disposals, 200 pause callbacks and zero stale writes. Revoke access to
+   the last file's provider and require both requests to fail.
+
+This trial runs the legacy inline activation script in the isolated
+synthetic page without the strict policy used in the earlier checks.
+It supplies the layout, identities, roles, group membership, status codes
+for rejected requests, file cache and viewer plugin. A deployed portal
+trial still needs to cover sign-in, real plugins and data providers,
+QC edits, the asset pipeline, network and site policies.
