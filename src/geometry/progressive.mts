@@ -76,7 +76,9 @@ export function abortReason(signal: CancellationSignal) {
 // One read at a time, with prompt rejection even when a host ignores abort.
 // Scope the live cancel function to the pending operation only.
 function transport<S extends CancellationSignal>(reader: RangeReader<S>, options: SeriesOptions<S>) {
-  const { signal, maxBytes, chunkBytes, preference } = options;
+  // Do not capture options in the returned closures. The header callback
+  // can hold the host's entire source, even after close() drops the reader.
+  const { signal, maxBytes, chunkBytes, preference, allowIndexOnly } = options;
   let { onHeader } = options;
   const { size } = reader;
   if (![size, maxBytes, chunkBytes].every(Number.isSafeInteger) || size < 352 || chunkBytes <= 0 ||
@@ -147,7 +149,7 @@ function transport<S extends CancellationSignal>(reader: RangeReader<S>, options
       await fill(prefix.subarray(352), 352);
     }
     const parsed = exactSize ? parseNiftiHeader(prefix, size) : parseNiftiPrefix(prefix, size);
-    if (!selectNiftiAffine(parsed.nifti, preference).affineMM && !options.allowIndexOnly) {
+    if (!selectNiftiAffine(parsed.nifti, preference).affineMM && !allowIndexOnly) {
       throw new RangeError("Expected a usable NIfTI transform with known spatial units");
     }
     return parsed;

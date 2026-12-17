@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Opt in with node --expose-gc test/benchmark-retention.mjs after building geometry.
+// Run with node --expose-gc after building geometry. Keep this process isolated.
 import assert from "node:assert/strict";
 import { loadProgressiveNifti, openNiftiSeries } from "../build/geometry/progressive.mjs";
 import { reportFixture } from "./report.mjs";
@@ -19,18 +19,22 @@ async function load(mode) {
   view.setInt16(352, 47, true);
   view.setInt16(bytes.length - 2, -73, true);
   const source = new WeakRef(bytes);
+  const controller = new AbortController();
   const reader = {
     size: bytes.length,
     async read(start, length) { return bytes.slice(start, start + length); }
   };
   const options = {
-    signal: new AbortController().signal, maxBytes: 2 * payload, chunkBytes: frameBytes,
+    signal: controller.signal, maxBytes: 2 * payload, chunkBytes: frameBytes,
     onHeader(info) { assert.equal(info.totalBytes, bytes.length); }
   };
-  if (mode === "disposed") {
+  if (mode === "disposed" || mode === "aborted") {
     const series = await openNiftiSeries(reader, options);
     await series.loadFrame(0);
-    series.dispose();
+    assert.equal(series.cachedBytes, frameBytes);
+    if (mode === "aborted") controller.abort();
+    else series.dispose();
+    assert.equal(series.cachedBytes, 0);
     return { source, image: series };
   }
   let preview;
@@ -55,7 +59,7 @@ async function measure(mode, expectedBytes) {
   const retainedBytes = await collectedBytes() - baseline;
   // Use the image after collection so it remains live during the measurement.
   const first = image.sample({ space: "storedVoxel", xyz: [0, 0, 0] });
-  assert.equal(first, mode === "disposed" ? null : 47);
+  assert.equal(first, expectedBytes === 0 ? null : 47);
   if (mode === "complete") {
     assert.equal(image.sample({ space: "storedVoxel", xyz: [127, 127, 7] }, frames - 1), -73);
   }
@@ -69,3 +73,4 @@ async function measure(mode, expectedBytes) {
 await measure("preview", frameBytes);
 await measure("complete", payload);
 await measure("disposed", 0);
+await measure("aborted", 0);

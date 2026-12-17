@@ -258,7 +258,10 @@ the runtime. It varies across runs and is separate from the reader budget.
 | Sequential 128 × 128 × 64 × 120 | 240 MiB | 240 MiB | 288.8 MiB |
 | Same 120 frames on demand | 240 MiB | 2 MiB | 49.8 MiB |
 
-The separate [retention check](../../test/benchmark-retention.mjs) forces Node
-garbage collection after dropping the host and full image. A 256 KiB preview
-of its 32 MiB image retained 256 KiB. Disposing its series retained zero
-image bytes. Treat this as a diagnostic for the tested runtime.
+The default [retention check](../../test/benchmark-retention.mjs) forces Node
+garbage collection in a separate process. Keep a handle alive after releasing
+the host. A header callback deliberately captures a 32 MiB source. The check
+requires that source to be collectible even while the disposed or aborted
+handle remains reachable. Cache size alone would miss this leak. On Node 24,
+the preview retained 256 KiB, the complete image retained 32 MiB, and both
+disposed and aborted handles retained zero image bytes.

@@ -33,6 +33,9 @@ on three known landmarks through the source and bundled NIfTI-1 loaders.
 Playwright serves the compiled modules from local files via an intercepted
 test origin. The tests cover frame bounds, mixed or absent forms, a negative
 qfac, conflicting transforms, tied oblique axes and unavailable spatial units.
+An isolated [retention test](benchmark-retention.mjs) runs with explicit
+garbage collection to catch retained readers and host callbacks after
+disposal and cancellation.
 
 The runner visits each local *-test.html page in a fresh browser context and
 exits nonzero on failed requests, uncaught page errors, missing results or

@@ -14,7 +14,7 @@
     "check:types": "tsc --strict --module nodenext --noEmit geometry-types.mts",
     "test": "npm run test:unit && node run-qunit.cjs && node benchmark-remote.mjs --verify-only",
     "browsers": "playwright install",
-    "test:unit": "npm run build:geometry && npm run build:viewer && npm run check:types && node --test *.test.mjs",
+    "test:unit": "npm run build:geometry && npm run build:viewer && npm run check:types && node --test *.test.mjs && node --expose-gc benchmark-retention.mjs",
     "build:viewer": "tsc -p ../src/viewer"
   },
   "devDependencies": {
