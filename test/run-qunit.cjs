@@ -98,6 +98,8 @@ async function main() {
     await verifyReview(browser);
     const { verifyViewer } = await import("./verify-viewer.mjs");
     await verifyViewer(browser);
+    const { verifyEmbedding } = await import("./verify-embedding.mjs");
+    await verifyEmbedding(browser);
     const { verifyClassic } = await import("./verify-classic.mjs");
     await verifyClassic(browser);
   } finally {

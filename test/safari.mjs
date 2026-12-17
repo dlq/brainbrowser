@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Optional macOS check. Never enable automation or attach to an existing session.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
+import { installViewer } from "./embedding/install.mjs";
+import { embeddingAssets } from "./verify-embedding.mjs";
+
+const driver = "/usr/bin/safaridriver";
+const loopback = "127.0.0.1";
+
+function unavailable(reason) {
+  console.error("Safari unavailable:", reason);
+  process.exitCode = 2;
+}
+
+export async function checkHost() {
+  for (let n = 0; n < 50 && !window.embedding; n++) await new Promise(resolve => setTimeout(resolve, 100));
+  const { a, b, errors } = window.embedding;
+  const canvas = document.querySelector("#a canvas");
+  const pixel = canvas.getContext("2d").getImageData(64, 64, 1, 1).data[0];
+  const center = a.viewer.selection.value;
+  a.viewer.setPosition({ space: "storedVoxel", xyz: [1, 2, 1] });
+  await b.viewer.setFrame(3);
+  const values = [a.viewer.selection.value, b.viewer.selection.value];
+  const type = (await a.viewer.exportPNG(256)).type;
+  a.viewer.dispose();
+  a.viewer.dispose();
+  b.viewer.dispose();
+  return { pixel, center, values, type, remaining: document.querySelectorAll("canvas").length, errors };
+}
+
+async function test(command) {
+  const temp = mkdtempSync(join(tmpdir(), "brainbrowser-safari-"));
+  const server = createServer();
+  try {
+    const dist = installViewer(temp);
+    server.listen(0, loopback);
+    await once(server, "listening");
+    const origin = "http://" + loopback + ":" + server.address().port;
+    const url = origin + "/portal/tools/scan/";
+    const files = embeddingAssets(dist, url);
+    server.on("request", (request, response) => {
+      const asset = files.get(origin + request.url);
+      if (!asset || request.method !== "GET") return response.writeHead(404).end();
+      response.writeHead(200, { ...asset.headers, "Content-Type": asset.contentType }).end(asset.body);
+    });
+    await command("url", { url });
+    const result = await command("execute/async", {
+      script: "const done = arguments[0]; (" + checkHost + ")().then(done, e => done({ error: e.message }));",
+      args: []
+    });
+    assert.deepEqual(result, { pixel: 140, center: 122, values: [121, 3122], type: "image/png", remaining: 0, errors: [] });
+  } finally {
+    server.closeAllConnections();
+    server.close();
+    rmSync(temp, { recursive: true, force: true });
+  }
+}
+
+async function run() {
+  if (process.platform !== "darwin" || !existsSync(driver)) return unavailable("macOS and safaridriver required");
+  const reservation = createServer().listen(0, loopback);
+  await once(reservation, "listening");
+  const port = reservation.address().port;
+  await new Promise(resolve => reservation.close(resolve));
+
+  const child = spawn(driver, ["--port", String(port)], { stdio: ["ignore", "ignore", "inherit"] });
+  let session;
+  async function request(path, body, method = "POST") {
+    const response = await fetch("http://" + loopback + ":" + port + "/" + path, {
+      method, body: JSON.stringify(body), headers: { "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(method === "GET" ? 1000 : 20000), redirect: "error"
+    });
+    const { value } = await response.json();
+    if (!response.ok || value?.error) throw Error(value?.message || value?.error || response.statusText);
+    return value;
+  }
+  try {
+    await once(child, "spawn");
+    let status;
+    for (let n = 0; n < 50 && child.exitCode === null; n++) {
+      try { status = await request("status", undefined, "GET"); break; }
+      catch (error) {
+        if (error.cause?.code !== "ECONNREFUSED") throw error;
+        await wait(100);
+      }
+    }
+    if (!status?.ready || child.exitCode !== null) return unavailable(status?.message || "driver did not start");
+    let started;
+    try {
+      started = await request("session", { capabilities: { alwaysMatch: { browserName: "safari" } } });
+    } catch (error) {
+      return unavailable(error.message);
+    }
+    assert.ok(started.sessionId, "Expected a WebDriver session ID");
+    session = "session/" + encodeURIComponent(started.sessionId);
+    await test((path, body) => request(session + "/" + path, body));
+    console.log("Safari", started.capabilities.browserVersion, "passed packaged viewer, landmarks, PNG and disposal");
+  } finally {
+    try {
+      if (session) await request(session, undefined, "DELETE");
+    } finally {
+      if (child.exitCode === null) child.kill();
+    }
+  }
+}
+
+if (import.meta.main) await run();
