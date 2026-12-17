@@ -106,21 +106,15 @@
     return context.getImageData(0, 0, width, height);
   }
 
-  // Under 1% of the image is colored BB consider as gray
+  // A single coloured landmark or transparent pixel requires RGBA storage.
   function isGrayscale(image) {
     var data = image.data;
-    var colored = 0;
-
     for (var i = 0; i < data.length; i += 4) {
-      var r = data[i + 0];
-      var g = data[i + 1];
-      var b = data[i + 2];
-      if (Math.max(r, g, b) - Math.min(r, g, b) > 16) {
-        colored++;
+      if (data[i] !== data[i + 1] || data[i] !== data[i + 2] || data[i + 3] !== 255) {
+        return false;
       }
     }
-
-    return colored <= (data.length / 4) * 0.01;
+    return true;
   }
 
   function createPNGHeader(description, image) {
@@ -167,15 +161,12 @@
 
       for (col = 0; col < width; col++, dst++, src += 4) {
         if (is_gray) {
-          // based on luma 601
-          bytes[dst] = Math.round(0.299 * pixels[src + 0] +
-                                  0.587 * pixels[src + 1] +
-                                  0.114 * pixels[src + 2]);
+          bytes[dst] = pixels[src];
         } else {
           bytes[dst * 4 + 0] = pixels[src + 0];
           bytes[dst * 4 + 1] = pixels[src + 1];
           bytes[dst * 4 + 2] = pixels[src + 2];
-          bytes[dst * 4 + 3] = 255;
+          bytes[dst * 4 + 3] = pixels[src + 3];
         }
       }
     }

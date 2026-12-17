@@ -92,8 +92,8 @@
     throw new Error('Unknown type ' + typ);
   }
 
-  function typeIsFloat(typ) {
-    return (typ >= type_enum.FLT && typ <= type_enum.DBL);
+  function typeIsFloat(data) {
+    return data instanceof Float32Array || data instanceof Float64Array;
   }
 
   /**
@@ -2227,7 +2227,7 @@
     var rmin;
     var j;
     var v;
-    var is_float = typeIsFloat(image.type);
+    var is_float = typeIsFloat(im);
     for (i = 0; i < image_min.array.length; i += 1) {
       if (debug) {
         console.log(i + " " + im_min[i] + " " + im_max[i] + " " +
@@ -2379,41 +2379,22 @@
      * form the volume viewer can handle.
      */
     var image = findDataset(root, "image");
-    if (!defined(image)) {
+    if (!defined(image) || !defined(image.array)) {
       throw new Error("Can't find image dataset.");
     }
     var valid_range = findAttribute(image, "valid_range", 0);
-    /* If no valid_range is found, we substitute our own. */
+    // NetCDF and HDF5 use different type codes. Derive the range from the
+    // decoded array. Keep both endpoints exact, including 2^32 - 1.
     if (!defined(valid_range)) {
-      var min_val;
-      var max_val;
-      switch (image.type) {
-      case type_enum.INT8:
-        min_val = -(1 << 7);
-        max_val = (1 << 7) - 1;
-        break;
-      case type_enum.UINT8:
-        min_val = 0;
-        max_val = (1 << 8) - 1;
-        break;
-      case type_enum.INT16:
-        min_val = -(1 << 15);
-        max_val = (1 << 15) - 1;
-        break;
-      case type_enum.UINT16:
-        min_val = 0;
-        max_val = (1 << 16) - 1;
-        break;
-      case type_enum.INT32:
-        min_val = -(1 << 31);
-        max_val = (1 << 31) - 1;
-        break;
-      case type_enum.UINT32:
-        min_val = 0;
-        max_val = (1 << 32) - 1;
-        break;
+      var voxels = image.array;
+      if (typeIsFloat(voxels)) {
+        valid_range = [-Number.MAX_VALUE, Number.MAX_VALUE];
+      } else {
+        var signed = voxels instanceof Int8Array || voxels instanceof Int16Array ||
+                     voxels instanceof Int32Array;
+        var limit = Math.pow(2, 8 * voxels.BYTES_PER_ELEMENT - (signed ? 1 : 0));
+        valid_range = [signed ? -limit : 0, limit - 1];
       }
-      valid_range = Float32Array.of(min_val, max_val);
     }
     var image_min = findDataset(root, "image-min");
     if (!defined(image_min) || !defined(image_min.array)) {

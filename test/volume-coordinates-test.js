@@ -302,11 +302,32 @@
     canvas.width = 5;
     canvas.height = 3;
     var context = canvas.getContext("2d");
+    context.fillRect(0, 0, 5, 3);
     context.fillStyle = "#808080";
     context.fillRect(3, 0, 1, 1);
     loaders.png({ source: canvas.toDataURL("image/png"), step: { x: 2, y: 3 } }, function(volume) {
       checkPoint(volume, [0, 2, 3], [2, 3, 0], 128);
       QUnit.start();
     });
+  });
+
+  QUnit.test("PNG preserves sparse landmarks and grayscale transparency", 4, function() {
+    var canvas = document.createElement("canvas");
+    canvas.width = 101;
+    canvas.height = 1;
+    var context = canvas.getContext("2d");
+    context.fillRect(0, 0, 101, 1);
+    context.fillStyle = "#ff0000";
+    context.fillRect(100, 0, 1, 1);
+    function checkPixel(pixel, message) {
+      loaders.png({ source: canvas }, function(volume) {
+        QUnit.strictEqual(volume.header.datatype, "rgb8", message);
+        var bytes = new Uint8Array(volume.data.buffer, 400, 4);
+        QUnit.deepEqual(Array.prototype.slice.call(bytes), pixel, message);
+      });
+    }
+    checkPixel([255, 0, 0, 255], "one red marker among 100 gray pixels");
+    context.clearRect(100, 0, 1, 1);
+    checkPixel([0, 0, 0, 0], "one transparent pixel among 100 opaque pixels");
   });
 }());

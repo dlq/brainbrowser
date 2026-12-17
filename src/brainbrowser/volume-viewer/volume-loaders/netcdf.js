@@ -44,13 +44,14 @@
     DOUBLE: 6
   };
 
-  var type_sizes = [0, 1, 1, 2, 4, 4, 8];
+  var array_types = [null, Uint8Array, Int8Array, Int16Array, Int32Array, Float32Array, Float64Array];
+  var native_little_endian = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
 
   /* Returns the size in bytes for the given type.
    */
   function typeSize(typ) {
-    if (typ >= type_enum.BYTE && typ < type_sizes.length) {
-      return type_sizes[typ];
+    if (typ >= type_enum.BYTE && typ < array_types.length) {
+      return array_types[typ].BYTES_PER_ELEMENT;
     }
     throw 'Unknown type ' + typ;
   }
@@ -59,13 +60,26 @@
    * we do in this library. We should figure out a way to abstract
    * it out completely.
    */
-  function mincify(link, dimids, file_dimensions) {
+  function mincify(link, dimids, file_dimensions, numrec) {
+    // MINC 1 stores signedness separately from the NetCDF type code.
+    var data = link.array;
+    var sign = link.attributes.signtype;
+    if (link.name === "image" && data) {
+      if (sign === "unsigned" && data instanceof Int16Array) {
+        link.array = new Uint16Array(data.buffer, data.byteOffset, data.length);
+      } else if (sign === "unsigned" && data instanceof Int32Array) {
+        link.array = new Uint32Array(data.buffer, data.byteOffset, data.length);
+      } else if (sign === "signed__" && data instanceof Uint8Array) {
+        link.array = new Int8Array(data.buffer, data.byteOffset, data.length);
+      }
+    }
+
     var my_dim = file_dimensions.find(function (dim) {
       return link.name === dim.name;
     });
     if (my_dim) {
       var tmp = new Int32Array(new ArrayBuffer(4));
-      tmp[0] = my_dim.length;
+      tmp[0] = my_dim.length || numrec;
       link.attributes.length = tmp;
     }
 
@@ -158,55 +172,26 @@
       return Math.floor((n + 3) / 4) * 4;
     }
 
-    /* Get an array from the NetCDF file.
-     *
-     * Tries to be reasonably intelligent about the conversion. In
-     * particular, it tries to return an appropriately-typed view
-     * into the original file buffer. The trick is that NetCDF is
-     * always big-endian, and so we need to byte-swap the data.
-     * Also, NetCDF is fastidious about placing things on 4-byte
-     * boundaries, but it doesn't guarantee 8-byte alignment for
-     * 64-bit floats. So we have to do some heavier lifting there.
-     */
-    function getArray(typ, n_bytes, dims, offset) {
-      var value;
-      var i;
-      offset = offset || dv_offset;
-
-      if (typ === type_enum.CHAR) {
-        value = new Int8Array(abuf, offset, n_bytes);
-      } else if (typ === type_enum.BYTE) {
-        value = new Uint8Array(abuf, offset, n_bytes);
-      } else if (typ === type_enum.DOUBLE) {
-        /* Sadly have to special-case this because NetCDF doesn't
-         * guarantee 8-byte alignment for doubles, at it seems that
-         * at least some JavaScript engines will insist on it.
-         */
-        var new_abuf = new ArrayBuffer(n_bytes);
-        var n = 0;
-        value = new Float64Array(new_abuf);
-        for (i = 0; i < n_bytes; i += 8) {
-          value[n] = dv.getFloat64(offset + i);
-          n += 1;
-        }
-      } else {
-        var n_values = n_bytes / typeSize(typ);
-        VolumeViewer.utils.swapn(new Uint8Array(abuf, offset, n_bytes),
-                                 typeSize(typ));
-
-        if (typ === type_enum.SHORT) {
-          value = new Int16Array(abuf, offset, n_values);
-        } else if (typ === type_enum.INT) {
-          value = new Int32Array(abuf, offset, n_values);
-        } else if (typ === type_enum.FLOAT) {
-          value = new Float32Array(abuf, offset, n_values);
-        } else {
-          throw 'Bad type in getArray ' + typ;
-        }
-      }
-      if (offset === dv_offset)
+    // NetCDF is big-endian with four-byte alignment, including for doubles.
+    // Copy before swapping bytes so that the caller can reuse the file.
+    function getArray(typ, n_bytes, offset) {
+      var width = typeSize(typ);
+      var ArrayType = array_types[typ];
+      if (offset === undefined) {
+        offset = dv_offset;
         dv_offset += pad(n_bytes);
-      return value;
+      }
+      if (n_bytes > dv.byteLength - offset) {
+        throw new RangeError("Incomplete NetCDF data.");
+      }
+      if (width === 1) {
+        return new ArrayType(abuf, offset, n_bytes);
+      }
+      var bytes = abuf.slice(offset, offset + n_bytes);
+      if (native_little_endian) {
+        VolumeViewer.utils.swapn(new Uint8Array(bytes), width);
+      }
+      return new ArrayType(bytes);
     }
 
     /* Read and verify the magic number in a NetCDF file.
@@ -266,7 +251,7 @@
       var name = getString(pad(namelen));
       var nc_type = getU32();
       var nelems = getU32();
-      var value = getArray(nc_type, typeSize(nc_type) * nelems, []);
+      var value = getArray(nc_type, typeSize(nc_type) * nelems);
       if (nc_type === type_enum.CHAR) {
         var str = "";
         var i;
@@ -343,37 +328,20 @@
       parent.children.push(child);
 
       if (is_record) {
-        var abuf = new ArrayBuffer(child.nelem * numrec);
-        recvar.push(child);
-        switch (nc_type) {
-        case type_enum.BYTE:
-          child.array = new Uint8Array(abuf);
-          break;
-        case type_enum.CHAR:
-          child.array = new Int8Array(abuf);
-          break;
-        case type_enum.SHORT:
-          child.array = new Int16Array(abuf);
-          break;
-        case type_enum.INT:
-          child.array = new Int32Array(abuf);
-          break;
-        case type_enum.FLOAT:
-          child.array = new Float32Array(abuf);
-          break;
-        case type_enum.DOUBLE:
-          child.array = new Float64Array(abuf);
-          break;
-        default:
-          throw new Error("Unknown type: " + nc_type);
+        var record_bytes = child.nelem * numrec;
+        if (record_bytes > dv.byteLength - begin) {
+          throw new RangeError("Incomplete NetCDF records.");
         }
+        child.dims[0] = numrec;
+        child.array = new array_types[nc_type](record_bytes / typeSize(nc_type));
+        recvar.push(child);
       } else if (begin + child.nelem <= dv.byteLength) {
         /* It is possible for the beginning to be after the end of the file.
          */
-        child.array = getArray(nc_type, child.nelem, dims, begin);
+        child.array = getArray(nc_type, child.nelem, begin);
       }
 
-      mincify(child, dimids, file_dimensions); // <-- MINC specific stuff
+      mincify(child, dimids, file_dimensions, numrec); // <-- MINC specific stuff
     }
 
     /* Read a tagged list consisting of NetCDF attributes.
@@ -406,7 +374,7 @@
         array_offset = 0;
         var tmp;
         for (j = 0; j < numrec; j++) {
-          tmp = getArray(link.type, link.nelem, [], file_offset);
+          tmp = getArray(link.type, link.nelem, file_offset);
           link.array.set(tmp, array_offset);
           file_offset += recsz;
           array_offset += tmp.length;

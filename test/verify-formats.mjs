@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+
+// Generated independently by formats/generate-minc.py and checked with NiBabel.
+function verifyMinc({ name, bytes }) {
+  const { utils, volume_loaders } = BrainBrowser.VolumeViewer;
+  const raw = Uint8Array.from(bytes);
+  const frames = name === "records" ? 2 : 1;
+  for (let pass = 0; pass < 2; pass++) {
+    const parsed = utils.hdf5Loader(raw.buffer);
+    let volume;
+    volume_loaders.minc({ header_source: parsed.header_text, raw_data_source: parsed.raw_data },
+      result => { volume = result; });
+    if (raw.some((value, index) => value !== bytes[index])) throw Error(name + " mutated the source");
+    if (volume.data.length !== frames * 24) throw Error(name + " incorrect sample count");
+    if (frames > 1 && (volume.header.time.space_length !== frames || volume.header.time.step !== 1.5)) {
+      throw Error(name + " incorrect time dimension");
+    }
+    for (let t = 0; t < frames; t++) {
+      volume.current_time = t;
+      for (let z = 0; z < 2; z++) {
+        for (let pos = 0; pos < 12; pos++) {
+          const x = pos % 4, y = Math.floor(pos / 4);
+          const ramp = pos === 11 ? 15 : pos;
+          const expected = (z ? 10 + 2 * ramp : ramp - 5) + 100 * t;
+          volume.setWorldCoords(11 - 2 * x, -20 + 3 * y, 30 + 4 * z);
+          const { i, j, k } = volume.getVoxelCoords();
+          const sample = volume.getIntensityValue();
+          if (i !== z || j !== y || k !== x || sample !== expected) {
+            throw Error(name + " at " + [x, y, z, t] + " expected " + expected + ", got " + sample);
+          }
+        }
+      }
+    }
+  }
+}
+
+export async function verifyFormats(page) {
+  if (page.url().endsWith("nifti1-source-test.html")) {
+    for (const reader of ["netcdf", "hdf5"]) {
+      const src = new URL("../src/brainbrowser/volume-viewer/volume-loaders/" + reader + ".js", import.meta.url);
+      await page.addScriptTag({ path: fileURLToPath(src) });
+    }
+  }
+  for (const name of ["signed32", "unsigned32", "float32", "records"]) {
+    const file = await readFile(new URL("./formats/" + name + ".mnc", import.meta.url));
+    await page.evaluate(verifyMinc, { name, bytes: Array.from(file) });
+  }
+  console.log("MINC 1 and 2: 120 analytical samples on each of two reads");
+}
