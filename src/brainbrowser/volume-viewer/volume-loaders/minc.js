@@ -77,6 +77,48 @@
     return space.step > 0 ? index : space.space_length - 1 - index;
   }
 
+  function dot(row, x, y, z) {
+    return row[0] * x + row[1] * y + row[2] * z;
+  }
+
+  function nearHalf(value) {
+    return Math.abs(value - (Math.floor(value) + 0.5)) <= 1e-10;
+  }
+
+  // Match geometry/sampling.mts in the standalone classic viewer. At a
+  // boundary, project the displacement from the nearby grid point separately.
+  // Adding it to a half index can discard the very bit that selects a voxel.
+  function roundBoundary(voxel, world, forward, inverse) {
+    var reference = voxel.map(function(value) {
+      var grid = Math.round(2 * value) / 2;
+      if (Math.abs(grid - value) <= 1e-10) return grid;
+      var fraction = Math.fround(value);
+      return Math.abs(fraction - value) <= 1e-10 ? fraction : null;
+    });
+    var point = reference.map(function(v, i) { return v === null ? voxel[i] : v; });
+    var residual = forward.map(function(row, i) {
+      return world[i] - (dot(row, point[0], point[1], point[2]) + row[3]);
+    });
+    return voxel.map(function(value, i) {
+      if (!nearHalf(value)) return Math.round(value) + 0;
+      var delta = 0, magnitude = 0;
+      for (var j = 0; j < 3; j++) {
+        if (!inverse[i][j] || !residual[j]) continue;
+        // An arbitrary companion coordinate may itself have inverse error.
+        for (var k = 0; k < 3; k++) {
+          if (forward[j][k] && reference[k] === null) {
+            var tolerance = Math.min(1e-10, 4 * Number.EPSILON * Math.max(1, Math.abs(value)));
+            return Math.floor(value) + (Math.floor(value) + 0.5 - value > tolerance ? 0 : 1);
+          }
+        }
+        var part = inverse[i][j] * residual[j];
+        delta += part;
+        magnitude += Math.abs(part);
+      }
+      return Math.floor(value) + (delta < -4 * Number.EPSILON * magnitude ? 0 : 1);
+    });
+  }
+
   /*
    * Create a volume object given a header and some byte data that
    * represents the voxels. Format-specific functions have to be
@@ -90,6 +132,8 @@
 
     // Populate the header with the universal fields.
     finishHeader(header);
+    var panels = ["xspace", "yspace", "zspace"];
+    var panelIndex = header.order.map(function(axis) { return panels.indexOf(axis); });
 
     var volume = {
       position: {},
@@ -190,12 +234,12 @@
       // With direction columns C, world = C * (start + step * voxel).
       // Recover each axis as (C^-1 * world - start) / step. The transpose
       // only works for orthonormal columns, which excludes sheared grids.
-      saveOriginAndTransform: function(header) {
+      saveOriginAndTransform: function(header, matrix) {
         var rows = VolumeViewer.utils.inverseDirections(header);
         if (!rows) throw new RangeError("Invalid or ill-conditioned volume transform");
         var x = header.xspace, y = header.yspace, z = header.zspace;
         var origin = [x, y, z].map(function(axis, i) {
-          var coordinate = x.start * x.direction_cosines[i] + y.start * y.direction_cosines[i] +
+          var coordinate = matrix ? matrix[i][3] : x.start * x.direction_cosines[i] + y.start * y.direction_cosines[i] +
             z.start * z.direction_cosines[i];
           rows[i] = rows[i].map(function(component) { return component / axis.step; });
           rows[i].push(-axis.start / axis.step);
@@ -206,6 +250,12 @@
         });
         header.voxel_origin = { x: origin[0], y: origin[1], z: origin[2] };
         header.w2v = rows;
+        // Preserve original NIfTI and MGH columns. Reconstructing them from
+        // normalized directions can shift a half voxel by a rounding error.
+        header.v2w = matrix || origin.map(function(t, i) {
+          return [x.step * x.direction_cosines[i], y.step * y.direction_cosines[i],
+            z.step * z.direction_cosines[i], t];
+        });
       },
 
       getSliceImage: function(slice, zoom, contrast, brightness) {
@@ -305,57 +355,27 @@
         volume.setVoxelCoords(voxel.i, voxel.j, voxel.k);
       },
 
-      // Voxel to world matrix applied here is:
-      // cxx * stepx | cyx * stepy | czx * stepz | ox
-      // cxy * stepx | cyy * stepy | czy * stepz | oy
-      // cxz * stepx | cyz * stepy | czz * stepz | oz
-      // 0           | 0           | 0           | 1
-      //
-      // Taken from (http://www.bic.mni.mcgill.ca/software/minc/minc2_format/node4.html)
+      // The matrices use panel X,Y,Z. The cursor and samples use header.order.
       voxelToWorld: function(i, j, k) {
-        var ordered = {};
-        var x, y, z;
-        var header = volume.header;
-
-        ordered[header.order[0]] = i;
-        ordered[header.order[1]] = j;
-        ordered[header.order[2]] = k;
-
-        x = ordered.xspace;
-        y = ordered.yspace;
-        z = ordered.zspace;
-
-        var cx = header.xspace.direction_cosines;
-        var cy = header.yspace.direction_cosines;
-        var cz = header.zspace.direction_cosines;
-        var stepx = header.xspace.step;
-        var stepy = header.yspace.step;
-        var stepz = header.zspace.step;
-        var o = header.voxel_origin;
-
-        return {
-          x: x * cx[0] * stepx + y * cy[0] * stepy + z * cz[0] * stepz + o.x,
-          y: x * cx[1] * stepx + y * cy[1] * stepy + z * cz[1] * stepz + o.y,
-          z: x * cx[2] * stepx + y * cy[2] * stepy + z * cz[2] * stepz + o.z
-        };
+        var point = [];
+        point[panelIndex[0]] = i;
+        point[panelIndex[1]] = j;
+        point[panelIndex[2]] = k;
+        function project(row) { return dot(row, point[0], point[1], point[2]) + row[3]; }
+        return { x: project(header.v2w[0]), y: project(header.v2w[1]), z: project(header.v2w[2]) };
       },
 
-      // Inverse of the voxel to world matrix.
       worldToVoxel: function(x, y, z) {
-        var xfm = header.w2v;   // Get the world-to-voxel transform.
-        // The matrix rows produce X, Y, Z. Return indices in the same
-        // header order that voxelToWorld and getIntensityValue accept.
-        var voxel = {
-          xspace: x * xfm[0][0] + y * xfm[0][1] + z * xfm[0][2] + xfm[0][3],
-          yspace: x * xfm[1][0] + y * xfm[1][1] + z * xfm[1][2] + xfm[1][3],
-          zspace: x * xfm[2][0] + y * xfm[2][1] + z * xfm[2][2] + xfm[2][3]
-        };
-
-        return {
-          i: Math.round(voxel[header.order[0]]),
-          j: Math.round(voxel[header.order[1]]),
-          k: Math.round(voxel[header.order[2]])
-        };
+        var rows = header.w2v;
+        var origin = header.voxel_origin;
+        var dx = x - origin.x, dy = y - origin.y, dz = z - origin.z;
+        var a = dot(rows[0], dx, dy, dz);
+        var b = dot(rows[1], dx, dy, dz);
+        var c = dot(rows[2], dx, dy, dz);
+        var point = nearHalf(a) || nearHalf(b) || nearHalf(c) ?
+          roundBoundary([a, b, c], [x, y, z], header.v2w, rows) :
+          [Math.round(a) + 0, Math.round(b) + 0, Math.round(c) + 0];
+        return { i: point[panelIndex[0]], j: point[panelIndex[1]], k: point[panelIndex[2]] };
       },
       getVoxelMin: function() {
         return volume.header.voxel_min;

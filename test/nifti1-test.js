@@ -61,6 +61,37 @@
   baseline("permuted", [[0, -3, 0, 10], [2, 0, 0, 20], z],
     [5, 2, 3], [7, 24, 42], 312, [-5, 24, 42], 352);
 
+  QUnit.test("Oblique half voxels and their immediate neighbours", function(assert) {
+    assert.expect(22);
+    [[0, 0], [-80, 84]].forEach(function(origin) {
+      var tx = origin[0], ty = origin[1];
+      // The columns (9,4)/8 and (-4,9)/8 are exactly representable.
+      var rows = [[1.125, -0.5, 0, tx], [0.5, 1.125, 0, ty], [0, 0, 1, 0]];
+      var bytes = niftiFixture([16, 16, 2], [1, 1, 1], 1, rows, function(i, j, k) {
+        return 1 + i + 16 * j + 256 * k;
+      });
+      BrainBrowser.VolumeViewer.volume_loaders.nifti1({ nii_source: bytes }, function(volume) {
+        var x = tx - 5.1875, y = ty + 13.1875;
+        assert.deepEqual(volume.voxelToWorld(0.25, 11.5, 0.5), { x: x, y: y, z: 0.25 });
+        // Move one representable number either side of the landmark.
+        var dx = Math.pow(2, tx ? -46 : -50), dy = Math.pow(2, ty ? -46 : -49);
+        [-dx, 0, dx].forEach(function(u) {
+          [-dy, 0, dy].forEach(function(v) {
+            assert.deepEqual(volume.worldToVoxel(x + u, y + v, 0.25), {
+              i: 0, j: 9 * v - 4 * u < 0 ? 11 : 12, k: 9 * u + 4 * v < 0 ? 0 : 1
+            }, "sign of the displacement along each column");
+          });
+        });
+        if (!tx) {
+          volume.setWorldCoords(-0.8125, 0.3125, 0.25);
+          assert.strictEqual(volume.getIntensityValue(), 17, "lower edge included");
+          volume.setWorldCoords(-0.8125000000000001, 0.3125, 0.25);
+          assert.strictEqual(volume.getIntensityValue(), 0, "just outside");
+        }
+      });
+    });
+  });
+
   // Rotate the 2 and 3 mm axes with cos = 0.8 and sin = 0.6. Stored
   // (3,4,2) is (6,12,8) mm before rotation and translation.
   loadTest("Oblique sform with unequal axis spacing",

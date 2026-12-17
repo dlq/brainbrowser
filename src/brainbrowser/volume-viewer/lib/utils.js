@@ -111,6 +111,7 @@
       return best.columns.map(function(c) { return row[c]; }).concat(row[3]);
     });
     if (!transformToMinc(ordered, header)) return false;
+    header.v2w = ordered;
     // Tied panels still need a layout. Keep their full physical transform,
     // but do not treat the layout as a unique RAS voxel orientation.
     header.orientation_ambiguous = best.score - candidates[1].score <= 1e-6 || best.min <= 1e-6;
@@ -190,7 +191,7 @@
         volume.type = format.name;
         volume.intensity_min = header.voxel_min;
         volume.intensity_max = header.voxel_max;
-        volume.saveOriginAndTransform(header);
+        volume.saveOriginAndTransform(header, header.v2w);
         if (BrainBrowser.utils.isFunction(callback)) callback(volume);
       }
     };
