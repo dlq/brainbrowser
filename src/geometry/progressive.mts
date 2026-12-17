@@ -316,26 +316,49 @@ export async function openNiftiSeries<S extends CancellationSignal>(
         !Number.isSafeInteger(k) || k < 0 || k >= nz) throw new RangeError("Invalid frame or stored slice");
     return frame * perFrame + Math.floor(k / depth);
   }
-  let queue = Promise.resolve();
+  // Unlink cancelled waiters immediately. Chaining promises here retains
+  // every superseded task and its signal until a stalled transfer settles.
+  const waiting = new Set<() => void>();
+  let busy = false;
+  function waitForTurn(request: S) {
+    if (!busy) {
+      busy = true;
+      return;
+    }
+    return new Promise<void>((resolve, reject) => {
+      function start() {
+        if (request !== signal) request.removeEventListener("abort", stop);
+        resolve();
+      }
+      function stop() {
+        request.removeEventListener("abort", stop);
+        waiting.delete(start);
+        reject(abortReason(request));
+      }
+      waiting.add(start);
+      if (request !== signal) request.addEventListener("abort", stop);
+    });
+  }
   async function enqueue<T>(task: () => Promise<T>, request = signal) {
     if (request.aborted) throw abortReason(request);
-    const result = queue.then(task);
-    queue = result.then(() => {}, () => {});
-    // A superseded probe may still be waiting behind a blocked frame read.
-    if (request === signal) return result;
-    let stop!: () => void;
-    const cancelled = new Promise<never>((_, reject) => { stop = () => reject(abortReason(request)); });
-    request.addEventListener("abort", stop);
+    await waitForTurn(request);
     try {
-      return await Promise.race([result, cancelled]);
+      io.check();
+      if (request.aborted) throw abortReason(request);
+      const result = await task();
+      io.check();
+      if (request.aborted) throw abortReason(request);
+      return result;
     } finally {
-      request.removeEventListener("abort", stop);
+      const next = waiting.values().next().value;
+      if (next) {
+        waiting.delete(next);
+        next();
+      } else busy = false;
     }
   }
   function schedule(frame: number, k?: number, request = signal) {
     return enqueue(async () => {
-      io.check();
-      if (request.aborted) throw abortReason(request);
       const page = pageFor(frame, k ?? 0);
       const count = k === undefined ? perFrame : 1;
       if (count > capacity) throw new RangeError("Frame exceeds cache capacity. Load individual slices instead");
@@ -348,7 +371,6 @@ export async function openNiftiSeries<S extends CancellationSignal>(
         if (request.aborted) throw abortReason(request);
         await ensure(page + n, request);
       }
-      io.check();
     }, request);
   }
   async function sampleSignal(position: Position, { maxSamples, signal: request = signal }: SignalOptions<S>) {
@@ -371,8 +393,6 @@ export async function openNiftiSeries<S extends CancellationSignal>(
       // Yield the queue after each scalar so navigation can proceed. Read
       // only the sought bytes on a miss, without evicting the displayed frame.
       const value = await enqueue(async () => {
-        io.check();
-        if (request.aborted) throw abortReason(request);
         const page = pageFor(frame, k);
         const resident = cache.get(page);
         if (resident) return resident.sample(within % pageVoxels);

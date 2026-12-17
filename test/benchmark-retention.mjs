@@ -74,3 +74,53 @@ await measure("preview", frameBytes);
 await measure("complete", payload);
 await measure("disposed", 0);
 await measure("aborted", 0);
+
+// A blocked transfer can outlive many superseded slider and probe requests.
+// Their abort reasons can hold arbitrary host state. Check collection while
+// the queue is still blocked, with surviving requests on either side.
+async function cancelQueued(series, n) {
+  const controller = new AbortController();
+  const { signal } = controller;
+  const task = n % 2 ? series.loadFrame(3, signal) :
+    series.sampleSignal({ space: "storedVoxel", xyz: [1, 2, 3] }, { maxSamples: 4, signal });
+  const reason = new Error("superseded");
+  reason.bytes = new Uint8Array(1024 * 1024);
+  controller.abort(reason);
+  await assert.rejects(task, error => error === reason);
+  return new WeakRef(reason.bytes);
+}
+
+async function queuedRetention() {
+  const bytes = reportFixture();
+  const held = Promise.withResolvers(), started = Promise.withResolvers();
+  const ranges = [];
+  const series = await openNiftiSeries({
+    size: bytes.length,
+    async read(offset, length) {
+      ranges.push(offset);
+      if (offset === 352) {
+        started.resolve();
+        await held.promise;
+      }
+      return bytes.slice(offset, offset + length);
+    }
+  }, { signal: new AbortController().signal, maxBytes: 704, chunkBytes: 352 });
+  const active = series.loadFrame(0);
+  await started.promise;
+  const next = series.loadFrame(2);
+  const refs = [];
+  for (let n = 0; n < 32; n++) refs.push(await cancelQueued(series, n));
+  const last = series.loadFrame(1);
+  await collectedBytes();
+  const retained = refs.filter(ref => ref.deref() !== undefined).length;
+  console.log(JSON.stringify({ mode: "queued", cancelled: refs.length, retained }));
+  assert.equal(retained, 0);
+  assert.deepEqual(ranges, [0, 352]);
+  held.resolve();
+  await Promise.all([active, next, last]);
+  assert.deepEqual(ranges, [0, 352, 912, 632]);
+  assert.equal(series.sample({ space: "storedVoxel", xyz: [1, 2, 3] }, 1), 1321);
+  series.dispose();
+}
+
+await queuedRetention();
