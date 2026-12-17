@@ -3,7 +3,8 @@ import playwright from "playwright";
 
 // An opt-in hardware trial must fail if Chromium substitutes its software
 // renderer. Keep diagnostics separate from benchmark JSON on stdout.
-export async function launchGraphicsBrowser(engine, options = {}) {
+export async function launchGraphicsBrowser(engine) {
+  const options = { headless: process.env.BB_HEADED !== "1" };
   if (process.env.BB_REQUIRE_METAL !== "1") return playwright[engine].launch(options);
   if (engine !== "chromium" || process.platform !== "darwin") {
     throw Error("BB_REQUIRE_METAL requires Chromium on macOS");

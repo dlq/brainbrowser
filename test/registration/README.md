@@ -128,6 +128,11 @@ the voxel depth at the cut. Check all 512 RGB results within one byte
 per channel. This tolerance covers rounding and the shader's 0.001
 transmission stop. The reported first application time is one observation.
 
+The [registration workflow](../../.github/workflows/atlas.yml) requires
+WebGL2 in Chromium and WebKit. Firefox runs twice on Linux. The headless
+pass permits slice fallback and CPU mesh picks. The second pass uses a
+virtual display and requires software WebGL2 for both checks.
+
 ## Reproduce
 
 Use a scratch directory with about 1 GiB available for tools, inputs and

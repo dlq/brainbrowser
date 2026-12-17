@@ -86,7 +86,7 @@ async function main() {
   if (!["chromium", "firefox", "webkit"].includes(engine)) {
     throw new Error("Unknown browser engine: " + engine);
   }
-  const browser = await launchGraphicsBrowser(engine, { headless: process.env.BB_HEADED !== "1" });
+  const browser = await launchGraphicsBrowser(engine);
   console.log(engine, browser.version());
   try {
     for (const file of files) await run(browser, file);

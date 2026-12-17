@@ -5,6 +5,7 @@ on:
     paths: &inputs
       - .github/workflows/atlas.yml
       - test/registration/**
+      - test/graphics-browser.mjs
       - src/viewer/**
       - examples/review/viewer-demo.mjs
       - examples/review/viewer.html
@@ -57,5 +58,15 @@ jobs:
       - name: Check NiBabel landmarks in the local file viewer
         run: |
           npm run browsers --prefix test -- --with-deps chromium firefox webkit
-          node test/registration/check-mgz-viewer.mjs "$RUNNER_TEMP/cortex" chromium firefox webkit
-          node test/registration/check-cortical-viewer.mjs "$RUNNER_TEMP/cortex" chromium firefox webkit
+          for check in check-mgz-viewer check-cortical-viewer; do
+            node "test/registration/$check.mjs" "$RUNNER_TEMP/cortex" firefox
+            BB_REQUIRE_WEBGL2=1 node "test/registration/$check.mjs" "$RUNNER_TEMP/cortex" chromium webkit
+          done
+      - name: Verify the same cortical pixels and volume rays in Firefox WebGL2
+        run: |
+          xvfb-run -a node test/registration/check-mgz-viewer.mjs "$RUNNER_TEMP/cortex" firefox
+          xvfb-run -a node test/registration/check-cortical-viewer.mjs "$RUNNER_TEMP/cortex" firefox
+        env:
+          BB_HEADED: "1"
+          BB_REQUIRE_WEBGL2: "1"
+          LIBGL_ALWAYS_SOFTWARE: "1"
