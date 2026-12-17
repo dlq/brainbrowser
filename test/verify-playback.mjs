@@ -108,6 +108,10 @@ export async function verifyPlayback(page) {
         failRecovery = action === "failure";
         check(viewer.selection.frame === 0 && viewer.selection.value === 21, "retain visible scalar");
         if (action === "hidden") {
+          const slice = node.querySelector("canvas");
+          slice.focus();
+          check(!await viewer.setVolume("only") && viewer.volumeMode === "off" &&
+            document.activeElement === slice && pixels() === before, "retain slices during page eviction");
           let rejected = false;
           try { viewer.capture(ref); } catch { rejected = true; }
           check(rejected, "no partial session");
@@ -155,6 +159,51 @@ export async function verifyPlayback(page) {
         node.remove();
       }
     }
+    async function lostContext(moveFocus) {
+      const node = document.body.appendChild(document.createElement("div"));
+      const viewer = createViewer(node);
+      const started = Promise.withResolvers(), release = Promise.withResolvers();
+      try {
+        await viewer.load({ size: bytes.length, async read(offset, length) {
+          if (offset === 1052) {
+            started.resolve();
+            await release.promise;
+          }
+          return bytes.slice(offset, offset + length);
+        } }, { mode: "paged", maxBytes: 422, chunkBytes: 70 });
+        const planes = node.querySelector(".brainbrowser-planes");
+        const slice = planes.querySelector("canvas");
+        slice.focus();
+        if (!await viewer.setVolume("only")) return; // Headless fallback without WebGL2.
+        const canvas = node.querySelector(".brainbrowser-volume canvas");
+        await viewer.setFrame(1);
+        const pending = viewer.setFrame(2);
+        await started.promise;
+        if (!await viewer.setVolume("off") || viewer.volumeMode !== "only" || !planes.hidden ||
+            document.activeElement !== canvas || viewer.selection.frame !== 1) {
+          throw Error("Revealed frame zero while replacing frame one");
+        }
+        canvas.dispatchEvent(new Event("webglcontextlost", { cancelable: true }));
+        if (!planes.hidden || viewer.volumeMode !== "off" || viewer.selection.frame !== 1 ||
+            !node.contains(document.activeElement) || document.activeElement.getAttribute("role") !== "status") {
+          throw Error("Context loss exposed stale slices or lost keyboard focus");
+        }
+        if (moveFocus) {
+          node.tabIndex = -1;
+          node.focus();
+        }
+        release.resolve();
+        await pending;
+        if (planes.hidden || document.activeElement !== (moveFocus ? node : slice) || viewer.selection.value !== 2232 ||
+            !slice.getAttribute("aria-description")?.includes("Frame 2. Value 2232.")) {
+          throw Error("Did not restore the new frame on WebGL fallback");
+        }
+      } finally {
+        release.resolve();
+        viewer.dispose();
+        node.remove();
+      }
+    }
     async function timed(action, run) {
       let timer;
       const timeout = new Promise((_, reject) => {
@@ -166,10 +215,13 @@ export async function verifyPlayback(page) {
     for (const action of ["pause", "hidden", "pagehide", "manual", "replace", "abort", "dispose", "restore", "failure"]) {
       await timed(action, () => exercise(action));
     }
+    for (const moveFocus of [false, true]) {
+      await timed("context loss during page eviction", () => lostContext(moveFocus));
+    }
     // Stall before the first eviction and again once the visible frame is incomplete.
     for (const action of ["reset", "restore", "failed"]) {
       for (const offset of [352, 492]) await timed(action, () => edits(action, offset));
     }
   }, [...reportFixture()]);
-  console.log("Paged playback passed pause, visibility, replacement, navigation, reset and restore edits");
+  console.log("Paged playback passed pause, visibility, replacement, navigation, reset, restore edits and mode switches during eviction");
 }

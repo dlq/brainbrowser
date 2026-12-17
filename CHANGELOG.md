@@ -13,6 +13,11 @@ when comparing builds. Keep related scripts and workers together.
   the host keeps a disposed handle or cleanup callback. Three.js adapters
   need `deleteAttribute` and `setIndex(null)` for teardown. See the
   [migration guide](docs/guides/migration.md).
+- While a paged read is replacing the visible frame, a mode switch
+  preserves the current image and focus. Retry after navigation settles.
+  Context loss keeps stale slices hidden until a complete frame arrives.
+- Lightbox settings are checked even while slices are hidden. Direct
+  and paged sampling use the same exact frame indices on long series.
 - The [webview check](docs/guides/webview.md#stream-a-public-scan-through-the-extension)
   now exercises a complete public diffusion series. The [portal replay](docs/guides/portal.md#same-file-in-both-panels)
   reproduces a duplicate target ID and tests a panel-specific ID in isolation.

@@ -188,6 +188,13 @@ capturing a session or PNG. If restoring missing pages fails, the viewer
 clears the image and emits a load error. A new load or disposal cancels
 recovery.
 
+If a read has evicted part of the displayed frame, `setVolume()` keeps
+the current mode and returns whether 3D is still active. Check
+`viewer.volumeMode` and retry after navigation settles. Losing the GPU
+context in 3D-only mode during this interval shows a waiting message.
+Once a complete frame is available, focus returns to its slice unless
+the user moved elsewhere.
+
 ### Registered slice overlays
 
 Show one segmentation or scalar image over a loaded volume. The host

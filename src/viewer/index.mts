@@ -93,6 +93,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   let volume: ReturnType<typeof createVolumeView> | undefined;
   let volumeDisplay: VolumeDisplay | undefined;
   let mode: VolumeMode = "off";
+  let waiting: HTMLElement | undefined;
   let priorSlice: HTMLCanvasElement | null = null;
 
   function assertLive() {
@@ -128,6 +129,20 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     return { space: "storedVoxel", xyz: [Math.floor(x / 2), Math.floor(y / 2), Math.floor(z / 2)] };
   }
 
+  function showSlices(focus: boolean) {
+    if (waiting) {
+      focus ||= (waiting.getRootNode() as Document | ShadowRoot).activeElement === waiting;
+      waiting.remove();
+      waiting = undefined;
+    }
+    planes.hidden = false;
+    if (focus) {
+      const panel = priorSlice?.tabIndex === 0 && planes.contains(priorSlice)
+        ? priorSlice : planes.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]');
+      panel?.focus({ preventScroll: true });
+    }
+    priorSlice = null;
+  }
   function releaseVolume() {
     graphics++;
     const returnFocus = current && activeCanvas(scene);
@@ -136,13 +151,15 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     volumeDisplay = undefined;
     mode = "off";
     scene.hidden = true;
-    planes.hidden = false;
-    if (returnFocus) {
-      const panel = priorSlice?.tabIndex === 0 && planes.contains(priorSlice)
-        ? priorSlice : planes.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]');
-      panel?.focus({ preventScroll: true });
-    }
-    priorSlice = null;
+    // In 3D-only mode the hidden slices can describe an older frame.
+    // A lost context cannot wait for the paged read, but the slices can.
+    if (planes.hidden && !frameResident()) {
+      waiting = root.appendChild(doc.createElement("div"));
+      waiting.setAttribute("role", "status");
+      waiting.tabIndex = -1;
+      waiting.textContent = "Waiting for the image frame";
+      if (returnFocus) waiting.focus({ preventScroll: true });
+    } else if (!waiting || !current) showSlices(!!returnFocus);
   }
   function fallback(cause: unknown) {
     releaseVolume();
@@ -164,6 +181,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     if (mode !== "only") {
       slices ??= createSliceView(planes, setPosition);
       slices.draw(current.image, position, frame, display, layer?.prepare(position, display, frame));
+      if (waiting) showSlices(false);
     }
     if (volume && volumeDisplay) {
       try {
@@ -326,15 +344,18 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   async function setVolume(next: VolumeMode, overrides: Partial<VolumeDisplay> = {}) {
     loaded();
     if (!["off", "only", "alongside"].includes(next)) throw new RangeError("Invalid volume mode");
+    // Keep the displayed frame, its readout and keyboard focus together.
+    const token = ++graphics;
+    if (!frameResident()) return !!volume;
     if (next === "off") {
       releaseVolume();
       draw();
       return false;
     }
-    const token = ++graphics;
     try {
       const { createVolumeView, defaultVolumeDisplay } = await import("./volume3d.mjs");
       if (token !== graphics || !current) return false;
+      if (!frameResident()) return !!volume;
       scene.hidden = false;
       volumeDisplay = normalizeVolumeDisplay({ ...defaultVolumeDisplay, window: display.window, ...volumeDisplay, ...overrides });
       volume ??= createVolumeView(scene, setPosition, camera => {
