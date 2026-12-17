@@ -28,7 +28,16 @@
   "use strict";
       
   self.addEventListener("message", function(e) {
-    var result = parse(e.data.data);
+    var result;
+    try {
+      result = parse(e.data.data);
+    } catch (error) {
+      result = { error: true, error_message: "Invalid FreeSurfer binary data." };
+    }
+    if (result.error) {
+      self.postMessage(result);
+      return;
+    }
     var transfer = [
       result.vertices.buffer,
       result.shapes[0].indices.buffer
@@ -70,6 +79,10 @@
     num_indices = bytes.getUint32(index) * 3;
     index += 4;
 
+    // Check both arrays against the supplied payload before allocating either.
+    if (!num_vertices || !num_indices || num_vertices * 12 + num_indices * 4 > bytes.byteLength - index) {
+      return { error: true, error_message: "Invalid FreeSurfer mesh length." };
+    }
     vertices = new Float32Array(num_vertices * 3);
     indices = new Uint32Array(num_indices);
 
@@ -82,11 +95,17 @@
       index += 4;
 
       vertices[ci + 2] = bytes.getFloat32(index);
+      if (!Number.isFinite(vertices[ci]) || !Number.isFinite(vertices[ci + 1]) || !Number.isFinite(vertices[ci + 2])) {
+        return { error: true, error_message: "Invalid FreeSurfer vertex." };
+      }
       index += 4;
     }
 
     for (i = 0; i < num_indices; i++) {
       indices[i] = bytes.getUint32(index);
+      if (indices[i] >= num_vertices) {
+        return { error: true, error_message: "Invalid FreeSurfer triangle index." };
+      }
       index += 4;
     }
 

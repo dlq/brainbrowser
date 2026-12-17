@@ -28,7 +28,16 @@
   "use strict";
       
   self.addEventListener("message", function(e) {
-    var result = parse(e.data.data);
+    var result;
+    try {
+      result = parse(e.data.data);
+    } catch (error) {
+      result = { error: true, error_message: "Invalid FreeSurfer binary data." };
+    }
+    if (result.error) {
+      self.postMessage(result);
+      return;
+    }
     self.postMessage(result, [result.values.buffer]);
   });
   
@@ -64,6 +73,9 @@
       };
     }
 
+    if (!num_vertices || num_vertices * 4 > bytes.byteLength - index) {
+      return { error: true, error_message: "Invalid FreeSurfer scalar length." };
+    }
     values = new Float32Array(num_vertices);
     
     values[0] = min = max = bytes.getFloat32(index);

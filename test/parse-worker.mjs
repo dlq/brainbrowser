@@ -7,7 +7,11 @@ const { version } = JSON.parse(readFileSync(new URL("../package.json", import.me
 const workers = ["../src/brainbrowser/workers/", `../build/brainbrowser-${version}/workers/`].map(path => {
   const directory = new URL(path, import.meta.url);
   const script = file => new Script(readFileSync(new URL(file, directory), "utf8"), { filename: file });
-  return { gifti: script("gifti.worker.js"), mniobj: script("mniobj.worker.js"), reader: script("gifti-reader.js") };
+  return {
+    freesurferbin: script("freesurferbin.worker.js"),
+    thickness: script("freesurferbin.intensity.worker.js"),
+    gifti: script("gifti.worker.js"), mniobj: script("mniobj.worker.js"), reader: script("gifti-reader.js")
+  };
 });
 
 // Require the checked-in browser workers and source to return identical data.
