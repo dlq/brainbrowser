@@ -32,6 +32,18 @@
   // Bound input text separately from the selected arrays' combined storage.
   var MAX_BYTES = 512 * 1024 * 1024;
 
+  function decimal(token, integer) {
+    if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(token)) return NaN;
+    // An exponent can make a decimal integral. Check the remaining fractional
+    // digits before Number rounds a nonzero fraction into a valid vertex ID.
+    if (integer && /[.eE]/.test(token)) {
+      var parts = token.split(/[eE]/);
+      var places = (parts[0].split(".")[1] || "").length - Number(parts[1] || 0);
+      if (places > 0 && /[1-9]/.test(parts[0].replace(".", "").slice(-places))) return NaN;
+    }
+    return +token;
+  }
+
   self.addEventListener("message", async function(e) {
     var input = e.data;
     try {
@@ -78,15 +90,14 @@
       } else if (name === "Label") {
         if (parent !== "LabelTable" || labels.size >= 65536) invalid();
         var id = attributes.Key ?? attributes.Index;
-        var key = Number(id);
-        if (!id?.trim() || !Number.isSafeInteger(key) || labels.has(key)) invalid();
+        var key = decimal(id?.trim(), true);
+        if (!Number.isSafeInteger(key) || labels.has(key)) invalid();
         var channels = [attributes.Red, attributes.Green, attributes.Blue, attributes.Alpha];
         // Label names without a colour table still carry valid scalar values.
         if (channels.every(value => value === undefined)) {
           labels.set(key, "");
         } else {
-          if (channels.some(value => value !== undefined && !value.trim())) invalid();
-          var rgba = channels.map((value, i) => Number(i === 3 ? value ?? 1 : value));
+          var rgba = channels.map((value, i) => i === 3 && value === undefined ? 1 : decimal(value?.trim()));
           if (rgba.some(value => !Number.isFinite(value) || value < 0 || value > 1)) invalid();
           labels.set(key, [key, ...rgba].join(" ") + "\n");
         }
@@ -107,7 +118,7 @@
       for (var n = 0; n < text.length; n += 32768) parser.write(text.slice(n, n + 32768));
       parser.close();
     } catch (error) { invalid(); }
-    if (!root || stack.length || (declared !== undefined && Number(declared) !== arrays.length)) invalid();
+    if (!root || stack.length || (declared !== undefined && decimal(declared.trim(), true) !== arrays.length)) invalid();
     return { arrays, labels };
   }
 
@@ -117,11 +128,11 @@
         attr.ArrayIndexingOrder !== undefined && !["RowMajorOrder", "ColumnMajorOrder"].includes(attr.ArrayIndexingOrder)) {
       throw new Error("Invalid GIFTI byte or index order.");
     }
-    var rows = Number(attr.Dim0);
+    var rows = decimal(attr.Dim0?.trim(), true);
     var count = rows * width;
-    var shape = Number(attr.Dimensionality);
+    var shape = decimal(attr.Dimensionality?.trim(), true);
     if (!Number.isSafeInteger(rows) || rows < 1 ||
-        !(shape === 1 && width === 1 || shape === 2 && Number(attr.Dim1) === width)) {
+        !(shape === 1 && width === 1 || shape === 2 && decimal(attr.Dim1?.trim(), true) === width)) {
       throw new Error("Invalid GIFTI array dimensions.");
     }
     var Type = attr.DataType === "NIFTI_TYPE_FLOAT32" ? Float32Array :
@@ -208,7 +219,7 @@
       for (i = 0; i < count; i++) {
         var token = tokens.exec(array.data);
         if (!token) throw new Error("Incorrect GIFTI element count.");
-        var value = Number(token[0]);
+        var value = decimal(token[0], Type !== Float32Array);
         values[i] = value;
         if (Type !== Float32Array && values[i] !== value) throw new Error("Invalid GIFTI number.");
       }

@@ -41,17 +41,39 @@
   });
 
   function parse(data, options) {
-    var tokens = data.trim().split(/\s+/);
-    var cursor = 0;
+    // Count first to validate sizes before allocation, without retaining one
+    // string per coordinate, colour or index for the lifetime of the parse.
+    if (typeof data !== "string") throw new Error("Invalid MNI OBJ data.");
+    var tokens = /\S+/g;
+    var remaining = 0;
+    while (tokens.test(data)) remaining++;
 
-    function number() {
-      var value = Number(tokens[cursor++]);
-      if (!Number.isFinite(value)) throw new Error("Invalid MNI OBJ number.");
+    function token() {
+      if (!remaining) throw new Error("Truncated MNI OBJ data.");
+      remaining--;
+      return tokens.exec(data)[0];
+    }
+
+    function number(integral) {
+      var text = token();
+      if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(text)) {
+        throw new Error("Invalid MNI OBJ number.");
+      }
+      // Check nonzero fractional digits before Number can round an ID.
+      if (integral && /[.eE]/.test(text)) {
+        var parts = text.split(/[eE]/);
+        var places = (parts[0].split(".")[1] || "").length - Number(parts[1] || 0);
+        if (places > 0 && /[1-9]/.test(parts[0].replace(".", "").slice(-places))) {
+          throw new Error("Invalid MNI OBJ count or index.");
+        }
+      }
+      var value = +text;
+      if (!integral && !Number.isFinite(value)) throw new Error("Invalid MNI OBJ number.");
       return value;
     }
 
     function integer(min, max) {
-      var value = number();
+      var value = number(true);
       if (!Number.isSafeInteger(value) || value < min || value > max) {
         throw new Error("Invalid MNI OBJ count or index.");
       }
@@ -59,7 +81,7 @@
     }
 
     function floats(count) {
-      if (count > tokens.length - cursor) throw new Error("Truncated MNI OBJ data.");
+      if (count > remaining) throw new Error("Truncated MNI OBJ data.");
       var array = new Float32Array(count);
       for (var n = 0; n < count; n++) {
         array[n] = number();
@@ -68,7 +90,7 @@
       return array;
     }
 
-    var kind = tokens[cursor++];
+    var kind = token();
     var polygon = kind === "P" || kind === "polygon";
     if (!polygon && kind !== "L" && kind !== "line") {
       throw new Error("Expected an MNI polygon or line object.");
@@ -78,15 +100,15 @@
       ambient: number(), diffuse: number(), specular_reflectance: number(),
       specular_scattering: number(), transparency: number()
     } : { width: number() };
-    var vertexCount = integer(1, tokens.length - cursor);
+    var vertexCount = integer(1, remaining);
     var vertices = floats(vertexCount * 3);
     var normals = polygon ? floats(vertexCount * 3) : undefined;
-    var items = integer(1, tokens.length - cursor);
+    var items = integer(1, remaining);
     var flag = integer(0, 2);
     var colors = floats(4 * [1, items, vertexCount][flag]);
 
     // Each end index is the cumulative count of vertex IDs through this item.
-    var count = tokens.length - cursor - items;
+    var count = remaining - items;
     if (count < items * (polygon ? 3 : 2)) throw new Error("Incomplete MNI OBJ indices.");
     var ends = new Uint32Array(items);
     var start = 0, i, j;

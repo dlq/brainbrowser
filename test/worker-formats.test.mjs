@@ -112,9 +112,12 @@ function rejected(result) {
 test("GIFTI refuses ambiguous layout and malformed label colours", async () => {
   const shape = array("SHAPE", [1], { big: true, encoding: "Base64Binary" });
   const labels = '<LabelTable><Label Key="1" Red="1" Green="0" Blue="0" Alpha="1">Test</Label></LabelTable>';
+  const rgb = labels.replace('Red="1"', 'Red=" .5e0 "').replace(' Alpha="1"', "");
+  assert.equal((await gifti(rgb + shape)).colors, "1 0.5 0 0 1\n");
   for (const bad of [
     shape.replace("BigEndian", "bigendian"), shape.replace("RowMajorOrder", "row-major"),
     "<MetaData>" + labels + "</MetaData>" + shape,
+    labels.replace('Key="1"', 'Key="1e-400"') + shape, labels.replace('Red="1"', 'Red="0x1"') + shape,
     labels.replace('Red="1"', 'Red=""') + shape, labels.replace('Alpha="1"', 'Alpha=" "') + shape
   ]) rejected(await gifti(bad));
 });
@@ -179,6 +182,29 @@ test("GIFTI malformed arrays report one worker error without partial geometry", 
 
 const polygon = `P 0.3 0.3 0.4 10 1 4 ${vertices.join(" ")} 0 0 1 0 0 1 0 0 1 0 0 1 2`;
 const mesh = `${polygon} 0 1 0 0 1 3 6 ${triangles.join(" ")}`;
+
+test("ASCII surface workers preserve decimal coordinates and exactly integral exponents", async () => {
+  const points = array("POINTSET", vertices).replace("1.25", "+.125e1");
+  const ids = ["+2", "-0", "1.", "0e-6", "30e-1", ".2E1"];
+  const model = mesh.replace("1.25", "+.125e1").replace(triangles.join(" "), ids.join("\r\n\t"));
+  for (const result of [await gifti(points, array("TRIANGLE", ids)), await parse("mniobj", model)]) {
+    assert.deepEqual([...result.vertices], vertices);
+    assert.deepEqual([...result.shapes[0].indices], triangles);
+  }
+});
+
+test("ASCII surface workers reject rounded indices and nondecimal numeric tokens", async () => {
+  const points = array("POINTSET", vertices);
+  const faces = array("TRIANGLE", triangles);
+  for (const token of ["1e-400", "1.00000000000000001", "0x1", "0b10", "0o1"]) {
+    rejected(await gifti(points, array("TRIANGLE", [2, 0, token])));
+    rejected(await parse("mniobj", mesh.replace(/2$/, token)));
+  }
+  rejected(await gifti(points.replace("1.25", "0x10"), faces));
+  rejected(await parse("mniobj", mesh.replace("1.25", "0x10")));
+  rejected(await gifti(points.replace('Dim0="4"', 'Dim0="4.0000000000000001"'), faces));
+  rejected(await parse("mniobj", mesh.replace("3 6", "3.0000000000000001 6")));
+});
 
 test("MNI OBJ triangle IDs survive loading and hemisphere splitting", async () => {
   const whole = await parse("mniobj", mesh);
