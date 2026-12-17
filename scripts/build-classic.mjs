@@ -39,10 +39,20 @@ async function compile(files, destination) {
   // third-party license text and avoid compressing across vendor boundaries.
   const input = files.map(file => file === join(source, "lib/pako.js") ? pako :
     read(file).replace("<%= BRAINBROWSER_VERSION %>", version)).join("\n;\n");
+  // GIFTI contains whole MIT notices split across line comments. Terser
+  // tests each comment separately, so lift these blocks into its banner.
+  const notices = [...new Set(input.match(/^\/\/ Copyright Joyent,[^\n]*\n(?:\/\/[^\n]*\n)+/gm))];
   const result = await minify(input, {
     compress: false,
-    format: { preamble: banner, comments: /^!|The MIT License|@license|@preserve/i }
+    format: {
+      preamble: [banner, ...notices].join("\n"),
+      comments: /^!|The MIT License|@license|@preserve|Daniel Guerrero|License:\s+MIT/i
+    }
   });
+  for (const credit of ["Daniel Guerrero", "Copyright Joyent", "Feross Aboukhadijeh",
+    "three.js authors", "Vitaly Puzrin and Andrei Tuputcyn"]) {
+    if (input.includes(credit) && !result.code.includes(credit)) throw new Error("Missing credit for " + credit);
+  }
   emit(destination, result.code.replace(/[ \t]+$/gm, "") + "\n");
 }
 
