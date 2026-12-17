@@ -30,16 +30,16 @@ $(function() {
 
   $("#data-range-box").hide();
   
-  $("#control-button").click(function() {
+  $("#control-button").on("click", function() {
     var button = $(this);
 
     if (window.innerWidth > 1080) {
       if (controls.is(":visible")) {
         controls.animate({height: 30}, 300).animate({width: 0}, 200, function() { controls.hide(); });
-        button.text("Show Controls");
+        button.text("Show Controls").attr("aria-expanded", "false");
       } else {
         controls.show().animate({width: 356}, 200).animate({height: "95%"}, 300);
-        button.text("Hide Controls");
+        button.text("Hide Controls").attr("aria-expanded", "true");
       }
     }
   });
@@ -47,7 +47,7 @@ $(function() {
   setTimeout(function() {
     if (window.innerWidth > 1080) {
       $("#app-name").show("blind", {direction: "right"}, 500);
-      $("#control-button").click();
+      $("#control-button").trigger("click");
     }
   }, 0);
 });

@@ -30,23 +30,24 @@ $(function() {
   
   var controls = $("#controls");
 
-  $(".button").button();
-  $(".buttonset").buttonset();
+  $("button.button").button();
+  $("input.button, .buttonset input").checkboxradio({ icon: false });
+  $(".buttonset").controlgroup({ onlyVisible: false });
   $("#data-range-box").hide();
   
-  $("#control-button").click(function() {
-    var button_text = $(this).find("span");
+  $("#control-button").on("click", function() {
+    var button = $(this);
     if (controls.is(":visible")) {
       controls.animate({height: 30}, 300).animate({width: 0}, 200, function() { controls.hide(); });
-      button_text.text("Show Controls");
+      button.text("Show Controls").attr("aria-expanded", "false");
     } else {
       controls.show().animate({width: 450}, 200).animate({height: "70%"}, 300);
-      button_text.text("Hide Controls");
+      button.text("Hide Controls").attr("aria-expanded", "true");
     }
   });
 
   setTimeout(function() {
-    $("#control-button").click();
+    $("#control-button").trigger("click");
   }, 0);
 });
 

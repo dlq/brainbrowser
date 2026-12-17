@@ -396,6 +396,7 @@ $(function() {
 
         result_image.onload = function() {
           $("<div></div>").append(result_image).dialog({
+            close: function() { $(this).dialog("destroy").remove(); },
             title: "Screenshot",
             height: result_image.height,
             width: result_image.width
@@ -909,7 +910,7 @@ $(function() {
     });
 
     // Load first model.
-    $("a.example[data-example-name=atlas]").click();
+    $("a.example[data-example-name=atlas]").trigger("click");
 
     // If two color maps are loaded to be blended, create
     // slider to control the blending ratios.

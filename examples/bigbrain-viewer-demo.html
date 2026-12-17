@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <link type="text/css" href="css/ui-darkness/jquery-ui-1.8.10.custom.css" rel="stylesheet">
+    <link type="text/css" href="css/ui-darkness/jquery-ui.min.css" rel="stylesheet">
     <link type="text/css" href="css/widgets.css" rel="stylesheet">
     <link type="text/css" href="css/bigbrain-common.css" rel="stylesheet">
     <link type="text/css" href="css/bigbrain-viewer-demo.css" rel="stylesheet">
@@ -25,7 +25,7 @@
         <small>
           (powered by <a href="https://brainbrowser.cbrain.mcgill.ca/" target="_blank">BrainBrowser</a>)</small>
       </h1>
-      <a id="control-button" class="button">Hide Controls</a>
+      <button type="button" id="control-button" class="button" aria-controls="controls">Hide Controls</button>
       <div id="vertex-data-wrapper"></div>
       <!-- Loading image from: http://www.ajaxload.info/ -->
       <div id="loading" style="display: none"><img src="img/ajax-loader.gif"></div>
@@ -93,8 +93,8 @@
       </div>
     </div>
     <script src="js/brainbrowser/lib/pako.js"></script>
-    <script src="js/jquery-1.6.4.min.js"></script>
-    <script src="js/jquery-ui-1.8.10.custom.min.js"></script>
+    <script src="js/jquery.min.js"></script>
+    <script src="js/jquery-ui.min.js"></script>
     <script src="js/bigbrain-ui.js"></script>
     <script src="js/brainbrowser/brainbrowser.js"></script>
     <script src="js/brainbrowser/core/tree-store.js"></script>

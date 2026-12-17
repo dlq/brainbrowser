@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from "node:assert/strict";
+import manifest from "../package.json" with { type: "json" };
 import { serveClassic } from "../scripts/serve-classic.mjs";
 
 async function volume(page) {
@@ -8,12 +9,29 @@ async function volume(page) {
     .filter(field => !field.labels.length && !field.getAttribute("aria-label")).map(field => field.id)), []);
   assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("[id]")]
     .filter(node => document.getElementById(node.id) !== node).map(node => node.id)), []);
+  const sync = page.locator('label[for="sync-volumes"]');
+  for (const enabled of [true, false]) {
+    await sync.click();
+    assert.equal(await page.evaluate(() => viewer.synced), enabled);
+  }
+  await page.locator("#screenshot").click();
+  const dialog = page.getByRole("dialog", { name: "Slices" });
+  const dimensions = await dialog.locator(".ui-dialog-content img").evaluate(img =>
+    [img.naturalWidth, img.naturalHeight]);
+  assert.deepEqual(dimensions, [768, 768]);
+  await dialog.locator(".ui-dialog-titlebar-close").click();
+  assert.equal(await page.locator(".ui-dialog-content").count(), 0);
 
   const load = async () => {
     await page.selectOption("#volume-type", "functional_minc");
     await page.locator("#time-val-0").waitFor();
   };
   await load();
+  const time = page.locator("#time-slider-0 .ui-slider-handle");
+  await time.press("ArrowRight");
+  assert.equal(await page.locator("#time-val-0").inputValue(), "1");
+  await time.press("ArrowLeft");
+  assert.equal(await page.locator("#time-val-0").inputValue(), "0");
   const slice = page.locator("canvas.slice-display").first();
   const horizontal = () => page.evaluate(() => {
     const panel = viewer.active_panel;
@@ -70,7 +88,14 @@ async function surface(page, demo) {
     }
   }, name);
 
-  if (demo !== "bigbrain" || !await page.evaluate(() => BrainBrowser.WEBGL_ENABLED)) return;
+  if (!await page.evaluate(() => BrainBrowser.WEBGL_ENABLED)) return;
+  if (demo === "surface") {
+    await page.locator("#data-range-multiple .ui-tabs-tab").first().waitFor({ state: "attached" });
+    assert.equal(await page.evaluate(() => $("#data-range-multiple").tabs("option", "active")), 0);
+    await page.locator('label[for="autorotateX"]').click();
+    assert.equal(await page.locator("#autorotateX").isChecked(), true);
+    return;
+  }
   const mesh = { type: "polygon", vertices: [0, 0, 0, 1, 0, 0, 0, 1, 0],
     shapes: [{ name, indices: [0, 1, 2], color: [0.4, 0.5, 0.6, 1] }] };
   const file = "Demo <b>file.json";
@@ -97,6 +122,8 @@ export async function verifyClassic(browser) {
         page.on("pageerror", error => errors.push(demo + ": " + error.message));
         if (demo === "volume") await page.clock.install();
         await page.goto(url + demo + "-viewer-demo.html");
+        assert.deepEqual(await page.evaluate(() => [$.fn.jquery, $.ui.version]),
+          [manifest.devDependencies.jquery, manifest.devDependencies["jquery-ui"]]);
         if (demo === "volume") await volume(page);
         else await surface(page, demo);
       } finally {

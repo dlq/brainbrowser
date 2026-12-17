@@ -31,8 +31,6 @@
 $(function() {
   "use strict";
 
-  $(".button").button();
-
   /////////////////////////////////////
   // Start running the Volume Viewer
   /////////////////////////////////////
@@ -238,6 +236,7 @@ $(function() {
       // Show the created image in a dialog box.
       img.onload = function() {
         $("<div></div>").append(img).dialog({
+          close: function() { $(this).dialog("destroy").remove(); },
           title: "Slices",
           height: img.height,
           width: img.width
@@ -317,7 +316,7 @@ $(function() {
         // Show grayscale images in gray rather than with the default
         // color map.
         if (volume.header.datatype === "uint8") {
-          $("#color-map-select-0").val("color-maps/gray-scale.txt").change();
+          $("#color-map-select-0").val("color-maps/gray-scale.txt").trigger("change");
         }
       });
     });
@@ -397,7 +396,8 @@ $(function() {
         // Let jQuery release its widget data and event handlers as well.
         container.remove();
       });
-      container.find(".button").button();
+      container.find("button.button").button();
+      container.find("input.button").checkboxradio({ icon: false });
 
       // The world coordinate input fields.
       container.find(".world-coords").change(function() {
@@ -523,9 +523,6 @@ $(function() {
             volume.intensity_min = values[0];
             volume.intensity_max = values[1];
             viewer.redrawVolumes();
-          },
-          stop: function() {
-            $(this).find("a").blur();
           }
         });
 
@@ -597,9 +594,6 @@ $(function() {
             time_input.val(value);
             volume.current_time = value;
             viewer.redrawVolumes();
-          },
-          stop: function() {
-            $(this).find("a").blur();
           }
         });
 
@@ -627,7 +621,7 @@ $(function() {
         BrainBrowser.utils.listen(volume, document, "visibilitychange", function() {
           if (document.hidden) {
             stopPlayback();
-            play_button.prop("checked", false).button("refresh");
+            play_button.prop("checked", false).checkboxradio("refresh");
           }
         });
         play_button.change(function() {
@@ -693,6 +687,7 @@ $(function() {
           // in a dialog box.
           img.onload = function() {
             $("<div></div>").append(img).dialog({
+              close: function() { $(this).dialog("destroy").remove(); },
               title: space_names[axis_name] + " Slices",
               height: 600,
               width: img.width
@@ -724,9 +719,6 @@ $(function() {
 
             blend_input.val(value);
             viewer.redrawVolumes();
-          },
-          stop: function() {
-            $(this).find("a").blur();
           }
         });
 
@@ -767,9 +759,6 @@ $(function() {
             volume.display.refreshPanels();
 
             contrast_input.val(value);
-          },
-          stop: function() {
-            $(this).find("a").blur();
           }
         });
 
@@ -810,9 +799,6 @@ $(function() {
             volume.display.refreshPanels();
 
             brightness_input.val(value);
-          },
-          stop: function() {
-            $(this).find("a").blur();
           }
         });
 

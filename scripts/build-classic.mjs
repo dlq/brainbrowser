@@ -19,13 +19,27 @@ const pako = "/*! pako " + devDependencies.pako + " · https://github.com/nodeca
   read("node_modules/pako/dist/browser/pako.umd.min.js").split("//# sourceMappingURL=")[0].trimEnd() + "\n";
 
 function emit(file, contents) {
+  const destination = join(root, file);
   if (check) {
-    if (read(file) !== contents) throw new Error(file + " is stale. Run npm run build:classic.");
+    if (!readFileSync(destination).equals(Buffer.from(contents))) {
+      throw new Error(file + " is stale. Run npm run build:classic.");
+    }
     return;
   }
-  const destination = join(root, file);
   mkdirSync(dirname(destination), { recursive: true });
   writeFileSync(destination, contents);
+}
+
+// The static examples work offline, independently of either viewer bundle.
+for (const name of ["jquery", "jquery-ui"]) {
+  const vendor = join(root, "node_modules", name);
+  emit("examples/js/" + name + ".min.js", readFileSync(join(vendor, "dist", name + ".min.js")));
+  emit("examples/js/" + name + ".LICENSE.txt", readFileSync(join(vendor, "LICENSE.txt")));
+}
+const theme = join(root, "node_modules/jquery-ui/dist/themes/ui-darkness");
+const images = readdirSync(join(theme, "images")).filter(file => file.endsWith(".png")).sort();
+for (const file of ["jquery-ui.min.css", ...images.map(file => "images/" + file)]) {
+  emit("examples/css/ui-darkness/" + file, readFileSync(join(theme, file)));
 }
 
 function scripts(directory) {

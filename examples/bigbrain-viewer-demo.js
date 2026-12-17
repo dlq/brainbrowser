@@ -1184,6 +1184,7 @@ $(function() {
 
         result_image.onload = function() {
           $("<div></div>").append(result_image).dialog({
+            close: function() { $(this).dialog("destroy").remove(); },
             title: "Screenshot",
             height: result_image.height,
             width: result_image.width

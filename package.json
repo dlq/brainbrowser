@@ -3,6 +3,8 @@
   "version": "2.5.6",
   "license": "GNU Affero GPL 3.0",
   "devDependencies": {
+    "jquery": "4.1.0",
+    "jquery-ui": "1.14.2",
     "pako": "3.0.3",
     "terser": "5.51.4"
   },
