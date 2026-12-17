@@ -1,32 +1,42 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Point } from "../geometry/voxel-geometry.mjs";
 
-/** Borrowed, immutable triples in file order. Indices always refer to original vertices. */
-export interface IndexedSurface {
+/** Borrowed, immutable XYZ triples in file order. Indices refer to original vertices. */
+export interface IndexedShape {
   readonly vertices: Float32Array;
   readonly indices: Uint16Array | Uint32Array | Int32Array;
+  /** Linear RGBA in [0, 1], one colour for the shape or one per vertex. */
+  readonly colors?: Float32Array;
+}
+export interface IndexedSurface extends IndexedShape {
+  readonly normals?: Float32Array;
 }
 
 // Only the host imports Three.js. Preserve its concrete mesh type for scene.add(),
 // camera controls and raycasting without requiring Three.js in the viewer package.
 interface Attribute { set needsUpdate(value: boolean); }
+type AttributeConstructor<A> = new (array: Float32Array | Uint16Array | Uint32Array, size: number) => A;
 interface Geometry<A> {
   setAttribute(name: string, attribute: A): void;
   setIndex(index: A): void;
   computeVertexNormals(): void;
+  computeBoundingBox(): void;
+  computeBoundingSphere(): void;
   dispose(): void;
 }
 interface Material {
   visible: boolean;
   vertexColors: boolean;
-  wireframe: boolean;
   opacity: number;
   transparent: boolean;
   depthWrite: boolean;
-  polygonOffset: boolean;
-  polygonOffsetUnits: number;
   set needsUpdate(value: boolean);
   dispose(): void;
+}
+interface MeshMaterial extends Material {
+  wireframe: boolean;
+  polygonOffset: boolean;
+  polygonOffsetUnits: number;
 }
 interface Vector { x: number; y: number; z: number; }
 interface Node {
@@ -35,7 +45,7 @@ interface Node {
   position: { set(x: number, y: number, z: number): void };
   removeFromParent(): void;
 }
-interface Mesh<A> extends Node {
+interface Renderable<A> extends Node {
   geometry: Geometry<A>;
   add(node: Node): void;
   raycast(...args: never[]): void;
@@ -45,20 +55,16 @@ interface Intersection {
   object: Node;
   point: { clone(): Vector };
   face?: { a: number; b: number; c: number } | null;
+  index?: number;
 }
 
-/** One indexed shape. The host owns the scene, transforms, renderer, lights and markers. */
-export function createSurface<A extends Attribute, M extends Material, O extends Mesh<A>>(three: {
-  BufferAttribute: new (array: Float32Array | Uint16Array | Uint32Array, size: number) => A;
-  MeshPhongMaterial: new () => M;
-  Mesh: new (geometry: O["geometry"] | undefined, material: M) => O;
-}, { vertices, indices }: IndexedSurface) {
+function buffers({ vertices, indices, colors }: IndexedShape, size: 2 | 3) {
   const count = vertices.length / 3;
-  if (!(vertices instanceof Float32Array) || !Number.isInteger(count) || count < 3 ||
+  if (!(vertices instanceof Float32Array) || !Number.isInteger(count) || count < size ||
       !vertices.every(Number.isFinite)) throw new RangeError("Expected finite XYZ triples");
   if (!(indices instanceof Uint16Array || indices instanceof Uint32Array || indices instanceof Int32Array) ||
-      !indices.length || indices.length % 3 || indices.some(index => index < 0 || index >= count)) {
-    throw new RangeError("Expected valid indexed triangles");
+      !indices.length || indices.length % size || indices.some(index => index < 0 || index >= count)) {
+    throw new RangeError(size === 2 ? "Expected valid indexed segments" : "Expected valid indexed triangles");
   }
   if (indices instanceof Uint16Array && indices.includes(65535)) {
     throw new RangeError("Use Uint32 indices for WebGL2's reserved restart index");
@@ -68,24 +74,82 @@ export function createSurface<A extends Attribute, M extends Material, O extends
   if (indices instanceof Int32Array) {
     indices = new Uint32Array(indices.buffer, indices.byteOffset, indices.length);
   }
+  if (colors !== undefined && (!(colors instanceof Float32Array) ||
+      (colors.length !== 4 && colors.length !== 4 * count) ||
+      !colors.every(c => c >= 0 && c <= 1))) throw new RangeError("Expected RGBA colours in [0, 1]");
+  return { vertices, indices, colors, count, size };
+}
+
+/** One indexed triangle shape. The host owns the scene, renderer, lights and markers. */
+export function createSurface<A extends Attribute, M extends MeshMaterial, O extends Renderable<A>>(three: {
+  BufferAttribute: AttributeConstructor<A>;
+  MeshPhongMaterial: new () => M;
+  Mesh: new (geometry: O["geometry"] | undefined, material: M) => O;
+}, input: IndexedSurface) {
+  const data = buffers(input, 3);
+  const normals = input.normals;
+  if (normals !== undefined && (!(normals instanceof Float32Array) ||
+      normals.length !== data.vertices.length || !normals.every(Number.isFinite))) {
+    throw new RangeError("Expected one finite normal per vertex");
+  }
   const fill = new three.MeshPhongMaterial();
   const lines = new three.MeshPhongMaterial();
-  fill.vertexColors = lines.vertexColors = true;
   lines.wireframe = true;
   const object = new three.Mesh(undefined, fill);
   const geometry = object.geometry;
-  geometry.setIndex(new three.BufferAttribute(indices, 1));
-  geometry.setAttribute("position", new three.BufferAttribute(vertices, 3));
-  geometry.computeVertexNormals();
-  const rgb = new Float32Array(vertices.length).fill(1);
-  const color = new three.BufferAttribute(rgb, 3);
-  geometry.setAttribute("color", color);
   // Share the index and colour attributes. Three generates wireframe edges
   // from the triangles only when the overlay is first drawn.
   const wire = new three.Mesh(geometry, lines);
   wire.visible = false;
   wire.raycast = () => {}; // Avoid testing all faces twice on recursive picks.
   object.add(wire);
+  const { api, live } = bindShape(three.BufferAttribute, data, object, [fill, lines], wire);
+  if (normals) geometry.setAttribute("normal", new three.BufferAttribute(normals, 3));
+  else geometry.computeVertexNormals();
+
+  function setWireframe(enabled: boolean, keepSurface = false) {
+    live();
+    wire.visible = enabled;
+    fill.visible = !enabled || keepSurface;
+    fill.polygonOffset = enabled && keepSurface;
+    fill.polygonOffsetUnits = 1;
+  }
+  return { ...api, setWireframe };
+}
+
+/** Each consecutive pair of indices defines one segment, including inside polylines. */
+export function createLineSegments<A extends Attribute, M extends Material, O extends Renderable<A>>(three: {
+  BufferAttribute: AttributeConstructor<A>;
+  LineBasicMaterial: new () => M;
+  LineSegments: new (geometry: O["geometry"] | undefined, material: M) => O;
+}, input: IndexedShape) {
+  const data = buffers(input, 2);
+  const material = new three.LineBasicMaterial();
+  const object = new three.LineSegments(undefined, material);
+  const { api } = bindShape(three.BufferAttribute, data, object, [material]);
+  object.geometry.computeBoundingBox();
+  object.geometry.computeBoundingSphere();
+  return api;
+}
+
+function bindShape<A extends Attribute, O extends Renderable<A>>(BufferAttribute: AttributeConstructor<A>,
+  { vertices, indices, colors, count, size }: ReturnType<typeof buffers>, object: O, materials: Material[], wire?: Node) {
+  const geometry = object.geometry;
+  geometry.setIndex(new BufferAttribute(indices, 1));
+  geometry.setAttribute("position", new BufferAttribute(vertices, 3));
+  const channels = colors ? 4 : 3;
+  const rgb = new Float32Array(count * channels);
+  if (colors) {
+    for (let offset = 0; offset < rgb.length; offset += colors.length) rgb.set(colors, offset);
+  } else rgb.fill(1);
+  const translucent = colors?.some((c, i) => i % 4 === 3 && c < 1) ?? false;
+  const color = new BufferAttribute(rgb, channels);
+  geometry.setAttribute("color", color);
+  for (const material of materials) {
+    material.vertexColors = true;
+    material.transparent = translucent;
+    material.depthWrite = !translucent;
+  }
   const markers = new Map<Node, { index: number }>();
   let values: Float64Array | undefined;
   let disposed = false;
@@ -98,7 +162,7 @@ export function createSurface<A extends Attribute, M extends Material, O extends
     live();
     if (input.length !== count) throw new RangeError("Expected one scalar per vertex");
     const scalars = new Float64Array(count);
-    const colors = new Float32Array(rgb.length);
+    const staged = rgb.slice(); // Preserve any authored alpha while replacing RGB.
     for (let index = 0; index < count; index++) {
       const value = input[index];
       if (!Number.isFinite(value)) throw new RangeError("Expected finite scalars");
@@ -108,34 +172,27 @@ export function createSurface<A extends Attribute, M extends Material, O extends
       for (let channel = 0; channel < 3; channel++) {
         const c = triple[channel];
         if (!Number.isFinite(c) || c < 0 || c > 1) throw new RangeError("Expected RGB components in [0, 1]");
-        colors[3 * index + channel] = c;
+        staged[channels * index + channel] = c;
       }
     }
     live();
     values = scalars;
-    rgb.set(colors);
+    rgb.set(staged);
     color.needsUpdate = true;
   }
 
   function setOpacity(opacity: number) {
     live();
     if (!Number.isFinite(opacity) || opacity < 0 || opacity > 1) throw new RangeError("Invalid opacity");
-    for (const material of [fill, lines]) {
+    const transparent = translucent || opacity < 1;
+    for (const material of materials) {
       material.opacity = opacity;
-      if (material.transparent !== (opacity < 1)) {
-        material.transparent = opacity < 1;
+      if (material.transparent !== transparent) {
+        material.transparent = transparent;
         material.depthWrite = !material.transparent;
         material.needsUpdate = true;
       }
     }
-  }
-
-  function setWireframe(enabled: boolean, keepSurface = false) {
-    live();
-    wire.visible = enabled;
-    fill.visible = !enabled || keepSurface;
-    fill.polygonOffset = enabled && keepSurface;
-    fill.polygonOffsetUnits = 1;
   }
 
   function vertex(index: number) {
@@ -162,7 +219,7 @@ export function createSurface<A extends Attribute, M extends Material, O extends
     };
   }
 
-  /** Resolve sorted Raycaster intersections to the closest original triangle vertex. */
+  /** Resolve sorted Raycaster intersections to the closest original vertex. */
   function pick(hits: readonly Intersection[], minimumOpacity = 0.25) {
     live();
     if (!Number.isFinite(minimumOpacity) || minimumOpacity < 0 || minimumOpacity > 1) {
@@ -176,15 +233,28 @@ export function createSurface<A extends Attribute, M extends Material, O extends
       if (anchor && hit.object.visible && hit.object.parent === object) {
         return { ...vertex(anchor.index)!, annotation: true };
       }
-      if (hit.object !== object || !hit.face || fill.opacity < minimumOpacity) continue;
+      if (hit.object !== object || materials[0].opacity < minimumOpacity) continue;
+      let candidates: number[];
+      let segment: [number, number] | undefined;
+      if (size === 2) {
+        // Three reports the offset into the pair list, not a vertex ID.
+        const offset = hit.index;
+        if (offset === undefined || !Number.isSafeInteger(offset) || offset < 0 ||
+            offset % 2 || offset + 1 >= indices.length) continue;
+        segment = [indices[offset], indices[offset + 1]];
+        candidates = segment;
+      } else {
+        if (!hit.face) continue;
+        candidates = [hit.face.a, hit.face.b, hit.face.c];
+      }
       const local = object.worldToLocal(hit.point.clone());
-      let closest = hit.face.a, best = Infinity;
-      for (const index of [hit.face.a, hit.face.b, hit.face.c]) {
+      let closest = candidates[0], best = Infinity;
+      for (const index of candidates) {
         const distance = (local.x - vertices[3 * index]) ** 2 +
           (local.y - vertices[3 * index + 1]) ** 2 + (local.z - vertices[3 * index + 2]) ** 2;
         if (distance < best) { best = distance; closest = index; }
       }
-      return { ...vertex(closest)!, annotation: false };
+      return { ...vertex(closest)!, annotation: false, ...(segment && { segment }) };
     }
     return null;
   }
@@ -195,11 +265,10 @@ export function createSurface<A extends Attribute, M extends Material, O extends
     for (const marker of markers.keys()) if (marker.parent === object) marker.removeFromParent();
     markers.clear();
     values = undefined;
-    wire.removeFromParent();
+    wire?.removeFromParent();
     object.removeFromParent();
     geometry.dispose();
-    fill.dispose();
-    lines.dispose();
+    for (const material of materials) material.dispose();
   }
-  return { object, vertex, pick, annotate, setScalars, setOpacity, setWireframe, dispose };
+  return { api: { object, vertex, pick, annotate, setScalars, setOpacity, dispose }, live };
 }

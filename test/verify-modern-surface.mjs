@@ -34,7 +34,7 @@ export async function verifyModernSurface(page) {
   });
   try {
     const result = await page.evaluate(async () => {
-      const { createSurface } = await import("/viewer/surface.mjs");
+      const { createSurface, createLineSegments } = await import("/viewer/surface.mjs");
       const THREE = await import("/surface-test/three.module.js");
       const classic = window.BrainBrowser?.SurfaceViewer?.THREE ?? (await import("/surface-test/classic.mjs")).default;
       const check = (ok, label) => { if (!ok) throw new Error(label); };
@@ -82,8 +82,12 @@ export async function verifyModernSurface(page) {
       }
 
       // Feed the same worker buffers to r69 and the modern adapter.
-      function compare(label, vertices, indices, values, landmarks) {
-        const surface = createSurface(THREE, { vertices, indices });
+      function compare(label, vertices, indices, values, landmarks, { normals, colors } = {}) {
+        const surface = createSurface(THREE, { vertices, indices, normals, colors });
+        const attributes = surface.object.geometry.attributes;
+        if (normals) check(attributes.normal.array === normals, label + " borrows supplied normals");
+        if (colors) check(attributes.color.getX(3) === colors[0] && attributes.color.getW(3) === 1,
+          label + " expands constant RGBA");
         const geometry = new classic.BufferGeometry();
         geometry.addAttribute("position", new classic.BufferAttribute(vertices, 3));
         geometry.addAttribute("index", new classic.BufferAttribute(indices, 1));
@@ -143,7 +147,8 @@ export async function verifyModernSurface(page) {
           const shapes = model.shapes.filter(shape => shape.indices.length);
           check(model.vertices.join(" ") === xyz && shapes.length === (split ? 2 : 1) &&
             shapes.map(shape => shape.indices.join()).join() === "0,1,2,0,2,3", format + " winding and IDs");
-          shapes.forEach(({ indices }, n) => compare(format, model.vertices, indices, scalars, split ? [rays[n]] : rays));
+          shapes.forEach(({ indices }, n) => compare(format, model.vertices, indices, scalars,
+            split ? [rays[n]] : rays, model));
         }
         await square("wavefrontobj", points.map(point => "v " + point.join(" ")).join("\n") + "\ng square\nf 1 2 3 4");
         await square("json", JSON.stringify({ type: "polygon", vertices: points,
@@ -170,8 +175,71 @@ export async function verifyModernSurface(page) {
           "Invalid triangle");
         check(rejects(() => createSurface(THREE, { ...patch, indices: new Int32Array([0,1,-1]) })),
           "Invalid signed triangle");
+        check(rejects(() => createSurface(THREE, { ...patch, normals: new Float32Array(3) })),
+          "Invalid normal count");
         const signed = new Int32Array([-1, 0,1,2, 0,2,3, -1]).subarray(1, 7);
         compare("Signed subview", new Float32Array(points.flat()), signed, values, rays);
+
+        // A polyline and a separate segment on the same row. A line strip
+        // would add a spurious bridge from vertex 1 to 3 through the origin.
+        const model = await parse("mniobj", "L 1 5 -24 0 0 -12 0 0 -48 0 0 12 0 0 48 0 0 " +
+          "2 1 1 0 0 1 0 1 0 0.5 3 5 2 0 1 3 4");
+        const segments = { vertices: model.vertices, indices: model.shapes[0].indices, colors: model.colors };
+        check(model.type === "line" && segments.indices.join() === "2,0,0,1,3,4", "MNI OBJ segment pairs");
+        for (const indices of [[], [0,1,2], [0,-1], [0,5]]) {
+          check(rejects(() => createLineSegments(THREE, { ...segments, indices: new Int32Array(indices) })),
+            "Reject malformed segment " + indices);
+        }
+        for (const colors of [[0,0,1], [1,0,2,1], [0,0,0,NaN]]) {
+          check(rejects(() => createLineSegments(THREE, { ...segments, colors: new Float32Array(colors) })),
+            "Reject malformed RGBA " + colors);
+        }
+        const path = createLineSegments(THREE, segments);
+        const line = path.object;
+        const { geometry, material } = line;
+        const color = geometry.attributes.color;
+        check(line.isLineSegments && geometry.index.array === segments.indices &&
+          geometry.attributes.position.array === model.vertices && !geometry.attributes.normal, "Borrow indexed lines");
+        check(geometry.boundingBox.min.x === -48 && geometry.boundingBox.max.x === 48 &&
+          geometry.boundingSphere.radius === 48 && !path.vertex(-1) && !path.vertex(5), "Segment bounds");
+        check(material.transparent && !material.depthWrite && color.getX(2) === 1 &&
+          color.getY(4) === 1 && color.getW(4) === 0.5, "MNI per-line colours");
+        scene.add(line);
+        check(hits(path, 128, 128).length === 0, "No ray hit between disjoint lines");
+        for (const [x, id, pair] of [[87, 2, "2,0"], [114, 1, "0,1"], [144, 3, "3,4"], [170, 4, "3,4"]]) {
+          const hit = path.pick(hits(path, x, 128));
+          check(hit?.index === id && hit.segment.join() === pair &&
+            hit.point[0] === segments.vertices[3 * id], "Original line endpoint " + id);
+        }
+        if (renderer) {
+          renderer.render(scene, camera);
+          check(renderer.info.render.lines === 3 && renderer.info.render.triangles === 0, "Three independent segments");
+          // Antialiasing may share one pixel of coverage across both rows.
+          const sample = (x, channel) => {
+            const rgba = new Uint8Array(8);
+            context.readPixels(x, 127, 1, 2, context.RGBA, context.UNSIGNED_BYTE, rgba);
+            return rgba[channel] + rgba[channel + 4];
+          };
+          const left = sample(91, 0), right = sample(163, 1), gap = sample(128, 0) + sample(128, 1);
+          check(Math.abs(left - 255) <= 2 && Math.abs(right - 128) <= 2 && gap === 0,
+            "Rendered RGBA and unbridged gap " + [left, right, gap]);
+        }
+        path.setScalars([0,1,2,3,4], value => [0, 0, value / 4]);
+        check(color.getZ(4) === 1 && color.getW(4) === 0.5 && model.colors[18] === 0,
+          "Line scalar update preserves authored alpha and worker array");
+        path.setOpacity(0.2);
+        line.position.y = 20;
+        const selectedLine = hits(path, 170, 109);
+        check(!path.pick(selectedLine) && path.pick(selectedLine, 0.1)?.scalar === 4, "Translated line opacity");
+        path.setOpacity(1);
+        check(material.transparent && !material.depthWrite, "Authored alpha survives opacity changes");
+        let freed = 0;
+        for (const owned of [geometry, material]) owned.addEventListener("dispose", () => freed++);
+        path.dispose();
+        path.dispose();
+        check(freed === 2 && !line.parent && (!renderer || renderer.info.memory.geometries === 0),
+          "Line geometry and material released once");
+
         const front = createSurface(THREE, patch), back = createSurface(THREE, patch);
         const object = front.object;
         const wire = object.children[0];
@@ -242,7 +310,7 @@ export async function verifyModernSurface(page) {
       }
     });
     console.log("Three.js r187 matched r69 triangles and depth across six mesh formats. " +
-      "Picks, scalars and annotation anchors passed on " + result);
+      "Disjoint lines, picks, scalars and annotation anchors passed on " + result);
   } finally {
     await page.unroute(route);
   }

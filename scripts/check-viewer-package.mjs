@@ -15,8 +15,8 @@ try {
     import { decodeNifti, type RangeReader } from "@brainbrowser/viewer/geometry";
     import { defaultSliceDisplay } from "@brainbrowser/viewer/slices";
     import { faceOctant } from "@brainbrowser/viewer/volume3d";
-    import { createSurface } from "@brainbrowser/viewer/surface";
-    if (typeof createSurface !== "function") throw Error("Missing surface adapter");
+    import { createSurface, createLineSegments } from "@brainbrowser/viewer/surface";
+    if (typeof createSurface !== "function" || typeof createLineSegments !== "function") throw Error("Missing surface adapter");
     if (defaultSliceDisplay.layout !== "three" || faceOctant([1,1,1]).zoom !== 1) throw Error("Bad entry");
     export async function read(instance: Viewer, source: RangeReader<AbortSignal>, members: GzipMember[], response: Response) {
       await instance.load(createIndexedGzipReader(source, members), { mode: "paged" });

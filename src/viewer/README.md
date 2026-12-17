@@ -133,12 +133,12 @@ Quantitative readouts use the CPU sampler. The GPU view is experimental.
 ## Optional surface adapter
 
 Pass a host-supplied Three.js module and the original indexed triangle
-buffers to the separate surface entry. The adapter is tested with r187.
+or line buffers to the separate surface entry. The adapter is tested with r187.
 It does not import Three.js or create a renderer.
 
 ```js
 import * as THREE from "three";
-import { createSurface } from "@brainbrowser/viewer/surface";
+import { createSurface, createLineSegments } from "@brainbrowser/viewer/surface";
 
 const surface = createSurface(THREE, { vertices, indices });
 scene.add(surface.object);
@@ -150,11 +150,35 @@ if (hit) showOriginalVertex(hit.index, hit.point, hit.scalar);
 surface.dispose();
 ```
 
-Use immutable Float32 XYZ triples and Uint16 or Uint32 indices.
-`setOpacity` accepts 0–1. `annotate(index, marker)` returns a detach
-function. The host owns the renderer, scene, lights, camera, transforms
-and marker geometry and materials. The adapter owns the surface geometry,
-materials and wireframe. Keep the classic loaders and formats separate.
+For MNI OBJ lines, pass one shape's endpoint pairs directly from the
+worker. The pairs `[2, 0, 0, 1, 3, 4]` join vertices 2, 0 and 1 along
+one path and draw a separate segment between 3 and 4.
+
+```js
+const lines = createLineSegments(THREE, {
+  vertices: model.vertices, indices: model.shapes[0].indices, colors: model.colors
+});
+scene.add(lines.object);
+raycaster.params.Line.threshold = 1; // World units
+const selected = lines.pick(raycaster.intersectObject(lines.object, true));
+if (selected?.segment) showEndpoints(selected.segment, selected.index);
+lines.dispose();
+```
+
+Use immutable Float32 XYZ triples and Uint16, Uint32 or nonnegative Int32
+indices. Use 32-bit indices when referring to vertex 65535. Surfaces
+accept optional Float32 normal triples or compute them from the triangles.
+Both adapters accept one linear Float32 RGBA colour or one per vertex in
+the range 0–1. Scalar updates replace RGB and keep the supplied alpha.
+
+Picks return the nearest original vertex in local coordinates. A line hit
+also includes its two original IDs in `segment`. The optional second
+argument to `pick` sets a threshold for the shape's `setOpacity` value
+(0–1, threshold 0.25 by default). Line width follows the renderer's
+native line support. The host owns the renderer, scene, lights, camera,
+transforms and marker geometry and materials. `annotate(index, marker)`
+returns a detach function. Each adapter releases its own geometry and
+materials on disposal, including the wireframe for triangles.
 
 Use `@brainbrowser/viewer/geometry` for measurement, sampling and review
 functions without importing a second copy of the core. The separate
