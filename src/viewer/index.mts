@@ -48,6 +48,8 @@ export interface ViewerEvents {
   selection: Selection;
   preview: Selection;
   ready: Selection;
+  /** Settled Play/Pause state, including visibility changes and the end of a series. */
+  playback: { readonly id: number; readonly playing: boolean };
   error: { id: number; stage: "load" | "playback" | "volume"; cause: unknown };
 }
 export interface ViewerOptions {
@@ -127,6 +129,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       // An earlier subscriber may have synchronously replaced this image
       // or moved the cursor and published a newer selection.
       if (detail.id !== id || (event === "selection" && detail !== visible) ||
+          ("playing" in detail && detail.playing !== timer.active) ||
           ((event === "ready" || event === "preview") && !current)) return;
       receive(detail);
     };
@@ -280,6 +283,12 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       throw new RangeError("Frame outside image");
     }
     const token = ++navigation;
+    // A manual seek, reset or restore stops playback. An abort listener can
+    // synchronously replace the scan or issue a newer navigation command.
+    if (!run || target) {
+      pause();
+      if (token !== navigation || item !== current) throw cancelled();
+    }
     function applyView() {
       target?.validate?.();
       if (target) target.layer?.prepare(target.position, target.display, next);
@@ -301,10 +310,12 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       seek = { job, target };
       previous?.job.abort();
       const stop = run ? AbortSignal.any([job.signal, run]) : job.signal;
+      let committed = false;
       try {
         await item.owned.loadFrame(next, stop);
         stop.throwIfAborted();
         applyView();
+        committed = true;
       } catch (cause) {
         if (seek?.job === job) seek.target = undefined;
         // A superseding seek owns the cache now. Only recover a frame when
@@ -322,7 +333,13 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
         }
         throw cause;
       } finally {
-        if (seek?.job === job) seek = undefined;
+        if (seek?.job === job) {
+          seek = undefined;
+          // A speed change can abort the old playback read. Resume from
+          // the recovered frame. A failed manual seek cancels queued Play.
+          const interrupted = !target && run?.aborted;
+          timer.seekSettled(committed || interrupted ? frame : null);
+        }
       }
     } else applyView();
     return token;
@@ -332,7 +349,8 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     now: () => win.performance.now(),
     request: fn => win.requestAnimationFrame(fn),
     cancel: handle => win.cancelAnimationFrame(handle)
-  }, move, cause => emit("error", { id, stage: "playback", cause }));
+  }, move, cause => emit("error", { id, stage: "playback", cause }),
+  playing => emit("playback", Object.freeze({ id, playing })));
   function pause() { timer.pause(); }
   doc.addEventListener("visibilitychange", () => { if (doc.hidden) pause(); }, { signal: lifetime.signal });
   win.addEventListener("pagehide", pause, { signal: lifetime.signal });
@@ -523,7 +541,6 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
           verifyFinding(item.image, source, saved);
         }
       };
-      pause();
       const token = await navigate(state.frame, next, signal);
       if (token !== navigation || item !== current || position !== point || display !== settings || layer) throw cancelled();
       return saved;
@@ -532,13 +549,12 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       const item = loaded();
       if (provisional) throw new Error("Wait for complete image before restoring");
       const next = { ...restoreSession(item.image, source, input, overlay ?? layer?.binding), origin: "restore" as const };
-      pause();
       const token = await navigate(next.frame, next);
       if (next.scene && token === navigation) await setVolume(next.scene.mode, next.scene.settings);
       if (token !== navigation || item !== current) throw cancelled();
       return snapshot();
     },
-    setFrame(next: number) { pause(); return move(next); },
+    setFrame(next: number) { return move(next); },
     /** Borrow a registered layer. Tinting the volume never changes base measurements. */
     setOverlay(input: SliceOverlay | null) {
       const { image } = loaded();
@@ -561,7 +577,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     },
     play(fps = 5) {
       const { image } = loaded();
-      if (!doc.hidden) timer.play(frame, image.frames, fps);
+      if (!doc.hidden) timer.play(seek ? null : frame, image.frames, fps);
     },
     setDisplay(update: Partial<SliceDisplay>) {
       assertLive();
@@ -606,7 +622,6 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     },
     async reset() {
       const { image } = loaded();
-      pause();
       await navigate(0, { origin: "reset", display: fitDisplay(image, initial), position: center() });
     },
     dispose() {

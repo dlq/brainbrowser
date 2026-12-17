@@ -30,6 +30,10 @@ try {
     export async function mount(element: HTMLElement, bytes: Uint8Array) {
       const instance: Viewer = createViewer(element, { centerSpace: "rasVoxel" });
       instance.on("selection", point => point.storedVoxel);
+      instance.on("playback", ({ id, playing }) => {
+        const active: boolean = playing;
+        if (id > 0 && active !== instance.playing) throw Error("Stale playback state");
+      });
       const image = decodeNifti(bytes);
       const ref = { id: "image", revision: "1" };
       const binding = { image, source: { id: "other", revision: "2" }, registration: "same-world" as const };

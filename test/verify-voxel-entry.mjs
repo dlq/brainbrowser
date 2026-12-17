@@ -29,8 +29,10 @@ export async function verifyVoxelEntry(page, url) {
   await page.fill("#point", "56, 36, ");
   await page.click("#play");
   await page.waitForFunction(() => document.getElementById("time").valueAsNumber > 1);
+  assert.equal(await page.textContent("#play"), "Pause");
   for (const [key, frame] of [["Home", 1], ["ArrowLeft", 1], ["ArrowRight", 2], ["End", 12], ["ArrowLeft", 11]]) {
     await signal.press(key);
+    assert.equal(await page.textContent("#play"), "Play");
     assert.equal(await signal.getAttribute("aria-valuenow"), String(frame));
     assert.equal(await timeline.inputValue(), String(frame));
     assert.equal(await page.textContent("#scalar"), "Value " + (135 + frame));

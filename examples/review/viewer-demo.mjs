@@ -155,9 +155,9 @@ el("mask-remove").onclick = () => {
   else changeMask(null);
 };
 
-function playbackButton() {
-  el("play").textContent = viewer.playing ? "Pause" : "Play";
-}
+viewer.on("playback", ({ playing }) => {
+  el("play").textContent = playing ? "Pause" : "Play";
+});
 function controls() {
   const ready = !!viewer.selection;
   maskControls();
@@ -172,7 +172,6 @@ function controls() {
     el("time").removeAttribute("aria-valuetext");
     el("time").style.setProperty("--progress", "0%");
   }
-  playbackButton();
 }
 
 function closeSignal() {
@@ -283,7 +282,6 @@ viewer.on("selection", selection => {
   el("mark").setAttribute("x1", x);
   el("mark").setAttribute("x2", x);
   if (!el("signal-panel").hidden && moved) void showSignal();
-  if (frame === frames - 1) el("play").textContent = "Play";
 });
 viewer.on("error", ({ stage }) => {
   if (stage === "volume") {
@@ -467,7 +465,6 @@ function resetFinding(file) {
 }
 async function transferFinding(file) {
   viewer.pause();
-  playbackButton();
   const settingsAtStart = viewer.display;
   findingRead = new AbortController();
   const { signal } = findingRead;
@@ -567,18 +564,14 @@ el("time").oninput = async () => {
       status("Could not load this frame.");
     }
   }
-  playbackButton();
 };
 function play() { viewer.play(parseInt(el("speed").value, 10)); }
 el("play").onclick = () => {
   if (viewer.playing) viewer.pause();
   else play();
-  playbackButton();
 };
 el("speed").onchange = () => { if (viewer.playing) play(); };
-document.addEventListener("visibilitychange", playbackButton);
 window.addEventListener("pagehide", event => {
   if (!event.persisted) { generation++; resetFinding(); stopMaskRead(); viewer.dispose(); }
-  playbackButton();
 });
 await open();

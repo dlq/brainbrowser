@@ -148,6 +148,8 @@ async function concurrent(page) {
   await page.evaluate(() => {
     for (const item of [embedding.a, embedding.b]) {
       item.source.hold = true;
+      item.transitions = [];
+      item.viewer.on("playback", ({ playing }) => item.transitions.push(playing));
       item.viewer.play(10);
     }
   });
@@ -166,6 +168,7 @@ async function concurrent(page) {
   });
   assert.deepEqual(status, [true, true, true, false, true]);
   await page.waitForFunction(() => !embedding.b.viewer.playing, null, { timeout: 5000 });
+  assert.deepEqual(await page.evaluate(() => embedding.b.transitions), [true, false]);
   assert.deepEqual(await page.evaluate(() => [embedding.a.viewer.selection.value, embedding.b.viewer.selection.frame,
     document.querySelectorAll("canvas").length, embedding.errors]), [122, 3, 2, []]);
   assert.equal(await page.locator("#b output").textContent(), String(initial + 3000));

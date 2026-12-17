@@ -246,7 +246,8 @@ export async function verifyPlayback(page) {
         request(fn) { tick = fn; return 1; },
         cancel() { tick = undefined; }
       } });
-      const errors = [], requests = [], selections = [];
+      const errors = [], requests = [], selections = [], transitions = [];
+      viewer.on("playback", event => transitions.push(event.playing));
       viewer.on("error", event => errors.push(event.stage));
       const started = Promise.withResolvers(), release = Promise.withResolvers();
       const lifetime = new AbortController();
@@ -303,7 +304,11 @@ export async function verifyPlayback(page) {
           viewer.setPosition({ space: "storedVoxel", xyz: [2, 2, 0] });
           check(selections.length === 0 && pixels() === before, "no partial render or selection");
           Object.defineProperty(document, "hidden", { value: true, configurable: true });
-          try { document.dispatchEvent(new Event("visibilitychange")); }
+          try {
+            document.dispatchEvent(new Event("visibilitychange"));
+            viewer.play(5);
+            check(!viewer.playing, "ignore play while hidden");
+          }
           finally { delete document.hidden; }
         } else if (action === "pagehide") window.dispatchEvent(new Event("pagehide"));
         else if (action === "abort") lifetime.abort();
@@ -324,6 +329,9 @@ export async function verifyPlayback(page) {
         release.resolve();
         await new Promise(resolve => setTimeout(resolve, 0));
         check(!viewer.playing && !tick && !selections.includes(1), "ignore stale frame");
+        if (action === "hidden" || action === "pagehide") {
+          check(transitions.join() === "true,false", "notify the host when hidden");
+        }
         const expected = { manual: "1192,1262,1332,1402", pause: "", replace: "", abort: "", dispose: "" };
         check(requests.join() === (expected[action] ?? "352"), "unexpected reads " + requests);
         if (["failure", "abort", "dispose"].includes(action)) {

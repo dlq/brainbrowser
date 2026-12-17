@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { playback } from "../build/viewer/playback.mjs";
 
-function fixture(move, error = assert.fail) {
+function fixture(move, error = assert.fail, changed) {
   let now = 0, callback, sequence = 0;
   const control = playback({
     now: () => now,
@@ -13,7 +13,7 @@ function fixture(move, error = assert.fail) {
       return ++sequence;
     },
     cancel() { callback = undefined; }
-  }, move, error);
+  }, move, error, changed);
   return { control, tick(time) {
     now = time;
     const fn = callback;
@@ -123,3 +123,41 @@ test("playback reports failed reads once and stops scheduling", async () => {
   assert.deepEqual(errors, ["broken frame"]);
   assert.equal(control.active, false);
 });
+
+test("hosts can observe playback without inferring it from frames or polling", async () => {
+  const states = [];
+  const { control, tick } = fixture(async () => {}, assert.fail, playing => states.push(playing));
+  control.play(0, 3, 5);
+  await Promise.resolve();
+  assert.deepEqual(states, [true]);
+  control.play(0, 3, 10);
+  await tick(100);
+  assert.deepEqual(states, [true], "speed change and intermediate frame");
+  await tick(200);
+  assert.deepEqual(states, [true, false], "natural completion");
+  control.play(2, 3, 5);
+  control.pause();
+  control.pause();
+  await Promise.resolve();
+  assert.deepEqual(states, [true, false], "an immediate cancellation never became visible");
+});
+
+for (const action of ["pause", "restart"]) {
+  test("a cancelled provider can " + action + " during a speed change without leaving a second clock", async () => {
+    const frames = [];
+    const { control, tick } = fixture(async (frame, signal) => {
+      frames.push(frame);
+      signal.addEventListener("abort", () => {
+        if (action === "pause") control.pause();
+        else control.play(2, 5, 1);
+      }, { once: true });
+    });
+    control.play(0, 5, 1);
+    const first = tick(1000);
+    control.play(0, 5, 10);
+    await first;
+    assert.equal(control.active, action === "restart");
+    await tick(2000);
+    assert.deepEqual(frames, action === "restart" ? [1, 3] : [1]);
+  });
+}

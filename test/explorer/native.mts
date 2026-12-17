@@ -178,7 +178,9 @@ async function mount() {
   viewer.on("selection", selected => {
     if (selected.origin === "load") return;
     publish();
-    if (viewer.playing && d.frame === selected.frames) requestAnimationFrame(publish);
+  });
+  viewer.on("playback", ({ playing }) => {
+    if (state.playing !== playing) publish();
   });
   api.postMessage({ type: "imageReady" });
   try {
