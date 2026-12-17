@@ -18,7 +18,8 @@ interface Attribute { set needsUpdate(value: boolean); }
 type AttributeConstructor<A> = new (array: Float32Array | Uint16Array | Uint32Array, size: number) => A;
 interface Geometry<A> {
   setAttribute(name: string, attribute: A): void;
-  setIndex(index: A): void;
+  deleteAttribute(name: string): void;
+  setIndex(index: A | null): void;
   computeVertexNormals(): void;
   computeBoundingBox(): void;
   computeBoundingSphere(): void;
@@ -188,6 +189,7 @@ export function createSurfaceModel<A extends Attribute, M extends MeshMaterial,
     dispose(): void;
     group: G;
     center: Vector;
+    referenced: Uint8Array;
   }>();
   const split = input.whole === undefined;
   let disposed = false;
@@ -201,10 +203,10 @@ export function createSurfaceModel<A extends Attribute, M extends MeshMaterial,
     // bounds would include unused vertices from the opposite hemisphere,
     // shifting the pivot and the depth used for transparent draw ordering.
     const box = new three.Box3(), sphere = new three.Sphere();
-    parts.set(part, { shape, dispose, group, center: sphere.center });
     const point = { x: 0, y: 0, z: 0 };
     const count = data.vertices.length / 3;
     const referenced = new Uint8Array(Math.ceil(count / 8));
+    parts.set(part, { shape, dispose, group, center: sphere.center, referenced });
     for (const id of data.indices) {
       referenced[id >>> 3] |= 1 << (id & 7);
       point.x = data.vertices[3 * id];
@@ -217,6 +219,7 @@ export function createSurfaceModel<A extends Attribute, M extends MeshMaterial,
     const { vertex, annotate } = shape;
     function includes(id: number) {
       live();
+      const { referenced } = parts.get(part)!;
       return Number.isSafeInteger(id) && id >= 0 && id < count &&
         (referenced[id >>> 3] & (1 << (id & 7))) !== 0;
     }
@@ -338,6 +341,16 @@ export function createLineSegments<A extends Attribute, M extends Material, O ex
   return api;
 }
 
+// A host can retain an annotation's detach function after replacing the
+// scan. Clear the captured marker and shape even when called via dispose().
+function once(action: (() => void) | undefined) {
+  return () => {
+    const run = action;
+    action = undefined;
+    run?.();
+  };
+}
+
 function bindShape<A extends Attribute, O extends Renderable<A>>(BufferAttribute: AttributeConstructor<A>,
   { vertices, indices, colors, count, size }: ReturnType<typeof buffers>, object: O, materials: Material[], wire?: Node) {
   const geometry = object.geometry;
@@ -356,16 +369,18 @@ function bindShape<A extends Attribute, O extends Renderable<A>>(BufferAttribute
     material.transparent = translucent;
     material.depthWrite = !translucent;
   }
-  const markers = new Map<Node, { index: number }>();
+  const markers = new Map<Node, { index: number; detach(): void }>();
+  const arrays = { vertices, indices, rgb, color };
+  let storage: typeof arrays | undefined = arrays;
   let values: Float64Array | undefined;
-  let disposed = false;
   function live() {
-    if (disposed) throw new Error("Surface disposed");
+    if (!storage) throw new Error("Surface disposed");
+    return storage;
   }
 
   /** Stage all linear RGB triples before committing a scalar update. */
   function setScalars(input: ArrayLike<number>, map: (value: number, index: number) => Point) {
-    live();
+    const { rgb, color } = live();
     if (input.length !== count) throw new RangeError("Expected one scalar per vertex");
     const scalars = new Float64Array(count);
     const staged = rgb.slice(); // Preserve any authored alpha while replacing RGB.
@@ -402,7 +417,7 @@ function bindShape<A extends Attribute, O extends Renderable<A>>(BufferAttribute
   }
 
   function vertex(index: number) {
-    live();
+    const { vertices } = live();
     if (!Number.isSafeInteger(index) || index < 0 || index >= count) return null;
     const point: Point = [vertices[3 * index], vertices[3 * index + 1], vertices[3 * index + 2]];
     return { index, point, scalar: values?.[index] ?? null };
@@ -415,19 +430,22 @@ function bindShape<A extends Attribute, O extends Renderable<A>>(BufferAttribute
     for (let parent: Node | null = object; parent; parent = parent.parent) {
       if (parent === marker) throw new RangeError("Cannot attach an ancestor");
     }
-    marker.position.set(...anchor.point);
-    object.add(marker);
-    markers.set(marker, anchor);
-    return () => {
-      if (markers.get(marker) !== anchor) return;
+    markers.get(marker)?.detach();
+    const detach = once(() => {
       markers.delete(marker);
       if (marker.parent === object) marker.removeFromParent();
-    };
+    });
+    marker.position.set(...anchor.point);
+    // Three dispatches synchronous 'added' events. A listener may dispose
+    // the surface before add() returns, so register the cleanup first.
+    markers.set(marker, { index, detach });
+    object.add(marker);
+    return detach;
   }
 
   /** Resolve sorted Raycaster intersections to the closest original vertex. */
   function pick(hits: readonly Intersection[], minimumOpacity = 0.25) {
-    live();
+    const { vertices, indices } = live();
     checkOpacityThreshold(minimumOpacity);
     for (let ancestor: Node | null = object; ancestor; ancestor = ancestor.parent) {
       if (!ancestor.visible) return null;
@@ -464,14 +482,19 @@ function bindShape<A extends Attribute, O extends Renderable<A>>(BufferAttribute
   }
 
   function dispose() {
-    if (disposed) return;
-    disposed = true;
-    for (const marker of markers.keys()) if (marker.parent === object) marker.removeFromParent();
-    markers.clear();
+    if (!storage) return;
+    storage = undefined;
+    for (const marker of markers.values()) marker.detach();
     values = undefined;
     wire?.removeFromParent();
     object.removeFromParent();
+    // Three needs the attributes during its dispose event to delete GL
+    // buffers. Then drop our references without mutating shared arrays.
     geometry.dispose();
+    geometry.setIndex(null);
+    geometry.deleteAttribute("position");
+    geometry.deleteAttribute("color");
+    if (size === 3) geometry.deleteAttribute("normal");
     for (const material of materials) material.dispose();
   }
   return { api: { object, vertex, pick, annotate, setScalars, setOpacity, dispose }, live };

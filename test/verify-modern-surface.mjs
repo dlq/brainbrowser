@@ -137,6 +137,65 @@ export async function verifyModernSurface(page) {
         check(!renderer || renderer.info.memory.geometries === 0, label + " released geometry");
       }
 
+      function verifyReplacement(patch) {
+        // A reusable host marker shares its assets with a permanent scene
+        // object. Replacing a scan must not dispose or re-upload those assets.
+        const texture = new THREE.DataTexture(new Uint8Array([0,255,0,255]), 1, 1);
+        texture.needsUpdate = true;
+        const material = new THREE.MeshBasicMaterial({ map: texture });
+        const geometry = new THREE.PlaneGeometry(8, 8);
+        const fixed = new THREE.Mesh(geometry, material);
+        const marker = new THREE.Mesh(geometry, material);
+        const assets = [geometry, material, texture];
+        let disposed = 0;
+        for (const asset of assets) asset.addEventListener("dispose", () => disposed++);
+        scene.add(fixed);
+        renderer?.render(scene, camera);
+        const programs = renderer?.info.programs.length;
+        const initial = patch.vertices.slice();
+        let detach;
+        for (let i = 0; i < 100; i++) {
+          const surface = createSurface(THREE, patch);
+          scene.add(surface.object);
+          surface.setScalars([1,2,3,4], v => [v / 4, 0, 0]);
+          surface.setWireframe(true, true);
+          const next = surface.annotate(0, marker);
+          detach?.();
+          check(marker.parent === surface.object, "Stale annotation removed replacement");
+          detach = next;
+          renderer?.render(scene, camera);
+          if (renderer) check(renderer.info.memory.geometries === 2, "Host and shared fill/wire geometry");
+          if (i % 2) scene.add(marker);
+          surface.dispose();
+          check(marker.parent === (i % 2 ? scene : null), "Respect reparented marker");
+          marker.removeFromParent();
+          check(!surface.object.geometry.index && !surface.object.geometry.attributes.position,
+            "Retained surface geometry still references scan");
+          check(!disposed && patch.vertices.every((v, k) => v === initial[k]), "Shared host resources");
+          if (renderer) {
+            const { memory } = renderer.info;
+            check(memory.geometries === 1 && memory.textures === 1 && renderer.info.programs.length === programs,
+              "Leaked GPU resources after replacement " + i);
+          }
+        }
+        // An 'added' listener can close a host panel synchronously.
+        const closing = createSurface(THREE, patch);
+        marker.addEventListener("added", closing.dispose);
+        closing.annotate(0, marker);
+        marker.removeEventListener("added", closing.dispose);
+        check(!marker.parent, "Disposal during marker attachment");
+        if (renderer) {
+          renderer.render(scene, camera);
+          const pixel = new Uint8Array(4);
+          context.readPixels(128, 128, 1, 1, context.RGBA, context.UNSIGNED_BYTE, pixel);
+          check(pixel.join() === "0,255,0,255" && context.getError() === context.NO_ERROR, "Host texture lost");
+        }
+        fixed.removeFromParent();
+        for (const asset of assets) asset.dispose();
+        check(disposed === 3 && (!renderer || (!renderer.info.memory.geometries && !renderer.info.memory.textures)),
+          "Host resource cleanup");
+      }
+
       function verifyPresets(split) {
         // Overlapping front-facing triangles. Vertex 6 is deliberately unused.
         const vertices = new Float32Array([-46,-30,-4, 20,-30,6, -14,28,0,
@@ -516,6 +575,7 @@ export async function verifyModernSurface(page) {
         marker.geometry.dispose();
         marker.material.dispose();
         check(!renderer || renderer.info.memory.geometries === 0, "Released patch geometry");
+        verifyReplacement(patch);
         verifyPresets(false);
         verifyPresets(true);
         verifyStereo(points, values);
@@ -527,7 +587,7 @@ export async function verifyModernSurface(page) {
       }
     });
     console.log("Three.js r187 matched r69 triangles and depth across six mesh formats. " +
-      "Whole and split presets, disjoint lines, picks, scalars and annotation anchors passed on " + result);
+      "Whole and split presets, disjoint lines, picks, scalars, annotations and 100 mesh replacements passed on " + result);
     await verifySurfaceControls(page);
   } finally {
     await page.unroute(route);
