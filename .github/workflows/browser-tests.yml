@@ -13,7 +13,7 @@ permissions:
 jobs:
   qunit:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 22
     strategy:
       fail-fast: false
       matrix:
@@ -32,8 +32,12 @@ jobs:
           cache-dependency-path: test/package-lock.json
       - run: npm install --global npm@11.21.3
       - run: npm ci --ignore-scripts
+      - uses: ./.github/actions/ubuntu-archive
+        if: matrix.engine == 'webkit'
       - run: npm run browsers -- --with-deps ${{ matrix.engine }}
+        timeout-minutes: 12
       - run: npm test
+        timeout-minutes: 10
         env:
           BROWSER_ENGINE: ${{ matrix.engine }}
           BB_REQUIRE_WEBGL2: ${{ matrix.engine != 'firefox' && '1' || '0' }}

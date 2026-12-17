@@ -1,0 +1,15 @@
+name: Ubuntu archive for browser dependencies
+description: Use the primary Ubuntu archive for Playwright packages on hosted Linux runners
+runs:
+  using: composite
+  steps:
+    # The Azure mirror took over 12 minutes to deliver the first 60 MB
+    # of a 161 MB WebKit install. Keep the runner's suites and signing keys.
+    - if: runner.environment == 'github-hosted' && runner.os == 'Linux'
+      shell: bash
+      run: |
+        for source in /etc/apt/sources.list /etc/apt/sources.list.d/ubuntu.sources; do
+          if [[ -f "$source" ]] && grep -qF '://azure.archive.ubuntu.com/ubuntu' "$source"; then
+            sudo sed -i -E 's|https?://azure\.archive\.ubuntu\.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' "$source"
+          fi
+        done

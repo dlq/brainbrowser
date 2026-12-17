@@ -4,6 +4,7 @@ on:
   push:
     paths: &inputs
       - .github/workflows/atlas.yml
+      - .github/actions/ubuntu-archive/**
       - test/registration/**
       - test/graphics-browser.mjs
       - src/viewer/**
@@ -25,7 +26,7 @@ permissions:
 jobs:
   atlas:
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
@@ -55,9 +56,11 @@ jobs:
         run: |
           python -I test/registration/absolute.py "$RUNNER_TEMP/diffusion" --download
           node test/registration/absolute.mjs "$RUNNER_TEMP/diffusion"
+      - uses: ./.github/actions/ubuntu-archive
+      - run: npm run browsers --prefix test -- --with-deps chromium firefox webkit
+        timeout-minutes: 12
       - name: Check NiBabel landmarks in the local file viewer
         run: |
-          npm run browsers --prefix test -- --with-deps chromium firefox webkit
           for check in check-mgz-viewer check-cortical-viewer; do
             node "test/registration/$check.mjs" "$RUNNER_TEMP/cortex" firefox
             BB_REQUIRE_WEBGL2=1 node "test/registration/$check.mjs" "$RUNNER_TEMP/cortex" chromium webkit
