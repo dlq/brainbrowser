@@ -83,20 +83,39 @@ async function checkHost() {
     !canvas.getAttribute("aria-description").includes("Overlay") && ctx.getImageData(166, 256, 1, 1).data[0] === 121;
 
   document.title = "WebGL2";
+  // Give the linked panel a definite size independent of WebDriver's
+  // window geometry and the enclosing page's intrinsic height.
+  const panel = document.querySelector("#a .brainbrowser-volume");
+  panel.style.width = panel.style.height = "101px";
+  let failure;
+  const off = a.viewer.on("error", e => { if (e.stage === "volume") failure = e.cause?.message; });
   const gpu = await a.viewer.setVolume("alongside", { window: [0, 1], camera: { yaw: 0, pitch: 0, zoom: 1 } });
+  await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  off();
   if (gpu) {
     // All five voxels on the central ray saturate. At 1 mm spacing
     // the expected brightness is 255 * (1 - exp(-5)).
-    const scene = document.querySelector("#a .brainbrowser-volume canvas");
+    document.title = "volume ray";
+    const scene = panel.querySelector("canvas");
+    if (!scene) throw Error(failure || "Volume disappeared");
     const gl = scene.getContext("webgl2");
     const rgba = new Uint8Array(4);
     gl.readPixels(Math.floor(scene.width / 2), Math.floor(scene.height / 2), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
-    if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR || rgba[3] !== 255 ||
-        rgba.slice(0, 3).some(v => Math.abs(v - 253) > 1)) throw Error("WebGL2 ray");
+    const error = gl.getError();
+    if (gl.isContextLost() || error !== gl.NO_ERROR || rgba[3] !== 255 ||
+        rgba.slice(0, 3).some(v => Math.abs(v - 253) > 1)) {
+      throw Error("WebGL2 ray " + rgba + " at " + scene.width + "x" + scene.height + " GL error " + error);
+    }
   } else {
     // A shader or upload error on a capable machine must fail the test.
-    if (document.createElement("canvas").getContext("webgl2") || !canvas.isConnected ||
-        ctx.getImageData(64, 64, 1, 1).data[0] !== pixel) throw Error("Unexpected slice fallback");
+    document.title = "slice fallback";
+    const probe3d = document.createElement("canvas").getContext("webgl2", {
+      alpha: true, premultipliedAlpha: false, antialias: false, depth: false, preserveDrawingBuffer: true
+    });
+    if (probe3d) throw Error(failure || "Unexpected slice fallback on WebGL2");
+    if (!canvas.isConnected || ctx.getImageData(64, 64, 1, 1).data[0] !== pixel) {
+      throw Error("Slice changed during fallback");
+    }
   }
   document.title = "dispose";
   a.lifetime.abort();
@@ -123,7 +142,8 @@ async function test(command) {
     const module = files.get(url + "host.mjs");
     module.body += "\n(" + checkHost + `)().then(
       result => { document.title = JSON.stringify(result); },
-      failure => { document.title = JSON.stringify({ stage: document.title, name: failure.name }); }
+      failure => { document.title = JSON.stringify({ stage: document.title, name: failure.name,
+        reason: String(failure.message).slice(0, 200) }); }
     );`;
     server.on("request", (request, response) => {
       const asset = files.get(origin + request.url);
