@@ -30,7 +30,7 @@ This example limits local maps to 64 MiB and 256³ voxels.
 `npm run pack:local` produces two tarballs. Install the viewer alone in a host.
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.14.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.15.tgz
 ```
 
 ## Mount and unmount
@@ -162,6 +162,10 @@ after a failed load or disposal. Sampling never starts a range request.
 A nonresident voxel returns `null`. Use `sampleSeries()` to request a
 trace across pages.
 
+Metadata is a frozen copy of the public fields at load time. Host decoders
+can reuse coordinate buffers and supply live samples. Keep the grid and
+timing stable while mounted. Load a new revision when either changes.
+
 ```js
 import { measureVoxel } from "@brainbrowser/viewer/geometry";
 
@@ -203,6 +207,7 @@ speed has no effect on these measurements.
 | `await exportPNG(1024)` | Returns a PNG Blob of slice tiles with labels and visible crosshairs. The maximum edge is 2048 pixels. Requires visible slices. Pixels can contain identifying content. |
 | `await exportPNG({ panels: "visible", caption: ["Frame 4"] })` | Capture all displayed panels together, including a linked or standalone volume. The caption is optional. |
 | `capture(ref)`, `await restore(ref, state)` | Provide an opaque `{ id, revision }`. Version 1 JSON includes the measurement, display, Lightbox and optional camera and cutaway. Restore validates source and geometry first. The host verifies access to that revision. |
+| `captureFinding(ref, note?)`, `await restoreFinding(ref, input, { signal })` | Record and verify a finite base voxel value. See [portable findings](#portable-findings). |
 | `await reset()` | Stops playback, removes the overlay, releases 3D, restores mount defaults and selects the centre on frame zero. |
 
 3D uses a single float32 texture and nearest-neighbour samples. Colour is
@@ -219,6 +224,34 @@ voxel orientation. Samples on a cut plane stay visible. Set `cutaway: null`
 for the full volume or use `faceOctant` from `@brainbrowser/viewer/volume3d`
 to orient the camera. Earlier viewer previews reject sessions with native cuts.
 Quantitative readouts use the CPU sampler. The GPU view is experimental.
+
+### Portable findings
+
+A [version 1 finding](../../docs/guides/review.md#version-1-contract) can travel
+between viewers and headless consumers. Use a trusted, independently authorized
+revision for the loaded image. Never take that revision from the imported file.
+
+```js
+const ref = { id: "phantom-reflected", revision: "v1" };
+const json = JSON.stringify(viewer.captureFinding(ref, "Check this point"));
+// On a second viewer loaded with the same scan, after limiting the input size
+const verified = await otherViewer.restoreFinding(ref, JSON.parse(json), { signal });
+noteElement.textContent = verified.note;
+```
+
+Wait for a complete image and a settled selection before capturing.
+Restore checks the reference and grid before requesting pages and verifies
+the sample before drawing it. It pauses playback. If the value has changed,
+the prior selection stays visible. A cancelled read or superseding edit
+can reject with `AbortError`. Discard earlier notes when the selection changes.
+The viewer neither displays the note nor includes it in selection events.
+
+A finding preserves the selected plane (including the plane used in Lightbox),
+convention, zoom and window. It reopens with a crosshair and grayscale slices.
+Use `capture` and `restore` for full sessions including overlays, colour maps
+and 3D. Use a [paired record](../../docs/guides/review.md#save-and-verify-the-pair)
+to preserve a comparison. Verification checks the measurement. The host remains
+responsible for authenticating the author and protecting the record.
 
 ### Pausing a paged series
 

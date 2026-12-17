@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { createScalarImage } from "./geometry/index.mjs";
+import { createScalarImage, parseFinding } from "./geometry/index.mjs";
 import { createViewer, defaultSliceDisplay, readScalarImage } from "./viewer/index.mjs";
 import { faceOctant } from "./viewer/volume3d.mjs";
 
@@ -164,7 +164,7 @@ function controls() {
   for (const id of ["space", "point", "go", "reset", "layout", "volume"]) el(id).disabled = !ready;
   el("cut").disabled = !ready || el("volume").value === "off";
   el("cut-space").disabled = el("cut").disabled || !el("cut").value;
-  el("snapshot").disabled = !ready || viewer.selection.provisional;
+  el("finding-toggle").disabled = el("snapshot").disabled = !ready || viewer.selection.provisional;
   el("tiles").hidden = el("layout").value !== "lightbox";
   for (const id of ["time", "play", "speed", "trace"]) el(id).disabled = !(viewer.selection?.frames > 1);
   if (!ready) {
@@ -301,16 +301,17 @@ async function volume() {
   });
   controls();
 }
-function settings() {
+function settings(display = defaultSliceDisplay) {
   mask = undefined;
   el("mask-value").hidden = true;
   el("mask-value").textContent = "";
-  el("layout").value = "three";
-  el("convention").value = "neurological";
-  el("palette").value = "gray";
-  el("magnification").value = "1";
-  el("crosshair").checked = true;
-  el("low").value = el("high").value = "";
+  el("layout").value = display.layout;
+  el("convention").value = display.convention;
+  el("palette").value = display.colorMap;
+  el("magnification").value = String(display.zoom);
+  el("crosshair").checked = display.cursor;
+  el("low").value = display.window?.[0] ?? "";
+  el("high").value = display.window?.[1] ?? "";
   el("cut").value = "RPS";
   el("cut-space").value = "worldMM";
   el("volume").value = "alongside";
@@ -322,6 +323,7 @@ function settings() {
 }
 async function open(file) {
   const ticket = ++generation;
+  resetFinding(file);
   stopMaskRead();
   closeSignal();
   clearPointError();
@@ -419,6 +421,121 @@ el("reset").onclick = async () => {
     await volume();
   } catch (error) { if (error.name !== "AbortError") status("Could not reset this image."); }
 };
+function download(blob, name) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+// This host has no trusted dataset catalogue. Identify the exact local file
+// on demand, keeping only one block and 32 bytes per block in memory.
+async function scanSource(file, signal) {
+  if (!file) return { id: "brainbrowser-phantom", revision: "1" };
+  const size = 1024 ** 2;
+  const hashes = new Uint8Array(Math.ceil(file.size / size) * 32);
+  for (let i = 0; i < file.size; i += size) {
+    signal.throwIfAborted();
+    const bytes = await file.slice(i, i + size).arrayBuffer();
+    hashes.set(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), i / size * 32);
+  }
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", hashes));
+  return { id: "local", revision: "blocks-v1." + Array.from(digest, b => b.toString(16).padStart(2, "0")).join("") };
+}
+
+let scanFile, source, findingRead, restoredNote;
+const note = el("finding-note");
+const message = el("finding-status");
+function findingBusy(busy) {
+  el("finding-cancel").hidden = !busy;
+  note.disabled = el("finding-save").disabled = el("finding-open").disabled = busy;
+}
+function cancelFinding() {
+  findingRead?.abort();
+  findingRead = undefined;
+  findingBusy(false);
+}
+function resetFinding(file) {
+  cancelFinding();
+  restoredNote = undefined;
+  scanFile = file;
+  source = undefined;
+  note.value = message.textContent = "";
+  el("finding-panel").hidden = true;
+  el("finding-toggle").setAttribute("aria-expanded", "false");
+}
+async function transferFinding(file) {
+  viewer.pause();
+  playbackButton();
+  const settingsAtStart = viewer.display;
+  findingRead = new AbortController();
+  const { signal } = findingRead;
+  findingBusy(true);
+  message.textContent = "Checking scan…";
+  try {
+    let saved;
+    if (file) {
+      if (file.size > 32768) throw new RangeError();
+      saved = parseFinding(JSON.parse(await file.text()));
+      signal.throwIfAborted();
+      if (!Array.from(el("magnification").options).some(o => Number(o.value) === saved.state.display.zoom)) {
+        throw new RangeError();
+      }
+    }
+    const ref = source ?? await scanSource(scanFile, signal);
+    signal.throwIfAborted();
+    source = ref;
+    if (settingsAtStart !== viewer.display) throw new RangeError();
+    if (saved) {
+      const verified = await viewer.restoreFinding(ref, saved, { signal });
+      signal.throwIfAborted();
+      stopMaskRead();
+      closeSignal();
+      settings(viewer.display);
+      el("volume").value = "off";
+      el("cut").value = "";
+      controls();
+      note.value = restoredNote = verified.note;
+      message.textContent = "Verified voxel and frame. Restored the base slices.";
+    } else {
+      const record = viewer.captureFinding(ref, note.value);
+      download(new Blob([JSON.stringify(record)], { type: "application/json" }), "brainbrowser-finding.json");
+      message.textContent = "Finding ready for download.";
+    }
+  } catch {
+    if (!signal.aborted) message.textContent = file ?
+      "Cannot verify this finding. Check the scan and JSON file." :
+      "Cannot save this finding. Check the selected value and try again.";
+  } finally {
+    if (!signal.aborted) cancelFinding();
+  }
+}
+el("finding-toggle").onclick = () => {
+  const panel = el("finding-panel");
+  panel.hidden = !panel.hidden;
+  el("finding-toggle").setAttribute("aria-expanded", String(!panel.hidden));
+  if (panel.hidden && findingRead) el("finding-cancel").click();
+};
+el("finding-cancel").onclick = () => {
+  cancelFinding();
+  message.textContent = "Cancelled.";
+};
+el("finding-save").onclick = () => transferFinding();
+el("finding-open").onclick = () => el("finding-file").click();
+el("finding-file").onchange = event => {
+  const [file] = event.target.files;
+  event.target.value = "";
+  if (file) void transferFinding(file);
+};
+viewer.on("selection", ({ origin }) => {
+  if (origin === "restore" || origin === "overlay") return;
+  if (note.value === restoredNote) note.value = "";
+  restoredNote = undefined;
+  if (findingRead) el("finding-cancel").click();
+  else message.textContent = "";
+});
+
 el("snapshot").onclick = async () => {
   const ticket = generation;
   try {
@@ -439,11 +556,7 @@ el("snapshot").onclick = async () => {
         "Frame " + (frame + 1) + " / " + frames + " · Stored voxel " + storedVoxel.join(", ") + maskLabel]
     });
     if (ticket !== generation) return;
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(blob);
-    link.download = "brainbrowser.png";
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    download(blob, "brainbrowser.png");
   } catch { if (ticket === generation) status("Cannot save the current view. Wait for the frame to load and try again."); }
 };
 el("time").oninput = async () => {
@@ -465,7 +578,7 @@ el("play").onclick = () => {
 el("speed").onchange = () => { if (viewer.playing) play(); };
 document.addEventListener("visibilitychange", playbackButton);
 window.addEventListener("pagehide", event => {
-  if (!event.persisted) { generation++; stopMaskRead(); viewer.dispose(); }
+  if (!event.persisted) { generation++; resetFinding(); stopMaskRead(); viewer.dispose(); }
   playbackButton();
 });
 await open();

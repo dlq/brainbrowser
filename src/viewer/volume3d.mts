@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { copyPoint } from "../geometry/sampling.mjs";
 import { nativeFrame, type ScalarImage } from "../geometry/scalar-image.mjs";
 import type { Position } from "../geometry/voxel-geometry.mjs";
 import { createStatus, describeOverlay, describeVoxel } from "./readout.mjs";
@@ -36,7 +37,7 @@ export function faceOctant([x, y, z]: Octant, zoom = 1): VolumeCamera {
 // A signed permutation carries the three native cut directions back to the
 // stored grid. Subtract the transformed origin to cancel flip translations.
 function storedOctant(image: ScalarImage, signs: Octant) {
-  const origin = image.locate({ space: "rasVoxel", xyz: [0, 0, 0] }).storedVoxel;
+  const origin = copyPoint(image.locate({ space: "rasVoxel", xyz: [0, 0, 0] }).storedVoxel);
   const step = image.locate({ space: "rasVoxel", xyz: signs }).storedVoxel;
   return step.map((v, axis) => v - origin[axis]);
 }

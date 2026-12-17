@@ -172,9 +172,13 @@ header a { color: var(--teal); font-weight: 600; }
 #standalone .controls label { flex: none; padding: 0; border: 0; }
 #snapshot { margin-left: auto; }
 #play { min-width: 5rem; }
-#trace[aria-expanded=true], #mask-toggle[aria-expanded=true] { color: white; background: var(--teal); }
-#mask-toggle::after { content: " ▾"; }
-#mask-toggle[aria-expanded=true]::after { content: " ▴"; }
+#finding-panel { gap: .6rem 1rem; }
+#finding-note { flex: 1 1 20rem; min-width: 0; min-height: 3rem; }
+#finding-help { flex-basis: 100%; color: #42495a; }
+#finding-status:empty { display: none; }
+#trace[aria-expanded=true], #finding-toggle[aria-expanded=true], #mask-toggle[aria-expanded=true] { color: white; background: var(--teal); }
+#finding-toggle::after, #mask-toggle::after { content: " ▾"; }
+#finding-toggle[aria-expanded=true]::after, #mask-toggle[aria-expanded=true]::after { content: " ▴"; }
 #mask-panel, #mask-confirm { gap: .65rem 1rem; }
 #mask-confirm { display: flex; flex-wrap: wrap; align-items: center; width: 100%; }
 #mask-status { color: #42495a; }

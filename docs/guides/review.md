@@ -68,6 +68,31 @@ the selection. These shortcuts apply only while a scan has focus.
   from the repository root to generate the same report in Node at column 1.
   Expect 321 and 3321 at (12, 26, 42) mm, using the sform on frames 0 and 3.
 
+## Reopen a voxel in the volume viewer
+
+Open [the standalone viewer](http://127.0.0.1:8011/viewer/) with the same
+server. On the first frame, enter stored voxel `56, 36, 36`, choose **Go**
+and check for value 240. Choose **Finding**, add an optional note and
+choose **Save finding**. Move away, then use **Open finding** to select
+the downloaded JSON. The [viewer](../../src/viewer/README.md#portable-findings)
+verifies the sample before showing the note and returning to the base slices.
+Moving away clears an unchanged restored note. An edited draft remains until
+you replace the scan or open another finding.
+
+For a local file, open the identical scan first. The demonstration computes
+a fingerprint on the first save or restore. It reads consecutive 1 MiB blocks,
+hashes each block with SHA-256, then hashes their concatenated binary digests
+with SHA-256. The revision is `blocks-v1.` followed by the lowercase hex result.
+Cancel the read to stop after the current block. Renaming the scan works.
+Recompressing it changes its identity. The sample uses a fixed versioned ID.
+Imports are limited to 32 KiB and to zoom levels offered by this page.
+
+The JSON includes the note, location, grid, value and a linkable scan ID.
+It omits filenames and image data. Keep it private. The ID checks for changed
+bytes and provides no proof of authorship or right of access. Applications with
+a trusted catalogue can use their own opaque revisions without hashing an
+entire file. See the [editor to Rails trial](portal.md#reopen-an-editor-finding-in-rails).
+
 ## Save a selection or a finding
 
 Use a [decoded NIfTI-1 volume](../formats/nifti-volume.md) and an independent source

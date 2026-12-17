@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Location, Position } from "../geometry/voxel-geometry.mjs";
+import { copyLocation, copyPoint } from "../geometry/sampling.mjs";
 import { signalFrames } from "../geometry/signal-frames.mjs";
 import type { MeasurementReport } from "../geometry/measurement.mjs";
 import type { ProgressiveHeader } from "../geometry/progressive.mjs";
@@ -13,8 +14,10 @@ import { playback, type PlaybackClock } from "./playback.mjs";
 import { composePNG, type PNGOptions } from "./png.mjs";
 import { activeCanvas } from "./readout.mjs";
 import { prepareOverlay, type PreparedOverlay, type SliceOverlay, type OverlaySource, type OverlaySample } from "./overlay.mjs";
-import type { SourceRef } from "../geometry/viewer-state.mjs";
-import { captureSession, normalizeVolumeDisplay, restoreSession } from "./state.mjs";
+import { restoreViewerState, type SourceRef } from "../geometry/viewer-state.mjs";
+import { captureFinding, parseFinding, verifyFinding, type Finding } from "../geometry/finding.mjs";
+import { captureSelection, captureSession, normalizeVolumeDisplay, restoreSession } from "./state.mjs";
+export type { Finding, SourceRef };
 export type { SessionState } from "./state.mjs";
 export type { OverlaySample, OverlaySource, OverlayState, OverlayStyle, SliceOverlay } from "./overlay.mjs";
 export { createIndexedGzipReader, type GzipMember, type IndexedGzipOptions } from "./indexed-gzip.mjs";
@@ -60,6 +63,7 @@ interface PendingView {
   display: SliceDisplay;
   scene?: ReturnType<typeof restoreSession>["scene"];
   layer?: PreparedOverlay;
+  validate?(): void;
 }
 
 const cancelled = () => new DOMException("Superseded viewer request", "AbortError");
@@ -131,7 +135,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       source: layer.binding.source, frame: active.index, value: active.value
     });
     const timeSeconds = image.timing ? image.timing.offsetSeconds + frame * image.timing.stepSeconds : null;
-    return Object.freeze({ ...image.locate(position), frame, frames: image.frames, id, origin,
+    return Object.freeze({ ...copyLocation(image.locate(position)), frame, frames: image.frames, id, origin,
       provisional, timeSeconds, value: Number.isFinite(value) ? value : null, ...(overlay ? { overlay } : {}) });
   }
   function center(): Position {
@@ -141,7 +145,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     const xyz = [Math.floor(x / 2), Math.floor(y / 2), Math.floor(z / 2)] as const;
     // For even dimensions reflection swaps the two central voxels. Resolve
     // the tie once in the requested space, then keep all state in storage order.
-    return { space: "storedVoxel", xyz: oriented ? image.locate({ space: "rasVoxel", xyz }).storedVoxel : xyz };
+    return { space: "storedVoxel", xyz: oriented ? copyPoint(image.locate({ space: "rasVoxel", xyz }).storedVoxel) : xyz };
   }
 
   function showSlices(focus: boolean) {
@@ -217,7 +221,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   function setPosition(input: Position) {
     const xyz = loaded().image.locate(input).nearestStoredVoxel;
     if (!xyz) throw new RangeError("Selection outside image");
-    const next: Position = { space: "storedVoxel", xyz };
+    const next: Position = { space: "storedVoxel", xyz: copyPoint(xyz) };
     layer?.prepare(next, display, frame);
     probe?.abort();
     pendingPosition = next;
@@ -234,7 +238,8 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       throw new RangeError("Frame outside image");
     }
     const token = ++navigation;
-    function prepareLayer() {
+    function prepareView() {
+      target?.validate?.();
       if (target) target.layer?.prepare(target.position, target.display, next);
       else layer?.prepare(pendingPosition ?? position, display, next);
     }
@@ -246,7 +251,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       try {
         await item.owned.loadFrame(next, stop);
         stop.throwIfAborted();
-        prepareLayer();
+        prepareView();
       } catch (cause) {
         if (seek?.job === job) seek.target = undefined;
         // A superseding seek owns the cache now. Only recover a frame when
@@ -269,7 +274,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       } finally {
         if (seek?.job === job) seek = undefined;
       }
-    } else prepareLayer();
+    } else prepareView();
     if (token !== navigation || item !== current) throw cancelled();
     frame = next;
     const point = pendingPosition;
@@ -421,24 +426,59 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     return Object.freeze(values);
   }
 
+  function settledImage() {
+    const { image } = loaded();
+    if (provisional) throw new Error("Wait for complete image before capturing");
+    if (!frameResident()) throw new Error("Wait for the current frame before capturing");
+    return image;
+  }
+
   return {
     on, load, setPosition, pause, sampleSeries, setVolume,
     /** Synchronous, read-only sampling of resident data. Preview promotion, replacement,
      * failure and disposal revoke this view. Acquire it again on each new load event. */
     get image() { return access?.image ?? null; },
     get selection() { return current && frameResident() ? snapshot() : visible; },
-    get timing() { return current?.image.timing ?? null; },
+    get timing() { return access?.image.timing ?? null; },
     /** Slice counts in display order, falling back to storage order for unorientable grids. */
-    get sliceCounts() { return current?.image.rasDimensions ?? current?.image.dimensions ?? null; },
+    get sliceCounts() { return access?.image.rasDimensions ?? access?.image.dimensions ?? null; },
     get display() { return display; },
     get volumeMode() { return mode; },
     get playing() { return timer.active; },
     get disposed() { return lifetime.signal.aborted; },
     capture(source: SourceRef) {
-      const { image } = loaded();
-      if (provisional) throw new Error("Wait for complete image before capturing");
-      if (!frameResident()) throw new Error("Wait for the current frame before capturing");
-      return captureSession(image, source, position, frame, display, mode, volumeDisplay, layer);
+      return captureSession(settledImage(), source, position, frame, display, mode, volumeDisplay, layer);
+    },
+    /** Save the base voxel and its slice display. The host controls note storage. */
+    captureFinding(source: SourceRef, note = ""): Finding {
+      const image = settledImage();
+      return captureFinding(image, source, captureSelection(image, source, position, frame, display), note);
+    },
+    /** Reopen a base measurement only after checking its source, grid and sampled value. */
+    async restoreFinding(source: SourceRef, input: unknown, { signal }: { signal?: AbortSignal } = {}): Promise<Finding> {
+      signal?.throwIfAborted();
+      const item = loaded();
+      if (provisional) throw new Error("Wait for complete image before restoring");
+      const saved = parseFinding(input);
+      // Reject a wrong revision or grid before any remote frame requests.
+      const state = restoreViewerState(item.image, source, saved.state);
+      const point = { space: "storedVoxel" as const, xyz: state.storedVoxel };
+      const settings = normalizeSliceDisplay(state.display);
+      layoutSlices(item.image, point, settings);
+      const next: PendingView = {
+        origin: "restore", position: point, display: settings,
+        validate() {
+          // Unlike session edits, a change of point during a seek must
+          // never associate the note with the edited view. Reject before
+          // drawing so the normal failed-seek path recovers evicted pages.
+          if (next.position !== point || next.display !== settings || next.layer) throw cancelled();
+          verifyFinding(item.image, source, saved);
+        }
+      };
+      pause();
+      const token = await navigate(state.frame, next, signal);
+      if (token !== navigation || item !== current || position !== point || display !== settings || layer) throw cancelled();
+      return saved;
     },
     async restore(source: SourceRef, input: unknown, overlay?: OverlaySource) {
       const item = loaded();

@@ -14,8 +14,9 @@ export function activeCanvas(panel: HTMLElement) {
 export function describeVoxel(image: ScalarImage, position: Position, frame: number) {
   const xyz = image.locate(position).nearestStoredVoxel;
   if (!xyz) return "Outside the image.";
+  const coordinates = xyz.join(", ");
   const value = image.sample(position, frame);
-  return "Stored voxel " + xyz.join(", ") + ". Frame " + frame +
+  return "Stored voxel " + coordinates + ". Frame " + frame +
     ". Value " + (Number.isFinite(value) ? value : "unavailable") + ".";
 }
 

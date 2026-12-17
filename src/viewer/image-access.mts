@@ -1,18 +1,56 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import type { Matrix } from "../geometry/affine.mjs";
+import type { NiftiTransform } from "../geometry/nifti-affine.mjs";
+import { copyLocation, copyPoint } from "../geometry/sampling.mjs";
 import type { ScalarImage } from "../geometry/scalar-image.mjs";
+
+function matrix(input: Matrix): Matrix {
+  return Object.freeze(Array.from(input, row => Object.freeze([...row]))) as Matrix;
+}
+
+function form({ code, valid, reason, matrix: value }: NiftiTransform["sform"]) {
+  return Object.freeze({ code, valid, reason, matrix: value && matrix(value) });
+}
+
+function transform(input: ScalarImage["transform"]): ScalarImage["transform"] {
+  const diagnostics = Object.freeze([...input.diagnostics]);
+  const { selected, units, affine, affineMM, inverseMM } = input;
+  if (selected === "affine") {
+    return Object.freeze({ selected, units, diagnostics,
+      affine: matrix(affine), affineMM: matrix(affineMM), inverseMM: matrix(inverseMM) });
+  }
+  return Object.freeze({ selected, units, diagnostics, conflict: input.conflict,
+    sform: form(input.sform), qform: form(input.qform),
+    affine: affine && matrix(affine), affineMM: affineMM && matrix(affineMM),
+    inverseMM: inverseMM && matrix(inverseMM) });
+}
+
+// Copy only public metadata once per image. The decoder keeps its own mutable
+// arrays and any additional fields, and continues to serve live samples.
+function snapshot(source: ScalarImage) {
+  const { dimensions, rasDimensions, diagnostics, timing, frames, presentation } = source;
+  return {
+    source, frames, dimensions: copyPoint(dimensions), rasDimensions: rasDimensions && copyPoint(rasDimensions),
+    diagnostics: Object.freeze([...diagnostics]), transform: transform(source.transform),
+    timing: timing && Object.freeze({ stepSeconds: timing.stepSeconds, offsetSeconds: timing.offsetSeconds }),
+    window: presentation && Object.freeze([presentation.window[0], presentation.window[1]] as const),
+    inverted: presentation?.inverted
+  };
+}
 
 // A host can keep a view (or a detached method) after unloading a scan.
 // Give it no path back to the viewer, the provider or a revoked sampler.
 export function imageAccess(source: ScalarImage | undefined) {
-  function current(): ScalarImage {
-    if (!source) throw new DOMException("Image no longer loaded", "InvalidStateError");
-    return source;
+  let active = source && snapshot(source);
+  function current() {
+    if (!active) throw new DOMException("Image no longer loaded", "InvalidStateError");
+    return active;
   }
   const presentation = source?.presentation && Object.freeze<NonNullable<ScalarImage["presentation"]>>({
-    get window() { return current().presentation!.window; },
-    get inverted() { return current().presentation!.inverted; },
+    get window() { return current().window!; },
+    get inverted() { return current().inverted!; },
     ...(source.presentation.isPadding && {
-      isPadding(position, frame) { return current().presentation!.isPadding!(position, frame); }
+      isPadding(position, frame) { return current().source.presentation!.isPadding!(position, frame); }
     })
   });
   const image = Object.freeze<ScalarImage>({
@@ -23,8 +61,8 @@ export function imageAccess(source: ScalarImage | undefined) {
     get timing() { return current().timing; },
     get frames() { return current().frames; },
     ...(presentation && { presentation }),
-    locate(position) { return current().locate(position); },
-    sample(position, frame) { return current().sample(position, frame); }
+    locate(position) { return copyLocation(current().source.locate(position)); },
+    sample(position, frame) { return current().source.sample(position, frame); }
   });
-  return { image, release() { source = undefined; } };
+  return { image, release() { active = undefined; } };
 }

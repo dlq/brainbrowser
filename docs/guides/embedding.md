@@ -5,6 +5,9 @@ and its geometry modules. This example uses two independent 2D mounts and
 one local file. The host chooses the file, owns the controls and closes the
 mounts. No application-specific API is required.
 
+Use [portable findings](../../src/viewer/README.md#portable-findings) to
+exchange a verified voxel, frame, display settings and note between hosts.
+
 ## Install the private package
 
 Run these commands in a BrainBrowser checkout with the
@@ -19,7 +22,7 @@ In a separate host project, install the resulting archive. Adjust the
 checkout path and package version for the build you want to test.
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.14.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.15.tgz
 ```
 
 Bundlers can import `createViewer` from `@brainbrowser/viewer`. For plain

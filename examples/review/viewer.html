@@ -101,6 +101,18 @@
       <strong id="scalar"></strong>
       <strong id="mask-value" hidden></strong>
       <button id="snapshot">Save PNG</button>
+      <button id="finding-toggle" aria-expanded="false" aria-controls="finding-panel">Finding</button>
+      <div id="finding-panel" class="layers" role="group" aria-label="Voxel finding" hidden>
+        <label for="finding-note">Note</label>
+        <textarea id="finding-note" rows="2" maxlength="2048" spellcheck="false" autocomplete="off"
+                  placeholder="Optional observation" aria-describedby="finding-help"></textarea>
+        <button id="finding-save" aria-describedby="finding-help">Save finding</button>
+        <button id="finding-open">Open finding</button>
+        <input id="finding-file" type="file" hidden accept=".json,application/json">
+        <button id="finding-cancel" hidden>Cancel</button>
+        <span id="finding-help">Reopen with the same scan. JSON includes the base voxel, frame, slice settings, scan ID and note. Keep it private.</span>
+        <strong id="finding-status" role="status"></strong>
+      </div>
     </section>
     <section class="controls" aria-label="Playback">
       <button id="play">Play</button>

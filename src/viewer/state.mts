@@ -49,12 +49,17 @@ export function normalizeVolumeDisplay(input: VolumeDisplay): VolumeDisplay {
     cutaway: cut && Object.freeze([...cut]) as Octant });
 }
 
+export function captureSelection(image: ScalarImage, source: SourceRef, position: Position, frame: number,
+  { layout, zoom, convention, window, lightbox }: SliceDisplay) {
+  return captureViewerState(image, { position, source, frame,
+    display: { zoom, convention, window, layout: layout === "lightbox" ? lightbox.plane : layout } });
+}
+
 export function captureSession(image: ScalarImage, source: SourceRef, position: Position, frame: number,
   display: SliceDisplay, mode: VolumeMode, volume?: VolumeDisplay, layer?: PreparedOverlay): SessionState {
-  const { layout, zoom, convention, window, colorMap, cursor } = display;
+  const { layout, colorMap, cursor } = display;
   const lightbox = layout === "lightbox" ? display.lightbox : null;
-  const selection = captureViewerState(image, { position, source, frame,
-    display: { zoom, convention, window, layout: layout === "lightbox" ? display.lightbox.plane : layout } });
+  const selection = captureSelection(image, source, position, frame, display);
   return Object.freeze({ kind: "brainbrowser.session", version: 1, selection, lightbox, colorMap, cursor,
     ...(layer ? { overlay: layer.capture(selection.storedVoxel, frame) } : {}),
     volume: mode === "off" || !volume ? null : Object.freeze({ mode, settings: normalizeVolumeDisplay(volume) }) });

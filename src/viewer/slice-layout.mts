@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { copyPoint } from "../geometry/sampling.mjs";
 import type { ScalarImage } from "../geometry/scalar-image.mjs";
 import type { Point, Position } from "../geometry/voxel-geometry.mjs";
 import type { DisplayState } from "../geometry/viewer-state.mjs";
@@ -63,13 +64,15 @@ export function normalizeSliceDisplay(overrides: Partial<SliceDisplay> = {}): Sl
 // Orient once per draw through the geometry API. Never guess the ordering
 // from the diagonal or assume that a missing transform is aligned with RAS.
 function sliceGrid(image: ScalarImage, position: Position) {
-  const stored = image.locate(position).nearestStoredVoxel;
-  if (!stored) throw new RangeError("Selection outside the image");
-  const oriented = image.locate({ space: "storedVoxel", xyz: stored }).rasVoxel;
+  const nearest = image.locate(position).nearestStoredVoxel;
+  if (!nearest) throw new RangeError("Selection outside the image");
+  const stored = copyPoint(nearest);
+  const ras = image.locate({ space: "storedVoxel", xyz: stored }).rasVoxel;
+  const oriented = ras && copyPoint(ras);
   const dimensions = image.rasDimensions ?? image.dimensions;
   const space = oriented ? "rasVoxel" : "storedVoxel";
   const at = (xyz: Point) => image.locate({ space, xyz }).storedVoxel;
-  const origin = at([0, 0, 0]);
+  const origin = copyPoint(at([0, 0, 0]));
   const directions = ([ [1, 0, 0], [0, 1, 0], [0, 0, 1] ] as const).map(unit => {
     const adjacent = at(unit);
     const index = adjacent.findIndex((x, k) => x !== origin[k]);
