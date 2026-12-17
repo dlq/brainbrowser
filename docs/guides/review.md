@@ -211,6 +211,10 @@ Otherwise inspect `differenceReason`.
 Capture the anchor first. Map its **snapped centre** to the other grid.
 Map in the opposite direction when the observation starts in B. The
 library supports independent frame numbers. The example links both frames.
+For affine registrations, keep the probe's `nearestStoredVoxel` for the
+partner. Rounding the mapped world point again can change a boundary
+sample. Adapters wrapping `locate` should pass the original position
+through unchanged so it retains the source coordinates for tie breaking.
 
 ```js
 import { captureViewerState, capturePairedFinding, verifyPairedFinding } from "@brainbrowser/geometry";
@@ -219,8 +223,12 @@ const a = captureViewerState(reference, {
   source: sourceA, position: { space: "worldMM", xyz: [34, 0, 0] }, frame: 0
 });
 // These two images share a known world frame and intensity units.
+const partner = pair.probe({
+  from: "a", position: { space: "storedVoxel", xyz: a.storedVoxel }, frameA: 0, frameB: 1
+}).b.location?.nearestStoredVoxel;
+if (!partner) throw new RangeError("The anchor lies outside the candidate scan");
 const b = captureViewerState(candidate, {
-  source: sourceB, position: { space: "worldMM", xyz: a.worldMM }, frame: 1
+  source: sourceB, position: { space: "storedVoxel", xyz: partner }, frame: 1
 });
 const record = capturePairedFinding(reference, candidate, {
   a, b, from: "a", registration: "same-world", commonUnits: true,
