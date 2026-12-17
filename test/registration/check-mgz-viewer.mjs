@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import playwright from "playwright";
+import { serveReview } from "../review-server.mjs";
+
+const [directory, ...engines] = process.argv.slice(2);
+if (!directory) throw new Error("Pass the reference directory produced by cortex.py");
+if (!engines.length) engines.push("chromium");
+assert.ok(engines.every(name => ["chromium", "webkit", "firefox"].includes(name)));
+const ref = JSON.parse(readFileSync(join(directory, "cortex.json")));
+const buffer = readFileSync(join(directory, "brain.mgz"));
+assert.equal(createHash("sha256").update(buffer).digest("hex"), ref.sources["brain.mgz"]);
+assert.equal(ref.viewer.length, 10);
+assert.equal(new Set(ref.viewer.map(p => p.value)).size, 10);
+assert.ok(ref.viewer.every(p => p.value > 0));
+
+async function verify(engine, url) {
+  const browser = await playwright[engine].launch();
+  try {
+    const page = await browser.newPage({ serviceWorkers: "block", viewport: { width: 1280, height: 900 } });
+    const errors = [];
+    page.on("pageerror", e => errors.push(e.message));
+    await page.context().route("**/*", route => {
+      const request = route.request();
+      if (request.method() === "GET" && request.url().startsWith(url)) return route.continue();
+      errors.push("Unexpected request");
+      return route.abort();
+    });
+    await page.goto(url + "viewer/");
+    await page.waitForFunction(() => !document.getElementById("volume").disabled);
+    await page.setInputFiles("#local", { name: "brain.mgz", mimeType: "application/octet-stream", buffer });
+    await page.waitForFunction(() => document.getElementById("frame-number").textContent === "1 / 1" &&
+      !document.getElementById("volume").disabled);
+    assert.equal(await page.textContent("#dataset"), "Local MGH");
+    const mode = await page.inputValue("#volume");
+    if (mode === "alongside") {
+      assert.ok(await page.locator("#mount .brainbrowser-volume canvas").isVisible());
+      await page.selectOption("#volume", "off");
+    } else {
+      assert.equal(mode, "off");
+      assert.match(await page.textContent("#hint"), /3D is unavailable/);
+    }
+    await page.fill("#low", "0");
+    await page.fill("#high", "255");
+    await page.uncheck("#crosshair");
+    for (const { ijk, ras, rasVoxel: [r, a, s], value } of ref.viewer) {
+      await page.fill("#point", ijk.join(", "));
+      await page.press("#point", "Enter");
+      assert.equal(await page.textContent("#scalar"), "Value " + value);
+      assert.equal(await page.textContent("#world"), "RAS " + ras.map(x => x.toFixed(1)).join(", ") + " mm");
+      // At 1×, each 256² native plane occupies 448² pixels inside a 32 px margin.
+      const planes = [["axial", r, 255 - a, s], ["coronal", r, 255 - s, a], ["sagittal", 255 - a, 255 - s, r]];
+      for (const [plane, x, y, slice] of planes) {
+        const canvas = page.locator(`#mount canvas[data-plane="${plane}"]`);
+        assert.ok(await canvas.isVisible());
+        assert.equal(await canvas.getAttribute("data-slice"), String(slice));
+        const pixel = await canvas.evaluate((c, [x, y]) => {
+          const centre = n => Math.floor(32 + (n + 0.5) * 448 / 256);
+          return [...c.getContext("2d").getImageData(centre(x), centre(y), 1, 1).data];
+        }, [x, y]);
+        assert.deepEqual(pixel, [value, value, value, 255], plane + " at " + ijk.join(", "));
+      }
+    }
+    assert.deepEqual(errors, []);
+    console.log(engine, browser.version(), "verified local MGZ, 10 NiBabel values and RAS positions, 30 slice pixels, 3D", mode);
+  } finally {
+    await browser.close();
+  }
+}
+
+const { server, url } = await serveReview();
+try {
+  for (const engine of engines) await verify(engine, url);
+} finally {
+  server.closeAllConnections();
+  server.close();
+}

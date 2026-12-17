@@ -50,6 +50,28 @@ The ribbon comes from the same reconstruction. Nearest-voxel sampling, thin
 cortex and medial wall vertices affect these counts. This tests coordinate
 handling and file interpretation. Expert review of the anatomy remains open.
 
+### Open the same MGZ in the browser
+
+After generating the cortical references, run this optional
+[Playwright check](check-mgz-viewer.mjs) with the [test dependencies](../README.md#command-line)
+and the chosen browsers installed. Omit the engine names to use Chromium.
+
+```sh
+npm run build:viewer --prefix test
+node test/registration/check-mgz-viewer.mjs "$scratch/cortex" chromium webkit
+```
+
+The check opens the local demo and selects the verified `brain.mgz` through
+its file input. Browser requests are limited to GETs on the temporary
+loopback server. The scan stays outside the server's asset list.
+NiBabel supplies ten nonzero samples across the 256³ volume, their scanner
+RAS positions and the corresponding indices on a canonical RAS grid.
+At each stored voxel the test compares the intensity, the world readout
+rounded to 0.1 mm, and the visible pixel on all three planes. A 0–255
+grayscale window with the crosshair off makes each RGB channel equal
+to its expected sample. The test records whether the linked 3D canvas
+appeared or the viewer reported its slice fallback.
+
 ## Reproduce
 
 Use a scratch directory with about 1 GiB available for tools, inputs and
