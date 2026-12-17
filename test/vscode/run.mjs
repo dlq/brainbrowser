@@ -7,9 +7,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { installViewer } from "../embedding/install.mjs";
 import niftiFixture from "../nifti1-fixture.js";
+import { runRemote } from "./remote.mjs";
 
 const version = process.env.BB_VSCODE_VERSION;
 const installed = process.env.BB_VSCODE_EXECUTABLE;
+const remoteServer = process.env.BB_CODE_OSS_SERVER;
+if (remoteServer && !installed) throw new Error("Supply the matching VSCodium desktop executable");
 if (version && !/^(stable|\d+\.\d+\.\d+)$/.test(version)) throw new Error("Expected stable or a VS Code version");
 if (version && installed) throw new Error("Specify one of BB_VSCODE_VERSION and BB_VSCODE_EXECUTABLE");
 if (!version && !installed) throw new Error("Specify a VS Code executable or set BB_VSCODE_VERSION=stable to download");
@@ -21,10 +24,12 @@ try {
   mkdirSync(extension);
   writeFileSync(join(extension, "package.json"), JSON.stringify({
     name: "brainbrowser-smoke", publisher: "local", version: "0.0.0", private: true,
-    engines: { vscode: "^1.96.0" }, main: "./extension.cjs", activationEvents: []
+    engines: { vscode: "^1.96.0" }, main: "./extension.cjs", activationEvents: [], extensionKind: ["workspace"]
   }));
   writeFileSync(join(extension, "extension.cjs"), "exports.activate = () => {};\n");
-  for (const file of ["tests.cjs", "web.js"]) copyFileSync(join(import.meta.dirname, file), join(extension, file));
+  mkdirSync(join(extension, "assets"));
+  copyFileSync(join(import.meta.dirname, "tests.cjs"), join(extension, "tests.cjs"));
+  copyFileSync(join(import.meta.dirname, "web.js"), join(extension, "assets/web.js"));
   const data = niftiFixture([5, 7, 4], [2, 3, 4], 4, [[0,-3,0,10], [2,0,0,20], [0,0,4,30]],
     (i,j,k,t) => 1000 * t + 100 * k + 10 * j + i);
   writeFileSync(join(extension, "fixture.nii"), new Uint8Array(data));
@@ -37,12 +42,17 @@ try {
   const executable = installed ?? await downloadAndUnzipVSCode({ version, cachePath: join(temp, "bin") });
   // Keep Electron's default sandboxing in effect. Require the test result
   // file as well as exit code zero to catch silent launcher failures.
-  execFileSync(executable, [
+  const args = [
     "--user-data-dir=" + profile, "--extensions-dir=" + join(temp, "extensions"),
-    "--disable-extensions", "--skip-welcome", "--skip-release-notes", "--disable-updates",
+    "--skip-welcome", "--skip-release-notes", "--disable-updates"
+  ];
+  if (remoteServer) await runRemote({ executable, remoteServer, temp, args, extension });
+  else execFileSync(executable, [
+    ...args, "--disable-extensions",
     "--extensionDevelopmentPath=" + extension, "--extensionTestsPath=" + join(extension, "tests.cjs")
   ], { cwd: temp, stdio: "inherit", timeout: 120_000 });
   const report = JSON.parse(readFileSync(join(extension, "verified.json"), "utf8"));
+  if (report.remote !== Boolean(remoteServer)) throw new Error("Unexpected extension host");
   if (version && version !== "stable" && report.version !== version) throw new Error("Unexpected VS Code version");
   console.log("Verified packaged viewer in VS Code webview", report);
 } finally {

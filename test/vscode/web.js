@@ -1,6 +1,32 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The extension passes only a synthetic ArrayBuffer. No filesystem or Node API.
+// The panel can request byte ranges from a single synthetic snapshot.
 const host = acquireVsCodeApi();
+function reader({ size, snapshot }) {
+  let next = 0;
+  return { size, read(offset, length, signal) {
+    signal.throwIfAborted();
+    const id = ++next;
+    return new Promise((resolve, reject) => {
+      function cleanup() {
+        signal.removeEventListener("abort", abort);
+        window.removeEventListener("message", reply);
+      }
+      function abort() {
+        cleanup();
+        reject(signal.reason);
+      }
+      function reply({ data }) {
+        if (data?.type !== "bytes" || data.snapshot !== snapshot || data.id !== id) return;
+        cleanup();
+        resolve(new Uint8Array(data.data));
+      }
+      signal.addEventListener("abort", abort, { once: true });
+      window.addEventListener("message", reply);
+      host.postMessage({ type: "read", snapshot, id, offset, length });
+    });
+  }};
+}
+
 let violations = 0;
 document.addEventListener("securitypolicyviolation", () => { violations++; });
 window.addEventListener("message", async event => {
@@ -10,25 +36,35 @@ window.addEventListener("message", async event => {
     const { createViewer } = await import(document.querySelector('meta[name="viewer"]').content);
     const target = document.querySelector("main");
     const ref = { id: "fixture", revision: "1" };
-    const bytes = new Uint8Array(event.data.data);
+    const source = reader(event.data);
     stage = "mount";
     const viewer = createViewer(target);
-    await viewer.load(bytes, { mode: "paged", maxBytes: 704, chunkBytes: 280 });
+    await viewer.load(source, { mode: "paged", maxBytes: 704, chunkBytes: 280 });
+    host.postMessage({ type: "mounted" });
     stage = "selection";
     viewer.setPosition({ space: "worldMM", xyz: [4,22,42] });
     await viewer.setFrame(3);
     const selection = viewer.selection;
     const values = (await viewer.sampleSeries()).map(item => item.value);
     stage = "display";
-    viewer.setDisplay({ convention: "radiological" });
-    const png = (await viewer.exportPNG(512)).type;
+    viewer.setDisplay({ convention: "radiological", window: [3000,3400], cursor: false });
+    const blob = await viewer.exportPNG(768);
+    const bitmap = await createImageBitmap(blob);
+    const canvas = document.createElement("canvas");
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    const png = [blob.type, canvas.width, canvas.height,
+      ...ctx.getImageData(96, 149, 1, 1).data, ...ctx.getImageData(160, 149, 1, 1).data];
     const gpu = await viewer.setVolume("alongside", { cutaway: [1,-1,1] });
     const panels = target.querySelectorAll("canvas").length;
     const record = JSON.parse(JSON.stringify(viewer.capture(ref)));
     viewer.dispose();
     stage = "remount";
     const second = createViewer(target);
-    await second.load(bytes);
+    await second.load(source, { chunkBytes: 280 });
     const replayed = (await second.restore(ref, record)).value;
     second.dispose();
     await new Promise(resolve => setTimeout(resolve, 0));

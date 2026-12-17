@@ -28,8 +28,9 @@ jobs:
       matrix:
         os: [ubuntu-22.04, macos-15, windows-2025]
         editor: ["1.96.0", stable]
-    env:
-      BB_VSCODE_VERSION: ${{ matrix.editor }}
+        include:
+          - os: ubuntu-22.04
+            editor: code-oss-loopback
     defaults:
       run:
         working-directory: test
@@ -44,7 +45,13 @@ jobs:
           cache-dependency-path: test/package-lock.json
       - run: npm install --global npm@11.21.3
       - run: npm ci --ignore-scripts
-      - if: runner.os == 'Linux'
+      - if: matrix.editor == 'code-oss-loopback'
+        run: bash vscode/loopback-linux.sh
+      - if: runner.os == 'Linux' && matrix.editor != 'code-oss-loopback'
         run: xvfb-run -a npm run test:vscode
+        env:
+          BB_VSCODE_VERSION: ${{ matrix.editor }}
       - if: runner.os != 'Linux'
         run: npm run test:vscode
+        env:
+          BB_VSCODE_VERSION: ${{ matrix.editor }}
