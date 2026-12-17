@@ -38,18 +38,74 @@ async function checkHost() {
   document.title = "read pixel " + canvas.width + "x" + canvas.height + " lost=" + ctx.isContextLost?.();
   const pixel = ctx.getImageData(64, 64, 1, 1).data[0];
   const center = a.viewer.selection.value;
-  document.title = "set selection";
-  a.viewer.setPosition({ space: "storedVoxel", xyz: [1, 2, 1] });
-  document.title = "set frame";
+  const source = { id: "ramp", revision: "1" };
+  a.viewer.setDisplay({ cursor: false });
+  const plain = JSON.parse(JSON.stringify(a.viewer.capture(source)));
+
+  // Treat the integer ramp as a second registered image. Translating by
+  // 3 mm maps base x=1 to label x=4 and leaves base x=2 outside the map.
+  document.title = "registered overlay";
+  const { readScalarImage } = await import("./vendor/viewer/index.mjs");
+  const image = await readScalarImage(a.source);
+  a.viewer.setOverlay({
+    image, source: { id: "labels", revision: "2" }, frame: 0, opacity: 1,
+    registration: { aToB: [[1, 0, 0, 3], [0, 1, 0, 0], [0, 0, 1, 0]] },
+    style: { kind: "labels", color: [255, 0, 0] }
+  });
+  document.title = "keyboard pick";
+  canvas.focus();
+  canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
+  const message = "Stored voxel 1, 2, 1. Frame 0. Value 121. Overlay frame 0. Value 124.";
+  const readout = document.activeElement === canvas && canvas.getAttribute("aria-description").startsWith(message) &&
+    document.querySelector('#a [role="status"]').textContent === message;
+
+  // The same voxel is right of centre under the radiological convention.
+  // The five columns occupy 7/8 of the canvas width.
+  document.title = "mirrored pointer pick";
+  const other = document.querySelector("#b canvas");
+  const box = other.getBoundingClientRect();
+  other.dispatchEvent(new MouseEvent("click", { bubbles: true,
+    clientX: box.left + box.width * (0.5 + 7 / 40), clientY: box.top + box.height / 2 }));
   await b.viewer.setFrame(3);
-  const values = [a.viewer.selection.value, b.viewer.selection.value];
+  const values = [a.viewer.selection.value, a.viewer.selection.overlay.value, b.viewer.selection.value];
+  const slider = document.querySelector("#b input").getAttribute("aria-valuetext");
   document.title = "export PNG";
-  const type = (await a.viewer.exportPNG(256)).type;
+  const file = await a.viewer.exportPNG(256);
+  const bitmap = await createImageBitmap(file);
+  probe.width = probe.height = 256;
+  control.drawImage(bitmap, 0, 0);
+  bitmap.close();
+  // The registered column is at (0.5 - 7/40) * 256 = 83.2.
+  const png = [file.type, ...control.getImageData(83, 128, 1, 1).data, ...control.getImageData(128, 128, 1, 1).data];
+  document.title = "restore plain session";
+  await a.viewer.restore(source, plain);
+  const restored = !a.viewer.selection.overlay && a.viewer.selection.value === center &&
+    !canvas.getAttribute("aria-description").includes("Overlay") && ctx.getImageData(166, 256, 1, 1).data[0] === 121;
+
+  document.title = "WebGL2";
+  const gpu = await a.viewer.setVolume("alongside", { window: [0, 1], camera: { yaw: 0, pitch: 0, zoom: 1 } });
+  if (gpu) {
+    // All five voxels on the central ray saturate. At 1 mm spacing
+    // the expected brightness is 255 * (1 - exp(-5)).
+    const scene = document.querySelector("#a .brainbrowser-volume canvas");
+    const gl = scene.getContext("webgl2");
+    const rgba = new Uint8Array(4);
+    gl.readPixels(Math.floor(scene.width / 2), Math.floor(scene.height / 2), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
+    if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR || rgba[3] !== 255 ||
+        rgba.slice(0, 3).some(v => Math.abs(v - 253) > 1)) throw Error("WebGL2 ray");
+  } else {
+    // A shader or upload error on a capable machine must fail the test.
+    if (document.createElement("canvas").getContext("webgl2") || !canvas.isConnected ||
+        ctx.getImageData(64, 64, 1, 1).data[0] !== pixel) throw Error("Unexpected slice fallback");
+  }
   document.title = "dispose";
+  a.lifetime.abort();
+  b.lifetime.abort();
   a.viewer.dispose();
   a.viewer.dispose();
   b.viewer.dispose();
-  return { pixel, center, values, type, remaining: document.querySelectorAll("canvas").length, errors };
+  const remaining = document.querySelectorAll(".brainbrowser-viewer, canvas, input[type=range]").length;
+  return { pixel, center, values, readout, slider, png, restored, gpu, remaining, errors };
 }
 
 async function test(command) {
@@ -82,7 +138,14 @@ async function test(command) {
       await wait(100);
     }
     assert.ok(title.startsWith("{"), "Safari did not complete the smoke check at " + title);
-    assert.deepEqual(JSON.parse(title), { pixel: 140, center: 122, values: [121, 3122], type: "image/png", remaining: 0, errors: [] });
+    const result = JSON.parse(title);
+    const gpu = result.gpu === true;
+    assert.deepEqual(result, {
+      pixel: 140, center: 122, values: [121, 124, 3121], readout: true, slider: "Frame 4 of 4",
+      png: ["image/png", 255, 0, 0, 255, 122, 122, 122, 255], restored: true, gpu,
+      remaining: 0, errors: gpu ? [] : ["volume"]
+    });
+    console.log(gpu ? "WebGL2 ray verified" : "WebGL2 unavailable, slice fallback verified");
   } finally {
     server.closeAllConnections();
     server.close();
@@ -132,7 +195,7 @@ async function run() {
     console.log("Testing Safari", started.capabilities.browserVersion);
     session = "session/" + encodeURIComponent(started.sessionId);
     await test((path, body, method) => request(session + "/" + path, body, method));
-    console.log("Safari", started.capabilities.browserVersion, "passed packaged viewer, landmarks, PNG and disposal");
+    console.log("Safari", started.capabilities.browserVersion, "passed registered picks, readouts, PNG, restore and disposal");
   } finally {
     try {
       if (session) await request(session, undefined, "DELETE");
