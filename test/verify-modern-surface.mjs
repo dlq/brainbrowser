@@ -166,6 +166,15 @@ export async function verifyModernSurface(page) {
           renderer?.render(scene, camera);
           if (renderer) check(renderer.info.memory.geometries === 2, "Host and shared fill/wire geometry");
           if (i % 2) scene.add(marker);
+          if (i === 0) {
+            const failure = new Error("Host marker removed");
+            const fail = () => { throw failure; };
+            marker.addEventListener("removed", fail);
+            let caught;
+            try { surface.dispose(); } catch (error) { caught = error; }
+            marker.removeEventListener("removed", fail);
+            check(caught === failure, "Propagate marker listener failure after cleanup");
+          }
           surface.dispose();
           check(marker.parent === (i % 2 ? scene : null), "Respect reparented marker");
           marker.removeFromParent();

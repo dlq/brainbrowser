@@ -48,4 +48,37 @@ if (process.argv[2] === "--probe") {
   test("disposed surface handles and stale detach functions release mesh and marker buffers", () => {
     execFileSync(process.execPath, ["--expose-gc", import.meta.filename, "--probe"]);
   });
+
+  test("a throwing host listener still releases both hemispheres and reports the first error", () => {
+    const data = { vertices: new Float32Array([0,0,0, 1,0,0, 0,1,0]), indices: new Uint16Array([0,1,2]) };
+    const model = createSurfaceModel(THREE, { left: data, right: data });
+    const scene = new THREE.Scene();
+    scene.add(model.object);
+    const left = model.shape("left"), right = model.shape("right");
+    const marker = new THREE.Object3D(), other = new THREE.Object3D();
+    const first = new Error("marker removed");
+    marker.addEventListener("removed", () => { throw first; });
+    const detach = left.annotate(0, marker);
+    left.annotate(1, other);
+    const meshes = [left.object, right.object];
+    const resources = meshes.flatMap(mesh => [mesh.geometry, mesh.material, mesh.children[0].material]);
+    const disposed = [];
+    for (const asset of resources) asset.addEventListener("dispose", () => disposed.push(asset));
+    left.object.geometry.addEventListener("dispose", () => { throw new Error("geometry released"); });
+
+    assert.throws(() => model.dispose(), error => error === first);
+    model.dispose();
+    detach();
+    assert.equal(scene.children.length, 0);
+    assert.equal(model.object.children.length, 0);
+    assert.equal(marker.parent, null);
+    assert.equal(other.parent, null);
+    for (const mesh of meshes) {
+      assert.equal(mesh.parent, null);
+      assert.equal(mesh.children.length, 0);
+      assert.equal(mesh.geometry.index, null);
+      assert.deepEqual(mesh.geometry.attributes, {});
+    }
+    for (const asset of resources) assert.equal(disposed.filter(item => item === asset).length, 1);
+  });
 }

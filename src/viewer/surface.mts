@@ -293,12 +293,14 @@ export function createSurfaceModel<A extends Attribute, M extends MeshMaterial,
   function dispose() {
     if (disposed) return;
     disposed = true;
-    for (const part of parts.values()) {
-      part.dispose();
-      part.group.removeFromParent();
-    }
-    parts.clear();
-    object.removeFromParent();
+    releaseAll(run => {
+      for (const part of parts.values()) {
+        run(part.dispose);
+        run(() => part.group.removeFromParent());
+      }
+      parts.clear();
+      run(() => object.removeFromParent());
+    });
   }
   try {
     if (split) {
@@ -349,6 +351,17 @@ function once(action: (() => void) | undefined) {
     action = undefined;
     run?.();
   };
+}
+
+// Three dispatches synchronous removed and dispose events. Finish releasing
+// the remaining resources before propagating a host listener's first error.
+function releaseAll(cleanup: (run: (action: () => void) => void) => void) {
+  let failure: { cause: unknown } | undefined;
+  cleanup(action => {
+    try { action(); }
+    catch (cause) { failure ??= { cause }; }
+  });
+  if (failure) throw failure.cause;
 }
 
 function bindShape<A extends Attribute, O extends Renderable<A>>(BufferAttribute: AttributeConstructor<A>,
@@ -484,18 +497,20 @@ function bindShape<A extends Attribute, O extends Renderable<A>>(BufferAttribute
   function dispose() {
     if (!storage) return;
     storage = undefined;
-    for (const marker of markers.values()) marker.detach();
     values = undefined;
-    wire?.removeFromParent();
-    object.removeFromParent();
-    // Three needs the attributes during its dispose event to delete GL
-    // buffers. Then drop our references without mutating shared arrays.
-    geometry.dispose();
-    geometry.setIndex(null);
-    geometry.deleteAttribute("position");
-    geometry.deleteAttribute("color");
-    if (size === 3) geometry.deleteAttribute("normal");
-    for (const material of materials) material.dispose();
+    releaseAll(run => {
+      for (const marker of markers.values()) run(marker.detach);
+      if (wire) run(() => wire.removeFromParent());
+      run(() => object.removeFromParent());
+      // Three needs the attributes during its dispose event to delete GL
+      // buffers. Then drop our references without mutating shared arrays.
+      run(() => geometry.dispose());
+      geometry.setIndex(null);
+      geometry.deleteAttribute("position");
+      geometry.deleteAttribute("color");
+      if (size === 3) geometry.deleteAttribute("normal");
+      for (const material of materials) run(() => material.dispose());
+    });
   }
   return { api: { object, vertex, pick, annotate, setScalars, setOpacity, dispose }, live };
 }
