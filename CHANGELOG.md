@@ -9,6 +9,13 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Viewer dev.11 releases mesh buffers and annotation references even if
+  the host keeps a disposed handle or cleanup callback. Three.js adapters
+  need `deleteAttribute` and `setIndex(null)` for teardown. See the
+  [migration guide](docs/guides/migration.md).
+- The [webview check](docs/guides/webview.md#stream-a-public-scan-through-the-extension)
+  now exercises a complete public diffusion series. The [portal replay](docs/guides/portal.md#same-file-in-both-panels)
+  reproduces a duplicate target ID and tests a panel-specific ID in isolation.
 - Recheck paired findings on translated grids that sample exactly halfway
   between voxels. The corrected nearest lookup can select the higher index
   where subtracting the origin previously rounded down. Replay rejects
@@ -86,6 +93,9 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Fixes and compatibility
 
+- The [private package checks](docs/guides/candidate-inventory.md) rebuild
+  runtime code, declarations and source maps from source to detect stale
+  output even when the archive matches the local build directory.
 - Keep a marker visible when the viewing ray lies on a world or native
   cut plane. An oblique view or noninteger pixel spacing could previously
   hide the whole ray on one side of the crosshair.

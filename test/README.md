@@ -44,8 +44,8 @@ BROWSER_ENGINE=firefox BB_HEADED=1 BB_REQUIRE_WEBGL2=1 LIBGL_ALWAYS_SOFTWARE=1 x
 The [external browser checks](../.github/workflows/reference-browsers.yml)
 run on pushes that change those checks or the viewer manifest, and by manual
 dispatch. They [rehearse an upgrade](../docs/guides/migration.md#rehearse-an-upgrade-and-rollback), replay
-[pinned CBRAIN scripts](../docs/guides/portal.md) against local synthetic
-responses and compare licensed [physical phantoms](dicom/scanner/README.md)
+[pinned CBRAIN scripts](../docs/guides/portal.md) with synthetic responses
+and controller-rendered QC templates and compare licensed [physical phantoms](dicom/scanner/README.md)
 with SimpleITK. They also [test live HTTPS](../docs/guides/benchmark-remote.md#live-https-transfer)
 on one pinned public diffusion series. The [indexed range trial](registration/ranges.md)
 seeks within a trusted host's copy. No deployed portal or scanner access is required.
@@ -70,14 +70,18 @@ test origin. The tests cover frame bounds, mixed or absent forms, a negative
 qfac, conflicting transforms, tied oblique axes and unavailable spatial units.
 An isolated [retention test](benchmark-retention.mjs) runs with explicit
 garbage collection to catch retained readers and host callbacks after
-disposal and cancellation.
+disposal and cancellation. [Surface retention](surface-retention.test.mjs)
+keeps disposed handles and stale annotation callbacks alive across collection.
+The [webview bridge](vscode-transfer.test.mjs) uses mocked responses here.
+See the [optional live trial](../docs/guides/webview.md#stream-a-public-scan-through-the-extension)
+for streaming through an installed editor.
 
 Run the [MNI and AFIDs comparison](registration/README.md) separately
 to check paired measurements, tissue surface probes, nonlinear reslicing
 and landmark distances against independent tools. It uses public reference
 files in a temporary directory. The [paired browser benchmark](../docs/guides/benchmark-baseline.md)
 and [offline raster comparison](../docs/guides/migration.md#rehearse-an-upgrade-and-rollback)
-exercise the historical viewer and two typed package versions respectively.
+exercise the historical viewer and four typed package versions respectively.
 
 The runner visits each local *-test.html page in a fresh browser context and
 exits nonzero on failed requests, uncaught page errors, missing results or

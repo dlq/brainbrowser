@@ -41,19 +41,26 @@ with [NiBabel landmarks](../../test/nifti-reference/README.md) and
 [NiBabel GIFTI output](../../test/gifti-reference/README.md). For P1,
 use the [installed browser package](../guides/embedding.md) and
 [VS Code extension fixture](../guides/webview.md). The remote Code OSS
-check separates the UI and workspace processes over loopback. Host
+check separates the UI and workspace processes over loopback. The
+extension streams a pinned HTTPS acquisition, cancels at preview and
+checks 72 samples and 24 rendered seeks after restarting. Host
 acceptance requires the intended portal and remote deployment. The
-[CBRAIN replay](../guides/portal.md) tests pinned browser scripts with
-synthetic partials and listener counts through repeated AJAX replacement.
+[CBRAIN replay](../guides/portal.md) checks both synthetic fragments and the pinned
+QC action and templates with simulated file records. Repeat 100 replacements,
+open the same file in both panels and require independent navigation with
+panel-specific IDs.
 
 For P2–P3 use the [paired baseline](../guides/benchmark-baseline.md),
 [remote](../guides/benchmark-remote.md) and
 [viewer](../guides/benchmark-viewer.md) protocols. For S3 run the
 [renderer checks](../../test/verify-modern-surface.mjs) with and without
-WebGL2. For R1 check the [private inventory](../guides/candidate-inventory.md)
+WebGL2. Keep disposed handles and detach callbacks alive in the
+[collection test](../../test/surface-retention.test.mjs) and verify that
+they release geometry, markers and texture data. For R1 check the [private inventory](../guides/candidate-inventory.md)
 and [rollback procedure](../guides/migration.md). The [upgrade check](../../test/verify-upgrade.mjs)
-rebuilds a pinned previous archive and compares rendered slices and saved
-sessions in each browser. The
+rebuilds three pinned previous archives and compares rendered slices and saved
+sessions in each browser. Compare installed outputs and archive bytes with
+a clean compilation of the matching sources. The
 [decision records](decisions.md) document the preview's constraints.
 
 ## Independently reviewable work
