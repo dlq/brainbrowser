@@ -2423,7 +2423,7 @@
     header.order.forEach(function(dimname) {
       var dim = findDataset(root, dimname);
       if (!defined(dim)) {
-        throw new Error("Can't find dimension variable " + dimname);
+        throw new Error("Missing MINC dimension variable.");
       }
 
       header[dimname] = {};
@@ -2442,7 +2442,7 @@
 
       tmp = findAttribute(dim, "length", 0);
       if (!defined(tmp)) {
-        throw new Error("Can't find length for " + dimname);
+        throw new Error("Missing MINC dimension length.");
       }
       header[dimname].space_length = tmp[0];
 

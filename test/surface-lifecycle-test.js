@@ -170,6 +170,24 @@
     assert.strictEqual(requests.length, 5, "disposed viewer cannot load another model");
   });
 
+  QUnit.test("explicit model names separate surfaces served from the same path", function(assert) {
+    var v = mount();
+    BrainBrowser.WEBGL_UINT_INDEX_ENABLED = true;
+    ["baseline", "followup"].forEach(function(name, i) {
+      v.loadModelFromURL("/scan.obj?private=" + i, { name: name });
+      respond(requests[i]);
+      workers[i].onmessage({ data: {
+        name: "scan",
+        vertices: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+        shapes: [{ indices: new Uint32Array([0, 1, 2]) }]
+      } });
+      assert.strictEqual(v.model_data.get(name).name, name);
+      assert.strictEqual(v.model.children[i].name, name + "_1");
+      assert.strictEqual(v.model.children[i].userData.model_name, name);
+    });
+    assert.strictEqual(v.model_data.count(), 2);
+  });
+
   QUnit.test("dense overlays must match the original model before changing colours", function(assert) {
     var v = mount();
     var errors = [], loaded = 0, applied = 0;

@@ -171,7 +171,7 @@
 
     var magic = String.fromCharCode.apply(null, bytes.subarray(344, 348));
     if (magic !== "n+1\0") {
-      error_message = "Bad magic number: '" + magic + "'";
+      error_message = "Invalid NIfTI-1 magic number.";
     }
 
     if (error_message !== undefined) {

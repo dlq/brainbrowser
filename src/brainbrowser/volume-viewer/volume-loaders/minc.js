@@ -437,7 +437,7 @@
 
   function createMincData(header, raw_data) {
     if (typeof header.datatype !== "string" || !Object.prototype.hasOwnProperty.call(minc_types, header.datatype)) {
-      var error_message = "Unsupported data type: " + header.datatype;
+      var error_message = "Unsupported MINC data type.";
       BrainBrowser.events.triggerEvent("error", { message: error_message } );
       throw new Error(error_message);
     }
@@ -502,8 +502,7 @@
     try{
       header = JSON.parse(header_text);
     } catch(error) {
-      error_message = "server did not respond with valid JSON" + "\n" +
-        "Response was: \n" + header_text;
+      error_message = "Invalid MINC header JSON.";
 
       BrainBrowser.events.triggerEvent("error", { message: error_message });
       throw new Error(error_message);

@@ -38,6 +38,36 @@
   }
 
   QUnit.module("Shared volume coordinates");
+  QUnit.test("Volume errors omit malformed header text, magic bytes and PNG sources", function(assert) {
+    var reports = [];
+    var off = BrainBrowser.events.addEventListener("error", function(event) { reports.push(event.message); });
+    var OriginalImage = window.Image;
+    var image;
+    window.Image = function() { image = this; };
+    try {
+      function mincHeader(text) {
+        loaders.minc({ header_source: text, raw_data_source: new ArrayBuffer(1) });
+      }
+      assert.throws(function() { mincHeader("private header"); }, /^Error: Invalid MINC header JSON\.$/);
+      assert.throws(function() {
+        mincHeader(JSON.stringify({ order: ["zspace", "yspace", "xspace"], xspace: {}, yspace: {},
+          zspace: {}, datatype: "private type" }));
+      }, /^Error: Unsupported MINC data type\.$/);
+      var raw = new Uint8Array(348);
+      raw.set([80, 82, 73, 86], 344);
+      assert.throws(function() { loaders.nifti1({ nii_source: raw.buffer }); }, /^Error: Invalid NIfTI-1 magic number\.$/);
+      loaders.png({ url: "private.png?token=secret" });
+      image.onerror();
+      loaders.png({ file: { files: [new File([], "private.png")] } });
+      image.onerror();
+      assert.deepEqual(reports, ["Invalid MINC header JSON.", "Unsupported MINC data type.",
+        "Invalid NIfTI-1 magic number.", "Unable to decode PNG image.", "Unable to decode PNG image."]);
+    } finally {
+      window.Image = OriginalImage;
+      off();
+    }
+  });
+
   ["xyz", "xzy", "yxz", "yzx", "zxy", "zyx"].forEach(function(names) {
     QUnit.test("MINC " + names, function(assert) {
       assert.expect(5);

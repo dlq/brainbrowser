@@ -53,6 +53,16 @@
     return buffer;
   }
 
+  // These notifications reach page-wide listeners. Never include a URL,
+  // status text, response body or decoder exception in a public error.
+  function requestFailed(message, notifyHost) {
+    BrainBrowser.events.triggerEvent("error", { message: message });
+    if (notifyHost) {
+      document.dispatchEvent(new CustomEvent("failedToLoad", { detail: { message: message } }));
+    }
+    throw new Error(message);
+  }
+
   var loader = BrainBrowser.loader = {
     // Decode an exact view, enforcing the output ceiling before appending
     // each chunk. Never reinterpret a corrupt stream as uncompressed voxels.
@@ -82,7 +92,7 @@
     *   callback will receive the following information as arguments:
     *
     * * The response from the server.
-    * * The name of the file requested.
+    * * The last URL path component, without the query or fragment.
     * * Any options that were passed to loadFromURL
     *
     * @param {object} options Supply an optional cancellation **signal** and **result_type**,
@@ -102,10 +112,13 @@
       var request = new XMLHttpRequest();
       var result_type = options.result_type;
       var status;
-      var parts = url.split("/");
-      var filename = parts[parts.length-1];
+      var filename = url.split(/[?#]/, 1)[0].split("/").pop();
 
-      request.open("GET", url);
+      try {
+        request.open("GET", url);
+      } catch (error) {
+        requestFailed("Unable to open URL.");
+      }
 
       if (result_type === "arraybuffer") {
         request.responseType = "arraybuffer";
@@ -120,24 +133,13 @@
             if (!loader.checkCancel(options)) {
               try {
                 callback(request.response, filename, options);
-              } catch(e) {
-                // Report parsing errors to the page (e.g. CBRAIN's viewers).
-                var match = /file_name=([^&]*)/.exec(filename);
-                var name = match ? match[1] : filename;
-                var message = "Unable to load " + name + ": " + e.message;
-                BrainBrowser.events.triggerEvent("error", { message: message });
-                document.dispatchEvent(new CustomEvent("failedToLoad", { detail: { message: message } }));
-                throw e;
+              } catch (error) {
+                // Retain the failedToLoad notification used by CBRAIN.
+                requestFailed("Unable to process downloaded data.", true);
               }
             }
           } else {
-            var error_message = "error loading URL: " + url + "\n" +
-              "HTTP Response: " + request.status + "\n" +
-              "HTTP Status: " + request.statusText + "\n" +
-              "Response was: \n" + request.response;
-
-            BrainBrowser.events.triggerEvent("error", { message: error_message });
-            throw new Error(error_message);
+            requestFailed(status ? "Unable to load URL (HTTP " + status + ")." : "Unable to load URL.");
           }
         }
       };
@@ -189,7 +191,7 @@
       };
       reader.onerror = function() {
         if (options.signal && options.signal.aborted) return;
-        var error = reader.error || new Error("Error reading file");
+        var error = new Error("Unable to read file.");
         BrainBrowser.events.triggerEvent("error", { message: error.message });
         if (options.onError) options.onError(error);
       };

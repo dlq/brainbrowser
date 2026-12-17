@@ -189,6 +189,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
   * @param {string} url URL of the model file to load.
   * @param {object} options Options for the color update, which include the following:
   *
+  * * **name** An explicit model identifier, overriding the embedded name or filename.
   * * **format** The format of input file. Should be configured using
   *   BrainBrowser.config.
   * * **render_depth** Force rendering at the given depth (can help with transparency).
@@ -216,6 +217,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
   * @param {DOMElement} file_input File input element representing the local file to load.
   * @param {object} options Options for the color update, which include the following:
   *
+  * * **name** An explicit model identifier, overriding the embedded name or filename.
   * * **format** The format of input file. Should be configured using
   *   BrainBrowser.config.
   * * **render_depth** Force rendering at the given depth (can help with transparency).
@@ -602,7 +604,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
       }
     }
 
-    model_data.name = model_data.name || filename;
+    model_data.name = options.name || model_data.name || filename;
 
     viewer.model_data.add(model_data.name, model_data);
 
@@ -652,7 +654,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
 
         shape      = createShape(object_description);
         viewer.trackShape(shape);
-        shape.name = shape_data.name || filename + "_" + (i + 1);
+        shape.name = shape_data.name || (options.name || filename) + "_" + (i + 1);
 
         shape.userData.model_name = model_data.name;
 

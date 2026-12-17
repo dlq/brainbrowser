@@ -83,7 +83,7 @@
     };
     image.onerror = function() {
       release();
-      BrainBrowser.events.triggerEvent("error", { message: "Unable to decode image: " + (source.name || source) });
+      BrainBrowser.events.triggerEvent("error", { message: "Unable to decode PNG image." });
     };
 
     if (typeof source === "string") {

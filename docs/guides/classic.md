@@ -48,6 +48,17 @@ unsubscribe function returned from `viewer.addEventListener` if a host
 callback should end sooner. The host owns any intervals, external UI
 handlers and data caches it creates.
 
+`BrainBrowser.loader.loadFromURL` uses the supplied URL for the request and
+passes the last path component to the callback as the filename. The label
+now omits the query and fragment. If surface models share a path and
+differ only by query, give each a unique identifier using
+`viewer.loadModelFromURL(url, { name: "baseline" })`. An explicit name
+overrides any embedded model name. Treat filenames and successful
+responses as private. The loader reports HTTP status without the request
+URL, server text or body. If the callback throws, the `error` event,
+the document's `failedToLoad` event and the thrown error carry a generic
+processing message. Browser network diagnostics remain outside the viewer.
+
 The classic viewers retain shared script configuration. Set
 `BrainBrowser.config.set("worker_dir", "/assets/brainbrowser/workers/")`
 before the surface mount. Copy all twelve files, including the GIFTI

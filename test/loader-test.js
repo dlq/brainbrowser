@@ -3,6 +3,75 @@
   "use strict";
   var loader = BrainBrowser.loader;
 
+  QUnit.test("URL labels exclude credentials and failure reports exclude response contents", function(assert) {
+    var XHR = window.XMLHttpRequest;
+    var url = "volumes/scan.nii?file_name=private-name&signature=private/token#private-fragment";
+    var request;
+    var reports = [];
+    function record(event) { reports.push(event.detail.message); }
+    var off = BrainBrowser.events.addEventListener("error", function(event) { reports.push(event.message); });
+    document.addEventListener("failedToLoad", record);
+    window.XMLHttpRequest = function() {
+      request = this;
+      this.open = function(method, target) { assert.strictEqual(target, url); };
+      this.send = function() {};
+      this.readyState = 4;
+      this.statusText = "private status";
+      this.response = "private response";
+    };
+    try {
+      loader.loadFromURL(url, function(data, name) {
+        assert.strictEqual(data, "private response");
+        assert.strictEqual(name, "scan.nii");
+      });
+      request.status = 200;
+      request.onreadystatechange();
+      assert.deepEqual(reports, []);
+
+      loader.loadFromURL(url, function() { assert.ok(false, "Failed request was delivered"); });
+      request.status = 403;
+      assert.throws(function() { request.onreadystatechange(); }, /^Error: Unable to load URL \(HTTP 403\)\.$/);
+      assert.deepEqual(reports, ["Unable to load URL (HTTP 403)."]);
+
+      reports.length = 0;
+      loader.loadFromURL(url, function() { throw new Error("private parser details"); });
+      request.status = 200;
+      assert.throws(function() { request.onreadystatechange(); }, /^Error: Unable to process downloaded data\.$/);
+      assert.deepEqual(reports, ["Unable to process downloaded data.", "Unable to process downloaded data."],
+        "Both the BrainBrowser event and the host failedToLoad event use safe messages");
+
+      reports.length = 0;
+      window.XMLHttpRequest = function() {
+        this.open = function() { throw new Error(url); };
+      };
+      assert.throws(function() { loader.loadFromURL(url, function() {}); }, /^Error: Unable to open URL\.$/);
+      assert.deepEqual(reports, ["Unable to open URL."]);
+    } finally {
+      window.XMLHttpRequest = XHR;
+      document.removeEventListener("failedToLoad", record);
+      off();
+    }
+  });
+
+  QUnit.test("A local read failure keeps platform error details out of the event and callback", function(assert) {
+    var Reader = window.FileReader;
+    var reports = [];
+    var off = BrainBrowser.events.addEventListener("error", function(event) { reports.push(event.message); });
+    window.FileReader = function() {
+      this.error = new Error("private file path");
+      this.readAsArrayBuffer = function() { this.onerror(); };
+    };
+    try {
+      loader.loadFromFile({ files: [new File([], "private.nii")] }, function() {
+        assert.ok(false, "Failed file was delivered");
+      }, { onError: function(error) { reports.push(error.message); } });
+      assert.deepEqual(reports, ["Unable to read file.", "Unable to read file."]);
+    } finally {
+      window.FileReader = Reader;
+      off();
+    }
+  });
+
   QUnit.test("gzip and zlib headers, subviews, exact byte ceilings and corrupt tails", function(assert) {
     var raw = new Uint8Array(131089);
     raw[65536] = 35;
