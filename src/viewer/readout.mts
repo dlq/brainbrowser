@@ -11,6 +11,10 @@ export function describeVoxel(image: ScalarImage, position: Position, frame: num
     ". Value " + (Number.isFinite(value) ? value : "unavailable") + ".";
 }
 
+export function describeOverlay(index: number, value: number | null) {
+  return " Overlay frame " + index + ". Value " + (value ?? "unavailable") + ".";
+}
+
 export function createStatus(parent: HTMLElement) {
   const status = parent.appendChild(parent.ownerDocument.createElement("span"));
   status.setAttribute("role", "status");

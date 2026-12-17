@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { decodeNifti } from "../geometry/nifti-codec.mjs";
-import { decodeMgh, mghHeaderBytes, prepareMgh } from "../geometry/mgh.mjs";
+import { decodeMgh, mghHeaderBytes, prepareMgh, type MghImage } from "../geometry/mgh.mjs";
 import type { ScalarImage } from "../geometry/scalar-image.mjs";
 import { loadProgressiveNifti, openNiftiSeries,
   type NiftiSeries, type ProgressiveHeader, type ProgressiveOptions, type RangeReader } from "../geometry/progressive.mjs";
@@ -184,10 +184,14 @@ export function gzipDecoder(chunkBytes: number) {
   };
 }
 
+type ReadOptions = Omit<LoadOptions, "mode" | "maxPreviewBytes">;
+
+/** MGH and MGZ retain the reconstruction's surface-to-scanner RAS transform. */
+export function readScalarImage(source: ImageSource, options: ReadOptions & { format: "mgh" }): Promise<MghImage>;
 /** Decode a complete image for sampling or a registered slice overlay without
  * mounting a viewer. Only complete sequential inputs are returned. */
-export async function readScalarImage(source: ImageSource,
-  options: Omit<LoadOptions, "mode" | "maxPreviewBytes"> = {}): Promise<ScalarImage> {
+export function readScalarImage(source: ImageSource, options?: ReadOptions): Promise<ScalarImage>;
+export async function readScalarImage(source: ImageSource, options: ReadOptions = {}): Promise<ScalarImage> {
   if ("mode" in options || "maxPreviewBytes" in options) {
     throw new RangeError("A standalone image requires full sequential decoding without preview options");
   }

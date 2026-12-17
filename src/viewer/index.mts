@@ -22,6 +22,7 @@ export type { SlicePlane } from "./slices.mjs";
 export type { Position, Point } from "../geometry/voxel-geometry.mjs";
 export { defaultSliceDisplay };
 export { readScalarImage } from "./input.mjs";
+export type { MghImage } from "../geometry/mgh.mjs";
 
 export interface Selection extends Location {
   readonly id: number;
@@ -165,7 +166,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     }
     if (volume && volumeDisplay) {
       try {
-        volume.draw(current.image, position, frame, volumeDisplay, display.colorMap);
+        volume.draw(current.image, position, frame, volumeDisplay, display.colorMap, layer?.tint?.(frame));
       } catch (error) {
         fallback(error);
       }
@@ -405,7 +406,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       return snapshot();
     },
     setFrame(next: number) { pause(); return move(next); },
-    /** Borrow one registered slice layer. Quantitative base samples and 3D stay independent. */
+    /** Borrow a registered layer. Tinting the volume never changes base measurements. */
     setOverlay(input: SliceOverlay | null) {
       const { image } = loaded();
       if (provisional || !frameResident()) throw new Error("Wait for the current frame before changing overlays");

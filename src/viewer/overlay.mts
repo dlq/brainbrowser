@@ -33,6 +33,8 @@ interface OverlaySettings {
   readonly frame: number | "linked";
   readonly style: OverlayStyle;
   readonly opacity: number;
+  /** Tint emitting base voxels in 3D. The default affects slices only. */
+  readonly volume?: "tint";
 }
 
 export interface SliceOverlay extends OverlaySource, OverlaySettings {}
@@ -74,7 +76,8 @@ function checkedStyle(style: OverlayStyle): OverlayStyle {
 
 /** Prepare before changing a live view. Snapshot settings, never copy the overlay volume. */
 export function prepareOverlay(base: ScalarImage, input: SliceOverlay) {
-  const { image, frame, opacity } = input;
+  const { image, frame, opacity, volume } = input;
+  if (volume !== undefined && volume !== "tint") throw new RangeError("Unknown volume overlay mode");
   const source = sourceRef(input.source);
   const style = checkedStyle(input.style);
   const mapping = checkedRegistration(input.registration);
@@ -89,9 +92,15 @@ export function prepareOverlay(base: ScalarImage, input: SliceOverlay) {
   if (!Number.isFinite(opacity) || opacity < 0 || opacity > 1) throw new RangeError("Expected opacity from 0 to 1");
   const inverted = style.kind === "scalar" && image.presentation?.inverted === true;
   const settings = Object.freeze({ source, registration: saved, affineMM, dimensions: image.dimensions,
-    frames: image.frames, frame, opacity, style, inverted });
+    frames: image.frames, frame, opacity, style, inverted, ...(volume && { volume }) });
   const colors = style.kind === "scalar" ? lookup(style.colorMap) : null;
   const interpolation = style.kind === "scalar" ? style.interpolation : "nearest";
+  const binding = { image, registration, source };
+
+  function color(value: number) {
+    if (style.kind !== "scalar") return value === 0 ? null : style.color;
+    return colors![colorIndex(value, style.window[0], style.window[1], inverted)];
+  }
 
   function forFrame(current: number) {
     const index = frame === "linked" ? current : frame;
@@ -103,7 +112,11 @@ export function prepareOverlay(base: ScalarImage, input: SliceOverlay) {
       }
       return value;
     }
-    return { index, sample };
+    // A frozen selection has a different array representation from the
+    // dense raster coordinates. Normalize the occasional readout once so
+    // engines can keep the inner loop specialized across frame changes.
+    function selected(p: Point) { return sample([p[0], p[1], p[2]]); }
+    return { binding, index, sample, selected, color, opacity, label: style.kind === "scalar" ? null : style.color };
   }
 
   function blend(pixels: Uint8ClampedArray, data: Float64Array, width: number) {
@@ -113,17 +126,11 @@ export function prepareOverlay(base: ScalarImage, input: SliceOverlay) {
     for (let i = 0; i < data.length; i++) {
       const value = data[i];
       if (!Number.isFinite(value) || (edges && !edges[i])) continue;
-      let color: readonly number[];
-      if (style.kind === "scalar") {
-        const [low, high] = style.window;
-        color = colors![colorIndex(value, low, high, inverted)];
-      } else {
-        if (value === 0) continue;
-        color = style.color;
-      }
+      const rgb = color(value);
+      if (!rgb) continue;
       for (let c = 0; c < 3; c++) {
         const p = i * 4 + c;
-        pixels[p] += opacity * (color[c] - pixels[p]);
+        pixels[p] += opacity * (rgb[c] - pixels[p]);
       }
     }
   }
@@ -134,14 +141,14 @@ export function prepareOverlay(base: ScalarImage, input: SliceOverlay) {
     return active;
   }
   function capture(point: Point, current: number): OverlayState {
-    return Object.freeze({ ...settings, value: at(current).sample(point) });
+    return Object.freeze({ ...settings, value: at(current).selected(point) });
   }
 
   // Validate the whole displayed layer before committing a navigation. Save
   // just this raster so drawing cannot observe a second, different decode.
   function render(position: Position, display: SliceDisplay, current: number) {
-    const { index, sample } = at(current);
-    const value = sample(position.xyz);
+    const { index, sample, selected } = at(current);
+    const value = selected(position.xyz);
     const tiles = layoutSlices(base, position, display).map(tile => ({
       anchor: sample(tile.anchor.xyz), values: sampleTile(tile, p => sample(p.xyz) ?? NaN), blend
     }));
@@ -153,11 +160,12 @@ export function prepareOverlay(base: ScalarImage, input: SliceOverlay) {
         (frame === "linked" && raster.index !== current)) raster = render(position, display, current);
     return raster;
   }
-  return { prepare, capture, binding: { image, registration, source } };
+  return { prepare, capture, tint: volume && opacity > 0 ? at : undefined, binding };
 }
 
 export type PreparedOverlay = ReturnType<typeof prepareOverlay>;
 export type OverlayFrame = ReturnType<PreparedOverlay["prepare"]>;
+export type VolumeTint = ReturnType<NonNullable<PreparedOverlay["tint"]>>;
 
 // Compare only against a fresh, bounded record from the trusted host. Never
 // resolve files or run a transformation supplied by the serialized session.
@@ -173,8 +181,8 @@ function matches(expected: unknown, actual: unknown): boolean {
 export function restoreOverlay(base: ScalarImage, binding: OverlaySource | undefined,
   record: OverlayState, point: Point, frame: number) {
   if (!binding) throw new RangeError("Resolve the saved overlay before restoring");
-  const { style, opacity, frame: selection } = record;
-  const layer = prepareOverlay(base, { ...binding, style, opacity, frame: selection });
+  const { style, opacity, frame: selection, volume } = record;
+  const layer = prepareOverlay(base, { ...binding, style, opacity, frame: selection, volume });
   if (!matches(layer.capture(point, frame), record)) throw new RangeError("Overlay does not match the saved session");
   return layer;
 }

@@ -22,14 +22,15 @@ Advance to frame 11. Its location stays fixed and its intensity changes.
 
 Open **Segmentation** and select **Moving sphere** to follow a label across
 frames. Switch between **Fill** and **Outline**, adjust opacity or export a
-PNG. **Open labels** accepts a single-frame NIfTI, MGH or MGZ label map
+PNG. Enable **Tint 3D** with the linked volume and choose a cutaway to see
+the interior. **Open labels** accepts a single-frame NIfTI, MGH or MGZ label map
 after you confirm that it shares the base image’s RAS space in millimetres.
 This example limits local maps to 64 MiB and 256³ voxels.
 
 `npm run pack:local` produces two tarballs. Install the viewer alone in a host.
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.8.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.9.tgz
 ```
 
 ## Mount and unmount
@@ -204,7 +205,7 @@ async function showMask(viewer: Viewer, file: File, signal: AbortSignal) {
     image, source: { id: "mask", revision: "r2" }, registration: "same-world"
   };
   viewer.setOverlay({
-    ...mask, frame: 0, opacity: 0.8,
+    ...mask, frame: 0, opacity: 0.8, volume: "tint",
     style: { kind: "boundaries", color: [255, 120, 60] }
   });
   const anatomy = { id: "reference", revision: "r1" };
@@ -233,15 +234,34 @@ async function showMask(viewer: Viewer, file: File, signal: AbortSignal) {
   zero-based frame stays independent of playback. Use `frame: "linked"`
   only when both series have matching frame counts and correspondence.
   Read `selection.value` and `selection.overlay?.value` separately. The
-  overlay appears in slice PNGs and Lightbox. The volume raycaster and
-  `sampleSeries` continue to use the base image.
+  overlay appears in slice PNGs and Lightbox. `sampleSeries` always
+  samples the base image.
 - Keep the borrowed overlay immutable and readable until removal, reset,
   replacement or disposal. Use opaque IDs and revision tokens. A saved
   session records the geometry, mapping or field reference, display settings
   and selected value. The host must authorize and supply the same overlay
   or leave it attached. Changed references, polarity, geometry and values at
   the selected point fail verification. A point check cannot prove the
-  rest of a file is unchanged. Older viewers reject sessions with overlays.
+  rest of a file is unchanged. Dev.7 rejects overlays and dev.8 rejects
+  the additional 3D setting.
+
+### Tinting a volume
+
+Omit `volume` to keep the layer on the slices. Set `volume: "tint"` to
+mix the registered colour into the emitting samples of a WebGL2 volume.
+The base alone determines opacity, occlusion and picking. Opaque tissue
+can hide deeper labels. Use a cutaway to inspect them. Both label styles
+tint nonzero tissue throughout the volume. Outline is a slice setting.
+Scalar overlays use their own window, palette and polarity. Include the
+3D panel in a PNG with `exportPNG({ panels: "visible" })`.
+
+The first 3D draw samples the complete registered layer synchronously.
+Allow one extra texture and a temporary upload buffer of the same size.
+At 256³ each is 16 MiB for labels or 64 MiB for scalars. The renderer
+reuses the texture on camera and cutaway changes. An unchanged same-world
+label mask also survives colour and opacity edits. A linked frame change
+requires new samples. If an upload fails, the viewer reports a volume
+error and returns to slices.
 
 ### Saving a view
 

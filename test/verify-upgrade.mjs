@@ -8,8 +8,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-const revision = "9a23239d81244e3b8725351faf83c3f51b82a065";
-const expected = "848b69097bf7ecde8007e1872eaa740468674eaf1c6c396de37dc9629fc2e3cd";
+const revision = "a06348b7ee3b5ed5a4733d52389d0fa8536b15d7";
+const expected = "ac224a35e9e0212dbeb251bb14964906517ec871506e578de01731cbca8f2eec";
 const root = resolve(import.meta.dirname, "..");
 const engines = process.argv.slice(2);
 if (!engines.length) engines.push("chromium");
@@ -39,7 +39,7 @@ try {
   for (const engine of engines) {
     for (const file of ["verify-rollback.mjs", "verify-raster.mjs"]) {
       execFileSync(process.execPath, [join(import.meta.dirname, file), previous, candidate],
-        { env: { ...process.env, BROWSER_ENGINE: engine, BB_REQUIRE_OVERLAY: "1" }, stdio: "inherit" });
+        { env: { ...process.env, BROWSER_ENGINE: engine, BB_REQUIRE_TINT: "1" }, stdio: "inherit" });
     }
   }
 } finally {

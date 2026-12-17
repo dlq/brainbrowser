@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { ScalarImage } from "../geometry/scalar-image.mjs";
 import type { Position } from "../geometry/voxel-geometry.mjs";
-import { createStatus, describeVoxel } from "./readout.mjs";
+import { createStatus, describeOverlay, describeVoxel } from "./readout.mjs";
+import type { VolumeTint } from "./overlay.mjs";
 import { palettes, type ColorMap } from "./palette.mjs";
 
 export interface VolumeCamera {
@@ -50,6 +51,10 @@ const fragment = `#version 300 es
 precision highp float;
 precision highp int;
 uniform highp sampler3D volume;
+uniform highp sampler3D tintMap;
+uniform float tintOpacity;
+uniform bool isLabel;
+uniform vec3 labelColor;
 uniform mat3 storedBasis;
 uniform vec3 across, up, direction, crosshair, corner;
 uniform vec2 viewport, range;
@@ -113,12 +118,20 @@ void main() {
     // Opacity and picking depend on scalar intensity, independent of hue.
     float weight = remaining * alpha;
     float light = weight * level;
-    if (segments == 0) brightness += vec3(light);
-    else {
+    vec3 color = vec3(level);
+    if (segments != 0) {
       float t = floor(level * 255.0 + 0.5) * float(segments) / 255.0;
       int j = min(segments - 1, int(t));
-      brightness += weight * mix(stops[j], stops[j + 1], t - float(j));
+      color = mix(stops[j], stops[j + 1], t - float(j));
     }
+    // Only colour changes. Opacity, early termination and the selected
+    // base sample stay identical even under a completely opaque tint.
+    if (tintOpacity > 0.0 && weight > 0.0 && !picking) {
+      vec4 tint = texelFetch(tintMap, index, 0);
+      if (isLabel) tint = vec4(labelColor, tint.r);
+      color = mix(color, tint.rgb, tint.a * tintOpacity);
+    }
+    brightness += weight * color;
     if (picking && light > strongest) {
       strongest = light;
       hit = uint(1 + index.x + size.x * (index.y + size.y * index.z));
@@ -207,6 +220,41 @@ interface Scene {
   frame: number;
   display: VolumeDisplay;
   colorMap: ColorMap;
+  tint?: VolumeTint;
+}
+
+// The base upload has already checked the dimensions and 128 MiB R32F limit.
+// Resolve registration in double precision at exactly the same base centres
+// as the slices. Only display bytes go to the GPU, never quantitative labels.
+function uploadTint(gl: GL, image: ScalarImage, tint: VolumeTint) {
+  const [nx, ny, nz] = image.dimensions;
+  const mask = tint.label !== null;
+  const stride = mask ? 1 : 4;
+  const bytes = new Uint8Array(nx * ny * nz * stride);
+  const xyz: [number, number, number] = [0, 0, 0];
+  let offset = 0;
+  for (xyz[2] = 0; xyz[2] < nz; xyz[2]++) {
+    for (xyz[1] = 0; xyz[1] < ny; xyz[1]++) {
+      for (xyz[0] = 0; xyz[0] < nx; xyz[0]++, offset += stride) {
+        const value = tint.sample(xyz);
+        if (value === null) continue;
+        if (mask) bytes[offset] = value === 0 ? 0 : 255;
+        else {
+          const color = tint.color(value)!;
+          for (let c = 0; c < 3; c++) bytes[offset + c] = Math.round(color[c]);
+          bytes[offset + 3] = 255;
+        }
+      }
+    }
+  }
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  try {
+    gl.texImage3D(gl.TEXTURE_3D, 0, mask ? gl.R8 : gl.RGBA8, nx, ny, nz, 0,
+      mask ? gl.RED : gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+    if (gl.getError() !== gl.NO_ERROR) throw new Error("Cannot upload the registered 3D layer. Use slices.");
+  } finally {
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+  }
 }
 
 function renderer(gl: GL) {
@@ -224,8 +272,43 @@ function renderer(gl: GL) {
   const uniform = (name: string) => gl.getUniformLocation(program, name);
   let cached: { image: ScalarImage; frame: number; range: readonly [number, number] } | undefined;
 
+  let tintTexture: WebGLTexture | null = null;
+  let activeTint: VolumeTint | undefined;
+  function updateTint(image: ScalarImage, tint?: VolumeTint) {
+    if (tint === activeTint) return;
+    if (tint) {
+      // Opacity, label colour and slice outlines do not change the R8
+      // occupancy mask. A new source, frame or mapping must re-sample it.
+      const prior = activeTint?.binding, next = tint.binding;
+      const reuse = tint.label && activeTint?.label && activeTint.index === tint.index &&
+        prior?.image === next.image && prior.registration === next.registration &&
+        prior.source.id === next.source.id && prior.source.revision === next.source.revision;
+      if (!reuse) {
+        tintTexture ??= gl.createTexture();
+        if (!tintTexture) throw new Error("Cannot allocate the registered 3D texture");
+        gl.activeTexture(gl.TEXTURE1);
+        try {
+          gl.bindTexture(gl.TEXTURE_3D, tintTexture);
+          gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+          gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+          uploadTint(gl, image, tint);
+        } finally {
+          gl.activeTexture(gl.TEXTURE0);
+        }
+      }
+      gl.uniform1i(uniform("isLabel"), Number(!!tint.label));
+      if (tint.label) gl.uniform3fv(uniform("labelColor"), tint.label.map(v => v / 255));
+    } else {
+      gl.deleteTexture(tintTexture);
+      tintTexture = null;
+    }
+    gl.uniform1i(uniform("tintMap"), tint ? 1 : 0);
+    gl.uniform1f(uniform("tintOpacity"), tint?.opacity ?? 0);
+    activeTint = tint;
+  }
+
   let activeMap: ColorMap | undefined;
-  function draw({ image, position, frame, display, colorMap }: Scene) {
+  function draw({ image, position, frame, display, colorMap, tint }: Scene) {
     if (activeMap !== colorMap) {
       if (typeof colorMap !== "string" || !Object.hasOwn(palettes, colorMap)) throw new RangeError("Unknown colour map");
       const stops = palettes[colorMap];
@@ -283,6 +366,7 @@ function renderer(gl: GL) {
       cached = undefined;
       cached = { image, frame, range: upload(gl, image, frame) };
     }
+    updateTint(image, tint);
     const [lo, hi] = display.window ?? image.presentation?.window ?? cached.range;
     const threshold = display.window === null && image.presentation && lo === hi;
     if (!Number.isFinite(lo) || !Number.isFinite(hi) || !Number.isFinite(Math.fround(lo)) ||
@@ -323,6 +407,8 @@ function renderer(gl: GL) {
     draw, pick,
     dispose() {
       cached = undefined;
+      activeTint = undefined;
+      gl.deleteTexture(tintTexture);
       gl.deleteTexture(texture);
       gl.useProgram(null);
       gl.deleteProgram(program);
@@ -378,19 +464,24 @@ export function createVolumeView(
   const controls = "Arrow keys rotate. Plus and minus zoom. Enter or Space starts aiming.";
   const aiming = "Arrow keys move one pixel. Hold Shift for larger steps. Home centres the target. " +
     "Enter or Space selects. Escape cancels.";
+  function readout({ image, frame, tint }: Scene, point: Position) {
+    const voxel = describeVoxel(image, point, frame);
+    const xyz = tint && image.locate(point).nearestStoredVoxel;
+    return voxel + (tint && xyz ? describeOverlay(tint.index, tint.selected(xyz)) : "");
+  }
   function cameraInfo(camera: VolumeCamera) {
     return "Yaw " + Math.round(camera.yaw) + " degrees, pitch " + Math.round(camera.pitch) +
       " degrees, zoom " + Math.round(100 * camera.zoom) + " percent.";
   }
   function describe() {
     if (!scene) return "";
-    const { image, position, frame, display: { camera, cutaway, cutawaySpace } } = scene;
+    const { position, display: { camera, cutaway, cutawaySpace } } = scene;
     const basis = cutawaySpace === "rasVoxel" ? "Native slice cutaway " : "Cutaway ";
     const corner = cutaway ? basis + (cutaway[0] > 0 ? "right" : "left") +
       (cutaway[1] > 0 ? " anterior" : " posterior") + (cutaway[2] > 0 ? " superior." : " inferior.") : "No cutaway.";
     const location = aim ? "Column " + (aim.x + 1) + " of " + canvas.width +
       ", row " + (aim.y + 1) + " of " + canvas.height + "." : cameraInfo(camera);
-    const info = [describeVoxel(image, position, frame), corner, location, aim ? aiming : controls].join(" ");
+    const info = [readout(scene, position), corner, location, aim ? aiming : controls].join(" ");
     if (canvas.getAttribute("aria-description") !== info) canvas.setAttribute("aria-description", info);
     return location;
   }
@@ -430,14 +521,15 @@ export function createVolumeView(
       throw error;
     }
   }
-  function draw(image: ScalarImage, position: Position, frame: number, display: VolumeDisplay, colorMap: ColorMap = "gray") {
+  function draw(image: ScalarImage, position: Position, frame: number, display: VolumeDisplay,
+                colorMap: ColorMap = "gray", tint?: VolumeTint) {
     if (disposed) return;
     if (status.textContent) status.textContent = "";
     if (!gpu || gl.isContextLost()) {
-      scene = { image, position, frame, display, colorMap };
+      scene = { image, position, frame, display, colorMap, tint };
       throw new Error("WebGL2 context lost. Use slices until it recovers.");
     }
-    paint({ image, position, frame, display, colorMap });
+    paint({ image, position, frame, display, colorMap, tint });
   }
 
   function change(yaw: number, pitch: number, factor = 1) {
@@ -455,7 +547,7 @@ export function createVolumeView(
     const picked = scene;
     if (point) select(point);
     if (keyboard && scene?.image === picked.image && scene.frame === picked.frame) {
-      status.textContent = point ? describeVoxel(scene.image, point, scene.frame) : "No visible sample.";
+      status.textContent = point ? readout(scene, point) : "No visible sample.";
     }
   }
   function stopAiming() {

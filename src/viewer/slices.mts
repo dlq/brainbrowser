@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { ScalarImage } from "../geometry/scalar-image.mjs";
 import type { Position } from "../geometry/voxel-geometry.mjs";
-import { createStatus, describeVoxel } from "./readout.mjs";
+import { createStatus, describeOverlay, describeVoxel } from "./readout.mjs";
 import { composePNG } from "./png.mjs";
 import { colorIndex, lookup } from "./palette.mjs";
 import type { OverlayFrame } from "./overlay.mjs";
@@ -118,7 +118,7 @@ function describe(canvas: HTMLCanvasElement, tile: SliceTile, image: ScalarImage
   const name = (lightbox ? "Lightbox " + (index + 1) + " of " + count + ". " : "") +
     panel + tile.slice + ". Left " + left + ", right " + right + ", top " + top + ", bottom " + bottom + ".";
   const readout = describeVoxel(image, tile.anchor, frame) + (layer ?
-    " Overlay frame " + layer.index + ". Value " + (layer.tiles[index].anchor ?? "unavailable") + "." : "");
+    describeOverlay(layer.index, layer.tiles[index].anchor) : "");
   const instructions = " Arrow keys move within the plane. Page Up and Page Down change slices. " +
     "Home and End go to the first and last." + (lightbox ? " Enter or Space selects this slice." : "");
   attribute(canvas, "aria-label", name);

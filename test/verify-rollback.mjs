@@ -31,10 +31,10 @@ function install(file, id) {
   const manifest = JSON.parse(readFileSync(join(pkg, "package.json"), "utf8"));
   assert.equal(manifest.name, "@brainbrowser/viewer");
   console.log(id, manifest.version, digest);
-  return { digest, dist: join(pkg, "dist") };
+  return { digest, dist: join(pkg, "dist"), version: manifest.version };
 }
 
-async function check({ dist }, record, overlay = null, addLayer = false) {
+async function check({ dist }, record, overlay = null, addLayer = false, tinted = null) {
   const url = "https://rollback.test/app/";
   const assets = embeddingAssets(dist, url);
   assets.get(url).body = '<!doctype html><title>Rollback</title><main></main>';
@@ -45,7 +45,7 @@ async function check({ dist }, record, overlay = null, addLayer = false) {
       return file ? route.fulfill(file) : route.abort();
     });
     await page.goto(url);
-    return await page.evaluate(async ({ saved, overlay, addLayer }) => {
+    return await page.evaluate(async ({ saved, overlay, addLayer, tinted }) => {
       const { createViewer, readScalarImage } = await import("./vendor/viewer/index.mjs");
       const host = document.querySelector("main");
       const viewer = createViewer(host);
@@ -53,10 +53,23 @@ async function check({ dist }, record, overlay = null, addLayer = false) {
       const bytes = new Uint8Array(await (await fetch("./ramp.nii")).arrayBuffer());
       try {
         await viewer.load(bytes, { mode: "paged", maxBytes: 704, chunkBytes: 160 });
+        const binding = (overlay || addLayer) && viewer.setOverlay && {
+          image: await readScalarImage(new Blob([bytes])), registration: "same-world",
+          source: { id: "mask", revision: "1" }
+        };
         if (overlay) {
           let rejected = false;
           try { await viewer.restore(source, overlay); } catch { rejected = true; }
           if (!rejected || viewer.selection.frame !== 0) throw Error("Lost overlay during rollback");
+          if (binding) {
+            await viewer.restore(source, overlay, binding);
+            if (viewer.selection.overlay?.value !== 121) throw Error("Lost slice label during rollback");
+            if (tinted) {
+              rejected = false;
+              try { await viewer.restore(source, tinted, binding); } catch { rejected = true; }
+              if (!rejected || viewer.selection.overlay?.value !== 121) throw Error("Ignored 3D setting");
+            }
+          }
         }
         if (saved) {
           let rejected = false;
@@ -74,25 +87,26 @@ async function check({ dist }, record, overlay = null, addLayer = false) {
         const session = JSON.parse(JSON.stringify(viewer.capture(source)));
         const png = await viewer.exportPNG(256);
         const result = { frame, worldMM, storedVoxel, value, session, image: png.size > 0 && png.type };
-        if (addLayer && viewer.setOverlay) {
+        if (addLayer && binding) {
           // Resolve the layer independently in the installed package. Its
           // pinned frame stays at zero while the base remains on frame three.
-          const image = await readScalarImage(new Blob([bytes]));
-          const binding = { image, registration: "same-world", source: { id: "mask", revision: "1" } };
-          viewer.setOverlay({ ...binding, frame: 0, opacity: 1, style: { kind: "labels", color: [0,255,0] } });
+          const layer = { ...binding, frame: 0, opacity: 1, style: { kind: "labels", color: [0,255,0] } };
+          viewer.setOverlay(layer);
           result.layered = JSON.parse(JSON.stringify(viewer.capture(source)));
           await viewer.reset();
           await viewer.restore(source, result.layered, binding);
           if (viewer.selection.value !== 3121 || viewer.selection.overlay?.value !== 121) {
             throw Error("Changed registered sample after restoring");
           }
+          viewer.setOverlay({ ...layer, volume: "tint" });
+          result.withTint = JSON.parse(JSON.stringify(viewer.capture(source)));
         }
         return result;
       } finally {
         viewer.dispose();
         if (host.childElementCount) throw Error("Stale DOM after rollback");
       }
-    }, { saved: record, overlay, addLayer });
+    }, { saved: record, overlay, addLayer, tinted });
   } finally {
     await page.close();
   }
@@ -106,12 +120,15 @@ try {
   const expected = { frame: 3, worldMM: [1, 2, 1], storedVoxel: [1, 2, 1], value: 3121, image: "image/png" };
   const first = await check(prior, null);
   assert.deepEqual(first, { ...expected, session: first.session });
-  const { layered, ...upgraded } = await check(candidate, first.session, null, true);
+  const { layered, withTint, ...upgraded } = await check(candidate, first.session, null, true);
   assert.deepEqual(upgraded, first);
-  if (layered || process.env.BB_REQUIRE_OVERLAY === "1") assert.equal(layered?.overlay.value, 121);
-  assert.deepEqual(await check(prior, upgraded.session, layered), first);
+  if (layered) assert.equal(layered.overlay.value, 121);
+  if (process.env.BB_REQUIRE_TINT === "1") assert.equal(withTint?.overlay.volume, "tint");
+  const tinted = prior.version === "0.0.0-dev.8" && withTint?.overlay.volume ? withTint : null;
+  assert.deepEqual(await check(prior, upgraded.session, layered, false, tinted), first);
   console.log(engine, "verified upgrade and plain session rollback" +
-    (layered ? ", layer replay and unresolved overlay refusal" : ""));
+    (layered ? ", layer replay and unresolved overlay refusal" : "") +
+    (tinted ? ", dev.8 slice replay and 3D tint refusal" : ""));
 } finally {
   await browser?.close();
   rmSync(root, { recursive: true, force: true });

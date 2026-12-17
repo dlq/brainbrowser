@@ -11,13 +11,18 @@ try {
   writeFileSync(join(dir, "package.json"), '{"private":true,"type":"module"}');
   installCandidate(dir);
   writeFileSync(join(dir, "client.mts"), `
-    import { createViewer, createIndexedGzipReader, type Viewer, type GzipMember, type PNGOptions } from "@brainbrowser/viewer";
+    import { createViewer, createIndexedGzipReader, readScalarImage, type MghImage,
+      type Viewer, type GzipMember, type PNGOptions } from "@brainbrowser/viewer";
     import { decodeNifti, createGridSampler, type RangeReader } from "@brainbrowser/viewer/geometry";
     import { defaultSliceDisplay } from "@brainbrowser/viewer/slices";
     import { faceOctant } from "@brainbrowser/viewer/volume3d";
     import { createSurface, createLineSegments } from "@brainbrowser/viewer/surface";
     if (typeof createSurface !== "function" || typeof createLineSegments !== "function") throw Error("Missing surface adapter");
     if (defaultSliceDisplay.layout !== "three" || faceOctant([1,1,1]).zoom !== 1) throw Error("Bad entry");
+    export async function surfaceGeometry(scan: Blob) {
+      const image: MghImage = await readScalarImage(scan, { format: "mgh" });
+      return image.surfaceToWorld;
+    }
     export async function read(instance: Viewer, source: RangeReader<AbortSignal>, members: GzipMember[], response: Response) {
       await instance.load(createIndexedGzipReader(source, members), { mode: "paged" });
       if (response.body) await instance.load(response.body, { compression: "gzip" });
@@ -30,7 +35,7 @@ try {
       const binding = { image, source: { id: "other", revision: "2" }, registration: "same-world" as const };
       const probe = createGridSampler(image, image, { ...binding, frame: 0, interpolation: "nearest" });
       await instance.load(image);
-      instance.setOverlay({ ...binding, frame: "linked", opacity: 0.5, style: {
+      instance.setOverlay({ ...binding, frame: "linked", opacity: 0.5, volume: "tint", style: {
         kind: "scalar", colorMap: "hot", interpolation: "linear", window: [0, 255]
       } });
       if (instance.selection) probe(instance.selection.storedVoxel);

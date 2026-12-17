@@ -89,7 +89,7 @@ export async function verifyOverlay(page) {
       pixel(192,256,red);
       await viewer.setFrame(1);
       check(viewer.selection.value === 64 && viewer.selection.overlay.frame === 0, "fixed overlay frame");
-      for (const invalid of [{ frame: "linked" }, { opacity: 1.1 }, { registration: null },
+      for (const invalid of [{ frame: "linked" }, { opacity: 1.1 }, { registration: null }, { volume: true },
         { style: {kind: "labels", color:[256,0,0]} }, { frame: -1 }, { style: { kind: "scalar" } }]) {
         await reject(() => viewer.setOverlay({ ...layer,...invalid }), "bad layer");
       }

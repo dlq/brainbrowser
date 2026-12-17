@@ -7,14 +7,12 @@ already decompressed MGH byte array to the headless reader. The viewer uses
 an explicit format because a gzip signature alone cannot identify the image.
 
 ```ts
-import { createViewer } from "@brainbrowser/viewer";
-import { createSurfaceLink, decodeMgh } from "@brainbrowser/viewer/geometry";
+import { createViewer, readScalarImage } from "@brainbrowser/viewer";
+import { createSurfaceLink } from "@brainbrowser/viewer/geometry";
 
 const viewer = createViewer(element);
-await viewer.load(file, { format: "mgh" }); // .mgh or .mgz
-
-// Alternatively, keep the decoded image for measurements and rendering.
-const image = decodeMgh(uncompressedBytes);
+// Passing the literal format preserves the MghImage type and surfaceToWorld.
+const image = await readScalarImage(file, { format: "mgh" }); // .mgh or .mgz
 const link = createSurfaceLink({ vertices, values: thickness }, image, {
   registration: { surfaceToWorld: image.surfaceToWorld }, maxDistanceMM: 2
 });
@@ -25,7 +23,9 @@ if (point.linked && point.worldMM) {
 }
 ```
 
-Use vertices in the matching reconstruction's **surface RAS** frame. An
+For uncompressed bytes, `decodeMgh(bytes)` in the geometry package also
+returns an `MghImage`. Use vertices in the matching reconstruction's
+**surface RAS** frame. An
 inflated display mesh, scanner coordinates, another subject's surface or
 a mesh already transformed by the host requires a different mapping. Keep
 original vertex IDs and thickness values together. Each hemisphere has its

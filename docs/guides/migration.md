@@ -66,15 +66,14 @@ the historical 2.5.6 name.
 
 ## Rehearse an upgrade and rollback
 
-Viewer dev.8 adds [registered slice overlays](../../src/viewer/README.md#registered-slice-overlays).
-Dev.7 can reopen sessions captured without an overlay. A session containing
-an overlay requires a compatible reader and the host's authorized source.
-Retain the original record if a host needs to roll back. Earlier builds
-reject the additional field. Selection events can now report origin
-`"overlay"` when a layer is installed or removed.
+Viewer dev.9 adds [3D tinting](../../src/viewer/README.md#tinting-a-volume).
+Dev.8 can restore slice layers when the host supplies the same source and
+registration. It rejects a saved `volume: "tint"` field. Dev.7 reads plain
+sessions only. Retain the original record for rollback. Installing or
+removing a layer emits a selection with origin `"overlay"`.
 
 From a full checkout of the fork after setup, run both browser checks
-against the [pinned dev.7 build](https://github.com/dlq/brainbrowser/commit/9a23239d81244e3b8725351faf83c3f51b82a065).
+against the [pinned dev.8 build](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7).
 The [upgrade script](../../test/verify-upgrade.mjs) rebuilds that revision
 from local Git objects in a temporary directory, verifies its archive
 SHA-256 and packs the current viewer. This requires `tar` and the installed
@@ -89,8 +88,8 @@ inventory before running the [rollback test](../../test/verify-rollback.mjs).
 
 ```sh
 node test/verify-rollback.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.7.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.8.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.8.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.9.tgz
 ```
 
 The check installs each archive offline, runs three isolated pages in
@@ -99,7 +98,8 @@ and back. It verifies a paged signal of 3121 at stored voxel (1, 2, 1) on
 frame 3, display settings, PNG output, removal of all owned DOM and
 rejection of mismatched source revisions. It also installs a fixed-frame
 overlay with value 121 in the candidate, restores it using a trusted
-binding and checks that the earlier build refuses the layered state.
+binding and checks that dev.8 reads that layer with the same binding.
+It must refuse both an unresolved source and an unsupported tint setting.
 Use `BROWSER_ENGINE=webkit`
 for a second engine. Repeat in the real host before switching any default.
 
@@ -109,8 +109,8 @@ read individual modules from each archive.
 
 ```sh
 node test/verify-raster.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.7.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.8.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.8.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.9.tgz
 ```
 
 Both versions draw in the same browser with identical fonts, inputs
