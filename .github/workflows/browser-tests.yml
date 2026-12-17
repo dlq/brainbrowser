@@ -33,7 +33,7 @@ jobs:
           BROWSER_ENGINE: ${{ matrix.engine }}
 
   safari:
-    runs-on: macos-26-intel
+    runs-on: macos-26
     timeout-minutes: 6
     defaults:
       run:
