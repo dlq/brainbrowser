@@ -16,6 +16,63 @@ Pass `-- --browser webkit` or `-- --browser firefox` after installing the
 corresponding Playwright browser. Use one browser at a time. Allow about a
 minute for the full run. The player deliberately uses real elapsed time.
 
+## Live HTTPS transfer
+
+Run this [external check](../../test/registration/check-https.mjs) separately
+after setup. Each engine makes two credential-free requests for the
+[public diffusion acquisition](https://github.com/dfsp-spirit/sub-01/tree/165428dea0eae88536063894af68686bea686c1c/bids/sub-01/dwi)
+used for the [scanner direction tests](../../test/registration/diffusion.md).
+See its [CC0 notice](https://github.com/dfsp-spirit/sub-01/blob/165428dea0eae88536063894af68686bea686c1c/LICENSE).
+The runner opens fresh browser contexts, bypasses the browser cache and
+allows only the compiled local modules and that exact public file.
+It saves no images. Allow up to 127 MB of transfer per engine and
+space for about 124 MiB of decoded data, browser buffers and graphics.
+
+```sh
+npm run build:viewer --prefix test
+node test/registration/check-https.mjs --download
+BROWSER_ENGINE=webkit node test/registration/check-https.mjs --download
+```
+
+The first request aborts after the preview and must leave no selection
+or canvases. The second runs through gzip EOF. At stored voxel (47, 63, 34)
+the axial pixel must be 108 in the preview and 109 on frame 71 with a
+[0, 255] window. The check also verifies the RAS position and the complete
+72-frame trace against NiBabel. The frame dimension enumerates diffusion
+measurements. A change of value here need not reflect a time effect.
+
+To reproduce the constants, use the [reference environment](../../test/registration/README.md#reproduce)
+and save the pinned compressed input as `series.nii.gz` in scratch storage.
+The browser computes the SHA-256 of the concatenated binary block hashes,
+including the final partial block, so it can verify the transfer without
+retaining the compressed file. For the trace, hash signed little-endian
+16-bit samples in original frame order.
+
+```py
+import hashlib
+import nibabel as nib
+import numpy as np
+
+image = nib.load("series.nii.gz")
+trace = np.asarray(image.dataobj[47, 63, 34, :], dtype="<i2")
+print(hashlib.sha256(trace.tobytes()).hexdigest())
+blocks = hashlib.sha256()
+with open("series.nii.gz", "rb") as stream:
+    assert hashlib.file_digest(stream, "sha256").hexdigest() == "b35402d3f05a27cdb04850cf6813fef4d86c247d393fd1ba14467c7d81558a3f"
+with open("series.nii.gz", "rb") as stream:
+    while chunk := stream.read(1024**2):
+        blocks.update(hashlib.sha256(chunk).digest())
+print(blocks.hexdigest())
+```
+
+The `visibleMS` checkpoint reads back a verified pixel after two animation
+callbacks while the response is still arriving. Byte counts measure body
+bytes reaching the monitor, excluding transport and browser buffering.
+The clock includes network setup, digest checks and decompression.
+Each run measures one cancellation and one completion. Do not derive
+percentiles or deployment budgets from it. Use the controlled procedure
+below for repeated measurements.
+
 ## Correctness first
 
 Both commands verify the SHA-256 of the bytes received for each encoding.

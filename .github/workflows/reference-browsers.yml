@@ -8,6 +8,7 @@ on:
       - .github/workflows/reference-browsers.yml
       - test/portal/**
       - test/dicom/scanner/**
+      - test/registration/check-https.mjs
       - test/verify-upgrade.mjs
       - test/verify-rollback.mjs
       - test/verify-raster.mjs
@@ -43,7 +44,7 @@ jobs:
           python-version: '3.14'
       - run: npm install --global npm@11.21.3
       - run: npm ci --ignore-scripts --prefix test
-      - run: npm run build:geometry --prefix test
+      - run: npm run build:viewer --prefix test
       - run: npm run browsers --prefix test -- --with-deps chromium firefox webkit
       - name: Rebuild the previous viewer and check session rollback and slice pixels
         run: node test/verify-upgrade.mjs chromium firefox webkit
@@ -55,4 +56,9 @@ jobs:
           python -I test/dicom/scanner/reference.py "$RUNNER_TEMP/scan" --download
           for engine in chromium firefox webkit; do
             BROWSER_ENGINE="$engine" node test/dicom/scanner/check.mjs "$RUNNER_TEMP/scan"
+          done
+      - name: Cancel and complete a pinned public diffusion series over live HTTPS
+        run: |
+          for engine in chromium firefox webkit; do
+            BROWSER_ENGINE="$engine" node test/registration/check-https.mjs --download
           done

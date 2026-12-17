@@ -9,6 +9,8 @@ inputs change. The default test suite keeps using the offline
 [small analytical and SciPy fixtures](../../docs/guides/deformation.md).
 The [diffusion check](diffusion.md) uses motion and gradient tables from
 the same public dataset as the cortical reconstruction.
+The [HTTPS trial](../../docs/guides/benchmark-remote.md#live-https-transfer)
+streams the corresponding diffusion acquisition in a fresh browser profile.
 
 ## Individual cortical surfaces
 
