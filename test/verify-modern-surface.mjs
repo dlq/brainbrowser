@@ -19,6 +19,12 @@ export async function verifyModernSurface(page) {
       const path = fileURLToPath(new URL(files.get(name), import.meta.url));
       return handler.fulfill({ path, contentType: js });
     }
+    // Resolve the add-ons' bare imports to the same pinned engine as the host.
+    // Only this Playwright page serves Three.js and its effect dependencies.
+    if (["effects/AnaglyphEffect.js", "postprocessing/Pass.js", "utils/CameraUtils.js"].includes(name)) {
+      const source = await readFile(new URL("./node_modules/three/examples/jsm/" + name, import.meta.url), "utf8");
+      return handler.fulfill({ contentType: js, body: source.replace("from 'three'", "from '/surface-test/three.module.js'") });
+    }
     if (["freesurfer-surface.asc", "freesurfer-thickness.asc",
       "freesurfer-binary-surface", "freesurfer-binary-thickness"].includes(name)) {
       const data = await readFile(new URL("../examples/models/" + name + ".gz", import.meta.url));
@@ -36,6 +42,7 @@ export async function verifyModernSurface(page) {
     const result = await page.evaluate(async () => {
       const { createSurface, createLineSegments } = await import("/viewer/surface.mjs");
       const THREE = await import("/surface-test/three.module.js");
+      const { AnaglyphEffect } = await import("/surface-test/effects/AnaglyphEffect.js");
       const classic = window.BrainBrowser?.SurfaceViewer?.THREE ?? (await import("/surface-test/classic.mjs")).default;
       const check = (ok, label) => { if (!ok) throw new Error(label); };
       check(THREE.REVISION === "187" && classic.REVISION === "69", "Independent Three.js engines");
@@ -74,7 +81,7 @@ export async function verifyModernSurface(page) {
         ray.setFromCamera({ x: x / 128 - 1, y: 1 - y / 128 }, camera);
         return ray.intersectObject(surface.object);
       }
-      const context = document.createElement("canvas").getContext("webgl2");
+      const context = document.createElement("canvas").getContext("webgl2", { antialias: false });
       const renderer = context && new THREE.WebGLRenderer({ canvas: context.canvas, context });
       if (renderer) {
         renderer.setSize(256, 256);
@@ -122,6 +129,64 @@ export async function verifyModernSurface(page) {
         geometry.dispose();
         surface.dispose();
         check(!renderer || renderer.info.memory.geometries === 0, label + " released geometry");
+      }
+
+      // Project a white square in millimetres. The red and cyan images
+      // coincide on the screen plane and swap sides across it.
+      function verifyStereo(points, values) {
+        const surface = createSurface(THREE, {
+          vertices: new Float32Array(points.flat()), indices: new Uint16Array([0,1,2, 0,2,3])
+        });
+        surface.setScalars(values, () => [1, 1, 1]);
+        const object = surface.object;
+        object.rotation.z = Math.PI / 2;
+        object.scale.set(0.2, 0.125, 1); // World half extents 5 by 8 mm.
+        scene.add(object);
+        const focal = 128 / Math.tan(Math.PI / 12);
+        function checkFrame(distance, shift) {
+          // The host still picks with its centre camera in either mode.
+          const scale = focal / distance;
+          const hit = surface.pick(hits(surface, 128 + 3 * scale, 128 - 5 * scale));
+          check(hit?.index === 1 && hit.scalar === 2 && hit.point.join() === "40,-40,0",
+            "Transformed stereo pick at " + distance);
+          if (!context) return;
+          const row = new Uint8Array(256 * 4);
+          context.readPixels(0, 128, 256, 1, context.RGBA, context.UNSIGNED_BYTE, row);
+          for (const [channel, offset] of [[0, shift], [1, -shift], [2, -shift]]) {
+            let count = 0, total = 0;
+            for (let x = 0; x < 256; x++) {
+              if (row[4 * x + channel] > 200) {
+                count++;
+                total += x + 0.5;
+              }
+            }
+            check(Math.abs(count - 10 * scale) < 1.5 && Math.abs(total / count - 128 - offset) < 1,
+              "Stereo projection at " + distance + " channel " + channel + " centre " + total / count + " width " + count);
+          }
+        }
+        const textures = renderer?.info.memory.textures;
+        const effect = renderer && new AnaglyphEffect(renderer, 256, 256);
+        if (effect) {
+          effect.eyeSep = 64;
+          effect.planeDistance = 500;
+        }
+        try {
+          renderer?.render(scene, camera);
+          checkFrame(500, 0);
+          for (const distance of [500, 750, 250]) {
+            object.position.z = 500 - distance;
+            effect?.render(scene, camera);
+            checkFrame(distance, focal * 32 * (1 / distance - 1 / 500));
+          }
+          check(!renderer || renderer.info.memory.textures === textures + 2, "Two stereo eye targets");
+        } finally {
+          effect?.dispose();
+        }
+        renderer?.render(scene, camera);
+        checkFrame(250, 0);
+        surface.dispose();
+        check(!renderer || (renderer.info.memory.textures === textures && renderer.info.memory.geometries === 0 &&
+          context.getError() === context.NO_ERROR), "Released eye targets, full-screen quad and surface");
       }
 
       try {
@@ -212,17 +277,28 @@ export async function verifyModernSurface(page) {
             hit.point[0] === segments.vertices[3 * id], "Original line endpoint " + id);
         }
         if (renderer) {
-          renderer.render(scene, camera);
-          check(renderer.info.render.lines === 3 && renderer.info.render.triangles === 0, "Three independent segments");
-          // Antialiasing may share one pixel of coverage across both rows.
-          const sample = (x, channel) => {
-            const rgba = new Uint8Array(8);
-            context.readPixels(x, 127, 1, 2, context.RGBA, context.UNSIGNED_BYTE, rgba);
-            return rgba[channel] + rgba[channel + 4];
-          };
-          const left = sample(91, 0), right = sample(163, 1), gap = sample(128, 0) + sample(128, 1);
-          check(Math.abs(left - 255) <= 2 && Math.abs(right - 128) <= 2 && gap === 0,
-            "Rendered RGBA and unbridged gap " + [left, right, gap]);
+          // Project onto the centre of row 128 in a single-sample target.
+          // The canvas can antialias a line lying on the boundary of two rows.
+          const target = new THREE.WebGLRenderTarget(256, 256, { samples: 0 });
+          const alpha = renderer.getClearAlpha();
+          line.position.y = camera.position.z / (256 * camera.projectionMatrix.elements[5]);
+          try {
+            renderer.setRenderTarget(target);
+            renderer.setClearAlpha(0);
+            renderer.render(scene, camera);
+            check(renderer.info.render.lines === 3 && renderer.info.render.triangles === 0, "Three independent segments");
+            const row = new Uint8Array(256 * 4);
+            renderer.readRenderTargetPixels(target, 0, 128, 256, 1, row);
+            for (const [x, expected] of [[91, [255,0,0,255]], [163, [0,128,0,128]], [128, [0,0,0,0]]]) {
+              const rgba = row.subarray(4 * x, 4 * x + 4);
+              check(rgba.every((value, i) => Math.abs(value - expected[i]) <= (expected[i] === 128 ? 1 : 0)),
+                "Rendered line or gap at " + x + " RGBA " + rgba);
+            }
+          } finally {
+            renderer.setRenderTarget(null);
+            renderer.setClearAlpha(alpha);
+            target.dispose();
+          }
         }
         path.setScalars([0,1,2,3,4], value => [0, 0, value / 4]);
         check(color.getZ(4) === 1 && color.getW(4) === 0.5 && model.colors[18] === 0,
@@ -303,7 +379,9 @@ export async function verifyModernSurface(page) {
         marker.geometry.dispose();
         marker.material.dispose();
         check(!renderer || renderer.info.memory.geometries === 0, "Released patch geometry");
-        return renderer ? "WebGL2 and CPU" : "CPU only (WebGL2 unavailable)";
+        verifyStereo(points, values);
+        return renderer ? "WebGL2 and CPU, including anaglyph disparity and return to mono" :
+          "CPU only (WebGL2 unavailable, stereo pixels skipped)";
       } finally {
         renderer?.dispose();
         renderer?.forceContextLoss();
