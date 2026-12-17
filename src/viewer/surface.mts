@@ -39,6 +39,13 @@ interface MeshMaterial extends Material {
   polygonOffsetUnits: number;
 }
 interface Vector { x: number; y: number; z: number; }
+interface Sphere { center: Vector; }
+interface Box {
+  min: Vector;
+  max: Vector;
+  expandByPoint(point: Vector): void;
+  getBoundingSphere(sphere: Sphere): void;
+}
 interface Node {
   visible: boolean;
   parent: Node | null;
@@ -50,6 +57,11 @@ interface Renderable<A> extends Node {
   add(node: Node): void;
   raycast(...args: never[]): void;
   worldToLocal(point: Vector): Vector;
+}
+interface Group extends Node {
+  add(node: Node): void;
+  position: Node["position"] & Vector;
+  rotation: { set(x: number, y: number, z: number): void };
 }
 interface Intersection {
   object: Node;
@@ -80,6 +92,26 @@ export interface SurfaceHandle<O> extends ShapeHandle<O> {
   setWireframe(enabled: boolean, keepSurface?: boolean): void;
 }
 
+export type SurfaceView = "superior" | "inferior" | "anterior" | "posterior" | "medial" | "lateral";
+export type SurfacePart = "whole" | "left" | "right";
+export type SurfaceModelInput =
+  | { whole: IndexedSurface; left?: never; right?: never }
+  | { left: IndexedSurface; right: IndexedSurface; whole?: never };
+export interface SurfaceModel<G, O> {
+  readonly object: G;
+  /** Shapes belong to the model and are released together. */
+  shape(part: SurfacePart): Omit<SurfaceHandle<O>, "dispose"> | null;
+  /** Centre of the indexed bounds across the whole model, in file coordinates. */
+  readonly center: Point;
+  /** Reset separation and opacity, then rotate about a file point (default origin). */
+  setView(view: SurfaceView, pivot?: Point): void;
+  /** Move each hemisphere by this amount along its outward model X axis. */
+  separateHalves(increment?: number): void;
+  pick(hits: readonly Intersection[], minimumOpacity?: number):
+    (SurfaceVertex & { part: SurfacePart; annotation: boolean }) | null;
+  dispose(): void;
+}
+
 function buffers({ vertices, indices, colors }: IndexedShape, size: 2 | 3) {
   const count = vertices.length / 3;
   if (!(vertices instanceof Float32Array) || !Number.isInteger(count) || count < size ||
@@ -102,12 +134,16 @@ function buffers({ vertices, indices, colors }: IndexedShape, size: 2 | 3) {
   return { vertices, indices, colors, count, size };
 }
 
-/** One indexed triangle shape. The host owns the scene, renderer, lights and markers. */
-export function createSurface<A extends Attribute, M extends MeshMaterial, O extends Renderable<A>>(three: {
+interface MeshEngine<A extends Attribute, M extends MeshMaterial, O extends Renderable<A>> {
   BufferAttribute: AttributeConstructor<A>;
   MeshPhongMaterial: new () => M;
   Mesh: new (geometry: O["geometry"] | undefined, material: M) => O;
-}, input: IndexedSurface): SurfaceHandle<O> {
+}
+
+/** One indexed triangle shape. The host owns the scene, renderer, lights and markers. */
+export function createSurface<A extends Attribute, M extends MeshMaterial, O extends Renderable<A>>(
+  three: MeshEngine<A, M, O>, input: IndexedSurface
+): SurfaceHandle<O> {
   const data = buffers(input, 3);
   const normals = input.normals;
   if (normals !== undefined && (!(normals instanceof Float32Array) ||
@@ -137,6 +173,154 @@ export function createSurface<A extends Attribute, M extends MeshMaterial, O ext
     fill.polygonOffsetUnits = 1;
   }
   return { ...api, setWireframe };
+}
+
+/** Classic anatomical presets for a whole mesh or two explicitly identified hemispheres. */
+export function createSurfaceModel<A extends Attribute, M extends MeshMaterial,
+  O extends Renderable<A> & { geometry: { boundingBox: Box | null; boundingSphere: Sphere | null } }, G extends Group>(
+  three: MeshEngine<A, M, O> & { Group: new () => G; Box3: new () => Box; Sphere: new () => Sphere },
+  input: SurfaceModelInput
+): SurfaceModel<G, O> {
+  const object = new three.Group();
+  const bounds = new three.Box3();
+  const parts = new Map<SurfacePart, {
+    shape: Omit<SurfaceHandle<O>, "dispose">;
+    dispose(): void;
+    group: G;
+    center: Vector;
+  }>();
+  const split = input.whole === undefined;
+  let disposed = false;
+  function live() {
+    if (disposed) throw new Error("Surface model disposed");
+  }
+  function add(part: SurfacePart, data: IndexedSurface) {
+    const group = new three.Group();
+    const { dispose, ...shape } = createSurface(three, data);
+    // Both halves can borrow the same position attribute. Three's default
+    // bounds would include unused vertices from the opposite hemisphere,
+    // shifting the pivot and the depth used for transparent draw ordering.
+    const box = new three.Box3(), sphere = new three.Sphere();
+    parts.set(part, { shape, dispose, group, center: sphere.center });
+    const point = { x: 0, y: 0, z: 0 };
+    const count = data.vertices.length / 3;
+    const referenced = new Uint8Array(Math.ceil(count / 8));
+    for (const id of data.indices) {
+      referenced[id >>> 3] |= 1 << (id & 7);
+      point.x = data.vertices[3 * id];
+      point.y = data.vertices[3 * id + 1];
+      point.z = data.vertices[3 * id + 2];
+      box.expandByPoint(point);
+    }
+    // A valid file ID may belong only to the other hemisphere. Keep one
+    // bit per vertex for constant-time lookups without renumbering IDs.
+    const { vertex, annotate } = shape;
+    function includes(id: number) {
+      live();
+      return Number.isSafeInteger(id) && id >= 0 && id < count &&
+        (referenced[id >>> 3] & (1 << (id & 7))) !== 0;
+    }
+    shape.vertex = id => includes(id) ? vertex(id) : null;
+    shape.annotate = (id, marker) => {
+      if (!includes(id)) throw new RangeError("Vertex outside this surface part");
+      return annotate(id, marker);
+    };
+    box.getBoundingSphere(sphere);
+    bounds.expandByPoint(box.min);
+    bounds.expandByPoint(box.max);
+    shape.object.geometry.boundingBox = box;
+    shape.object.geometry.boundingSphere = sphere;
+    const { x, y, z } = sphere.center;
+    shape.object.position.set(-x, -y, -z);
+    group.add(shape.object);
+    object.add(group);
+  }
+  function shape(part: SurfacePart) {
+    live();
+    return parts.get(part)?.shape ?? null;
+  }
+  function setView(view: SurfaceView, pivot: Point = [0, 0, 0]) {
+    live();
+    if (pivot.length !== 3 || ![pivot[0], pivot[1], pivot[2]].every(Number.isFinite)) {
+      throw new RangeError("Invalid rotation pivot");
+    }
+    const q = Math.PI / 2;
+    let rotation: Point;
+    switch (view) {
+      case "superior": rotation = [0, 0, 0]; break;
+      case "inferior": rotation = [0, Math.PI, 0]; break;
+      case "anterior": rotation = [-q, 0, Math.PI]; break;
+      case "posterior": rotation = [-q, 0, 0]; break;
+      case "medial": rotation = split ? [-q, 0, 0] : [q, Math.PI, q]; break;
+      case "lateral": rotation = [q, Math.PI, split ? 0 : -q]; break;
+      default: throw new RangeError("Unknown surface view");
+    }
+    object.position.set(...pivot);
+    object.rotation.set(...rotation);
+    for (const [part, { group, center, shape }] of parts) {
+      const { x, y, z } = center;
+      const sign = split && (view === "medial" || view === "lateral") ? (part === "left" ? -1 : 1) : 0;
+      group.position.set(x - pivot[0] + sign * 100, y - pivot[1], z - pivot[2]);
+      group.rotation.set(0, 0, sign * q);
+      shape.setOpacity(1);
+    }
+  }
+  function separateHalves(increment = 1) {
+    live();
+    const left = parts.get("left")?.group, right = parts.get("right")?.group;
+    if (!left || !right || !Number.isFinite(increment) ||
+        !Number.isFinite(left.position.x - increment) || !Number.isFinite(right.position.x + increment)) {
+      throw new RangeError("Invalid hemisphere separation");
+    }
+    left.position.x -= increment;
+    right.position.x += increment;
+  }
+  function pick(hits: readonly Intersection[], minimumOpacity = 0.25) {
+    live();
+    checkOpacityThreshold(minimumOpacity);
+    // Preserve Raycaster depth order across shapes, including annotations.
+    for (const hit of hits) {
+      for (const [part, { shape }] of parts) {
+        const selected = shape.pick([hit], minimumOpacity);
+        if (selected) return { ...selected, part };
+      }
+    }
+    return null;
+  }
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    for (const part of parts.values()) {
+      part.dispose();
+      part.group.removeFromParent();
+    }
+    parts.clear();
+    object.removeFromParent();
+  }
+  try {
+    if (split) {
+      if (!input.left || !input.right) throw new RangeError("Expected both hemispheres");
+      add("left", input.left);
+      add("right", input.right);
+    } else {
+      if (input.left !== undefined || input.right !== undefined) throw new RangeError("Expected whole or split model");
+      add("whole", input.whole);
+    }
+    setView("superior");
+    const sphere = new three.Sphere();
+    bounds.getBoundingSphere(sphere);
+    const { x, y, z } = sphere.center;
+    return { object, shape, center: [x, y, z], setView, separateHalves, pick, dispose };
+  } catch (error) {
+    dispose();
+    throw error;
+  }
+}
+
+function checkOpacityThreshold(minimumOpacity: number) {
+  if (!Number.isFinite(minimumOpacity) || minimumOpacity < 0 || minimumOpacity > 1) {
+    throw new RangeError("Invalid minimum opacity");
+  }
 }
 
 /** Each consecutive pair of indices defines one segment, including inside polylines. */
@@ -244,9 +428,7 @@ function bindShape<A extends Attribute, O extends Renderable<A>>(BufferAttribute
   /** Resolve sorted Raycaster intersections to the closest original vertex. */
   function pick(hits: readonly Intersection[], minimumOpacity = 0.25) {
     live();
-    if (!Number.isFinite(minimumOpacity) || minimumOpacity < 0 || minimumOpacity > 1) {
-      throw new RangeError("Invalid minimum opacity");
-    }
+    checkOpacityThreshold(minimumOpacity);
     for (let ancestor: Node | null = object; ancestor; ancestor = ancestor.parent) {
       if (!ancestor.visible) return null;
     }

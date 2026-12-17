@@ -35,17 +35,21 @@ export async function verifyModernSurface(page) {
     }
     if (name === "classic.mjs") {
       const source = new URL("../src/brainbrowser/surface-viewer/lib/three.js", import.meta.url);
-      return handler.fulfill({ contentType: js, body: "const BrainBrowser = {SurfaceViewer: {}};\n" +
-        await readFile(source, "utf8") + "\nexport default BrainBrowser.SurfaceViewer.THREE;" });
+      const views = new URL("../modules/views.js", source);
+      return handler.fulfill({ contentType: js,
+        body: "const BrainBrowser = {SurfaceViewer: {modules: {}}, utils: {isFunction: fn => typeof fn === 'function'}};\n" +
+          await readFile(source, "utf8") + "\n" + await readFile(views, "utf8") +
+          "\nexport default BrainBrowser.SurfaceViewer;" });
     }
     return handler.fulfill({ status: 404 });
   });
   try {
     const result = await page.evaluate(async () => {
-      const { createSurface, createLineSegments } = await import("/viewer/surface.mjs");
+      const { createSurface, createLineSegments, createSurfaceModel } = await import("/viewer/surface.mjs");
       const THREE = await import("/surface-test/three.module.js");
       const { AnaglyphEffect } = await import("/surface-test/effects/AnaglyphEffect.js");
-      const classic = window.BrainBrowser?.SurfaceViewer?.THREE ?? (await import("/surface-test/classic.mjs")).default;
+      const legacy = window.BrainBrowser?.SurfaceViewer ?? (await import("/surface-test/classic.mjs")).default;
+      const classic = legacy.THREE;
       const check = (ok, label) => { if (!ok) throw new Error(label); };
       check(THREE.REVISION === "187" && classic.REVISION === "69", "Independent Three.js engines");
       async function parse(worker, data, options = {}) {
@@ -131,6 +135,124 @@ export async function verifyModernSurface(page) {
         geometry.dispose();
         surface.dispose();
         check(!renderer || renderer.info.memory.geometries === 0, label + " released geometry");
+      }
+
+      function verifyPresets(split) {
+        // Overlapping front-facing triangles. Vertex 6 is deliberately unused.
+        const vertices = new Float32Array([-46,-30,-4, 20,-30,6, -14,28,0,
+          -20,-30,19, 46,-30,29, 14,28,23, 500,80,-100]);
+        const original = vertices.slice();
+        const left = { vertices, indices: new Uint16Array([0,1,2]) };
+        const right = { vertices, indices: new Uint16Array([3,4,5]) };
+        const input = split ? { left, right } : { whole: left };
+        const model = createSurfaceModel(THREE, input);
+        scene.add(model.object);
+        check(model.center.join() === (split ? "0,-1,12.5" : "-13,-1,1"), "Indexed model bounds");
+        const marker = new THREE.Mesh(new THREE.SphereGeometry(2), new THREE.MeshBasicMaterial());
+        const first = model.shape(split ? "left" : "whole");
+        check(!model.shape(split ? "whole" : "left") && !first.dispose, "Only owned parts exposed");
+        let wrongPart = false;
+        try { first.annotate(3, marker); } catch (error) { wrongPart = error instanceof RangeError; }
+        check(wrongPart && !marker.parent && !first.vertex(3) && !first.vertex(2 ** 32) &&
+          first.vertex(2)?.index === 2, "Only referenced vertices can anchor markers");
+        first.annotate(2, marker);
+        first.setScalars([10,11,12,13,14,15,16], () => [1, 0, 0]);
+        if (split) {
+          const second = model.shape("right");
+          second.setScalars([20,21,22,23,24,25,26], () => [0, 0, 1]);
+          const list = hits(model, 128, 138);
+          const front = model.pick(list);
+          check(front?.part === "right" && front.index === 3 && front.scalar === 23, "Nearest hemisphere");
+          second.object.visible = false;
+          check(model.pick(list)?.part === "left", "Ignore hidden hemisphere");
+          second.object.visible = true;
+          second.setOpacity(0.1);
+          check(model.pick(list)?.index === 1 && model.pick(list, 0.05)?.index === 3, "Pick through hemisphere");
+          first.setOpacity(0.5);
+          second.setOpacity(0.5);
+          if (renderer) {
+            renderer.render(scene, camera);
+            const rgba = new Uint8Array(4);
+            context.readPixels(128, 117, 1, 1, context.RGBA, context.UNSIGNED_BYTE, rgba);
+            check(Math.abs(rgba[0] - 64) <= 2 && Math.abs(rgba[2] - 128) <= 2, "Split depth order " + rgba);
+          }
+        }
+
+        // Run the actual classic views module with r69 objects. Recreate the
+        // recentered coordinates and baseline transforms from the loader.
+        const reference = {
+          model: new classic.Object3D(), model_data: { get: () => ({ split }) },
+          resetView() {
+            this.model.rotation.set(0, 0, 0);
+            for (const child of this.model.children) {
+              child.rotation.set(0, 0, 0);
+              child.position.copy(child.userData.center);
+            }
+          }
+        };
+        for (const part of Object.keys(input)) {
+          const child = new classic.Object3D();
+          child.name = part;
+          child.userData.center = new classic.Vector3(...(part === "right" ? [13,-1,24] : [-13,-1,1]));
+          reference.model.add(child);
+        }
+        legacy.modules.views(reference);
+        function compareView(label) {
+          scene.updateMatrixWorld(true);
+          reference.model.updateMatrixWorld(true);
+          for (const part of Object.keys(input)) {
+            const shape = model.shape(part);
+            const child = reference.model.getObjectByName(part);
+            check(shape.object.material.opacity === 1, "Opacity reset");
+            for (const index of input[part].indices) {
+              const point = new classic.Vector3().fromArray(original, 3 * index);
+              point.sub(child.userData.center).applyMatrix4(child.matrixWorld);
+              const actual = shape.object.localToWorld(new THREE.Vector3().fromArray(vertices, 3 * index));
+              check(actual.distanceTo(point) < 1e-5, label + " transform " + part + " vertex " + index);
+            }
+          }
+          const p = marker.getWorldPosition(new THREE.Vector3()).project(camera);
+          const selected = model.pick(hits(model, (1 + p.x) * 128, (1 - p.y) * 128));
+          check(selected?.annotation && selected.index === 2 && selected.scalar === 12 &&
+            selected.point.join() === "-14,28,0", label + " transformed annotation");
+        }
+        for (const view of ["medial", "posterior", "inferior", "anterior", "lateral", "superior"]) {
+          model.setView(view);
+          reference.setView(view);
+          compareView(view);
+          if (split) {
+            for (const amount of [7.5, -2.5]) {
+              model.separateHalves(amount);
+              reference.separateHalves(amount);
+              compareView(view + " separated");
+            }
+          }
+        }
+        model.setView("inferior", model.center);
+        const q = first.object.localToWorld(new THREE.Vector3(-14, 28, 0));
+        check(q.distanceTo(new THREE.Vector3(2 * model.center[0] + 14, 28, 2 * model.center[2])) < 1e-5,
+          "Off-origin rotation pivot");
+        const invalid = [() => model.setView("other"), () => model.setView("lateral", [1,2,NaN]),
+          () => model.separateHalves(split ? Infinity : 1), () => model.pick([], -1)];
+        for (const call of invalid) {
+          let rejected = false;
+          try { call(); } catch (error) { rejected = error instanceof RangeError; }
+          check(rejected, "Invalid model command");
+        }
+        check(first.object.localToWorld(new THREE.Vector3(-14, 28, 0)).distanceTo(q) === 0 &&
+          vertices.every((value, i) => original[i] === value), "Stable transform and original buffers");
+        model.dispose();
+        model.dispose();
+        check(!marker.parent && !first.object.parent && !model.object.parent && !model.object.children.length,
+          "Model and owned meshes detached");
+        for (const call of [() => model.shape("left"), () => first.vertex(1), () => model.setView("anterior")]) {
+          let rejected = false;
+          try { call(); } catch (error) { rejected = /disposed/.test(error.message); }
+          check(rejected, "No access to disposed model or handles");
+        }
+        marker.geometry.dispose();
+        marker.material.dispose();
+        check(!renderer || renderer.info.memory.geometries === 0, "Model geometry released");
       }
 
       // Project a white square in millimetres. The red and cyan images
@@ -244,6 +366,19 @@ export async function verifyModernSurface(page) {
           "Invalid signed triangle");
         check(rejects(() => createSurface(THREE, { ...patch, normals: new Float32Array(3) })),
           "Invalid normal count");
+        check(rejects(() => createSurfaceModel(THREE, { left: patch })) &&
+          rejects(() => createSurfaceModel(THREE, { whole: patch, left: patch })), "Invalid hemisphere set");
+        let released = 0;
+        class TrackedMesh extends THREE.Mesh {
+          constructor(geometry, material) {
+            super(geometry, material);
+            if (!geometry) this.geometry.addEventListener("dispose", () => released++);
+            material.addEventListener("dispose", () => released++);
+          }
+        }
+        check(rejects(() => createSurfaceModel({ ...THREE, Mesh: TrackedMesh }, {
+          left: patch, right: { ...patch, indices: new Uint16Array([0,1,4]) }
+        })) && released === 3, "Release left mesh if right mesh fails");
         const signed = new Int32Array([-1, 0,1,2, 0,2,3, -1]).subarray(1, 7);
         compare("Signed subview", new Float32Array(points.flat()), signed, values, rays);
 
@@ -381,6 +516,8 @@ export async function verifyModernSurface(page) {
         marker.geometry.dispose();
         marker.material.dispose();
         check(!renderer || renderer.info.memory.geometries === 0, "Released patch geometry");
+        verifyPresets(false);
+        verifyPresets(true);
         verifyStereo(points, values);
         return renderer ? "WebGL2 and CPU, including anaglyph disparity and return to mono" :
           "CPU only (WebGL2 unavailable, stereo pixels skipped)";
@@ -390,7 +527,7 @@ export async function verifyModernSurface(page) {
       }
     });
     console.log("Three.js r187 matched r69 triangles and depth across six mesh formats. " +
-      "Disjoint lines, picks, scalars and annotation anchors passed on " + result);
+      "Whole and split presets, disjoint lines, picks, scalars and annotation anchors passed on " + result);
     await verifySurfaceControls(page);
   } finally {
     await page.unroute(route);
