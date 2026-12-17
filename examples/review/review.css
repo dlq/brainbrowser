@@ -167,6 +167,10 @@ header a { color: var(--teal); font-weight: 600; }
 #standalone .controls label { flex: none; padding: 0; border: 0; }
 #snapshot { margin-left: auto; }
 #play { min-width: 5rem; }
+#trace[aria-expanded=true] { color: white; background: var(--teal); }
+#signal { width: 100%; height: 6rem; background: #f0f5f6; cursor: crosshair; }
+#curve { stroke: var(--teal); stroke-width: 2; fill: none; }
+#mark { stroke: var(--ink); stroke-width: 1.5; }
 #hint { margin: 0; color: #42495a; }
 #mount { background: var(--night); border-radius: .5rem; overflow: hidden; }
 #mount .brainbrowser-viewer { display: flex; gap: 2px; align-items: center; justify-content: center; }

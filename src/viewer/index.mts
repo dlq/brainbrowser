@@ -19,6 +19,7 @@ export { defaultSliceDisplay };
 
 export interface Selection extends Location {
   readonly id: number;
+  readonly origin: "load" | "position" | "frame" | "reset" | "restore";
   readonly provisional: boolean;
   readonly frame: number;
   readonly frames: number;
@@ -63,6 +64,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   let probe: AbortController | undefined;
   let seek: AbortController | undefined;
   let position: Position;
+  let origin: Selection["origin"] = "load";
   let frame = 0, id = 0, navigation = 0, graphics = 0;
   let provisional = false;
   let slices: SliceView | undefined;
@@ -90,7 +92,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   function snapshot(): Selection {
     const { image } = loaded();
     const value = image.sample(position, frame);
-    return Object.freeze({ ...image.locate(position), frame, frames: image.frames, id,
+    return Object.freeze({ ...image.locate(position), frame, frames: image.frames, id, origin,
       provisional, value: Number.isFinite(value) ? value : null });
   }
   function center(): Position {
@@ -126,7 +128,8 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       }
     }
   }
-  function changed() {
+  function changed(reason: Selection["origin"]) {
+    origin = reason;
     draw();
     if (current) emit("selection", snapshot());
   }
@@ -135,7 +138,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     if (!xyz) throw new RangeError("Selection outside image");
     probe?.abort();
     position = { space: "storedVoxel", xyz };
-    changed();
+    changed("position");
   }
 
   async function prepareFrame(series: NonNullable<LoadedImage["owned"]>, next: number) {
@@ -147,7 +150,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       if (seek === job) seek = undefined;
     }
   }
-  async function move(next: number) {
+  async function move(next: number, reason: "frame" | "reset" = "frame") {
     const item = loaded();
     if (!Number.isSafeInteger(next) || next < 0 || next >= item.image.frames) {
       throw new RangeError("Frame outside image");
@@ -156,7 +159,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     if (item.owned) await prepareFrame(item.owned, next);
     if (token !== navigation || item !== current) throw cancelled();
     frame = next;
-    changed();
+    changed(reason);
   }
   const timer = playback(options.clock ?? {
     now: () => win.performance.now(),
@@ -200,7 +203,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       current = item;
       provisional = preview;
       if (!keepSelection) position = center();
-      changed();
+      changed("load");
       verify();
       const result = snapshot();
       emit(preview ? "preview" : "ready", result);
@@ -298,7 +301,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       position = next.position;
       frame = next.frame;
       display = next.display;
-      changed();
+      changed("restore");
       if (next.scene && token === navigation) await setVolume(next.scene.mode, next.scene.settings);
       if (token !== navigation || item !== current) throw cancelled();
       return snapshot();
@@ -334,7 +337,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       display = initial;
       position = center();
       probe?.abort();
-      await move(0);
+      await move(0, "reset");
     },
     dispose() {
       if (lifetime.signal.aborted) return;

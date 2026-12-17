@@ -69,6 +69,14 @@
       <label>Frame <output id="frame-number"></output></label>
       <input id="time" type="range" min="0" max="0" value="0" aria-label="Frame">
       <select id="speed" aria-label="Playback speed"><option>1 fps</option><option>2 fps</option><option selected>5 fps</option><option>10 fps</option></select>
+      <button id="trace" aria-expanded="false" aria-controls="signal-panel">Voxel signal</button>
+    </section>
+    <section id="signal-panel" class="controls" aria-label="Voxel signal through time" hidden>
+      <strong id="summary"></strong>
+      <svg id="signal" role="img" aria-labelledby="summary" viewBox="0 0 1000 100" preserveAspectRatio="none">
+        <path id="curve" vector-effect="non-scaling-stroke"/>
+        <line id="mark" y1="0" y2="100" vector-effect="non-scaling-stroke"/>
+      </svg>
     </section>
     <p id="hint" role="status">Select a slice or use arrow keys. Drag the 3D view to rotate. Files stay in this tab.</p>
   </main>

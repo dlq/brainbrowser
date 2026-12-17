@@ -1,6 +1,102 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from "node:assert/strict";
 
+// A second viewer in stored order. The top-left sample is 7 and the
+// centre is 5. Keep an editable field in the host alongside the grid.
+async function mountProbe(hidden) {
+  const { createSliceView, normalizeSliceDisplay } = await import("/viewer/slices.mjs");
+  const { createNiftiGeometry } = await import("/geometry/index.mjs");
+  const image = createNiftiGeometry({
+    type: "nifti", data: Uint8Array.of(1, 2, 3, 4, 5, 6, 7, 8, 9),
+    header: { nifti: { dimensions: [3, 3, 1], xyztUnits: 2, qform: { code: 0, qfac: 1 }, sform: { code: 0 } } }
+  });
+  const host = document.createElement("section");
+  host.id = "slice-probe";
+  host.hidden = hidden;
+  host.style.maxWidth = "240px";
+  document.body.prepend(host);
+  host.appendChild(document.createElement("input")).value = "abc";
+  const picks = [];
+  const view = createSliceView(host, position => picks.push(position.xyz));
+  view.draw(image, { space: "storedVoxel", xyz: [1, 1, 0] }, 0,
+    normalizeSliceDisplay({ layout: "axial", cursor: false, window: [0, 255] }));
+  window.sliceProbe = { host, view, picks };
+}
+
+async function verifyIsolation(page, primary) {
+  await page.evaluate(mountProbe, true);
+  const canvas = page.locator("#slice-probe canvas");
+  const field = page.locator("#slice-probe input");
+  try {
+    const before = await page.evaluate(() => window.sliceTest.picks.length);
+    assert.equal(await canvas.boundingBox(), null);
+    await canvas.dispatchEvent("click");
+    await page.evaluate(() => { window.sliceProbe.host.hidden = false; });
+    await canvas.waitFor();
+    assert.equal(await canvas.evaluate(c => c.getContext("2d").getImageData(100, 100, 1, 1).data[0]), 7);
+    await canvas.click({ position: { x: 48, y: 48 } });
+    await canvas.press("ArrowRight");
+    await field.focus();
+    await field.evaluate(input => input.setSelectionRange(1, 1));
+    await field.press("ArrowRight");
+    assert.equal(await field.evaluate(input => input.selectionStart), 2);
+    assert.equal(await page.evaluate(() => window.sliceTest.picks.length), before);
+    await primary.press("ArrowRight");
+    assert.deepEqual(await page.evaluate(() => window.sliceProbe.picks), [[0, 2, 0], [2, 1, 0]]);
+    assert.deepEqual(await page.evaluate(n => window.sliceTest.picks.slice(n).map(p => p.xyz), before), [[2, 2, 1]]);
+  } finally {
+    await page.evaluate(() => {
+      window.sliceProbe.view.dispose();
+      window.sliceProbe.host.remove();
+      delete window.sliceProbe;
+    });
+  }
+}
+
+async function verifyExportErrors(page) {
+  // The normal host has a same-origin CSP. Give only this separate page
+  // a cross-origin image, intercepted locally without any network access.
+  const probe = await page.context().browser().newPage();
+  try {
+    const url = new URL("/slice-export", page.url()).href;
+    const image = "https://synthetic-image.test/pixel.png";
+    const png = await page.evaluate(() => {
+      const pixel = document.createElement("canvas");
+      pixel.width = pixel.height = 1;
+      return pixel.toDataURL().split(",")[1];
+    });
+    await probe.route(image, route => route.fulfill({ body: Buffer.from(png, "base64"), contentType: "image/png" }));
+    await probe.route(url, route => route.fulfill({ contentType: "text/html", body: '<img src="' + image + '">' }));
+    await probe.goto(url);
+    await probe.evaluate(mountProbe, false);
+    const result = await probe.evaluate(async () => {
+      const { host, view } = window.sliceProbe;
+      const proto = HTMLCanvasElement.prototype;
+      const encode = proto.toBlob;
+      let failure, readback, exported;
+      try {
+        proto.toBlob = callback => queueMicrotask(() => callback(null));
+        await view.exportPNG();
+      } catch (error) {
+        failure = error.message;
+      } finally {
+        proto.toBlob = encode;
+      }
+      const recovered = (await view.exportPNG()).type;
+      const ctx = host.querySelector("canvas").getContext("2d");
+      ctx.drawImage(document.querySelector("img"), 0, 0);
+      try { ctx.getImageData(0, 0, 1, 1); } catch (error) { readback = error.name; }
+      try { await view.exportPNG(); } catch (error) { exported = error.name; }
+      view.dispose();
+      return { failure, recovered, readback, exported };
+    });
+    assert.deepEqual(result, { failure: "PNG encoding failed", recovered: "image/png",
+      readback: "SecurityError", exported: "SecurityError" });
+  } finally {
+    await probe.close();
+  }
+}
+
 // The stored axes are +A, -R, +S. Although the shape is 5×7×4, each
 // physical side is 7 mm. All three displayed planes should fill a square.
 export async function verifySlices(page) {
@@ -92,6 +188,8 @@ export async function verifySlices(page) {
     });
     assert.deepEqual(png.slice(0, 3), ["image/png", 768, 256]);
     assert.ok(png[4] > png[3], "export includes cursor overlay");
+    await verifyIsolation(page, tile);
+    await verifyExportErrors(page);
     const failures = await page.evaluate(async () => {
       const { view, draw, normalizeSliceDisplay } = window.sliceTest;
       const invalid = [
@@ -140,7 +238,7 @@ export async function verifySlices(page) {
       view.dispose();
       return host.childElementCount;
     }), 0);
-    console.log("Slices passed three planes, focus, radiological picks, zoom, maps, lightbox, PNG and unknown orientation");
+    console.log("Slices passed three planes, hidden mounts, focused input, radiological picks, zoom, maps, lightbox, PNG errors and unknown orientation");
   } finally {
     await page.evaluate(() => {
       window.sliceTest.view.dispose();

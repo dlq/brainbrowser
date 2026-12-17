@@ -8,6 +8,7 @@ const hint = el("hint").textContent;
 const status = text => { el("hint").textContent = text; };
 let generation = 0;
 const octants = new Map();
+let probe;
 for (const x of [1, -1]) for (const y of [-1, 1]) for (const z of [1, -1]) {
   const label = (x > 0 ? "R" : "L") + (y > 0 ? "A" : "P") + (z > 0 ? "S" : "I");
   octants.set(label, [x, y, z]);
@@ -41,11 +42,60 @@ function controls() {
   el("cut").disabled = !ready || el("volume").value === "off";
   el("snapshot").disabled = !ready || viewer.volumeMode === "only";
   el("tiles").hidden = el("layout").value !== "lightbox";
-  for (const id of ["time", "play", "speed"]) el(id).disabled = !(viewer.selection?.frames > 1);
+  for (const id of ["time", "play", "speed", "trace"]) el(id).disabled = !(viewer.selection?.frames > 1);
   playbackButton();
 }
 
-viewer.on("selection", ({ storedVoxel, worldMM, value, frame, frames }) => {
+function closeSignal() {
+  probe?.abort();
+  probe = undefined;
+  el("trace").setAttribute("aria-expanded", "false");
+  el("signal-panel").hidden = true;
+  el("curve").removeAttribute("d");
+  el("summary").textContent = "";
+}
+
+async function showSignal() {
+  probe?.abort();
+  probe = new AbortController();
+  const { signal } = probe;
+  const { frames, storedVoxel } = viewer.selection;
+  el("curve").removeAttribute("d");
+  el("summary").textContent = "Sampling frames…";
+  try {
+    const samples = await viewer.sampleSeries({ maxSamples: 512, signal });
+    if (signal.aborted) return;
+    const values = samples.map(point => point.value).filter(Number.isFinite);
+    if (!values.length) { el("summary").textContent = "No finite samples"; return; }
+    const low = Math.min(...values), high = Math.max(...values);
+    const count = samples.length < frames ? samples.length + " sampled frames of " + frames : frames + " frames";
+    el("summary").textContent = "Voxel " + storedVoxel.join(", ") + " · " + count + " · " +
+      Number(low.toPrecision(5)) + " to " + Number(high.toPrecision(5));
+    let path = "", move = "M";
+    for (const { frame, value } of samples) {
+      if (value === null) { move = "M"; continue; }
+      const y = low === high ? 50 : 95 - 90 * (value - low) / (high - low);
+      path += move + (1000 * frame / (frames - 1)) + " " + y;
+      move = "L";
+    }
+    el("curve").setAttribute("d", path);
+  } catch (error) {
+    if (!signal.aborted && error.name !== "AbortError") el("summary").textContent = "Signal unavailable";
+  }
+}
+el("trace").onclick = () => {
+  if (!el("signal-panel").hidden) return closeSignal();
+  el("trace").setAttribute("aria-expanded", "true");
+  el("signal-panel").hidden = false;
+  void showSignal();
+};
+el("signal").onclick = event => {
+  const box = el("signal").getBoundingClientRect();
+  el("time").value = Math.round((event.clientX - box.left) / box.width * Number(el("time").max));
+  el("time").dispatchEvent(new Event("input"));
+};
+
+viewer.on("selection", ({ storedVoxel, worldMM, value, frame, frames, origin }) => {
   el("point").value = storedVoxel.join(", ");
   el("world").textContent = worldMM ? "RAS " + worldMM.map(x => x.toFixed(1)).join(", ") + " mm" : "World position unavailable";
   el("scalar").textContent = "Value " + (value === null ? "—" : Number(value.toPrecision(6)));
@@ -53,6 +103,10 @@ viewer.on("selection", ({ storedVoxel, worldMM, value, frame, frames }) => {
   el("time").max = frames - 1;
   el("time").value = frame;
   el("time").style.setProperty("--progress", (100 * frame / Math.max(1, frames - 1)) + "%");
+  const x = 1000 * frame / Math.max(1, frames - 1);
+  el("mark").setAttribute("x1", x);
+  el("mark").setAttribute("x2", x);
+  if (!el("signal-panel").hidden && origin !== "frame") void showSignal();
   if (frame === frames - 1) el("play").textContent = "Play";
 });
 viewer.on("error", ({ stage }) => {
@@ -86,6 +140,7 @@ function settings() {
 }
 async function open(file) {
   const ticket = ++generation;
+  closeSignal();
   settings();
   el("phantom").hidden = !file;
   el("dataset").textContent = file ? "Local NIfTI" : "Synthetic NIfTI";
@@ -159,6 +214,7 @@ el("local").onchange = event => {
 el("phantom").onclick = () => open();
 el("reset").onclick = async () => {
   const ticket = generation;
+  closeSignal();
   try {
     await viewer.reset();
     if (ticket !== generation) return;
