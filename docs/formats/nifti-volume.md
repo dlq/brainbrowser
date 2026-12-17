@@ -52,6 +52,28 @@ its data buffer. Older bundles that omit the metadata fail explicitly.
   the helper a physical coordinate system. The legacy MINC conversion can
   lose obliquity or shear, so the helper always uses the original geometry.
 
+## One reflected and permuted voxel
+
+The [webview fixture](../../test/vscode/run.mjs) stores a 5 × 7 × 4 grid.
+Increasing the second stored index moves left. Increasing the first moves
+anterior. The affine maps centres to millimetres.
+
+```text
+                     stored (i, j, k) = (1, 2, 3)
+                            /                  \
+      signed permutation   /                    \  full affine
+                          v                      v
+          RAS (6 − j, i, k)                  world (10 − 3j, 20 + 2i, 30 + 4k)
+                 (4, 1, 3)                         (4, 22, 42) mm
+```
+
+To return from world mm, compute `i = (y − 20) / 2`,
+`j = (10 − x) / 3` and `k = (z − 30) / 4`. At frame 3, the fixture's
+`1000t + 100k + 10j + i` gives **3321**. The stored flat index across
+frames is `1 + 5 × (2 + 7 × (3 + 4 × 3)) = 536`. A display flip leaves
+all three coordinate readouts and that sample unchanged. For an oblique
+image use the true inverse of its selected affine.
+
 ## Integration checks
 
 Use the [synthetic fixture](../../test/nifti1-fixture.js) in each browser page.

@@ -60,6 +60,22 @@ Lightbox configuration and camera before attempting a restore. During preview,
 use the available first frame and wait for readiness before capturing state.
 Keep private paths and host error details out of exported records.
 
+## Lifecycle ownership
+
+| Resource | Owner | End of use |
+| --- | --- | --- |
+| Parent element, host controls, input buffers and credentials | Application | Unsubscribe host handlers, dispose the mount, drop borrowed data and revoke host URLs. |
+| Slice canvases, resize observer, visibility and keyboard handlers | Typed viewer | Replacement releases image panels. `dispose()` also removes mount handlers and owned DOM. Repeated calls are safe. |
+| Paged series opened by `viewer.load`, previews, signal probes and seeks | Typed viewer | Supersession, abort or disposal invalidates the generation and stops owned work. A caller-supplied decoded image remains borrowed. |
+| Fetch, streamed body and immutable range provider | Shared boundary | Host supplies an abortable transport. Viewer cancels unfinished bodies and releases locks. Hosts close their files, credential scopes and sessions. |
+| Playback timer and GL resources | Viewer and its volume module | Pause on page hide. Stop on replacement. Drop GPU resources when leaving 3D or disposing. |
+| Surface scene, camera, renderer, lights and marker assets | Application | Dispose adapter-owned geometry and materials through the adapter. Release host assets separately. |
+| Classic workers, listeners, draw loops and object URLs | Classic viewer | Dispose the instance. Keep shared script configuration and host intervals under host control. |
+
+The [decision records](decisions.md) explain these boundaries.
+[Two independent mounts](../../test/verify-embedding.mjs) exercise them under
+a restrictive content security policy.
+
 ## Resource and data flow
 
 1. A new load supersedes the old generation. Abort owned reads, cancel readers and worker jobs, ignore stale completions and release their buffers. Distinguish a borrowed immutable view from an explicitly transferred buffer. Never detach or byte-swap borrowed input.

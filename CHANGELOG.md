@@ -1,0 +1,51 @@
+# BrainBrowser fork changelog
+
+## Unreleased development preview
+
+The [fork roadmap](PLANS.md) records outstanding checks. There is no new
+upstream release. The classic directory still uses the historical 2.5.6
+name. Pin a Git revision and [candidate hashes](docs/guides/candidate-inventory.md)
+when comparing builds. Keep related scripts and workers together.
+
+### Consumers
+
+- Use the private [viewer](src/viewer/README.md) and
+  [geometry](src/geometry/README.md) packages for ES modules and TypeScript.
+  Existing classic viewers remain available. The new geometry API uses
+  explicitly named coordinate spaces and zero-based frames.
+- Inspect scalar NIfTI-1 and NIfTI-2, including reflected and oblique
+  images. Read frame timing in seconds when the file describes a regular
+  time axis. Check the supported [scalar formats](docs/formats/nifti-codec.md).
+- Load a local file, provide an HTTP response body or supply a revision-pinned
+  range reader. [Paged access](docs/formats/progressive.md) can retain one
+  frame or slice. A normal gzip download is sequential and previews can fail
+  later if a trailer or the expected payload is missing.
+- View linked slices, Lightbox, 4D signals and WebGL2 volume cutaways.
+  Export slice compositions to PNG. Preserve the slice backend for systems
+  without WebGL2. An optional host-supplied Three.js adapter displays
+  indexed meshes and disconnected line segments.
+- Save and replay versioned selections and findings. Compare registered
+  volumes with reslicing, checkerboard, flicker, segmentation outlines
+  and [paired measurements](docs/guides/review.md). Hosts provide
+  registration, permissions and persistence.
+- The optional [DICOM pilot](docs/formats/dicom.md) handles coherent
+  monochrome stacks, explicit group selection, patient-space ordering,
+  padding, scaling, windowing and cancellation. Compressed transfer
+  syntaxes and enhanced multi-frame data remain unsupported.
+
+### Fixes and compatibility
+
+- Corrected classic world-to-voxel inversion, negative-axis cursor
+  placement, overlay and mixed 3D/4D sampling. Recheck saved points against
+  original data and [known coordinates](docs/formats/nifti-volume.md).
+- Added explicit teardown of classic and typed viewers. Call `dispose()`
+  on removal. Continue to release host-owned UI, listeners and data.
+- Corrected oblique cut-plane boundary loss and ray sample counts.
+  Surface picking uses original vertex IDs, including signed GIFTI indices.
+- The classic GIFTI worker now uses locked SAX with native gzip and zlib
+  decoding. Replace both worker files together. The internal
+  `gifti-reader.js` global changed. See [worker limits](docs/guides/classic.md#surface-input-limits).
+- Updated classic demo dependencies, QUnit and the locked build toolchain.
+  Use [the migration guide](docs/guides/migration.md) for offline smoke
+  checks and rollback. Keep public distribution, host adoption and
+  upstream submissions separate from this private preview.
