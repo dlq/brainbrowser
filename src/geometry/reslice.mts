@@ -2,7 +2,7 @@
 import { validateAffine, type Matrix, type MatrixInput } from "./affine.mjs";
 import { checkedRegistration, mapRegisteredPoint, type Registration } from "./comparison.mjs";
 import { recoverHalfTies } from "./sampling.mjs";
-import { identicalGrid } from "./scalar-image.mjs";
+import { identicalGrid, nativeFrame } from "./scalar-image.mjs";
 import { nearestTransformed, type Point, type Position } from "./voxel-geometry.mjs";
 
 /** File-format independent. The affine maps stored centres to world millimetres. */
@@ -84,7 +84,7 @@ function nearHalf(value: number) {
 }
 
 function registeredSampler(image: ResliceVolume, basis: Basis, options: ResliceOptions) {
-  const sample = storedSampler(image, options);
+  const { read, sample } = storedSampler(image, options);
   const { registration, from = "a", interpolation } = options;
   const transform = validateAffine(image.transform?.affineMM);
   if (!transform.valid) throw new RangeError("Image world coordinates unavailable");
@@ -113,22 +113,34 @@ function registeredSampler(image: ResliceVolume, basis: Basis, options: ResliceO
     return viaWorld;
   }
 
-  // At 2:1 resolution, most pixels can be ties. On diagonal grids each axis
-  // is independent, so reuse its boundary coordinates within a bounded cache.
+  // With no cross-axis terms, calculate the stored coordinate for each
+  // axis in world order once per index. Keep at most 2048 entries per
+  // axis even for very wide planes and sparse volume probes.
   const axes = [column, row, depth];
-  const diagonal = interpolation === "nearest" && mapping === "same-world" &&
-    affineMM.every((r, i) => r.every((v, j) => i === j || j === 3 || v === 0)) &&
-    axes.every((r, i) => r.every((v, j) => i === j || v === 0));
-  const cache: number[][] = [[], [], []];
-  const resolveAxis = (i: number, index: number, value: number) => {
-    if (!nearHalf(value)) return value;
-    if (cache[i][index] !== undefined) return cache[i][index];
-    const world: [number, number, number] = [...origin];
-    world[i] += index * axes[i][i];
-    const result = toStored(world)[i];
-    if (index < 2048) cache[i][index] = result;
-    return result;
-  };
+  if (interpolation === "nearest" && mapping === "same-world" &&
+      affineMM.every((r, i) => r.every((v, j) => i === j || j === 3 || v === 0)) &&
+      axes.every((r, i) => r.every((v, j) => i === j || v === 0))) {
+    function coordinate(i: number) {
+      const cache: number[] = [];
+      const start = origin[i], step = axes[i][i];
+      const offset = affineMM[i][3], scale = inverseMM[i][i];
+      return (index: number) => {
+        if (cache[index] !== undefined) return cache[index];
+        const mm = index * step + start;
+        let value = (mm - offset) * scale;
+        if (nearHalf(value)) {
+          const world: [number, number, number] = [...origin];
+          world[i] = mm;
+          value = toStored(world)[i];
+        }
+        value = nearestTransformed(value);
+        if (index < 2048) cache[index] = value;
+        return value;
+      };
+    }
+    const i = coordinate(0), j = coordinate(1), k = coordinate(2);
+    return (x: number, y: number, z: number) => read(i(x), j(y), k(z));
+  }
 
   // Compose affine steps once. At nearest-neighbour boundaries, rounding in
   // this composition can change the selected label. Recheck the actual world
@@ -144,7 +156,6 @@ function registeredSampler(image: ResliceVolume, basis: Basis, options: ResliceO
     const j = start[1] + z * dz[1] + y * dy[1] + x * dx[1];
     const k = start[2] + z * dz[2] + y * dy[2] + x * dx[2];
     if (interpolation === "nearest" && (nearHalf(i) || nearHalf(j) || nearHalf(k))) {
-      if (diagonal) return sample(resolveAxis(0, x, i), resolveAxis(1, y, j), resolveAxis(2, z, k));
       return viaWorld(x, y, z);
     }
     return sample(i, j, k);
@@ -172,8 +183,10 @@ function storedSampler(image: ResliceVolume, options: ResliceOptions) {
   }
   const [nx, ny, nz] = image.dimensions;
 
+  const direct = nativeFrame(image, frame);
   function read(i: number, j: number, k: number) {
     if (!(i >= 0 && i < nx && j >= 0 && j < ny && k >= 0 && k < nz)) return NaN;
+    if (direct) return direct(i + nx * (j + ny * k)) ?? NaN;
     return image.sample({ space: "storedVoxel", xyz: [i, j, k] }, frame) ?? NaN;
   }
 
@@ -197,8 +210,9 @@ function storedSampler(image: ResliceVolume, options: ResliceOptions) {
     return dz === 0 ? first : first * (1 - dz) + slice(k + 1) * dz;
   }
 
-  return interpolation === "nearest" ? nearest :
+  const sample = interpolation === "nearest" ? nearest :
     (x: number, y: number, z: number) => linear(centre(x), centre(y), centre(z));
+  return { sample, read };
 }
 
 /** Sample an image at stored voxel centres on a different registered grid.

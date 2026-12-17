@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createScalarImage } from "../build/geometry/scalar-image.mjs";
 import { createNiftiGeometry } from "../build/geometry/nifti-volume.mjs";
 import { createGridSampler, reslice } from "../build/geometry/reslice.mjs";
 import { createDisplacementField } from "../build/geometry/deformation.mjs";
@@ -23,6 +24,50 @@ test("exact grids preserve zero, null, frame, padding and stored centres for bot
     const moved = createGridSampler(grid, grid, { ...type, frame: 1,
       registration: { aToB: [[1,0,0,0],[0,1,0,3.2],[0,0,1,0]] } });
     assert.equal(moved([0,0,0]), 65537);
+  }
+});
+
+test("diagonal reslicing caches indices only and honors reflected axes, frames and host masks", () => {
+  let offset = 0;
+  const source = createScalarImage({
+    dimensions: [2050, 2, 2], frames: 2,
+    affineMM: [[-2,0,0,4098],[0,3,0,-3],[0,0,-4,4]],
+    read: index => index + offset
+  });
+  const target = { dimensions: [2050,2,2], transform: { affineMM: [[2,0,0,0],[0,-3,0,0],[0,0,4,0]] } };
+  const sample = createGridSampler(target, source, { ...nearest, frame: 1 });
+  for (offset of [0, 10]) {
+    for (const x of [2048, 2047, 0, 2049, 2047]) {
+      assert.equal(sample([x,0,1]), offset + 2050 * 5 + 2049 - x);
+      assert.equal(sample([x,1,0]), offset + 2050 * 6 + 2049 - x);
+    }
+  }
+  offset = 0;
+  assert.equal(sample([2047,0,0]), 14352);
+  const plane = { ...axial, column: [2,0,0], row: [0,-3,0], width: 2050 };
+  const masked = { ...source, sample(point, frame) {
+    return point.xyz[0] === 1 ? null : -source.sample(point, frame);
+  } };
+  for (const mode of [nearest, linear]) {
+    const options = { ...mode, frame: 1 };
+    const plain = reslice(source, plane, options);
+    const wrapped = reslice(masked, plane, options);
+    assert.deepEqual([...plain.data.slice(-3)], [12302,12301,12300]);
+    assert.deepEqual([...wrapped.data.slice(-3)], [-12302,NaN,-12300]);
+    assert.deepEqual([...wrapped.valid.slice(-3)], [1,0,1]);
+  }
+});
+
+test("long-lived samplers respect a host mask installed after construction", () => {
+  const source = createScalarImage({ dimensions: [2,2,2], affineMM: identity, read: i => i });
+  const target = { dimensions: [1,1,1], transform: { affineMM: [[1,0,0,.5],[0,1,0,.5],[0,0,1,.5]] } };
+  for (const mode of [nearest, linear]) {
+    const mutable = { ...source };
+    const dynamic = Object.freeze({ ...source, get sample() { return mutable.sample; } });
+    const probes = [mutable, dynamic].map(image => createGridSampler(target, image, mode));
+    for (const probe of probes) assert.equal(probe([0,0,0]), mode === nearest ? 7 : 3.5);
+    mutable.sample = point => point.xyz.every(v => v === 1) ? null : source.sample(point);
+    for (const probe of probes) assert.equal(probe([0,0,0]), null);
   }
 });
 

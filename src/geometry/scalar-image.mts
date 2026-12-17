@@ -45,7 +45,11 @@ export function identicalGrid(target: Point, affine: Matrix, dimensions: Point, 
 
 /** @internal Use only after checking the frame and the bounds of the traversal. */
 export function nativeFrame(image: Grid & { sample: Sampler }, frame: number) {
-  const source = readers.get(image.sample);
+  // A long-lived sampler must see masks a host replaces after it mounts.
+  // Cache only a fixed data property, never a replaceable method or getter.
+  const property = Object.getOwnPropertyDescriptor(image, "sample");
+  if (!property || property.configurable || property.writable || !("value" in property)) return;
+  const source = readers.get(property.value);
   if (!source || source.dimensions !== image.dimensions || source.frames !== image.frames) return;
   const [nx, ny, nz] = source.dimensions;
   const start = nx * ny * nz * frame;
