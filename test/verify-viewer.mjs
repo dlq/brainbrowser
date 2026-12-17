@@ -6,6 +6,9 @@ import { reportFixture } from "./report.mjs";
 import { mghFixture } from "./mgh-fixture.mjs";
 import { verifySlices } from "./verify-slices.mjs";
 import { verifyVolume3d } from "./verify-volume3d.mjs";
+import { verifyPNG } from "./verify-png.mjs";
+import { verifyVoxelEntry } from "./verify-voxel-entry.mjs";
+import { verifyPlayback } from "./verify-playback.mjs";
 import { verifyMesh } from "./verify-mesh.mjs";
 import { verifyModernSurface } from "./verify-modern-surface.mjs";
 
@@ -222,13 +225,19 @@ async function verifyScale(browser, url, deviceScaleFactor) {
     await page.goto(url + "test-host/");
     assert.equal(await page.evaluate(() => devicePixelRatio), deviceScaleFactor);
     console.log("Viewer device scale", deviceScaleFactor);
-    if (deviceScaleFactor === 1) await sessions(page);
+    if (deviceScaleFactor === 1) {
+      await sessions(page);
+      await verifyPlayback(page);
+    }
     await verifySlices(page);
     await verifyVolume3d(page);
+    await verifyPNG(page);
     if (deviceScaleFactor === 1) {
       await verifyMesh(page);
       await verifyModernSurface(page);
       await demo(page, url);
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await verifyVoxelEntry(page, url);
     }
     assert.deepEqual(errors, []);
   } finally {

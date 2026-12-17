@@ -160,6 +160,11 @@ pre { font-size: .83em; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 header a { color: var(--teal); font-weight: 600; }
 #standalone .controls, #jump { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; }
+#jump { flex: 0 1 29rem; min-width: 0; gap: .5rem; }
+#point { flex: 1; min-width: 0; cursor: text; }
+#point[aria-invalid] { border-color: #aa2730; }
+#point-error { width: 100%; color: #97212a; }
+#standalone #trace { display: block; }
 #standalone input[type=number] { width: 5rem; }
 #point, #standalone input[type=number] { padding: .37rem; border: 1px solid #78808e; border-radius: .35rem; }
 #point, #world, #frame-number, #scalar { font: 500 1rem ui-monospace, monospace; }
@@ -178,7 +183,7 @@ header a { color: var(--teal); font-weight: 600; }
 #mount .brainbrowser-viewer > div:first-child { flex: 3; }
 #mount .brainbrowser-viewer > .brainbrowser-volume { flex: 1; aspect-ratio: 1; max-width: min(75vh,100%); }
 #mount canvas:focus-visible { outline-offset: -3px; }
-#mount .brainbrowser-slices:has(> :only-child) { max-width: min(70vh,100%); margin: auto; }
+#mount .brainbrowser-slices:has(> canvas:only-of-type) { max-width: min(70vh,100%); margin: auto; }
 @media (max-width: 850px) {
   #mount .brainbrowser-viewer { flex-direction: column; }
   #mount .brainbrowser-viewer > .brainbrowser-volume { max-width: 60vw; flex: none; }
@@ -187,6 +192,11 @@ header a { color: var(--teal); font-weight: 600; }
   #snapshot { margin: 0; }
 }
 @media (max-width: 540px) {
-  #mount .brainbrowser-slices:has(> :nth-child(3):last-child) { grid-template-columns: 1fr !important; }
+  #point { min-height: 42px; }
+  #space, #go { padding-inline: .65rem; }
+  #mount .brainbrowser-slices:has(> canvas:nth-of-type(3):last-of-type) { grid-template-columns: 1fr !important; }
   #mount .brainbrowser-viewer > .brainbrowser-volume { max-width: 100%; }
+}
+@media (max-width: 370px) {
+  #space { width: 100%; }
 }

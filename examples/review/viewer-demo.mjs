@@ -38,10 +38,10 @@ function playbackButton() {
 }
 function controls() {
   const ready = !!viewer.selection;
-  for (const id of ["point", "reset", "layout", "volume"]) el(id).disabled = !ready;
+  for (const id of ["space", "point", "go", "reset", "layout", "volume"]) el(id).disabled = !ready;
   el("cut").disabled = !ready || el("volume").value === "off";
   el("cut-space").disabled = el("cut").disabled || !el("cut").value;
-  el("snapshot").disabled = !ready || viewer.volumeMode === "only";
+  el("snapshot").disabled = !ready || viewer.selection.provisional;
   el("tiles").hidden = el("layout").value !== "lightbox";
   for (const id of ["time", "play", "speed", "trace"]) el(id).disabled = !(viewer.selection?.frames > 1);
   playbackButton();
@@ -92,21 +92,59 @@ el("trace").onclick = () => {
   el("signal-panel").hidden = false;
   void showSignal();
 };
+function seek(frame) {
+  el("time").value = frame;
+  el("time").dispatchEvent(new Event("input"));
+}
 el("signal").onclick = event => {
   const box = el("signal").getBoundingClientRect();
-  el("time").value = Math.round((event.clientX - box.left) / box.width * Number(el("time").max));
-  el("time").dispatchEvent(new Event("input"));
+  seek(Math.round((event.clientX - box.left) / box.width * Number(el("time").max)));
+};
+el("signal").onkeydown = event => {
+  const current = el("time").valueAsNumber;
+  const next = {
+    ArrowLeft: current - 1, ArrowDown: current - 1, ArrowRight: current + 1, ArrowUp: current + 1,
+    Home: 0, End: Number(el("time").max)
+  }[event.key];
+  if (next === undefined) return;
+  event.preventDefault();
+  seek(next);
 };
 
-viewer.on("selection", ({ storedVoxel, worldMM, value, frame, frames, timeSeconds, origin }) => {
-  el("point").value = storedVoxel.join(", ");
-  el("world").textContent = worldMM ? "RAS " + worldMM.map(x => x.toFixed(1)).join(", ") + " mm" : "World position unavailable";
+function clearPointError() {
+  el("point").removeAttribute("aria-invalid");
+  el("point-error").textContent = "";
+  el("point-error").hidden = true;
+}
+function showCoordinates(selection) {
+  const selector = el("space");
+  for (const option of selector.options) option.disabled = selection[option.value] === null;
+  if (!selection[selector.value]) selector.value = "storedVoxel";
+  const space = selector.value;
+  el("point").setAttribute("aria-label", {
+    storedVoxel: "Stored voxel i, j, k", rasVoxel: "RAS voxel x, y, z", worldMM: "RAS x, y, z in millimetres"
+  }[space]);
+  el("point").value = selection[space].join(", ");
+  clearPointError();
+  el("world").textContent = space === "worldMM" ? "Stored voxel " + selection.storedVoxel.join(", ") :
+    selection.worldMM ? "RAS " + selection.worldMM.map(x => x.toFixed(1)).join(", ") + " mm" : "World position unavailable";
+}
+el("point").oninput = clearPointError;
+el("space").onchange = () => showCoordinates(viewer.selection);
+
+viewer.on("selection", selection => {
+  const { value, frame, frames, timeSeconds, origin } = selection;
+  if (origin !== "frame") showCoordinates(selection);
   el("scalar").textContent = "Value " + (value === null ? "—" : Number(value.toPrecision(6)));
   el("frame-number").textContent = (frame + 1) + " / " + frames;
   el("time").max = frames - 1;
   el("time").value = frame;
-  const time = timeSeconds === null ? "" : ", " + Number(timeSeconds.toPrecision(6)) + " seconds";
-  el("time").setAttribute("aria-valuetext", "Frame " + (frame + 1) + " of " + frames + time);
+  const time = timeSeconds === null ? "" : ", " + Number(timeSeconds.toPrecision(6)) + (timeSeconds === 1 ? " second" : " seconds");
+  const label = "Frame " + (frame + 1) + " of " + frames + time;
+  el("time").setAttribute("aria-valuetext", label);
+  el("signal").setAttribute("aria-valuemax", frames);
+  el("signal").setAttribute("aria-valuenow", frame + 1);
+  el("signal").setAttribute("aria-valuetext", label + ", " + el("scalar").textContent);
   el("time").style.setProperty("--progress", (100 * frame / Math.max(1, frames - 1)) + "%");
   const x = 1000 * frame / Math.max(1, frames - 1);
   el("mark").setAttribute("x1", x);
@@ -149,6 +187,7 @@ function settings() {
 async function open(file) {
   const ticket = ++generation;
   closeSignal();
+  clearPointError();
   settings();
   el("phantom").hidden = !file;
   const mgh = file && /\.mg[hz]$/i.test(file.name);
@@ -209,12 +248,21 @@ el("auto").onclick = () => { el("low").value = el("high").value = ""; display();
 el("jump").onsubmit = event => {
   event.preventDefault();
   if (!viewer.selection) return;
+  const space = el("space").value;
   try {
-    const xyz = el("point").value.trim().split(/[,\s]+/).map(Number);
-    if (xyz.length !== 3 || !xyz.every(Number.isSafeInteger)) throw new RangeError();
-    viewer.setPosition({ space: "storedVoxel", xyz });
+    const parts = el("point").value.trim().split(/\s*,\s*|\s+/);
+    const xyz = parts.map(Number);
+    if (parts.length !== 3 || parts.includes("") || !xyz.every(space === "worldMM" ? Number.isFinite : Number.isSafeInteger)) {
+      throw new RangeError();
+    }
+    viewer.setPosition({ space, xyz });
     status(hint);
-  } catch { status("Enter three zero-based voxel indices within this volume."); }
+  } catch {
+    el("point").setAttribute("aria-invalid", "true");
+    el("point-error").hidden = false;
+    el("point-error").textContent = space === "worldMM" ? "Enter three RAS coordinates in mm inside this volume." :
+      "Enter three zero-based voxel indices within this volume.";
+  }
 };
 el("open").onclick = () => el("local").click();
 el("local").onchange = event => {
@@ -236,14 +284,27 @@ el("reset").onclick = async () => {
 el("snapshot").onclick = async () => {
   const ticket = generation;
   try {
-    const blob = await viewer.exportPNG();
+    const { frame, frames, storedVoxel } = viewer.selection;
+    const { layout, convention, colorMap } = viewer.display;
+    const mode = viewer.volumeMode;
+    // Invalid draft settings can leave the selector ahead of the rendered layout.
+    const label = Array.from(el("layout").options).find(option => option.value === layout).textContent;
+    const panel = mode === "only" ? "3D" : label +
+      (mode === "alongside" ? " + 3D" : "") + " · " + convention;
+    const cut = mode !== "off" && el("cut").value ? " · " + el("cut").value + " " +
+      el("cut-space").selectedOptions[0].textContent.toLowerCase() : "";
+    const range = layout === "lightbox" && mode !== "only" ? " · step " + viewer.display.lightbox.step : "";
+    const blob = await viewer.exportPNG({
+      panels: "visible", caption: [panel + range + cut + " · " + colorMap,
+        "Frame " + (frame + 1) + " / " + frames + " · Stored voxel " + storedVoxel.join(", ")]
+    });
     if (ticket !== generation) return;
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
-    link.download = "slices.png";
+    link.download = "brainbrowser.png";
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-  } catch { status("Slice export failed. Check that slices are visible."); }
+  } catch { if (ticket === generation) status("Cannot save the current view. Wait for the frame to load and try again."); }
 };
 el("time").oninput = async () => {
   try { await viewer.setFrame(el("time").valueAsNumber); }

@@ -63,12 +63,18 @@
     <div id="mount"></div>
     <section class="controls" aria-label="Inspect a voxel">
       <form id="jump">
-        <label>Stored voxel <input id="point" aria-label="Stored voxel i, j, k" size="13" autocomplete="off"></label>
-        <button>Go</button>
+        <select id="space" aria-label="Coordinate system">
+          <option value="storedVoxel">Stored voxel</option>
+          <option value="rasVoxel">RAS voxel</option>
+          <option value="worldMM">RAS (mm)</option>
+        </select>
+        <input id="point" aria-label="Stored voxel i, j, k" aria-describedby="point-error" autocomplete="off">
+        <button id="go">Go</button>
+        <span id="point-error" role="alert" hidden></span>
       </form>
       <span id="world"></span>
       <strong id="scalar"></strong>
-      <button id="snapshot">Export slices</button>
+      <button id="snapshot">Save PNG</button>
     </section>
     <section class="controls" aria-label="Playback">
       <button id="play">Play</button>
@@ -79,7 +85,8 @@
     </section>
     <section id="signal-panel" class="controls" aria-label="Voxel signal through time" hidden>
       <strong id="summary"></strong>
-      <svg id="signal" role="img" aria-labelledby="summary" viewBox="0 0 1000 100" preserveAspectRatio="none">
+      <svg id="signal" role="slider" tabindex="0" aria-label="Signal frame" aria-describedby="summary"
+           aria-valuemin="1" aria-valuemax="1" aria-valuenow="1" viewBox="0 0 1000 100" preserveAspectRatio="none">
         <path id="curve" vector-effect="non-scaling-stroke"/>
         <line id="mark" y1="0" y2="100" vector-effect="non-scaling-stroke"/>
       </svg>
