@@ -87,16 +87,19 @@ to check paired measurements, tissue surface probes, nonlinear reslicing
 and landmark distances against independent tools. It uses public reference
 files in a temporary directory. The [paired browser benchmark](../docs/guides/benchmark-baseline.md)
 and [offline raster comparison](../docs/guides/migration.md#rehearse-an-upgrade-and-rollback)
-exercise the historical viewer and five typed package versions respectively.
+exercise the historical viewer and the pinned private package versions respectively.
 
 The runner visits each local *-test.html page in a fresh browser context and
 exits nonzero on failed requests, uncaught page errors, missing results or
 failed assertions. Each volume loader callback has a three-second deadline.
-The two imaging pages each run 1,535 assertions. The runner repeats
+The two imaging pages each run 1,539 assertions. The runner repeats
 loader and lifecycle checks against the generated bundles and verifies
 the [standalone viewer](verify-viewer.mjs), [classic demos](verify-classic.mjs),
 [GPU rays](verify-volume3d.mjs) and [mesh picks](verify-mesh.mjs).
-A browser without WebGL exercises fallback and skips hardware-dependent
+The [review example](verify-surface.mjs) exports an exact dense vertex,
+reopens it from JSON and rejects a stale surface before applying UI changes.
+The [headless checks](surface-finding.test.mjs) cover both anchor directions,
+including ambiguous nearest vertices. A browser without WebGL exercises fallback and skips hardware-dependent
 checks. The [viewer benchmark](../docs/guides/benchmark-viewer.md) is opt-in.
 
 The default command also runs the correctness cases from the

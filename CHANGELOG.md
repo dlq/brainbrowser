@@ -9,6 +9,17 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Geometry dev.17 adds [surface findings](docs/guides/surface-link.md#save-a-surface-finding).
+  Save a specific vertex or start from a volume sample. Verify the mesh,
+  registration, scalar and voxel together in another host.
+- Viewer dev.16 handles replacement loads and seeks inside abort callbacks.
+  MGH and compressed input readers give queued cancellation a chance to run
+  during immediate reads.
+- The [DICOM pilot](docs/formats/dicom.md) recognizes unsigned implicit VR
+  padding above 32767 for 16-bit samples.
+- [Classic loader errors](docs/guides/classic.md) omit URLs, response bodies
+  and parser details. URL labels drop query strings and fragments. Supply
+  distinct model names when loading several surfaces from the same path.
 - Viewer dev.15 adds [portable finding capture and restore](src/viewer/README.md#portable-findings)
   for resident and paged images. The [local demo](docs/guides/review.md#reopen-a-voxel-in-the-volume-viewer)
   recognizes renamed scans and rejects changed bytes. A synthetic
