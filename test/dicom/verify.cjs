@@ -210,9 +210,10 @@ async function verifyInputs(buffers) {
 module.exports = async function verifyDicom(page) {
   await page.addScriptTag({ path: require.resolve("daikon/release/current/daikon-min.js") });
   await page.addScriptTag({ path: join(__dirname, "../../src/plugins/dicom.js") });
+  await require("./pilot.cjs")(page);
   await page.evaluate(verifyInputs,
     [phantom(0), phantom(1, { series: 2 }), phantom(0, { bits: 12, signed: true, scaled: true }),
-      phantom(0, { photometric: "MONOCHROME1" }), phantom(0, { bits: 12, highBit: 15 }),
+      phantom(0, { photometric: "RGB" }), phantom(0, { bits: 12, highBit: 15 }),
       phantom(1, { time: 2 }), phantom(0, { allocated: 8, unsigned: true, base: 180 }),
       phantom(0, { allocated: 8, base: -40 })].map(bytes => Array.from(bytes)));
   let points = 0;

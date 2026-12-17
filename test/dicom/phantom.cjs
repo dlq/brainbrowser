@@ -27,13 +27,13 @@ function phantom(slice, options = {}) {
   const bits = options.bits ?? allocated;
   const base = options.base ?? (signed ? -1000 : 1000 * series);
   const uid = "2.25.154473825454133622542510213835185469967";
-  const sopClass = "1.2.840.10008.5.1.4.1.1.2";
+  const sopClass = options.sopClass ?? "1.2.840.10008.5.1.4.1.1.2";
   const sop = uid + ".1." + series + "." + (slice + 1);
   const meta = Buffer.concat([
     element(2, 1, "OB", Buffer.from([0, 1])),
     element(2, 2, "UI", sopClass),
     element(2, 3, "UI", sop),
-    element(2, 0x10, "UI", "1.2.840.10008.1.2.1"),
+    element(2, 0x10, "UI", options.transferSyntax ?? "1.2.840.10008.1.2.1"),
     element(2, 0x12, "UI", uid + ".2")
   ]);
   const pos = position || (sagittal ? [10 + 4 * slice, 20, 30] : [10, 20, 30 + 4 * slice]);
@@ -72,6 +72,8 @@ function phantom(slice, options = {}) {
     element(0x28, 0x101, "US", bits),
     element(0x28, 0x102, "US", options.highBit ?? bits - 1),
     element(0x28, 0x103, "US", options.unsigned ? 0 : 1),
+    ...(options.window ? [element(0x28, 0x1050, "DS", options.window[0]),
+      element(0x28, 0x1051, "DS", options.window[1])] : []),
     element(0x28, 0x1052, "DS", scaled ? -7 : 0),
     element(0x28, 0x1053, "DS", scaled ? 2 : 1),
     element(0x7fe0, 0x10, allocated === 8 ? "OB" : "OW", pixels)

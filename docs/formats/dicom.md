@@ -16,15 +16,39 @@ viewer.loadVolume({ type: "dicom", dicom_file: input.files }, volume => {
 
 The viewer reports errors through the BrainBrowser error event. To handle
 rejections directly or inspect the data without panels, use the loader alone.
+The host may pass local File or Blob objects, an array or a FileList as
+`dicom_file`. Use `dicom_source` for an ArrayBuffer, an array of buffers or
+a trusted Daikon series with parsed `images`.
 
 ```js
-const volume = await BrainBrowser.VolumeViewer.volume_loaders.dicom({
+const loader = BrainBrowser.VolumeViewer.volume_loaders.dicom;
+const controller = new AbortController();
+const volume = await loader({
   dicom_file: input.files,
-  maxBytes: 128 * 1024 * 1024
+  maxBytes: 128 * 1024 * 1024,
+  maxFiles: 1024,
+  signal: controller.signal,
+  selectSeries: groups => chooseInHost(groups)
 });
 const { i, j, k } = volume.worldToVoxel(x, y, z);
 const value = volume.getIntensityValue(i, j, k);
 ```
+
+The loader groups inputs by study, series, frame of reference, echo and
+time point. When more than one group exists, the host's `chooseInHost`
+receives a frozen array of groups, each containing zero-based input
+positions. For example, `[[0, 2], [1, 3]]` lets the host select the second
+group by returning `1`, synchronously or through a promise. Use the original
+inputs to label choices in the host. No identifiers or filenames are sent
+to the selector. An absent or invalid choice rejects with `DICOM_SERIES`.
+The selected group must pass the complete geometry and pixel checks.
+
+Call `controller.abort()` to interrupt local file reads, pending selection or
+pixel conversion. The promise rejects with `AbortError` and code
+`DICOM_ABORTED`. In callback mode cancellation suppresses both the success
+callback and error event. A single synchronous Daikon parse cannot be
+interrupted. Processing yields between batches of 32 inputs and after
+524,288 samples when a signal is supplied.
 
 ## Coordinates and samples
 
@@ -37,27 +61,70 @@ origin and direction vectors converted from DICOM LPS. Negative steps reverse
 the displayed cursor and pixels without changing sample order. For a single
 slice, spacing between slices, thickness or 1 mm sets display depth only.
 
-The loader masks unused bits, sign extends signed data and applies each
-slice's linear rescale once. The output contains modality values, with
-Float64 storage when scaled. It does not retain a second raw buffer.
+The loader masks unused bits, sign extends signed data and checks the
+inclusive [pixel padding range](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.7.5.html)
+before applying each slice's linear rescale once. The output stores
+modality values, using Float64 for scaled or padded images. Padding is
+`NaN` in classic slices and samples, transparent in rendered pixels and
+excluded from the intensity range. An all-padding stack is rejected.
+Keep the original files if you need the stored words.
+
+For comparison and reslicing, pass the geometry package's factory to the
+plugin. The returned single-frame sampler uses the same voxel storage.
+Missing support, padding and invalid frame numbers return `null`.
+
+```js
+import { createVoxelGeometry } from "@brainbrowser/geometry";
+
+const sampler = loader.createSampler(volume, createVoxelGeometry);
+const position = { space: "worldMM", xyz: [x, y, z] };
+const nearest = sampler.locate(position).nearestStoredVoxel;
+const modalityValue = sampler.sample(position, 0);
+```
+
+## Display
+
+The first common [LINEAR window](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.11.2.html)
+sets `volume.intensity_min` and `volume.intensity_max`. A width of one
+acts as a threshold. When the first window is absent or differs across
+slices, the display uses the full non-padding range. The initial preset
+and polarity are available as `volume.dicom.window` and
+`volume.dicom.photometric`. `volume.displayValue(modalityValue)` returns a
+normalized level from 0 to 1 or `null` for padding. MONOCHROME1 reverses
+these levels before colour mapping. The sampler always returns the
+quantitative value regardless of window or polarity.
 
 ## Scope and limits
 
-- Supply local File or Blob objects, an array or a FileList via `dicom_file`.
-  Use `dicom_source` for an ArrayBuffer, an array of buffers or a trusted
-  Daikon series with parsed `images`. The host selects the series.
-- Use single-frame, little-endian uncompressed MONOCHROME2 biped images
-  with 8 or 16 bits allocated, right-aligned samples and complete patient
-  geometry. Mixed study, series, frame of reference, echo or time point,
-  inconsistent orientation, repeated positions, tilt and irregular spacing
-  are rejected. A uniformly subsampled stack can still look regular.
-- Compressed images, colour, modality LUTs and multi-frame acquisitions are
-  outside scope. There is no padding mask, window preset or de-identification.
-- The default 512 MiB limit applies separately to total file bytes and output
-  allocation. Reads are sequential. Parsed input bypasses the input budget.
-  The limit excludes parser overhead and browser copies. Use trusted test
-  data while parser review, resource isolation and broader validation remain open.
+- Use Part 10 files with uncompressed implicit or explicit VR little endian
+  and classic single-frame MONOCHROME1 or MONOCHROME2 biped images. Require
+  consistent polarity, 8 or 16 bits allocated, right-aligned samples and
+  complete patient geometry.
+- Inconsistent orientation, repeated positions, tilt, irregular spacing and
+  disagreement with Spacing Between Slices are rejected. Uniformly missing
+  slices can still look regular without declared spacing.
+- The transfer syntax is checked before parsing to exclude compressed
+  datasets. Colour, enhanced and multi-frame images, mosaics, nonlinear
+  windows and modality, VOI or presentation LUT sequences are unsupported.
+- Defaults are 4,096 files and 512 MiB. The byte limit applies separately to
+  total input, decoded storage and individual display buffers. The loader
+  checks total input before sequential reads and holds parsed inputs through
+  selection. Host-parsed images bypass file syntax and input byte checks.
+  Parser overhead, cached slices and browser copies can increase peak memory.
 
-Run the [browser tests](../../test/README.md) for synthetic fixtures with known
-intensities and absolute positions. The [original comparison](../../test/dicom/README.md)
-records the previous failure modes. Validation so far uses generated data only.
+## Privacy and verification
+
+The plugin returns fixed error messages and codes, omits identifiers
+and private tags from sampler and volume metadata, and rejects verbose
+Daikon parsing. Use trusted inputs. The plugin does not de-identify files.
+Burned-in text can remain visible in slices, screenshots and exported
+pixels. Keep file access, identifiers and decisions about sharing in the
+host application.
+
+The default [browser tests](../../test/dicom/pilot.cjs) use two tiny
+[pydicom-generated files](../../test/dicom/generate.py) with invented
+identifier sentinels. They check both VR encodings, sampled and rendered
+values, cancellation, memory limits and disclosure through console messages,
+events, errors and exported metadata. The [landmark tests](../../test/dicom/verify.cjs)
+and [original comparison](../../test/dicom/README.md) cover the spatial
+regressions. Validation so far uses synthetic data only.
