@@ -4,15 +4,15 @@
   var loaders = BrainBrowser.VolumeViewer.volume_loaders;
 
   // Check the public cursor and sampling paths as well as both transforms.
-  function checkPoint(volume, ijk, mm, value) {
+  function checkPoint(assert, volume, ijk, mm, value) {
     var voxel = { i: ijk[0], j: ijk[1], k: ijk[2] };
     var world = { x: mm[0], y: mm[1], z: mm[2] };
-    QUnit.deepEqual(volume.voxelToWorld.apply(volume, ijk), world, "known world point");
-    QUnit.deepEqual(volume.worldToVoxel.apply(volume, mm), voxel, "indices in header order");
+    assert.deepEqual(volume.voxelToWorld.apply(volume, ijk), world, "known world point");
+    assert.deepEqual(volume.worldToVoxel.apply(volume, mm), voxel, "indices in header order");
     volume.setWorldCoords.apply(volume, mm);
-    QUnit.deepEqual(volume.getVoxelCoords(), voxel, "cursor indices");
-    QUnit.deepEqual(volume.getWorldCoords(), world, "cursor world point");
-    QUnit.strictEqual(volume.getIntensityValue(), value, "sample at cursor");
+    assert.deepEqual(volume.getVoxelCoords(), voxel, "cursor indices");
+    assert.deepEqual(volume.getWorldCoords(), world, "cursor world point");
+    assert.strictEqual(volume.getIntensityValue(), value, "sample at cursor");
   }
 
   function minc(order, value, callback) {
@@ -39,17 +39,20 @@
 
   QUnit.module("Shared volume coordinates");
   ["xyz", "xzy", "yxz", "yzx", "zxy", "zyx"].forEach(function(names) {
-    QUnit.asyncTest("MINC " + names, 5, function() {
+    QUnit.test("MINC " + names, function(assert) {
+      assert.expect(5);
+      var done = assert.async();
       var order = names.split("").map(function(name) { return name + "space"; });
       var indices = names.split("").map(function(name) { return "xyz".indexOf(name) + 1; });
       minc(order, 91, function(volume) {
-        checkPoint(volume, indices, [8, 26, 42], 91);
-        QUnit.start();
+        checkPoint(assert, volume, indices, [8, 26, 42], 91);
+        done();
       });
     });
   });
 
-  QUnit.test("MINC nonorthogonal axes with negative steps and ZXY storage", 5, function() {
+  QUnit.test("MINC nonorthogonal axes with negative steps and ZXY storage", function(assert) {
+    assert.expect(5);
     var header = {
       order: ["zspace", "xspace", "yspace"],
       xspace: { space_length: 6, start: 10, step: -2 },
@@ -61,11 +64,12 @@
     var samples = new Uint8Array(5 * 6 * 7);
     samples[(1 * 6 + 3) * 7 + 2] = 93;
     loaders.minc({ header_source: JSON.stringify(header), raw_data_source: samples.buffer }, function(volume) {
-      checkPoint(volume, [1, 3, 2], [7, 10, 8], 93);
+      checkPoint(assert, volume, [1, 3, 2], [7, 10, 8], 93);
     });
   });
 
-  QUnit.test("MINC rejects unusable physical coordinates before reporting a loaded volume", 5, function() {
+  QUnit.test("MINC rejects unusable physical coordinates before reporting a loaded volume", function(assert) {
+    assert.expect(5);
     function load(yspace) {
       var header = {
         order: ["zspace", "yspace", "xspace"],
@@ -75,31 +79,33 @@
       };
       loaders.minc({ header_source: JSON.stringify(header), raw_data_source: new ArrayBuffer(1) });
     }
-    QUnit.throws(function() {
+    assert.throws(function() {
       load({ space_length: 1, start: 0, step: 1, direction_cosines: [1, 0, 0] });
     }, RangeError, "collinear directions");
-    QUnit.throws(function() {
+    assert.throws(function() {
       load({ space_length: 1, start: 0, step: 1, direction_cosines: [1, 1e-15, 0] });
     }, RangeError, "ill-conditioned directions");
-    QUnit.throws(function() {
+    assert.throws(function() {
       load({ space_length: 1, start: 0, step: 0 });
     }, RangeError, "zero step");
-    QUnit.throws(function() {
+    assert.throws(function() {
       load({ space_length: 1, start: 0, step: "NaN" });
     }, RangeError, "nonfinite step");
-    QUnit.throws(function() {
+    assert.throws(function() {
       load({ space_length: 1, start: "Infinity", step: 1 });
     }, RangeError, "nonfinite start");
   });
 
-  QUnit.test("MINC preferred zoom fits the full Z extent", 1, function() {
+  QUnit.test("MINC preferred zoom fits the full Z extent", function(assert) {
+    assert.expect(1);
     minc(["zspace", "yspace", "xspace"], 91, function(volume) {
       // The 28 mm through-plane extent limits the 140 pixel panel height.
-      QUnit.strictEqual(volume.getPreferredZoom(280, 140), 5, "7 slices at 4 mm each");
+      assert.strictEqual(volume.getPreferredZoom(280, 140), 5, "7 slices at 4 mm each");
     });
   });
 
-  QUnit.test("MINC requires all samples of the final frame", 2, function() {
+  QUnit.test("MINC requires all samples of the final frame", function(assert) {
+    assert.expect(2);
     var header = JSON.stringify({
       datatype: "int16",
       order: ["time", "zspace", "yspace", "xspace"],
@@ -110,15 +116,17 @@
     });
     var samples = new Int16Array(24);
     samples[23] = -79;
-    QUnit.throws(function() {
+    assert.throws(function() {
       loaders.minc({ header_source: header, raw_data_source: samples.buffer.slice(0, -2) });
     }, RangeError, "one full int16 sample missing");
     loaders.minc({ header_source: header, raw_data_source: samples.buffer }, function(volume) {
-      QUnit.strictEqual(volume.getIntensityValue(2, 1, 1, 1), -79, "last sample of second frame");
+      assert.strictEqual(volume.getIntensityValue(2, 1, 1, 1), -79, "last sample of second frame");
     });
   });
 
-  QUnit.asyncTest("Reflected cursor and slice agree at both X edges", 6, function() {
+  QUnit.test("Reflected cursor and slice agree at both X edges", function(assert) {
+    assert.expect(6);
+    var done = assert.async();
     var header = {
       order: ["zspace", "yspace", "xspace"],
       xspace: { space_length: 3, start: 10, step: -2 },
@@ -131,27 +139,31 @@
     }, function(volume) {
       [0, 2].forEach(function(x) {
         volume.setWorldCoords(10 - 2 * x, 0, 0);
-        QUnit.strictEqual(volume.position.xspace, 2 - x, "display position");
-        QUnit.strictEqual(volume.slice("xspace").data[0], x === 0 ? 42 : 91, "rendered slice");
-        QUnit.strictEqual(volume.getIntensityValue(), volume.slice("xspace").data[0], "cursor value");
+        assert.strictEqual(volume.position.xspace, 2 - x, "display position");
+        assert.strictEqual(volume.slice("xspace").data[0], x === 0 ? 42 : 91, "rendered slice");
+        assert.strictEqual(volume.getIntensityValue(), volume.slice("xspace").data[0], "cursor value");
       });
-      QUnit.start();
+      done();
     });
   });
 
-  QUnit.asyncTest("Overlay samples two different MINC axis orders at one world point", 5, function() {
+  QUnit.test("Overlay samples two different MINC axis orders at one world point", function(assert) {
+    assert.expect(5);
+    var done = assert.async();
     minc(["zspace", "xspace", "yspace"], 90, function(first) {
       minc(["yspace", "zspace", "xspace"], 110, function(second) {
         loaders.overlay({ volumes: [first, second] }, function(volume) {
           volume.current_time = 1;
-          checkPoint(volume, [136, 154, 170], [8, 26, 42], 100);
-          QUnit.start();
+          checkPoint(assert, volume, [136, 154, 170], [8, 26, 42], 100);
+          done();
         });
       });
     });
   });
 
-  QUnit.asyncTest("Keyboard edges and synced static and dynamic volumes", 5, function() {
+  QUnit.test("Keyboard edges and synced static and dynamic volumes", function(assert) {
+    assert.expect(5);
+    var done = assert.async();
     var canvas = document.createElement("canvas");
     function press(which, backwards) {
       var key = document.createEvent("Event");
@@ -172,25 +184,27 @@
         viewer.dom_element.appendChild(canvas);
         viewer.active_panel = { canvas: canvas, volume: volume, slice: volume.slice("zspace") };
         [39, 38, 39, 38].forEach(function(key) { press(key); });
-        QUnit.deepEqual([volume.position.xspace, volume.position.yspace], [4, 5], "right and up stop on the last pixel");
+        assert.deepEqual([volume.position.xspace, volume.position.yspace], [4, 5], "right and up stop on the last pixel");
         viewer.synced = true;
         viewer.volumes = [volume, still, shorter];
         viewer.redrawVolumes = function() { redraws++; };
         press(32, true);
-        QUnit.strictEqual(volume.current_time, 0, "step backward");
+        assert.strictEqual(volume.current_time, 0, "step backward");
         press(32);
-        QUnit.strictEqual(volume.current_time, 1, "step forward");
-        QUnit.deepEqual([still.current_time, shorter.current_time], [0, 0], "static and shorter layers stay at zero");
-        QUnit.strictEqual(redraws, 2, "both steps redraw without errors");
+        assert.strictEqual(volume.current_time, 1, "step forward");
+        assert.deepEqual([still.current_time, shorter.current_time], [0, 0], "static and shorter layers stay at zero");
+        assert.strictEqual(redraws, 2, "both steps redraw without errors");
         viewer.active_panel = null;
         viewer.volumes = [];
         viewer.dispose();
-        QUnit.start();
+        done();
       });
     });
   });
 
-  QUnit.asyncTest("Overlay pixels use the sampled frame and nearest voxel bounds", 6, function() {
+  QUnit.test("Overlay pixels use the sampled frame and nearest voxel bounds", function(assert) {
+    assert.expect(6);
+    var done = assert.async();
     var header = {
       order: ["time", "zspace", "yspace", "xspace"],
       time: { space_length: 2, start: 0, step: 1 },
@@ -209,24 +223,26 @@
         overlay.size = 4;
         overlay.setWorldCoords(0, 0, 0);
         layer.current_time = 1;
-        QUnit.strictEqual(overlay.getIntensityValue(), 20, "follow layer playback by default");
+        assert.strictEqual(overlay.getIntensityValue(), 20, "follow layer playback by default");
         var first = overlay.slice("zspace", 128, 0);
-        QUnit.strictEqual(overlay.getSliceImage(first, 2).data[4 * (4 * 8 + 4)], 10, "explicit zero overrides playback");
+        assert.strictEqual(overlay.getSliceImage(first, 2).data[4 * (4 * 8 + 4)], 10, "explicit zero overrides playback");
         overlay.current_time = 1;
         layer.current_time = 0;
         var pixels = overlay.getSliceImage(overlay.slice("zspace"), 2).data;
         // Row 4 crosses y=0. Columns 3, 4, 6 and 7 sample x=-0.5, 0, 1 and 1.5.
         function red(column) { return pixels[4 * (4 * 8 + column)]; }
-        QUnit.strictEqual(red(3), 20, "nearest low edge rounds to voxel zero");
-        QUnit.strictEqual(red(4), overlay.getIntensityValue(), "pixel and probe agree");
-        QUnit.strictEqual(red(6), 21, "last voxel in the requested frame");
-        QUnit.strictEqual(red(7), 0, "outside the image cannot wrap to the next row");
-        QUnit.start();
+        assert.strictEqual(red(3), 20, "nearest low edge rounds to voxel zero");
+        assert.strictEqual(red(4), overlay.getIntensityValue(), "pixel and probe agree");
+        assert.strictEqual(red(6), 21, "last voxel in the requested frame");
+        assert.strictEqual(red(7), 0, "outside the image cannot wrap to the next row");
+        done();
       });
     });
   });
 
-  QUnit.asyncTest("MGH fastest dimension first, YZX", 5, function() {
+  QUnit.test("MGH fastest dimension first, YZX", function(assert) {
+    assert.expect(5);
+    var done = assert.async();
     var bytes = new ArrayBuffer(284 + 4 * 6 * 8);
     var header = new DataView(bytes);
     // Big-endian version, sizes, one frame and unsigned byte samples.
@@ -240,12 +256,13 @@
     });
     header.setUint8(284 + 1 + 4 * (3 + 6 * 6), 77);
     loaders.mgh({ source: bytes }, function(volume) {
-      checkPoint(volume, [1, 3, 6], [2, -1, 0], 77);
-      QUnit.start();
+      checkPoint(assert, volume, [1, 3, 6], [2, -1, 0], 77);
+      done();
     });
   });
 
-  QUnit.test("MGH anisotropic YZX spacing and repeatable signed reads", 13, function() {
+  QUnit.test("MGH anisotropic YZX spacing and repeatable signed reads", function(assert) {
+    assert.expect(13);
     var payload_end = 284 + 2 * 4 * 6 * 8;
     var bytes = new ArrayBuffer(payload_end + 16);
     var view = new DataView(bytes);
@@ -263,16 +280,17 @@
     view.setFloat32(payload_end, 2000);
     [1, 2].forEach(function(pass) {
       loaders.mgh({ source: bytes }, function(volume) {
-        checkPoint(volume, [1, 4, 6], [18, 18, 33], -1234);
-        QUnit.strictEqual(view.getInt16(landmark), -1234, "caller bytes unchanged on pass " + pass);
+        checkPoint(assert, volume, [1, 4, 6], [18, 18, 33], -1234);
+        assert.strictEqual(view.getInt16(landmark), -1234, "caller bytes unchanged on pass " + pass);
       });
     });
-    QUnit.throws(function() {
+    assert.throws(function() {
       loaders.mgh({ source: bytes.slice(0, payload_end - 1) });
     }, RangeError, "reject a partial final sample");
   });
 
-  QUnit.test("MGH oblique scanner coordinates with unequal axis spacing", 5, function() {
+  QUnit.test("MGH oblique scanner coordinates with unequal axis spacing", function(assert) {
+    assert.expect(5);
     var bytes = new ArrayBuffer(284 + 4 * 6 * 8);
     var view = new DataView(bytes);
     [1, 4, 6, 8, 1, 0, 0].forEach(function(value, index) {
@@ -287,17 +305,19 @@
     view.setUint8(284 + 3 + 4 * (5 + 6 * 6), 91);
     loaders.mgh({ source: bytes }, function(volume) {
       var world = volume.voxelToWorld(3, 5, 6);
-      QUnit.ok(Math.abs(volume.header.xspace.step - 2) < 1e-6, "2 mm X step");
-      QUnit.ok(Math.abs(volume.header.yspace.step - 3) < 1e-6, "3 mm Y step");
-      QUnit.ok(Math.abs(world.x - 8) < 1e-5 && Math.abs(world.y - 26) < 1e-5 &&
+      assert.ok(Math.abs(volume.header.xspace.step - 2) < 1e-6, "2 mm X step");
+      assert.ok(Math.abs(volume.header.yspace.step - 3) < 1e-6, "3 mm Y step");
+      assert.ok(Math.abs(world.x - 8) < 1e-5 && Math.abs(world.y - 26) < 1e-5 &&
         Math.abs(world.z - 38) < 1e-5, "known scanner RAS position");
       volume.setWorldCoords(8, 26, 38);
-      QUnit.deepEqual(volume.getVoxelCoords(), { i: 3, j: 5, k: 6 }, "known stored landmark");
-      QUnit.strictEqual(volume.getIntensityValue(), 91, "sample at patient point");
+      assert.deepEqual(volume.getVoxelCoords(), { i: 3, j: 5, k: 6 }, "known stored landmark");
+      assert.strictEqual(volume.getIntensityValue(), 91, "sample at patient point");
     });
   });
 
-  QUnit.asyncTest("PNG centred image with a single Z slice", 5, function() {
+  QUnit.test("PNG centred image with a single Z slice", function(assert) {
+    assert.expect(5);
+    var done = assert.async();
     var canvas = document.createElement("canvas");
     canvas.width = 5;
     canvas.height = 3;
@@ -306,12 +326,13 @@
     context.fillStyle = "#808080";
     context.fillRect(3, 0, 1, 1);
     loaders.png({ source: canvas.toDataURL("image/png"), step: { x: 2, y: 3 } }, function(volume) {
-      checkPoint(volume, [0, 2, 3], [2, 3, 0], 128);
-      QUnit.start();
+      checkPoint(assert, volume, [0, 2, 3], [2, 3, 0], 128);
+      done();
     });
   });
 
-  QUnit.test("PNG preserves sparse landmarks and grayscale transparency", 4, function() {
+  QUnit.test("PNG preserves sparse landmarks and grayscale transparency", function(assert) {
+    assert.expect(4);
     var canvas = document.createElement("canvas");
     canvas.width = 101;
     canvas.height = 1;
@@ -321,9 +342,9 @@
     context.fillRect(100, 0, 1, 1);
     function checkPixel(pixel, message) {
       loaders.png({ source: canvas }, function(volume) {
-        QUnit.strictEqual(volume.header.datatype, "rgb8", message);
+        assert.strictEqual(volume.header.datatype, "rgb8", message);
         var bytes = new Uint8Array(volume.data.buffer, 400, 4);
-        QUnit.deepEqual(Array.prototype.slice.call(bytes), pixel, message);
+        assert.deepEqual(Array.prototype.slice.call(bytes), pixel, message);
       });
     }
     checkPixel([255, 0, 0, 255], "one red marker among 100 gray pixels");

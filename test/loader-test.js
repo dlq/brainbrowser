@@ -20,22 +20,24 @@
     });
   });
 
-  QUnit.asyncTest("FileReader returns raw text and compressed bytes, rejects invalid gzip", 4, function() {
+  QUnit.test("FileReader returns raw text and compressed bytes, rejects invalid gzip", function(assert) {
+    assert.expect(4);
+    var done = assert.async();
     var bytes = new TextEncoder().encode("alpha");
     var compressed = pako.gzip(bytes);
     function input(data) { return { files: [new File([data], "test")] }; }
     loader.loadFromFile(input(bytes), function(text) {
-      QUnit.strictEqual(text, "alpha");
+      assert.strictEqual(text, "alpha");
       loader.loadFromFile(input(compressed), function(buffer, name) {
-        QUnit.strictEqual(name, "test");
-        QUnit.strictEqual(new TextDecoder().decode(buffer), "alpha");
+        assert.strictEqual(name, "test");
+        assert.strictEqual(new TextDecoder().decode(buffer), "alpha");
         compressed[compressed.length - 1] ^= 1;
         loader.loadFromFile(input(compressed), function() {
-          QUnit.ok(false, "corrupt stream accepted");
-          QUnit.start();
+          assert.ok(false, "corrupt stream accepted");
+          done();
         }, { onError: function(error) {
-          QUnit.ok(error instanceof Error);
-          QUnit.start();
+          assert.ok(error instanceof Error);
+          done();
         } });
       }, { result_type: "arraybuffer", maxDecodedBytes: 5 });
     });

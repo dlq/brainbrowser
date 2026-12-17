@@ -15,39 +15,41 @@
   }
 
   function loadTest(name, rows, assertions, check) {
-    QUnit.asyncTest(name, assertions, function() {
+    QUnit.test(name, function(assert) {
+      assert.expect(assertions);
+      var done = assert.async();
       BrainBrowser.VolumeViewer.volume_loaders.nifti1({ nii_source: phantom(rows) }, function(volume) {
-        check(volume);
-        QUnit.start();
+        check(assert, volume);
+        done();
       });
     });
   }
 
-  function checkPoint(volume, indices, expected, first) {
+  function checkPoint(assert, volume, indices, expected, first) {
     var label = "header indices " + indices.join(",");
     var world = volume.voxelToWorld.apply(volume, indices);
     var values = [0, 1, 2, 3].map(function(frame) {
       return volume.getIntensityValue(indices[0], indices[1], indices[2], frame);
     });
     var back = volume.worldToVoxel(expected[0], expected[1], expected[2]);
-    QUnit.deepEqual([back.i, back.j, back.k], indices, label + " from known mm");
+    assert.deepEqual([back.i, back.j, back.k], indices, label + " from known mm");
     // These integer, axis-aligned transforms have exact voxel-centre coordinates.
-    QUnit.deepEqual([world.x, world.y, world.z], expected, label + " in mm");
-    QUnit.deepEqual(values, [first, first + 1000, first + 2000, first + 3000], label + " signal");
+    assert.deepEqual([world.x, world.y, world.z], expected, label + " in mm");
+    assert.deepEqual(values, [first, first + 1000, first + 2000, first + 3000], label + " signal");
   }
 
   // Hand-calculated examples for XYZ (1,2,3). The second point explicitly
   // accounts for reversed axes. The legacy API itself expects header order.
   QUnit.module("Legacy XYZ and manually mapped RAS");
   function baseline(name, rows, mapped, legacy_mm, legacy_value, ras_mm, ras_value) {
-    loadTest(name, rows, 6, function(volume) {
+    loadTest(name, rows, 6, function(assert, volume) {
       function ordered(xyz) {
         return volume.header.order.map(function(axis) {
           return xyz[axes.indexOf(axis)];
         });
       }
-      checkPoint(volume, ordered([1, 2, 3]), legacy_mm, legacy_value);
-      checkPoint(volume, ordered(mapped), ras_mm, ras_value);
+      checkPoint(assert, volume, ordered([1, 2, 3]), legacy_mm, legacy_value);
+      checkPoint(assert, volume, ordered(mapped), ras_mm, ras_value);
     });
   }
 
@@ -62,30 +64,30 @@
   // Rotate the 2 and 3 mm axes with cos = 0.8 and sin = 0.6. Stored
   // (3,4,2) is (6,12,8) mm before rotation and translation.
   loadTest("Oblique sform with unequal axis spacing",
-    [[1.6, -1.8, 0, 10], [1.2, 2.4, 0, 20], z], 5, function(volume) {
+    [[1.6, -1.8, 0, 10], [1.2, 2.4, 0, 20], z], 5, function(assert, volume) {
       var world = volume.voxelToWorld(2, 4, 3);
-      QUnit.ok(Math.abs(volume.header.xspace.step - 2) < 1e-6, "2 mm X step");
-      QUnit.ok(Math.abs(volume.header.yspace.step - 3) < 1e-6, "3 mm Y step");
-      QUnit.ok(Math.abs(world.x - 7.6) < 1e-5 && Math.abs(world.y - 33.2) < 1e-5 &&
+      assert.ok(Math.abs(volume.header.xspace.step - 2) < 1e-6, "2 mm X step");
+      assert.ok(Math.abs(volume.header.yspace.step - 3) < 1e-6, "3 mm Y step");
+      assert.ok(Math.abs(world.x - 7.6) < 1e-5 && Math.abs(world.y - 33.2) < 1e-5 &&
         Math.abs(world.z - 38) < 1e-5, "known world position from float32 sform");
       volume.setWorldCoords(7.6, 33.2, 38);
-      QUnit.deepEqual(volume.getVoxelCoords(), { i: 2, j: 4, k: 3 }, "stored point in header order");
+      assert.deepEqual(volume.getVoxelCoords(), { i: 2, j: 4, k: 3 }, "stored point in header order");
       volume.current_time = 2;
-      QUnit.strictEqual(volume.getIntensityValue(), 2243, "frame 2 landmark");
+      assert.strictEqual(volume.getIntensityValue(), 2243, "frame 2 landmark");
     });
 
   loadTest("Sheared sform with a reflected X axis",
-    [[-2, 1, 0, 10], [0, 3, 1, 20], z], 4, function(volume) {
+    [[-2, 1, 0, 10], [0, 3, 1, 20], z], 4, function(assert, volume) {
       // World coordinates are (10 - 2i + j, 20 + 3j + k, 30 + 4k).
       // Stored (3,4,2) therefore lies at (8,34,38) mm.
       var world = volume.voxelToWorld(2, 4, 3);
-      QUnit.ok(Math.abs(world.x - 8) < 1e-5 && Math.abs(world.y - 34) < 1e-5 &&
+      assert.ok(Math.abs(world.x - 8) < 1e-5 && Math.abs(world.y - 34) < 1e-5 &&
         Math.abs(world.z - 38) < 1e-5, "known world landmark");
       volume.setWorldCoords(8, 34, 38);
-      QUnit.deepEqual(volume.getVoxelCoords(), { i: 2, j: 4, k: 3 }, "stored point in header order");
+      assert.deepEqual(volume.getVoxelCoords(), { i: 2, j: 4, k: 3 }, "stored point in header order");
       volume.current_time = 2;
-      QUnit.strictEqual(volume.getIntensityValue(), 2243, "frame 2 landmark");
-      QUnit.deepEqual(volume.worldToVoxel(10, 20, 30), { i: 0, j: 0, k: 0 }, "origin");
+      assert.strictEqual(volume.getIntensityValue(), 2243, "frame 2 landmark");
+      assert.deepEqual(volume.worldToVoxel(10, 20, 30), { i: 0, j: 0, k: 0 }, "origin");
     });
 
   QUnit.module("Signed axis permutations");
@@ -103,9 +105,9 @@
     var header_order = [2, 1, 0].map(function(axis) {
       return axes[order.indexOf(axis)];
     });
-    loadTest("XYZ from " + order.join("") + ", scales " + scales.join(","), rows, 29, function(volume) {
-      QUnit.deepEqual(volume.header.order, header_order, "slowest to fastest");
-      QUnit.strictEqual(volume.header.time.space_length, 4, "frame count");
+    loadTest("XYZ from " + order.join("") + ", scales " + scales.join(","), rows, 29, function(assert, volume) {
+      assert.deepEqual(volume.header.order, header_order, "slowest to fastest");
+      assert.strictEqual(volume.header.time.space_length, 4, "frame count");
       var points = [[1, 2, 2]];
       for (var corner = 0; corner < 8; corner++) {
         points.push([corner & 1 ? sizes[0] - 1 : 0, corner & 2 ? sizes[1] - 1 : 0,
@@ -115,7 +117,7 @@
         var world = order.map(function(axis, r) {
           return origin[r] + scales[r] * point[axis];
         });
-        checkPoint(volume, [point[2], point[1], point[0]], world,
+        checkPoint(assert, volume, [point[2], point[1], point[0]], world,
           point[0] + 10 * point[1] + 100 * point[2]);
       });
     });
@@ -158,7 +160,8 @@
     return result;
   }
 
-  QUnit.test("Repeated big-endian reads preserve every caller byte", 4, function() {
+  QUnit.test("Repeated big-endian reads preserve every caller byte", function(assert) {
+    assert.expect(4);
     var view = scalarFile(false, 4, 16, 0);
     var values = [-257, 4, 513, 32000];
     values.forEach(function(value, i) {
@@ -167,24 +170,26 @@
     var original = Array.prototype.slice.call(new Uint8Array(view.buffer));
     [1, 2].forEach(function(pass) {
       var volume = decode(view.buffer);
-      QUnit.deepEqual(Array.prototype.slice.call(volume.data), values, "signed samples, pass " + pass);
-      QUnit.deepEqual(Array.prototype.slice.call(new Uint8Array(view.buffer)), original, "unaltered, pass " + pass);
+      assert.deepEqual(Array.prototype.slice.call(volume.data), values, "signed samples, pass " + pass);
+      assert.deepEqual(Array.prototype.slice.call(new Uint8Array(view.buffer)), original, "unaltered, pass " + pass);
     });
   });
 
-  QUnit.test("Identity scaling preserves doubles and unsigned integers", 3, function() {
+  QUnit.test("Identity scaling preserves doubles and unsigned integers", function(assert) {
+    assert.expect(3);
     var precise = 1 + Math.pow(2, -40);
     var doubles = scalarFile(true, 64, 64, 0);
     var unsigned = scalarFile(true, 768, 32, 0);
     doubles.setFloat64(368 + 3 * 8, precise, true);
     unsigned.setUint32(368, 4294967295, true);
     var volume = decode(doubles.buffer);
-    QUnit.strictEqual(volume.getIntensityValue(0, 0, 1, 1), precise, "double in last frame");
-    QUnit.strictEqual(volume.intensity_max, precise, "range preserves precision");
-    QUnit.strictEqual(decode(unsigned.buffer).data[0], 4294967295, "uint32 maximum");
+    assert.strictEqual(volume.getIntensityValue(0, 0, 1, 1), precise, "double in last frame");
+    assert.strictEqual(volume.intensity_max, precise, "range preserves precision");
+    assert.strictEqual(decode(unsigned.buffer).data[0], 4294967295, "uint32 maximum");
   });
 
-  QUnit.test("Only declared samples contribute to data, scaling and range", 6, function() {
+  QUnit.test("Only declared samples contribute to data, scaling and range", function(assert) {
+    assert.expect(6);
     [2, 3].forEach(function(padding) {
       var view = scalarFile(true, 4, 16, padding);
       view.setFloat32(112, 2, true);
@@ -192,27 +197,29 @@
       view.setInt16(374, 10, true);
       view.setInt16(376, 999, true);
       var volume = decode(view.buffer);
-      QUnit.strictEqual(volume.data.length, 4, "ignore " + padding + " trailing bytes");
-      QUnit.strictEqual(volume.intensity_min, -7, "scaled minimum");
-      QUnit.strictEqual(volume.intensity_max, 13, "scaled maximum excludes trailing sample");
+      assert.strictEqual(volume.data.length, 4, "ignore " + padding + " trailing bytes");
+      assert.strictEqual(volume.intensity_min, -7, "scaled minimum");
+      assert.strictEqual(volume.intensity_max, 13, "scaled maximum excludes trailing sample");
     });
   });
 
-  QUnit.test("Only rank four uses the frame count", 3, function() {
+  QUnit.test("Only rank four uses the frame count", function(assert) {
+    assert.expect(3);
     var view = scalarFile(true, 4, 16, 0);
     view.setInt16(40, 3, true);
-    QUnit.strictEqual(decode(view.buffer).data.length, 2, "ignore unused dim[4] in rank three");
+    assert.strictEqual(decode(view.buffer).data.length, 2, "ignore unused dim[4] in rank three");
     view.setInt16(40, 4, true);
     [0, -1].forEach(function(frames) {
       view.setInt16(48, frames, true);
-      QUnit.throws(function() { decode(view.buffer); }, RangeError, "invalid frame count " + frames);
+      assert.throws(function() { decode(view.buffer); }, RangeError, "invalid frame count " + frames);
     });
   });
 
-  QUnit.test("Reject incomplete frames and inconsistent voxel widths", 3, function() {
+  QUnit.test("Reject incomplete frames and inconsistent voxel widths", function(assert) {
+    assert.expect(3);
     var bytes = scalarFile(true, 4, 16, 0).buffer;
-    QUnit.throws(function() { decode(bytes.slice(0, -1)); }, RangeError, "partial voxel");
-    QUnit.throws(function() { decode(bytes.slice(0, -2)); }, RangeError, "missing last voxel");
-    QUnit.throws(function() { decode(scalarFile(false, 4, 32, 0).buffer); }, RangeError, "bitpix mismatch");
+    assert.throws(function() { decode(bytes.slice(0, -1)); }, RangeError, "partial voxel");
+    assert.throws(function() { decode(bytes.slice(0, -2)); }, RangeError, "missing last voxel");
+    assert.throws(function() { decode(scalarFile(false, 4, 32, 0).buffer); }, RangeError, "bitpix mismatch");
   });
 }());

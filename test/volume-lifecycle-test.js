@@ -114,7 +114,8 @@
     }
   });
 
-  QUnit.asyncTest("clear and disposal release panel timers and live drag handlers", function(assert) {
+  QUnit.test("clear and disposal release panel timers and live drag handlers", function(assert) {
+    var done = assert.async();
     var viewer = mount();
     var calls = 0;
     var document_handlers = [];
@@ -158,11 +159,12 @@
 
     setTimeout(function() {
       assert.strictEqual(calls, 0, "no delayed callbacks or propagated slices");
-      QUnit.start();
+      done();
     }, 20);
   });
 
-  QUnit.asyncTest("replacement aborts a pending batch and ignores a non-cooperative loader", function(assert) {
+  QUnit.test("replacement aborts a pending batch and ignores a non-cooperative loader", function(assert) {
+    var done = assert.async();
     var viewer = mount();
     var pending = [];
     var completed = [];
@@ -197,7 +199,7 @@
       assert.ok(pending[3].signal.aborted);
       pending[3].finish();
       assert.strictEqual(viewer.volumes.length, 0);
-      QUnit.start();
+      done();
     }, 20);
   });
 

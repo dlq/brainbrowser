@@ -3,7 +3,6 @@
   "use strict";
   var surface = BrainBrowser.SurfaceViewer;
   var THREE = surface.THREE;
-  var fixture = document.getElementById("qunit-fixture");
   var viewers, requests, workers, revoked, frames, next_frame;
   var original = {
     Worker: window.Worker,
@@ -18,6 +17,7 @@
   // Keep the actual r69 scene graph. Stub only the browser resources so CI
   // exercises pending jobs and cleanup even on machines without a GPU.
   function mount(options, callback) {
+    var fixture = document.getElementById("qunit-fixture");
     var element = fixture.appendChild(document.createElement("div"));
     var viewer = surface.start(element, callback || function() {}, options || { inline_workers: false });
     viewers.push(viewer);
@@ -33,7 +33,7 @@
   }
 
   QUnit.module("Surface lifetime", {
-    setup: function() {
+    beforeEach: function() {
       viewers = [];
       requests = [];
       workers = [];
@@ -69,7 +69,7 @@
         workers.push(this);
       };
     },
-    teardown: function() {
+    afterEach: function() {
       viewers.forEach(function(viewer) { viewer.dispose(); });
       window.Worker = original.Worker;
       window.XMLHttpRequest = original.XMLHttpRequest;
@@ -81,15 +81,15 @@
     }
   });
 
-  QUnit.test("independent renders, drag cleanup, scene ownership and remount", function() {
+  QUnit.test("independent renders, drag cleanup, scene ownership and remount", function(assert) {
     var a = mount(), b = mount();
     a.render();
     a.render();
     b.render();
-    QUnit.strictEqual(Object.keys(frames).length, 2, "one loop per mount");
-    QUnit.strictEqual(requests.length, 0, "direct worker paths skip setup requests");
+    assert.strictEqual(Object.keys(frames).length, 2, "one loop per mount");
+    assert.strictEqual(requests.length, 0, "direct worker paths skip setup requests");
     a.triggerEvent("selection");
-    QUnit.strictEqual(b.updated, false, "events on A do not redraw B");
+    assert.strictEqual(b.updated, false, "events on A do not redraw B");
     var canvas = a.dom_element.firstChild;
     canvas.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
     var released = 0;
@@ -104,20 +104,20 @@
     a.dispose();
     a.render();
     late(17);
-    QUnit.strictEqual(released, 2, "only owned geometry and material are disposed");
-    QUnit.strictEqual(a.dom_element.children.length, 0, "canvas detached");
-    QUnit.strictEqual(Object.keys(frames).length, 1, "late frame cannot restart A");
-    QUnit.ok(document.dispatchEvent(new MouseEvent("mousemove", { cancelable: true })), "drag removed");
+    assert.strictEqual(released, 2, "only owned geometry and material are disposed");
+    assert.strictEqual(a.dom_element.children.length, 0, "canvas detached");
+    assert.strictEqual(Object.keys(frames).length, 1, "late frame cannot restart A");
+    assert.ok(document.dispatchEvent(new MouseEvent("mousemove", { cancelable: true })), "drag removed");
     canvas.dispatchEvent(new MouseEvent("mousewheel"));
-    QUnit.strictEqual(a.zoom, 1, "detached canvas cannot zoom");
+    assert.strictEqual(a.zoom, 1, "detached canvas cannot zoom");
     b.dispose();
     var c = surface.start(a.dom_element, function() {}, { inline_workers: false });
     c.render();
     c.dispose();
-    QUnit.strictEqual(Object.keys(frames).length, 0, "last remount also stopped");
+    assert.strictEqual(Object.keys(frames).length, 0, "last remount also stopped");
   });
 
-  QUnit.test("worker setup can be interrupted without losing another viewer's URLs", function() {
+  QUnit.test("worker setup can be interrupted without losing another viewer's URLs", function(assert) {
     var ready = 0, created = 0;
     URL.createObjectURL = function() { return "blob:owned-" + ++created; };
     URL.revokeObjectURL = function(url) { revoked.push(url); };
@@ -127,50 +127,50 @@
     var b = mount({}, function() { ready++; });
     requests.splice(0).forEach(respond);
     a.dispose();
-    QUnit.ok(pending.slice(1).every(function(xhr) { return xhr.aborted && !xhr.onreadystatechange; }));
-    QUnit.strictEqual(ready, 1, "only B was delivered");
-    QUnit.deepEqual(revoked, ["blob:owned-1"]);
+    assert.ok(pending.slice(1).every(function(xhr) { return xhr.aborted && !xhr.onreadystatechange; }));
+    assert.strictEqual(ready, 1, "only B was delivered");
+    assert.deepEqual(revoked, ["blob:owned-1"]);
     b.loadModelFromURL("other.obj");
     respond(requests[0]);
-    QUnit.strictEqual(workers[0].url, b.worker_urls.mniobj_model);
+    assert.strictEqual(workers[0].url, b.worker_urls.mniobj_model);
     b.dispose();
-    QUnit.strictEqual(workers[0].stops, 1);
-    QUnit.strictEqual(revoked.length, created, "all owned URLs released");
+    assert.strictEqual(workers[0].stops, 1);
+    assert.strictEqual(revoked.length, created, "all owned URLs released");
   });
 
-  QUnit.test("cancel model, deindex and intensity jobs, including late replies", function() {
+  QUnit.test("cancel model, deindex and intensity jobs, including late replies", function(assert) {
     var v = mount();
     var errors = 0;
     var abort = new AbortController();
     v.addEventListener("error", function() { errors++; });
     v.loadModelFromURL("a.obj", { signal: abort.signal });
     abort.abort();
-    QUnit.ok(requests[0].aborted, "host abort reaches XHR");
+    assert.ok(requests[0].aborted, "host abort reaches XHR");
     v.loadModelFromURL("b.obj");
     respond(requests[1]);
     workers[0].onmessage({ data: { error: true, error_message: "bad model" } });
-    QUnit.strictEqual(errors, 1);
+    assert.strictEqual(errors, 1);
     v.loadModelFromURL("c.obj");
     respond(requests[2]);
     workers[1].onmessage({ data: { vertices: new Float32Array(9), shapes: [] } });
-    QUnit.strictEqual(workers[2].url, "local/workers/deindex.worker.js");
+    assert.strictEqual(workers[2].url, "local/workers/deindex.worker.js");
     var late = workers[2].onmessage;
     v.clearScreen();
     late({ data: {} });
-    QUnit.strictEqual(v.model_data.count(), 0, "stale worker cannot display a model");
+    assert.strictEqual(v.model_data.count(), 0, "stale worker cannot display a model");
     v.model_data.add("d.obj", { name: "d.obj" });
     v.loadIntensityDataFromURL("d.txt");
     respond(requests[3]);
-    QUnit.strictEqual(workers[3].url, "local/workers/text.intensity.worker.js");
+    assert.strictEqual(workers[3].url, "local/workers/text.intensity.worker.js");
     v.loadModelFromURL("e.obj");
     v.dispose();
-    QUnit.ok(requests[4].aborted, "dispose aborts the pending transfer");
-    QUnit.ok(workers.every(function(worker) { return worker.stops === 1; }), "every worker terminated once");
+    assert.ok(requests[4].aborted, "dispose aborts the pending transfer");
+    assert.ok(workers.every(function(worker) { return worker.stops === 1; }), "every worker terminated once");
     v.loadModelFromURL("f.obj");
-    QUnit.strictEqual(requests.length, 5, "disposed viewer cannot load another model");
+    assert.strictEqual(requests.length, 5, "disposed viewer cannot load another model");
   });
 
-  QUnit.test("a failed wireframe frees its slot, retry works and clear cancels the queue", function() {
+  QUnit.test("a failed wireframe frees its slot, retry works and clear cancels the queue", function(assert) {
     var v = mount();
     var errors = 0;
     v.addEventListener("error", function() { errors++; });
@@ -183,20 +183,20 @@
       v.model.add(shape);
     }
     v.setWireframe(true);
-    QUnit.strictEqual(workers.length, 20, "active workers bounded");
+    assert.strictEqual(workers.length, 20, "active workers bounded");
     workers[0].onerror(new Event("error"));
-    QUnit.strictEqual(errors, 1);
-    QUnit.strictEqual(workers.length, 21, "next shape starts without polling");
-    QUnit.strictEqual(v.model.children[0].userData.creating_wireframe, false);
+    assert.strictEqual(errors, 1);
+    assert.strictEqual(workers.length, 21, "next shape starts without polling");
+    assert.strictEqual(v.model.children[0].userData.creating_wireframe, false);
     v.setWireframe(false);
     workers[1].onmessage({ data: { positions: new Float32Array(6), colors: new Float32Array(8) } });
-    QUnit.strictEqual(v.model.children[1].children[0].material.visible, false, "honors the latest toggle");
+    assert.strictEqual(v.model.children[1].children[0].material.visible, false, "honors the latest toggle");
     v.setWireframe(true, { shape_name: "shape0" });
-    QUnit.ok(v.model.children[0].userData.creating_wireframe, "retry queued");
+    assert.ok(v.model.children[0].userData.creating_wireframe, "retry queued");
     var shapes = v.model.children.slice();
     v.clearScreen();
-    QUnit.strictEqual(workers.length, 22, "no waiting job was started during clear");
-    QUnit.ok(workers.every(function(worker) { return worker.stops === 1; }));
-    QUnit.ok(shapes.every(function(shape) { return !shape.userData.creating_wireframe; }));
+    assert.strictEqual(workers.length, 22, "no waiting job was started during clear");
+    assert.ok(workers.every(function(worker) { return worker.stops === 1; }));
+    assert.ok(shapes.every(function(shape) { return !shape.userData.creating_wireframe; }));
   });
 })();

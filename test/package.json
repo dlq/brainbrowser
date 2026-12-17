@@ -4,16 +4,19 @@
   "packageManager": "npm@11.21.3",
   "scripts": {
     "build:geometry": "tsc -p ../src/geometry",
-    "review": "npm run build:geometry && node review-server.mjs",
+    "benchmark:viewer": "npm run build:viewer && node benchmark-viewer.mjs",
+    "review": "npm run build:viewer && node review-server.mjs",
     "report": "npm run build:geometry && node report.mjs",
     "check:types": "tsc --strict --module nodenext --noEmit geometry-types.mts",
     "test": "npm run test:unit && node run-qunit.cjs",
     "browsers": "playwright install",
-    "test:unit": "npm run build:geometry && npm run check:types && node --test *.test.mjs"
+    "test:unit": "npm run build:geometry && npm run build:viewer && npm run check:types && node --test *.test.mjs",
+    "build:viewer": "tsc -p ../src/viewer"
   },
   "devDependencies": {
     "daikon": "1.2.45",
-    "playwright": "1.62.1",
-    "typescript": "6.0.3"
+    "playwright": "1.66.0",
+    "qunit": "3.0.0",
+    "typescript": "7.0.2"
   }
 }
