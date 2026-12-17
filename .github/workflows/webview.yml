@@ -49,6 +49,7 @@ jobs:
           sparse-checkout: |
             src/core
             src/ui
+            src/sources
             src/test
             src/webview
             media

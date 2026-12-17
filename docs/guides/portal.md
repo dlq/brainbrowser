@@ -164,3 +164,44 @@ It supplies the layout, identities, roles, group membership, status codes
 for rejected requests, file cache and viewer plugin. A deployed portal
 trial still needs to cover sign-in, real plugins and data providers,
 QC edits, the asset pipeline, network and site policies.
+
+## Reopen an editor finding in Rails
+
+To test a portable observation across two hosts, first run the
+[VS Code trial](webview.md#run-the-integration-check) with the pinned
+[Explorer checkout](../../test/explorer/README.md#installed-editor-trial).
+Give it a fresh output directory under a temporary parent. Use only that
+synthetic export with this fixture. Reuse the bundle installed above.
+
+```sh
+handoff="$(mktemp -d)/review"
+BB_VSCODE_VERSION=stable BB_EXPLORER_SOURCE="$PWD/../bids-explorer" \
+  BB_FINDING_DIR="$handoff" npm run test:vscode --prefix test
+BUNDLE_PATH="$portal_gems" node test/portal/rails/check.mjs ../cbrain \
+  --finding "$handoff" chromium webkit firefox
+```
+
+After the 100 UJS submissions the browser opens another QC page through
+the same Rails routes. Its [trial plugin](../../test/portal/rails/review.mjs)
+fetches `scan.nii` and `finding.json` separately. Each fixture endpoint
+checks read access through the pinned userfile and data provider scopes
+before opening its fixed file. A nonmember receives empty 404 responses.
+Granting group access lets the reader open both resources.
+
+The plugin binds the file to source `phantom-reflected`, revision `v1`,
+independently of the JSON. It calls `restoreFinding` before attaching either
+canvas and inserts the note as plain text. The
+[browser check](../../test/portal/rails/review-check.mjs) verifies the
+reflected landmark at stored voxel (22, 17, 8), RAS voxel (9, 17, 8) and
+world position (−76, −7.5, −12) mm. On frame 7 the axial pixel is gray
+128. Moving the comparison viewer one voxel gives 129 while
+`captureFinding` on the first viewer reproduces the editor record exactly.
+
+The test alters four responses in transit, leaving both exported files
+unchanged. A different revision, changed affine and matching world point,
+wrong sample value or extra state field must clear the view without
+displaying a note. Finally it holds a verified result, revokes provider
+access and refreshes both requests. Each must return an empty 404.
+Releasing the old result must leave the note and both canvases absent.
+This exercises refresh after a permission change. A live portal still
+needs to notify its plugins when access changes.

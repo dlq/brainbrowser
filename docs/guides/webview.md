@@ -19,8 +19,10 @@ BB_VSCODE_EXECUTABLE="/Applications/Visual Studio Code.app/Contents/MacOS/Code" 
 ```
 
 Supply `BB_EXPLORER_SOURCE` for the optional [Explorer trial](../../test/explorer/README.md#installed-editor-trial).
-It adds the original preview manager, Imaging sidebar, synthetic metadata
-and local file reads to the disposable test extension.
+The disposable extension uses Explorer’s preview manager, Imaging sidebar
+and local metadata inheritance with synthetic scans and JSON sidecars.
+The [timing checks](../../test/explorer/README.md#sidecar-timing) cover
+regular and irregular frame times, missing metadata and ambiguous sources.
 
 Linux runners need a display, for example `xvfb-run -a npm run test:vscode --prefix test`
 with the version set in the environment. The [CI matrix](../../.github/workflows/webview.yml)
@@ -28,6 +30,45 @@ runs both editor versions on Linux, Windows and macOS. A run succeeds only
 if the extension writes verified results and the editor exits successfully.
 The temporary profile, test extension and offline installation are removed
 after the run. Keep the normal Electron sandbox enabled.
+
+## Export a synthetic finding
+
+From the BrainBrowser root, use a trusted local clone containing
+[Explorer 10cde4f](https://github.com/dlq/bids-explorer/tree/10cde4f7b747c8ab97c9766cd6238edaafdf1e78).
+This example uses installed VS Code on macOS. The output directory must
+be new and its parent must already exist.
+
+```sh
+handoff="$(mktemp -d)/review"
+BB_VSCODE_EXECUTABLE="/Applications/Visual Studio Code.app/Contents/MacOS/Code" \
+  BB_EXPLORER_SOURCE="$PWD/../bids-explorer" BB_FINDING_DIR="$handoff" \
+  npm run test:vscode --prefix test
+```
+
+The [editor test](../../test/explorer/editor.cjs) captures the reflected
+scan in radiological axial view at RAS voxel (9, 17, 8). After the editor
+exits, the [runner](../../test/vscode/run.mjs) decodes the scan and calls
+[`verifyFinding`](../../src/geometry/finding.mts) against source
+`phantom-reflected`, revision `v1`. Expect `explorer.findingVerified` to be
+true. The eighth frame (zero-based 7) has value **128** at stored voxel
+(22, 17, 8), world (−76, −7.5, −12) mm.
+
+With `BB_FINDING_DIR`, the runner keeps only the uncompressed `scan.nii`
+and `finding.json` in that directory. The finding carries a plain-text
+note and the selected frame. The 9.25 s plot time comes from Explorer’s
+sidecar, which stays in the temporary dataset. Omit the variable to verify
+the pair and discard it. Use synthetic data only and keep the directory
+private.
+
+With [CBRAIN d47750c](https://github.com/aces/cbrain/tree/d47750c02b71b5d318296af33ef7c7cf9bb30e15)
+and the [Rails test bundle](portal.md#exercise-rails-and-jquery-ujs) ready,
+reuse the same directory for the [portal replay](portal.md#reopen-an-editor-finding-in-rails).
+It checks access to each file before displaying the finding. Neither host
+checkout changes.
+
+```sh
+BUNDLE_PATH="$portal_gems" node test/portal/rails/check.mjs ../cbrain --finding "$handoff" chromium
+```
 
 ## Check a remote workspace over loopback
 

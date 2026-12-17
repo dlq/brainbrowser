@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Run a temporary test extension, without opening a project or the user's profile.
 import { downloadAndUnzipVSCode } from "@vscode/test-electron";
+import assert from "node:assert/strict";
+import { pathToFileURL } from "node:url";
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -11,6 +13,8 @@ import { installExplorer } from "../explorer/editor.mjs";
 import { runRemote } from "./remote.mjs";
 
 const explorer = process.env.BB_EXPLORER_SOURCE;
+const output = process.env.BB_FINDING_DIR;
+if (output && !explorer) throw Error("The finding trial requires BB_EXPLORER_SOURCE");
 const version = process.env.BB_VSCODE_VERSION;
 const installed = process.env.BB_VSCODE_EXECUTABLE;
 const remoteServer = process.env.BB_CODE_OSS_SERVER;
@@ -64,6 +68,24 @@ try {
   if (!!explorer !== !!report.explorer) throw new Error("Unexpected Explorer trial mode");
   if (https !== !!report.transfer) throw new Error("Unexpected acquisition mode");
   if (version && version !== "stable" && report.version !== version) throw new Error("Unexpected VS Code version");
+  if (explorer) {
+    // Check the webview JSON with a separate, headless installation entry.
+    const { decodeNifti, verifyFinding } = await import(pathToFileURL(join(dist, "geometry/index.mjs")));
+    const bytes = readFileSync(join(extension, "scan.nii"));
+    const json = readFileSync(join(extension, "finding.json"), "utf8");
+    const finding = verifyFinding(decodeNifti(bytes), { id: "phantom-reflected", revision: "v1" }, JSON.parse(json));
+    assert.equal(finding.value, 128);
+    assert.equal(finding.state.frame, 7);
+    assert.deepEqual(finding.state.storedVoxel, [22,17,8]);
+    assert.deepEqual(finding.state.worldMM, [-76,-7.5,-12]);
+    assert.ok(finding.note === "Synthetic <QC> & follow-up");
+    if (output) {
+      mkdirSync(output, { mode: 0o700 });
+      writeFileSync(join(output, "scan.nii"), bytes, { flag: "wx", mode: 0o600 });
+      writeFileSync(join(output, "finding.json"), json, { flag: "wx", mode: 0o600 });
+    }
+    report.explorer.findingVerified = true;
+  }
   console.log("Verified packaged viewer in VS Code webview", JSON.stringify(report));
 } finally {
   rmSync(temp, { recursive: true, force: true });

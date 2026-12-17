@@ -94,6 +94,7 @@ ROUTES = ActionDispatch::Routing::RouteSet.new
 ROUTES.draw do
   instance_eval blob("30dd0e30d9ca8c1d397bd53ff2a633773fb420db", 138..162)
   get "/" => "userfiles#start"
+  get "/userfiles/6/review/:part" => "userfiles#review", constraints: { part: /image|record/ }
 end
 
 class UserfilesController < ActionController::Base
@@ -112,7 +113,24 @@ class UserfilesController < ActionController::Base
         <% [1, 2, 3].each do |id| %><%= hidden_field_tag "file_ids[]", id %><% end %>
         <%= submit_tag "Start QC" %>
       <% end %>
+      <% if request.get_header("fixture.review") %>
+        <%= form_tag quality_control_userfiles_path do %>
+          <%= hidden_field_tag "file_ids[]", 6 %>
+          <%= submit_tag "Open finding" %>
+        <% end %>
+      <% end %>
     ERB
+  end
+
+  # A trial plugin, separate from the pinned display and QC actions.
+  # Never take a path, user or file identity from an untrusted finding.
+  def review
+    response.headers["Cache-Control"] = "private, no-store"
+    root = request.get_header("fixture.review")
+    return head(:not_found) unless root
+    Userfile.find_accessible_by_user(6, current_user, access_requested: :read)
+    name, type = params[:part] == "image" ? ["scan.nii", "application/octet-stream"] : ["finding.json", "application/json"]
+    send_data root.join(name).binread, type: type, disposition: "inline"
   end
 
   # before_action, display, quality_control, quality_control_panel
@@ -138,7 +156,8 @@ def views
     <div id="cbrain-loading-templates" hidden><div class="loading-progress"><span>Loading</span></div></div>
     <%= yield %>
     <script src="/jquery.js"></script><script src="/ui.js"></script><script src="/jquery_ujs.js"></script>
-    <script src="/chosen.js"></script><script src="/cbrain.js"></script><script type="module" src="/host.mjs"></script>
+    <script src="/chosen.js"></script><script src="/cbrain.js"></script>
+    <script type="module" src="/<%= @filelist == ['6'] ? 'review' : 'host' %>.mjs"></script>
     </body></html>
   ERB
   templates = views.join("userfiles")

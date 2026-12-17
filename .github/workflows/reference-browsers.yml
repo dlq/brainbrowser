@@ -8,6 +8,7 @@ on:
       - .github/workflows/reference-browsers.yml
       - test/portal/**
       - test/explorer/**
+      - test/vscode/**
       - test/dicom/scanner/**
       - test/registration/check-https.mjs
       - test/registration/check-ranges.mjs
@@ -53,6 +54,7 @@ jobs:
           sparse-checkout: |
             src/core
             src/ui
+            src/sources
             src/test
             src/webview
             media
@@ -78,7 +80,13 @@ jobs:
         with:
           ruby-version: '4.0'
           bundler: '4.1.0'
-      - name: Exercise the QC form, Rails permissions and jQuery UJS
+      - name: Export a synthetic reflected finding through Explorer in VS Code
+        env:
+          BB_VSCODE_VERSION: stable
+          BB_EXPLORER_SOURCE: ${{ github.workspace }}/explorer-source
+          BB_FINDING_DIR: ${{ runner.temp }}/handoff
+        run: xvfb-run -a npm run test:vscode --prefix test
+      - name: Verify the finding, QC form and Rails permissions with jQuery UJS
         env:
           BUNDLE_GEMFILE: test/portal/rails/Gemfile
           BUNDLE_FROZEN: 'true'
@@ -86,7 +94,7 @@ jobs:
           BUNDLE_DISABLE_VERSION_CHECK: 'true'
         run: |
           bundle install --jobs=4
-          node test/portal/rails/check.mjs portal-source chromium firefox webkit
+          node test/portal/rails/check.mjs portal-source --finding "$RUNNER_TEMP/handoff" chromium firefox webkit
       - name: Replay the web prototype and native imaging controls on the installed viewer
         run: node test/explorer/check.mjs explorer-source chromium firefox webkit
       - name: Verify licensed physical phantom acquisitions

@@ -2,6 +2,7 @@
 # One JSON request per line, over pipes only. The Rack cookie jar and all
 # synthetic identities stay in this process.
 require_relative "fixture"
+require "base64"
 require "json"
 
 PANEL = "/userfiles/quality_control_panel"
@@ -18,6 +19,22 @@ end
 def denied(client, id, params)
   expect(client.get(display(id)), 404)
   expect(client.post(PANEL, params.merge("file_ids" => [id])), 404)
+end
+
+REVIEW = %w[/userfiles/6/review/image /userfiles/6/review/record].freeze
+
+def deny_review(client, params)
+  denied(client, 6, params)
+  REVIEW.each { |path| expect(client.get(path), 404) }
+end
+
+def prepare_review(client, folder, params)
+  client.env("fixture.review", folder)
+  file = SingleFile.create!(name: "ramp6.nii", user_id: User.find_by!(login: "admin").id,
+                            group_id: 4, data_provider_id: 1)
+  file.cache_full_path.write("")
+  deny_review(client, params)
+  file.update!(group_id: 2)
 end
 
 def verify(client, reader)
@@ -49,22 +66,36 @@ def verify(client, reader)
   params
 end
 
-def dispatch(client, request)
+def dispatch(client, request, params)
+  # The test driver sends this command directly over stdin. Browser requests
+  # only supply method, path, body and the three forwarded HTTP headers.
+  if request == { "command" => "revoke" }
+    SingleFile.find(6).update!(data_provider_id: 2)
+    deny_review(client, params)
+    return { revoked: true }
+  end
   path = request.fetch("path")
   headers = {
     "HTTP_ACCEPT" => request["accept"], "HTTP_X_REQUESTED_WITH" => request["xhr"], "HTTP_X_CSRF_TOKEN" => request["token"]
   }
+  if request.fetch("method") == "GET" && REVIEW.include?(path)
+    response = client.get(path, {}, headers)
+    expect(response, 404) unless response.status == 200
+    return { status: response.status, contentType: response.media_type, cache: response.headers["Cache-Control"],
+             bytes: Base64.strict_encode64(response.body) }
+  end
   response = case [request.fetch("method"), path]
-    when ["GET", "/"], ["GET", display(1)], ["GET", display(2)], ["GET", display(3)]
+    when ["GET", "/"], ["GET", display(1)], ["GET", display(2)], ["GET", display(3)], ["GET", display(6)]
       client.get(path, {}, headers)
     when ["POST", "/userfiles/quality_control"], ["POST", PANEL]
       client.post(path, request.fetch("body"), headers)
     else raise "Unexpected request"
   end
-  expect(response, 200)
+  { body: expect(response, 200) }
 end
 
 STDOUT.sync = true
+folder = ARGV[1] && Pathname.new(ARGV[1]).realpath
 Dir.mktmpdir("brainbrowser-qc-") do |tmp|
   ROOT = Pathname.new(tmp)
   views
@@ -74,10 +105,11 @@ Dir.mktmpdir("brainbrowser-qc-") do |tmp|
     client = Rack::Test::Session.new(ActionDispatch::Cookies.new(app), "portal.test")
     client.env("HTTPS", "on")
     params = verify(client, User.find_by!(login: "reader"))
+    prepare_review(client, folder, params) if folder
     jquery = File.join(Gem.loaded_specs.fetch("jquery-rails").full_gem_path, "vendor/assets/javascripts")
     puts JSON.generate(jquery: jquery)
     STDIN.each_line do |line|
-      puts JSON.generate(body: dispatch(client, JSON.parse(line)))
+      puts JSON.generate(dispatch(client, JSON.parse(line), params))
     end
     # File 2 was displayed via group access. Recheck after revoking its provider.
     SingleFile.find(2).update!(data_provider_id: 2)

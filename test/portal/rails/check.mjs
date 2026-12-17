@@ -10,10 +10,16 @@ import { createInterface } from "node:readline";
 import playwright from "playwright";
 import { installViewer } from "../../embedding/install.mjs";
 import { embeddingAssets } from "../../verify-embedding.mjs";
+import { reviewCheck } from "./review-check.mjs";
 
 const base = "https://portal.test/";
-const [checkout, ...engines] = process.argv.slice(2);
-if (!checkout) throw new Error("Usage: node test/portal/rails/check.mjs ../cbrain [chromium webkit firefox]");
+const [checkout, ...args] = process.argv.slice(2);
+const handoff = args[0] === "--finding";
+const finding = handoff ? args[1] : undefined;
+if (!checkout || (handoff && !finding)) {
+  throw new Error("Usage: node test/portal/rails/check.mjs ../cbrain [--finding DIR] [chromium webkit firefox]");
+}
+const engines = handoff ? args.slice(2) : args;
 if (!engines.length) engines.push("chromium");
 assert.ok(engines.every(engine => ["chromium", "webkit", "firefox"].includes(engine)));
 
@@ -34,11 +40,14 @@ function files(dist, jquery) {
   script("cbrain.js", pinned("bc117dcc0f5dcad4351a88746351ce971e672b61"));
   for (const name of ["jquery.js", "jquery_ujs.js"]) script(name, readFileSync(join(jquery, name)));
   for (const name of ["panels.mjs", "host.mjs"]) script(name, readFileSync(new URL("../" + name, import.meta.url)));
+  if (finding) script("review.mjs", readFileSync(new URL("./review.mjs", import.meta.url)));
   return assets;
 }
 
 async function verify(engine, dist) {
-  const rails = spawn("bundle", ["exec", "ruby", join(import.meta.dirname, "serve.rb"), checkout], {
+  const args = ["exec", "ruby", join(import.meta.dirname, "serve.rb"), checkout];
+  if (finding) args.push(finding);
+  const rails = spawn("bundle", args, {
     env: { ...process.env, BUNDLE_GEMFILE: join(import.meta.dirname, "Gemfile"), BUNDLE_FROZEN: "true",
       BUNDLE_AUTO_INSTALL: "false", BUNDLE_DISABLE_VERSION_CHECK: "true" },
     stdio: ["pipe", "pipe", "inherit"]
@@ -50,6 +59,10 @@ async function verify(engine, dist) {
     assert.ok(!done, "Rails fixture stopped unexpectedly");
     return JSON.parse(value);
   }
+  function send(request) {
+    rails.stdin.write(JSON.stringify(request) + "\n");
+    return receive();
+  }
   let browser;
   try {
     const assets = files(dist, (await receive()).jquery);
@@ -57,9 +70,12 @@ async function verify(engine, dist) {
     const page = await browser.newPage({ serviceWorkers: "block" });
     page.setDefaultTimeout(8000);
     const errors = [], displays = [], targets = [];
+    const review = finding && reviewCheck();
     let submissions = 0;
     page.on("pageerror", error => errors.push(error.message));
-    page.on("console", event => { if (event.type() === "error") errors.push(event.text()); });
+    page.on("console", event => {
+      if (event.type() === "error" && !review?.expectedDenial(event)) errors.push(event.text());
+    });
     page.on("requestfailed", request => errors.push(request.url()));
     await page.context().route("**/*", async route => {
       const request = route.request();
@@ -75,7 +91,7 @@ async function verify(engine, dist) {
           assert.equal(xhr, "XMLHttpRequest");
           assert.ok(token);
           const params = new URLSearchParams(body);
-          assert.deepEqual(params.getAll("file_ids[]"), ["1", "2", "3"]);
+          assert.deepEqual(params.getAll("file_ids[]"), review?.active ? ["6"] : ["1", "2", "3"]);
           if (params.has("target")) {
             targets.push(params.get("target"));
           } else {
@@ -90,8 +106,8 @@ async function verify(engine, dist) {
           displays.push(Number(path.split("/")[2]));
         }
         // The Ruby process only dispatches the fixed paths and methods.
-        rails.stdin.write(JSON.stringify({ method, path, body, accept, xhr, token }) + "\n");
-        const response = await receive();
+        const response = await send({ method, path, body, accept, xhr, token });
+        if (response.bytes !== undefined) return route.fulfill(review.artifact(path, response));
         return route.fulfill({ contentType: "text/html", body: response.body });
       } catch (error) {
         errors.push(error.message);
@@ -127,8 +143,14 @@ async function verify(engine, dist) {
       assert.equal(await page.evaluate(() => portal.pauseAll()), 0);
       const stats = await page.evaluate(() => portal.stats);
       assert.deepEqual(stats, { mounts: updates + 2, disposed: updates + 2, callbacks: 2 * updates, stale: 0, errors: [] });
+      const result = { engine, version: browser.version(), submissions, displays: displays.length, stats };
+      if (review) {
+        result.finding = await review.verify(page, base, send);
+        assert.deepEqual(displays.slice(updates + 2), [6]);
+        assert.deepEqual(targets.slice(2), ["qc_left_panel"]);
+      }
       assert.deepEqual(errors, []);
-      return { engine, version: browser.version(), submissions, displays: displays.length, stats };
+      return result;
     } catch (error) {
       if (errors.length) console.error(errors);
       throw error;

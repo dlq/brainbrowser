@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, cpSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { compile, pinnedSource } from "./compile.mjs";
+import { installMetadata, metadataModules } from "./metadata-build.mjs";
 import { viewerCSS } from "./sidebar.mjs";
 
 export function installExplorer(checkout, temp, extension, dist) {
@@ -29,6 +30,7 @@ export function installExplorer(checkout, temp, extension, dist) {
 
   const root = join(temp, "host-source");
   const files = [
+    ...metadataModules,
     "ui/imageView", "ui/niftiPreview", "ui/previewPanelManager", "test/viewerFixture",
     "core/directory", "core/entities", "core/archive", "core/archiveUri", "core/treeDescriptions", "core/yieldTask"
   ].map(path => path + ".ts");
@@ -36,6 +38,7 @@ export function installExplorer(checkout, temp, extension, dist) {
   execFileSync(process.execPath, [join(import.meta.dirname, "../node_modules/typescript/bin/tsc"),
     "--module", "commonjs", "--target", "ES2022", "--noCheck", "--noResolve",
     "--outDir", join(extension, "host"), ...files], { cwd: root, stdio: "inherit" });
+  installMetadata(extension);
   copyFileSync(join(import.meta.dirname, "editor.cjs"), join(extension, "explorer.cjs"));
   return { views: { explorer: [{ type: "webview", id: "bidsExplorer.imageControls", name: "Imaging" }] } };
 }

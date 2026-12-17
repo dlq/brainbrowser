@@ -94,27 +94,45 @@ BB_EXPLORER_SOURCE="$PWD/../bids-explorer" BB_VSCODE_VERSION=stable npm run test
 To reuse a local installation, set [`BB_VSCODE_EXECUTABLE`](../../docs/guides/webview.md#run-the-integration-check)
 in place of the version. The [builder](editor.mjs) reads pinned Git
 objects, compiles the original preview manager, Imaging view and sidebar
-client in temporary storage, and supplies the test renderer at the
-expected NIfTI entry point. Its data source is a set of synthetic files.
+client in temporary storage, and supplies the [test renderer](native.mts)
+at the expected NIfTI entry point. Each case uses a separate synthetic
+dataset outside the webviews’ resource roots.
 The [extension test](editor.cjs) observes the actual panels and messages.
 
 - Open each URI twice concurrently and require a single panel. Check
   first-frame preview and continuation over the host's 256 KiB reads.
 - Use physical coordinates to find the native and reflected landmarks
   in plain NIfTI and gzip respectively. Verify all eight signal values,
-  the sidebar canvas and the last frame. A synthetic metadata resolver
-  supplies a repetition time of 1.25 seconds to the original Imaging
-  view. Its plot must end at 8.75 seconds instead of the header's 14.
+  their times, the sidebar canvas and the last frame.
 - Capture each PNG in memory. No file picker or screenshot write occurs.
 - Stop a 48-frame load at preview and verify the cancellation message
   before the last read. Truncate a separate file by one byte. In both
   cases verify that the controls and plot withdraw the partial result.
 
-The [editor workflow](../../.github/workflows/webview.yml) enables this
-trial on Linux for stable VS Code and the loopback Code OSS server on
-push and manual dispatch. This fixture exercises selected host modules.
-Dataset indexing, metadata inheritance, production remote transport and
-the rest of the extension still need validation in the application.
+### Sidecar timing
+
+The [fixture](metadata.cjs) writes JSON files at the dataset root and in
+`sub-01/func`. Explorer’s pinned [inheritance implementation](https://github.com/dlq/bids-explorer/blob/10cde4f7b747c8ab97c9766cd6238edaafdf1e78/src/sources/logicalInheritance.ts)
+walks the local directories, reads applicable files and verifies revisions.
+The test checks the resolver result and all eight plotted times. The installed
+macOS trial gave these results with a 2 s NIfTI header interval.
+
+| Case | Applicable metadata | Sidebar axis | Eighth frame |
+| --- | --- | --- | ---: |
+| Plain | Image `RepetitionTime` of 1.25 s overrides the root’s 2.5 s | JSON RepetitionTime | 8.75 s |
+| Reflected gzip | Irregular `VolumeTiming` takes precedence over inherited `RepetitionTime` | JSON frame times | 9.25 s |
+| Missing | Only the sidecar for another task is present | NIfTI header | 14 s |
+| Ambiguous | Two applicable files in `func` cause Explorer to withhold all three sources’ values | NIfTI header | 14 s |
+
+The gzip case deliberately supplies conflicting timing to test precedence.
+The [editor-to-Rails check](../../docs/guides/webview.md#export-a-synthetic-finding)
+uses this case to verify a finding independently of the plot’s time axis.
+
+The [editor workflow](../../.github/workflows/webview.yml) enables the
+Explorer trial on Linux for stable VS Code and loopback Code OSS on push
+and manual dispatch. The [build helper](metadata-build.mjs) disables archive
+reads. Full dataset indexing, archives and production remote transport
+still need validation in the host application.
 
 ## Progressive input
 

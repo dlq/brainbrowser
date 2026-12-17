@@ -160,6 +160,9 @@ async function mount() {
     if (data.type === "imageControl") await handle(data.control);
     if (!state.loadedFrames) return;
     if (data === "inspect") api.postMessage({ type: "session", state: viewer.capture({ id: "fixture", revision: "1" }) });
+    if (data.type === "captureFinding") {
+      api.postMessage({ type: "findingCaptured", finding: viewer.captureFinding(data.source, data.note) });
+    }
     if (data.type === "captureScreenshot") {
       const blob = await viewer.exportPNG({ panels: "visible", caption: [data.imageName,
         d.layout + " · Volume " + d.frame] });
