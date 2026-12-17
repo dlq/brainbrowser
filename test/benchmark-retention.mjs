@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Run with node --expose-gc after building geometry. Keep this process isolated.
+// Run with node --expose-gc after building the viewer. Keep this process isolated.
 import assert from "node:assert/strict";
 import { loadProgressiveNifti, openNiftiSeries } from "../build/geometry/progressive.mjs";
+import { imageAccess } from "../build/viewer/image-access.mjs";
+import { createViewer } from "../build/viewer/index.mjs";
+import { createScalarImage } from "../build/geometry/scalar-image.mjs";
 import { reportFixture } from "./report.mjs";
 
 if (!global.gc) throw new Error("Run this check with node --expose-gc");
@@ -70,6 +73,28 @@ async function measure(mode, expectedBytes) {
   if (!sourceReleased || retainedBytes > expectedBytes + 1024 * 1024) process.exitCode = 1;
 }
 
+// Hold both the public view and its methods after revocation. Neither
+// sampling nor a host-supplied DICOM padding callback can pin the bytes.
+function revoked() {
+  const data = new Uint8Array(1024 * 1024);
+  const { image, release } = imageAccess({
+    ...createScalarImage({ dimensions: [1,1,1], affineMM: [[1,0,0,0],[0,1,0,0],[0,0,1,0]], read: i => data[i] }),
+    presentation: { window: [0, 1], inverted: true, isPadding: () => data[0] === 0 }
+  });
+  const { sample, presentation: { isPadding } } = image;
+  const point = { space: "storedVoxel", xyz: [0,0,0] };
+  assert.equal(sample(point), 0);
+  assert.equal(isPadding(point, 0), true);
+  release();
+  return { image, sample, isPadding, data: new WeakRef(data) };
+}
+const old = revoked();
+await collectedBytes();
+assert.equal(old.data.deref(), undefined);
+for (const read of [old.sample, old.isPadding, () => old.image.frames, () => old.image.presentation.window]) {
+  assert.throws(read, { name: "InvalidStateError" });
+}
+
 await measure("preview", frameBytes);
 await measure("complete", payload);
 await measure("disposed", 0);
@@ -124,3 +149,32 @@ async function queuedRetention() {
 }
 
 await queuedRetention();
+
+// A host may keep unsubscribe functions in a cleanup stack long after
+// removing a panel. Exercise real viewer listeners without mounting canvases.
+async function subscriptions() {
+  const element = () => ({ appendChild(child) { return child; }, remove() {} });
+  const ownerDocument = Object.assign(new EventTarget(), {
+    defaultView: new EventTarget(), createElement: element
+  });
+  const viewer = createViewer({ ...element(), ownerDocument });
+  function subscribe() {
+    const bytes = new Uint8Array(1024 * 1024);
+    const stop = viewer.on("selection", event => { bytes[event.frame]++; });
+    return { stop, data: new WeakRef(bytes) };
+  }
+  const manual = subscribe(), automatic = subscribe();
+  manual.stop();
+  await collectedBytes();
+  assert.ok(!manual.data.deref(), "Unsubscribed callback retained its buffer");
+  assert.ok(automatic.data.deref(), "Active listener lost its buffer");
+  viewer.dispose();
+  return { manual, automatic, document: new WeakRef(ownerDocument) };
+}
+
+const stale = await subscriptions();
+await collectedBytes();
+assert.ok(!stale.automatic.data.deref(), "Disposal retained a callback buffer");
+assert.ok(!stale.document.deref(), "Stale unsubscribe retained the document");
+stale.manual.stop();
+stale.automatic.stop();

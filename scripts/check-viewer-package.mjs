@@ -13,7 +13,7 @@ try {
   writeFileSync(join(dir, "client.mts"), `
     import { createViewer, createIndexedGzipReader, readScalarImage, type MghImage,
       type Viewer, type GzipMember, type PNGOptions } from "@brainbrowser/viewer";
-    import { decodeNifti, createGridSampler, type RangeReader } from "@brainbrowser/viewer/geometry";
+    import { decodeNifti, createGridSampler, measureVoxel, type RangeReader } from "@brainbrowser/viewer/geometry";
     import { defaultSliceDisplay } from "@brainbrowser/viewer/slices";
     import { faceOctant } from "@brainbrowser/viewer/volume3d";
     import { createSurface, createLineSegments } from "@brainbrowser/viewer/surface";
@@ -35,6 +35,7 @@ try {
       const binding = { image, source: { id: "other", revision: "2" }, registration: "same-world" as const };
       const probe = createGridSampler(image, image, { ...binding, frame: 0, interpolation: "nearest" });
       await instance.load(image);
+      if (instance.image) measureVoxel(instance.image, { space: "storedVoxel", xyz: [0,0,0] }, [0]);
       instance.setOverlay({ ...binding, frame: "linked", opacity: 0.5, volume: "tint", style: {
         kind: "scalar", colorMap: "hot", interpolation: "linear", window: [0, 255]
       } });

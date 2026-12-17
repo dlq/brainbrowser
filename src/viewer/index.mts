@@ -7,6 +7,7 @@ import { createSliceView, defaultSliceDisplay, normalizeSliceDisplay,
   type SliceDisplay, type SliceView } from "./slices.mjs";
 import { layoutSlices } from "./slice-layout.mjs";
 import type { VolumeDisplay, createVolumeView } from "./volume3d.mjs";
+import { imageAccess } from "./image-access.mjs";
 import { readImage, type ImageSource, type LoadedImage, type LoadOptions } from "./input.mjs";
 import { playback, type PlaybackClock } from "./playback.mjs";
 import { composePNG, type PNGOptions } from "./png.mjs";
@@ -84,6 +85,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   const lifetime = new AbortController();
   let display = initial;
   let current: LoadedImage | undefined;
+  let access: ReturnType<typeof imageAccess> | undefined;
   let request: AbortController | undefined;
   let probe: AbortController | undefined;
   let seek: { job: AbortController; target?: PendingView } | undefined;
@@ -114,9 +116,12 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   }
   function on<K extends keyof ViewerEvents>(event: K, receive: (value: ViewerEvents[K]) => void) {
     assertLive();
+    const subscription = new AbortController();
+    const signal = AbortSignal.any([lifetime.signal, subscription.signal]);
     const send = (e: Event) => receive((e as CustomEvent<ViewerEvents[K]>).detail);
-    listeners.addEventListener(event, send, { signal: lifetime.signal });
-    return () => listeners.removeEventListener(event, send);
+    listeners.addEventListener(event, send, { signal });
+    // A retained cleanup handle must not close over the callback or viewer.
+    return subscription.abort.bind(subscription, undefined);
   }
   function snapshot(): Selection {
     const { image } = loaded();
@@ -300,6 +305,8 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     seek = undefined;
     probe?.abort();
     probe = undefined;
+    access?.release();
+    access = undefined;
     current?.owned?.dispose();
     current = undefined;
     layer = undefined;
@@ -326,6 +333,8 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     function show(item: LoadedImage, preview: boolean) {
       verify();
       const keepSelection = provisional;
+      access?.release();
+      access = imageAccess(item.image);
       current = item;
       provisional = preview;
       if (!keepSelection) position = center();
@@ -414,6 +423,9 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
 
   return {
     on, load, setPosition, pause, sampleSeries, setVolume,
+    /** Synchronous, read-only sampling of resident data. Preview promotion, replacement,
+     * failure and disposal revoke this view. Acquire it again on each new load event. */
+    get image() { return access?.image ?? null; },
     get selection() { return current && frameResident() ? snapshot() : visible; },
     get timing() { return current?.image.timing ?? null; },
     /** Slice counts in display order, falling back to storage order for unorientable grids. */

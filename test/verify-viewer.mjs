@@ -18,7 +18,7 @@ async function sessions(page) {
   const raw = reportFixture();
   await page.evaluate(async ({ raw, gzip }) => {
     const { createViewer } = await import("./lib/viewer/index.mjs");
-    const { createScalarImage } = await import("./lib/geometry/index.mjs");
+    const { createScalarImage, measureVoxel } = await import("./lib/geometry/index.mjs");
     const check = (test, name) => { if (!test) throw new Error(name); };
     const node = document.body.appendChild(document.createElement("div"));
     const sentinel = node.appendChild(document.createElement("span"));
@@ -50,9 +50,17 @@ async function sessions(page) {
     viewer.on("error", error => errors.push(error.stage));
     const headers = [];
     viewer.on("header", info => headers.push(info));
+    const point = { space: "storedVoxel", xyz };
+    function expired(view) {
+      try { view.sample(point); } catch (error) { return error.name === "InvalidStateError"; }
+      return false;
+    }
+    check(viewer.image === null, "no access before loading");
     const previews = [];
+    let preview;
     viewer.on("preview", sample => {
-      previews.push([sample.id, sample.frames, sample.provisional]);
+      preview = viewer.image;
+      previews.push([sample.id, sample.frames, sample.provisional, preview.sample(point)]);
       viewer.setPosition({ space: "storedVoxel", xyz });
       viewer.setDisplay({ convention: "radiological", zoom: 1.5 });
     });
@@ -63,6 +71,10 @@ async function sessions(page) {
     check(headers.length === 1 && headers[0].frames === 4 && headers[0].id === initial.id &&
       headers[0].totalBytes === raw.length, "expected series size before preview");
     check(initial.value === 321 && initial.frames === 4 && !initial.provisional, "retained preview");
+    const complete = viewer.image;
+    check(previews[0][3] === 321 && expired(preview), "preview readable only while provisional");
+    check(Object.isFrozen(complete) && complete.frames === 4 &&
+      measureVoxel(complete, point, [0, 3]).samples[1].value === 3321, "measure loaded image");
     check(sibling.display.zoom === 1 && viewer.display.zoom === 1.5, "independent mounts");
     let calls = 0;
     const stop = viewer.on("selection", () => { calls++; });
@@ -80,12 +92,13 @@ async function sessions(page) {
       frame === expected[i] && value === frame), "large signal uses exact frame indices including both endpoints");
     check((await sibling.sampleSeries({ maxSamples: 1 }))[0].frame === 0, "single sample uses first frame");
     await viewer.load(new Blob([Uint8Array.from(gzip)]), { chunkBytes: 64 });
+    check(expired(complete), "replacement revokes old sampler");
     check(viewer.selection.value === 321 && calls === 1, "gzip selection and unsubscribe");
 
     const broken = Uint8Array.from(gzip);
     broken[broken.length - 6] ^= 1;
     try { await viewer.load(broken); } catch { /* checked via the error event */ }
-    check(viewer.selection === null && errors.join() === "load", "failed gzip invalidates provisional selection");
+    check(viewer.image === null && expired(preview) && viewer.selection === null && errors.join() === "load", "failed gzip invalidates provisional selection");
     let notify;
     const started = new Promise(resolve => { notify = resolve; });
     let cancelled = false;
@@ -108,6 +121,8 @@ async function sessions(page) {
     } };
     await viewer.load(remote, { mode: "paged", maxBytes: 704, chunkBytes: 280 });
     check(await old === "AbortError" && cancelled, "superseded range");
+    check(viewer.image.sample(point, 0) === 321 && viewer.image.sample(point, 1) === null && !stalledSignal,
+      "synchronous sampling only reads resident frames");
     viewer.setPosition({ space: "worldMM", xyz: [12, 26, 42] });
     const abandonedSeek = viewer.setFrame(1).catch(error => error.name);
     await seeking;
@@ -174,7 +189,9 @@ async function sessions(page) {
     fresh.setPosition({ space: "storedVoxel", xyz });
     check(fresh.selection.value === 321 && fresh.selection.worldMM === null &&
       fresh.selection.rasVoxel === null && !(await fresh.setVolume("only")), "stored-only navigable local file");
+    const resident = fresh.image;
     fresh.dispose();
+    check(!fresh.image && expired(resident), "dispose revokes sampler");
     check(node.children.length === 1 && node.firstChild === sentinel, "preserve host DOM");
     node.remove();
   }, { raw: [...raw], gzip: [...gzipSync(raw)] });
