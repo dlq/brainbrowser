@@ -180,6 +180,8 @@
     * into which the viewer will be inserted.
     * @param {function} callback Callback function to which the viewer object
     * will be passed after creation.
+    * @param {object} options Set inline_workers to false to use worker URLs
+    * directly on a page that disallows blob workers.
     * @description
     * The start() function is the main point of entry to the Surface Viewer.
     * It creates a viewer object that is then passed to the callback function
@@ -207,7 +209,7 @@
     *   });
     * ```
     */
-    start: function(element, callback) {
+    start: function(element, callback, options) {
 
       console.log("BrainBrowser Surface Viewer v" + BrainBrowser.version);
 
@@ -271,8 +273,8 @@
         dom_element: dom_element,
         model: null,                                      // Scene graph root. Created in rendering module.
         model_data: null,                                 // Descriptions of all models. Created in loading module.
-        mouse: BrainBrowser.utils.captureMouse(dom_element),
-        touches: BrainBrowser.utils.captureTouch(dom_element),
+        disposed: false,
+        worker_urls: {},
         updated: true,
         zoom: 1,
         autorotate: {
@@ -533,27 +535,37 @@
       * ```
       *
       */
-      Object.keys(SurfaceViewer.modules).forEach(function(m) {
-        SurfaceViewer.modules[m](viewer);
-      });
-
       BrainBrowser.events.addEventModel(viewer);
+      var lifetime = new window.AbortController();
+      viewer.signal = lifetime.signal;
+      viewer.dispose = function() {
+        if (viewer.disposed) return;
+        viewer.disposed = true;
+        lifetime.abort();
+        viewer.disposeEventModel();
+      };
 
-      // Trigger a redraw on any event.
-      BrainBrowser.events.addEventListener("*", function(event_name) {
-        if (event_name !== "draw") {
+      // Events from another viewer must not invalidate this canvas.
+      viewer.addEventListener("*", function(event) {
+        if (event.name !== "draw") {
           viewer.updated = true;
         }
       });
 
-      //////////////////////////////////////////////////////
-      // Prepare workers and pass SurfaceViewer instance
-      // to calling application.
-      //////////////////////////////////////////////////////
-
-      setupWorkers(function() {
-        callback(viewer);
-      });
+      try {
+        viewer.mouse = BrainBrowser.utils.captureMouse(dom_element, viewer);
+        viewer.touches = BrainBrowser.utils.captureTouch(dom_element, viewer);
+        viewer.runWorker = workerRunner(viewer);
+        Object.keys(SurfaceViewer.modules).forEach(function(m) {
+          SurfaceViewer.modules[m](viewer);
+        });
+        setupWorkers(viewer, !options || options.inline_workers !== false, function() {
+          if (!viewer.disposed) callback(viewer);
+        });
+      } catch (error) {
+        viewer.dispose();
+        throw error;
+      }
 
       return viewer;
     }
@@ -562,9 +574,10 @@
   // Standard modules.
   SurfaceViewer.modules = {};
 
-  // URLS for Web Workers.
-  // May be network or Blob URLs
+  // The standalone intensity parser uses network URLs. Each viewer owns
+  // its own optional blob URLs, so disposing one never invalidates another.
   SurfaceViewer.worker_urls = {};
+  SurfaceViewer.runWorker = workerRunner(SurfaceViewer);
 
   // Configuration for built-in parsers.
   BrainBrowser.config.set("model_types.json.worker", "json.worker.js");
@@ -581,9 +594,85 @@
   BrainBrowser.config.set("intensity_data_types.freesurferasc.worker", "freesurferasc.intensity.worker.js");
   BrainBrowser.config.set("intensity_data_types.gifti.worker", "gifti.worker.js");
 
-  // Build worker URLs and attempt to inline
-  // them using Blob URLs if possible.
-  function setupWorkers(callback) {
+  // All surface workers are single-response jobs. Reuse the old wireframe
+  // concurrency limit for the entire viewer, without polling a busy queue.
+  function workerRunner(owner) {
+    var pending = [];
+    var active = 0;
+    var draining = false;
+
+    function drain() {
+      if (draining) return;
+      draining = true;
+      try {
+        while (active < 20 && pending.length) pending.shift()();
+      } finally {
+        draining = false;
+      }
+    }
+
+    return function(name, message, callback, options) {
+      options = options || {};
+      var signal = options.signal || owner.signal;
+      var worker;
+      var settled = false;
+
+      function finish(data, error) {
+        if (settled) return;
+        settled = true;
+        if (signal) signal.removeEventListener("abort", cancel);
+        if (worker) {
+          worker.onmessage = worker.onerror = worker.onmessageerror = null;
+          worker.terminate();
+          active--;
+        }
+        if (options.release) options.release();
+        try {
+          if (owner.disposed || (signal && signal.aborted)) return;
+          if (error || !data || data.error) {
+            (owner.triggerEvent ? owner : BrainBrowser.events).triggerEvent("error", {
+              message: "Surface worker " + name + " failed: " +
+                (error || (data && data.error_message) || "invalid result")
+            });
+          } else {
+            callback(data);
+          }
+        } finally {
+          drain();
+        }
+      }
+
+      function cancel() {
+        if (!worker) {
+          var index = pending.indexOf(start);
+          if (index >= 0) pending.splice(index, 1);
+        }
+        finish();
+      }
+
+      function start() {
+        if (owner.disposed || (signal && signal.aborted)) return cancel();
+        try {
+          worker = new Worker(owner.worker_urls[name]);
+          active++;
+          worker.onmessage = function(event) { finish(event.data); };
+          worker.onerror = worker.onmessageerror = function(event) {
+            event.preventDefault();
+            finish(null, event.message || "could not read worker response");
+          };
+          worker.postMessage(message, options.transfer || []);
+        } catch (error) {
+          finish(null, error.message);
+        }
+      }
+
+      if (signal) signal.addEventListener("abort", cancel);
+      pending.push(start);
+      drain();
+    };
+  }
+
+  function setupWorkers(viewer, inline, callback) {
 
     var worker_dir = BrainBrowser.config.get("worker_dir");
     var error_message;
@@ -619,6 +708,8 @@
       });
     }
 
+    worker_dir = worker_dir.replace(/\/?$/, "/");
+    viewer.worker_import_url = new URL(worker_dir, document.baseURI).href;
     worker_names = Object.keys(workers);
 
     if (worker_names.length === 0) {
@@ -626,45 +717,41 @@
       return;
     }
 
-    if (window.URL && window.URL.createObjectURL) {
-
-      worker_names.forEach(function(name) {
-        var url = worker_dir + "/" + workers[name];
-
-        var request = new XMLHttpRequest();
-        var status;
-
-        request.open("GET", url);
-        request.onreadystatechange = function() {
-          if (request.readyState === 4){
-            status = request.status;
-
-            // Based on jQuery's "success" codes.
-            if(status >= 200 && status < 300 || status === 304) {
-              SurfaceViewer.worker_urls[name] = BrainBrowser.utils.createDataURL(request.response, "application/javascript");
-            } else {
-              SurfaceViewer.worker_urls[name] = url;
-            }
-
-            if (++workers_loaded === worker_names.length) {
-              callback();
-            }
-          }
-        };
-
-        request.send();
-
+    var blobs = [];
+    var requests = {};
+    viewer.addEventListener("eventmodelcleanup", function() {
+      Object.keys(requests).forEach(function(name) {
+        var request = requests[name];
+        request.onreadystatechange = null;
+        request.abort();
       });
+      blobs.forEach(function(url) { window.URL.revokeObjectURL(url); });
+      viewer.worker_urls = {};
+    });
 
-    } else {
+    worker_names.forEach(function(name) {
+      var url = worker_dir + workers[name];
+      SurfaceViewer.worker_urls[name] = viewer.worker_urls[name] = url;
+      if (!inline || !window.URL.createObjectURL || !window.URL.revokeObjectURL) {
+        if (++workers_loaded === worker_names.length) callback();
+        return;
+      }
 
-      worker_names.forEach(function(name) {
-        SurfaceViewer.worker_urls[name] = worker_dir + "/" + workers[name];
-      });
-
-      callback();
-
-    }
+      var request = requests[name] = new XMLHttpRequest();
+      request.open("GET", url);
+      request.onreadystatechange = function() {
+        if (request.readyState !== 4 || viewer.disposed) return;
+        request.onreadystatechange = null;
+        delete requests[name];
+        if (request.status >= 200 && request.status < 300 || request.status === 304) {
+          var blob = BrainBrowser.utils.createDataURL(request.response, "application/javascript");
+          blobs.push(blob);
+          viewer.worker_urls[name] = blob;
+        }
+        if (++workers_loaded === worker_names.length) callback();
+      };
+      request.send();
+    });
 
   }
 

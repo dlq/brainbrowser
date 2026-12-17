@@ -28,6 +28,8 @@ BrainBrowser.SurfaceViewer.modules.annotations = function(viewer) {
   "use strict";
 
   var annotations = BrainBrowser.createTreeStore();
+  viewer.addEventListener("clearscreen", function() { annotations.reset(); });
+  viewer.addEventListener("eventmodelcleanup", function() { annotations.reset(); });
   var marker_radius = 0.5;
   var marker_on_color = 0x00FF00;
   var marker_off_color = 0xFF0000;
@@ -156,6 +158,8 @@ BrainBrowser.SurfaceViewer.modules.annotations = function(viewer) {
       if (model_name) {
         annotation = annotations.remove(model_name, vertex);
         viewer.model.remove(annotation.marker);
+        annotation.marker.geometry.dispose();
+        annotation.marker.material.dispose();
         annotation.marker = null;
         viewer.updated = true;
 
@@ -177,7 +181,7 @@ BrainBrowser.SurfaceViewer.modules.annotations = function(viewer) {
     */
     reset: function() {
       viewer.annotations.forEach(function(annotation) {
-        viewer.annotations.remove(annotation.vertex);
+        viewer.annotations.remove(annotation.vertex, { model_name: annotation.model_name });
       });
     },
 

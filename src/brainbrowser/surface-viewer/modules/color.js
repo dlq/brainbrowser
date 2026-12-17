@@ -54,8 +54,15 @@ BrainBrowser.SurfaceViewer.modules.color = function(viewer) {
   // Because color updates can be interrupted, keep
   // callbacks in an array to be executed at the end.
   var complete_callbacks = [];
+  function cancelUpdate() {
+    clearTimeout(timeout);
+    complete_callbacks.length = 0;
+  }
+  viewer.addEventListener("clearscreen", cancelUpdate);
+  viewer.addEventListener("eventmodelcleanup", cancelUpdate);
 
   viewer.updateColors = function(options) {
+    if (viewer.disposed) return;
     options = options || {};
     var complete = options.complete;
     var model_name = options.model_name;

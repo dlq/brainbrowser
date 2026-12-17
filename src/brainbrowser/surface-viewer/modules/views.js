@@ -29,9 +29,6 @@ BrainBrowser.SurfaceViewer.modules.views = function(viewer) {
 
   var THREE = BrainBrowser.SurfaceViewer.THREE;
 
-  var MAX_WIREFRAME_WORKERS = 20;
-  var active_wireframe_jobs = 0;
-
   // View change functions
   var views = {
     medialView: function(model_data) {
@@ -153,6 +150,7 @@ BrainBrowser.SurfaceViewer.modules.views = function(viewer) {
   * ```
   */
   viewer.setWireframe = function(is_wireframe, options) {
+    if (viewer.disposed) return;
     options      = options || {};
     var keep_surface = options.keep_surface !== true ? false : true;
 
@@ -170,10 +168,11 @@ BrainBrowser.SurfaceViewer.modules.views = function(viewer) {
       wireframe = shape.getObjectByName("__WIREFRAME__");
       if (wireframe) {
         toggleWireframe(shape, wireframe, is_wireframe, keep_surface);
-      } else if (shape.userData.has_wireframe && !shape.userData.creating_wireframe) {
-        createWireframe(shape, function(wireframe) {
-          toggleWireframe(shape, wireframe, is_wireframe, keep_surface);
-        });
+      } else if (shape.userData.has_wireframe) {
+        // Respect toggles made while this shape is waiting for its result.
+        shape.userData.wireframe_visible = is_wireframe;
+        shape.userData.keep_surface = keep_surface;
+        if (is_wireframe && !shape.userData.creating_wireframe) createWireframe(shape);
       }
     });
   };
@@ -236,35 +235,25 @@ BrainBrowser.SurfaceViewer.modules.views = function(viewer) {
   // PRIVATE FUNCTIONS
   ////////////////////////////////////
 
-  function createWireframe(shape, callback) {
-    shape.userData.creating_wireframe = true;
-    if (active_wireframe_jobs < MAX_WIREFRAME_WORKERS) {
-      launchWireframeWorker(shape, callback);
-    } else {
-      setTimeout(function() {
-        createWireframe(shape, callback);
-      }, 0);
-    }
-  }
-
-  function launchWireframeWorker(shape, callback) {
-    var worker = new Worker(BrainBrowser.SurfaceViewer.worker_urls.wireframe);
+  function createWireframe(shape) {
     var geometry = shape.geometry.attributes;
-    var message;
-
-    worker.addEventListener("message", function(event) {
+    var message = BrainBrowser.WEBGL_UINT_INDEX_ENABLED ?
+      { indices: geometry.index.array } :
+      { positions: geometry.position.array, colors: geometry.color.array };
+    shape.userData.creating_wireframe = true;
+    viewer.runWorker("wireframe", message, function(data) {
       var wire_geometry = new THREE.BufferGeometry();
       var material, wireframe;
       var position_buffer, color_buffer;
 
-      if (event.data.positions) {
-        position_buffer = new THREE.BufferAttribute(event.data.positions, 3);
+      if (data.positions) {
+        position_buffer = new THREE.BufferAttribute(data.positions, 3);
       } else {
         position_buffer = geometry.position;
       }
 
-      if (event.data.colors) {
-        color_buffer = new THREE.BufferAttribute(event.data.colors, 4);
+      if (data.colors) {
+        color_buffer = new THREE.BufferAttribute(data.colors, 4);
       } else {
         color_buffer = geometry.color;
       }
@@ -272,8 +261,8 @@ BrainBrowser.SurfaceViewer.modules.views = function(viewer) {
       wire_geometry.addAttribute("position", position_buffer);
       wire_geometry.addAttribute("color", color_buffer);
 
-      if (event.data.indices) {
-        wire_geometry.addAttribute("index", new THREE.BufferAttribute(event.data.indices, 1));
+      if (data.indices) {
+        wire_geometry.addAttribute("index", new THREE.BufferAttribute(data.indices, 1));
       }
 
       wire_geometry.attributes.color.needsUpdate = true;
@@ -283,28 +272,13 @@ BrainBrowser.SurfaceViewer.modules.views = function(viewer) {
 
       wireframe.name = "__WIREFRAME__";
       wireframe.material.visible = false;
+      viewer.trackShape(wireframe);
       shape.add(wireframe);
-      shape.creating_wireframe = false;
-      active_wireframe_jobs--;
-      callback(wireframe);
-
-      worker.terminate();
+      toggleWireframe(shape, wireframe, shape.userData.wireframe_visible, shape.userData.keep_surface);
+    }, {
+      signal: viewer.model_signal,
+      release: function() { shape.userData.creating_wireframe = false; }
     });
-
-    if (BrainBrowser.WEBGL_UINT_INDEX_ENABLED) {
-      message = {
-        indices: geometry.index.array
-      };
-    } else {
-      message = {
-        positions: geometry.position.array,
-        colors: geometry.color.array
-      };
-    }
-
-    worker.postMessage(message);
-
-    active_wireframe_jobs++;
   }
 
   function toggleWireframe(shape, wireframe, is_wireframe, keep_surface) {

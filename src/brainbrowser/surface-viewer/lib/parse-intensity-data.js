@@ -42,13 +42,14 @@
 * });
 * ```
 */
-BrainBrowser.SurfaceViewer.parseIntensityData = function(data, type, callback) {
+BrainBrowser.SurfaceViewer.parseIntensityData = function(data, type, callback, viewer, signal) {
   "use strict";
 
+  viewer = viewer || BrainBrowser.SurfaceViewer;
   var worker_url_type = type + "_intensity";
   var error_message;
 
-  if (!BrainBrowser.SurfaceViewer.worker_urls[worker_url_type]) {
+  if (!viewer.worker_urls[worker_url_type]) {
     error_message = "error in SurfaceViewer configuration.\n" +
       "Intensity data worker URL for " + type + " not defined.\n" +
       "Use 'BrainBrowser.config.set(\"intensity_data_types." + type + ".worker\", ...)' to set it.";
@@ -57,13 +58,7 @@ BrainBrowser.SurfaceViewer.parseIntensityData = function(data, type, callback) {
     throw new Error(error_message);
   }
 
-  var worker = new Worker(BrainBrowser.SurfaceViewer.worker_urls[worker_url_type]);
-  
-  worker.addEventListener("message", function(e) {
-    callback(e.data);
-    worker.terminate();
-  });
-
-  var url = BrainBrowser.utils.getWorkerImportURL();
-  worker.postMessage({ cmd: "parse", data: data, url: url });
+  viewer.runWorker(worker_url_type, {
+    cmd: "parse", data: data, url: viewer.worker_import_url || BrainBrowser.utils.getWorkerImportURL()
+  }, callback, { signal: signal });
 };

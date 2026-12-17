@@ -33,6 +33,13 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
   var loader = BrainBrowser.loader;
 
   var model_data_store = {};
+  var model_loads = new window.AbortController();
+  viewer.model_signal = model_loads.signal;
+  viewer.addEventListener("eventmodelcleanup", function() {
+    model_loads.abort();
+    viewer.model_data.clear();
+    viewer.color_map = null;
+  });
 
   ////////////////////////////////////
   // Interface
@@ -200,9 +207,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
   * ```
   */
   viewer.loadModelFromURL = function(url, options) {
-    options = checkBinary("model_types", options);
-
-    loader.loadFromURL(url, loadModel, options);
+    load(loader.loadFromURL, url, loadModel, options, "model_types");
   };
 
   /**
@@ -229,9 +234,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
   * ```
   */
   viewer.loadModelFromFile = function(file_input, options) {
-    options = checkBinary("model_types", options);
-
-    loader.loadFromFile(file_input, loadModel, options);
+    load(loader.loadFromFile, file_input, loadModel, options, "model_types");
   };
 
   /**
@@ -261,9 +264,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
   * ```
   */
   viewer.loadIntensityDataFromURL = function(url, options) {
-    options = checkBinary("intensity_data_types", options);
-
-    loader.loadFromURL(url, loadIntensityData, options);
+    load(loader.loadFromURL, url, loadIntensityData, options, "intensity_data_types");
   };
 
 
@@ -294,9 +295,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
   * ```
   */
   viewer.loadIntensityDataFromFile = function(file_input, options) {
-    options = checkBinary("intensity_data_types", options);
-
-    loader.loadFromFile(file_input, loadIntensityData, options);
+    load(loader.loadFromFile, file_input, loadIntensityData, options, "intensity_data_types");
   };
 
   /**
@@ -313,7 +312,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
   * ```
   */
   viewer.loadColorMapFromURL  = function(url, options) {
-    loader.loadColorMapFromURL(url, loadColorMap, options);
+    load(loader.loadColorMapFromURL, url, loadColorMap, options);
   };
 
 
@@ -332,7 +331,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
   * ```
   */
   viewer.loadColorMapFromFile = function(file_input, options){
-    loader.loadColorMapFromFile(file_input, loadColorMap, options);
+    load(loader.loadColorMapFromFile, file_input, loadColorMap, options);
   };
 
   /**
@@ -345,15 +344,11 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
   * ```
   */
   viewer.clearScreen = function() {
-    var children = viewer.model.children;
-
-    while (children.length > 0) {
-      viewer.model.remove(children[0]);
-    }
-
+    if (viewer.disposed) return;
+    model_loads.abort();
+    model_loads = new window.AbortController();
+    viewer.model_signal = model_loads.signal;
     viewer.model_data.clear();
-
-    viewer.resetView();
     viewer.triggerEvent("clearscreen");
   };
 
@@ -368,7 +363,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
     var parse_options = options.parse  || {};
 
     // Parse model info based on the given file type.
-    parseModel(data, type, parse_options, function(model_data) {
+    parseModel(data, type, parse_options, options.signal, function(model_data) {
       if (!BrainBrowser.loader.checkCancel(options.cancel)) {
         displayModel(model_data, filename, options);
       }
@@ -437,7 +432,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
         model_data: model_data,
         intensity_data: intensity_data
       });
-    });
+    }, viewer, options.signal);
   }
 
   function loadColorMap(color_map) {
@@ -460,12 +455,12 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
   // PARSE LOADED MODELS
   ///////////////////////////////////////////
 
-  function parseModel(data, type, options, callback) {
+  function parseModel(data, type, options, signal, callback) {
     var error_message;
 
     var worker_url_type = type + "_model";
 
-    if (!SurfaceViewer.worker_urls[worker_url_type]) {
+    if (!viewer.worker_urls[worker_url_type]) {
       error_message = "error in SurfaceViewer configuration.\n" +
         "Model worker URL for " + type + " not defined.\n" +
         "Use 'BrainBrowser.config.set(\"model_types." + type + ".worker\", ...)' to set it.";
@@ -474,34 +469,16 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
       throw new Error(error_message);
     }
 
-    var parse_worker = new Worker(SurfaceViewer.worker_urls[worker_url_type]);
-    var deindex_worker;
-
-    parse_worker.addEventListener("message", function(event) {
-      var model_data = event.data;
+    viewer.runWorker(worker_url_type, {
+      data: data, options: options, url: viewer.worker_import_url
+    }, function(model_data) {
       var transfer;
-
-      if (model_data.error){
-        error_message = "error parsing model.\n" +
-          model_data.error_message + "\n" +
-          "File type: " + type + "\n" +
-          "Options: " + JSON.stringify(options);
-
-        BrainBrowser.events.triggerEvent("error", { message: error_message });
-        throw new Error(error_message);
-      }
 
       model_data.colors = model_data.colors || new Float32Array([0.7, 0.7, 0.7, 1.0]);
 
       if (BrainBrowser.WEBGL_UINT_INDEX_ENABLED) {
         loadIndexedModel(model_data, callback);
       } else {
-        deindex_worker = new Worker(SurfaceViewer.worker_urls.deindex);
-
-        deindex_worker.addEventListener("message", function(event) {
-          callback(event.data);
-        });
-
         transfer = [model_data.vertices.buffer];
 
         if (model_data.normals) {
@@ -516,19 +493,9 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
           transfer.push(shape.indices.buffer);
         });
 
-        deindex_worker.postMessage(model_data, transfer);
+        viewer.runWorker("deindex", model_data, callback, { signal: signal, transfer: transfer });
       }
-
-      parse_worker.terminate();
-    });
-
-    var import_url = BrainBrowser.utils.getWorkerImportURL();
-    parse_worker.postMessage({
-      data: data,
-      options: options,
-      url: import_url
-    });
-
+    }, { signal: signal });
   }
 
   function loadIndexedModel(model_data, callback) {
@@ -584,7 +551,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
       new_shapes: new_shapes,
     });
 
-    if (complete) complete();
+    if (complete && !options.signal.aborted) complete();
   }
 
   // Create a model that may be composed of several
@@ -666,6 +633,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
         object_description.recenter = recenter;
 
         shape      = createShape(object_description);
+        viewer.trackShape(shape);
         shape.name = shape_data.name || filename + "_" + (i + 1);
 
         shape.userData.model_name = model_data.name;
@@ -883,17 +851,23 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
     }
   }
 
-  // Check if request format is binary.
-  function checkBinary(config_base, options) {
-    options = options || {};
+  // Color maps may span models. A clear aborts only the model's own work.
+  function load(read, source, callback, options, config_base) {
+    if (viewer.disposed) return;
+    options = Object.assign({}, options);
+    var signal = config_base ? viewer.model_signal : viewer.signal;
+    options.signal = options.signal ? window.AbortSignal.any([signal, options.signal]) : signal;
     var format = options.format || "mniobj";
-    var format_config = BrainBrowser.config.get(config_base + "." + format);
+    var format_config = config_base && BrainBrowser.config.get(config_base + "." + format);
 
     if (format_config && format_config.binary) {
       options.result_type = options.result_type || "arraybuffer";
     }
 
-    return options;
+    if (options.signal.aborted) return;
+    read.call(loader, source, function(data, filename) {
+      if (!options.signal.aborted) callback(data, filename, options);
+    }, options);
   }
 
 };

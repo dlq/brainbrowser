@@ -47,10 +47,53 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
   var effects = {};
   var canvas = renderer.domElement;
   var old_zoom_level;
+  var frame = null;
+  var owned = new window.WeakSet();
 
   viewer.model = new THREE.Object3D();
 
   scene.add(viewer.model);
+
+  // A host may also attach objects to viewer.model. Dispose only resources
+  // we created, including shared attributes and nested wireframes.
+  viewer.trackShape = function(shape) {
+    owned.add(shape.geometry);
+    owned.add(shape.material);
+  };
+
+  function release(resource) {
+    if (owned.delete(resource)) resource.dispose();
+  }
+
+  function clearModel() {
+    viewer.model.traverse(function(shape) {
+      release(shape.geometry);
+      release(shape.material);
+    });
+    while (viewer.model.children.length) viewer.model.remove(viewer.model.children[0]);
+    delete viewer.model.userData.model_center;
+    delete viewer.model.userData.model_center_offset;
+  }
+
+  viewer.addEventListener("clearscreen", function() {
+    clearModel();
+    viewer.resetView();
+  });
+  viewer.addEventListener("eventmodelcleanup", function() {
+    if (frame !== null) window.cancelAnimationFrame(frame);
+    if (canvas.parentNode) canvas.parentNode.removeChild(canvas);
+    clearModel();
+    Object.keys(effects).forEach(function(name) {
+      if (effects[name].dispose) effects[name].dispose();
+    });
+    if (renderer.dispose) renderer.dispose();
+    // Bundled three.js r69 has no WebGLRenderer.dispose().
+    var context = renderer.getContext && renderer.getContext();
+    var extension = context && context.getExtension("WEBGL_lose_context");
+    if (extension) extension.loseContext();
+    effects = {};
+    effect = renderer = scene = canvas = null;
+  });
 
   /**
   * @doc function
@@ -62,6 +105,7 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
   * ```
   */
   viewer.render = function() {
+    if (viewer.disposed || frame !== null) return;
     var dom_element = viewer.dom_element;
     renderer.setClearColor(0x000000);
     dom_element.appendChild(renderer.domElement);
@@ -271,6 +315,7 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
     var material = new THREE.MeshBasicMaterial({color: color});
 
     var sphere   = new THREE.Mesh(geometry, material);
+    viewer.trackShape(sphere);
     sphere.position.set(x, y, z);
 
     if (viewer.model) {
@@ -334,6 +379,7 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
 
     // Create the grid
     var grid  = new THREE.GridHelper(size, step);
+    viewer.trackShape(grid);
     grid.name = name;
     grid.setColors(color_center_line, color_grid);
     grid.position.set(x,y,z);
@@ -401,6 +447,7 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
     }
 
     THREE.Line.call( grid, geometry, material, THREE.LinePieces );
+    viewer.trackShape(grid);
     return grid;
   };
 
@@ -440,6 +487,7 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
                    : new THREE.LineBasicMaterial( { linewidth: 3, color: color });
 
     var line = new THREE.Line( geometry, material, THREE.LinePieces );
+    viewer.trackShape(line);
 
     if (options.draw === false) {return line;}
 
@@ -903,13 +951,14 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
 
   // Render a single frame on the viewer.
   function renderFrame(timestamp) {
+    if (viewer.disposed) return;
     var model = viewer.model;
     var delta;
     var rotation;
     var position = camera.position;
     var new_z    = default_camera_distance / viewer.zoom;
 
-    window.requestAnimationFrame(renderFrame);
+    frame = window.requestAnimationFrame(renderFrame);
 
     last_frame = current_frame || timestamp;
     current_frame = timestamp;
@@ -935,7 +984,7 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
       viewer.triggerEvent("zoom", { zoom: viewer.zoom });
     }
 
-    if (viewer.updated) {
+    if (!viewer.disposed && viewer.updated) {
       if (new_z > camera.near && new_z < 0.9 * camera.far) {
         position.z = new_z;
         light.position.z = new_z;
@@ -1047,6 +1096,7 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
     function touchDragEnd() {
       document.removeEventListener("touchmove", touchDrag, false);
       document.removeEventListener("touchend", touchDragEnd, false);
+      document.removeEventListener("touchcancel", touchDragEnd, false);
       last_x = null;
       last_y = null;
       last_touch_distance = null;
@@ -1060,26 +1110,30 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
       viewer.zoom *= 1.0 + 0.05 * delta;
     }
 
-    canvas.addEventListener("mousedown", function(event) {
+    viewer.addEventListener("eventmodelcleanup", mouseDragEnd);
+    viewer.addEventListener("eventmodelcleanup", touchDragEnd);
+    var listen = BrainBrowser.utils.listen;
+    listen(viewer, canvas, "mousedown", function(event) {
       document.addEventListener("mousemove", mouseDrag, false);
       document.addEventListener("mouseup", mouseDragEnd, false);
 
       movement = event.which === 1 ? "rotate" : "translate" ;
     }, false);
 
-    canvas.addEventListener("touchstart", function(event) {
+    listen(viewer, canvas, "touchstart", function(event) {
       document.addEventListener("touchmove", touchDrag, false);
       document.addEventListener("touchend", touchDragEnd, false);
+      document.addEventListener("touchcancel", touchDragEnd, false);
 
       movement = event.touches.length === 1 ? "rotate" :
                  event.touches.length === 2 ? "zoom" :
                  "translate";
     }, false);
 
-    canvas.addEventListener("mousewheel", wheelHandler, false);
-    canvas.addEventListener("DOMMouseScroll", wheelHandler, false); // Dammit Firefox
+    listen(viewer, canvas, "mousewheel", wheelHandler, false);
+    listen(viewer, canvas, "DOMMouseScroll", wheelHandler, false);
 
-    canvas.addEventListener( 'contextmenu', function(event) {
+    listen(viewer, canvas, "contextmenu", function(event) {
       event.preventDefault();
     }, false );
 
