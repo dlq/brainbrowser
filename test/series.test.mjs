@@ -162,6 +162,7 @@ test("abort or disposal interrupts a blocked request and invalidates all queued 
 test("seek cancellation skips blocked and queued frames without poisoning the series", { timeout: 3000 }, async () => {
   const { open, reader } = fixture();
   const series = await open({ maxBytes: 704 });
+  await series.loadFrame(0);
   const read = reader.read;
   const blocked = Promise.withResolvers();
   const first = new AbortController(), queued = new AbortController();
@@ -175,14 +176,37 @@ test("seek cancellation skips blocked and queued frames without poisoning the se
   };
   const abandoned = series.loadFrame(1, first.signal);
   const active = await blocked.promise;
+  assert.equal(series.sample(point, 0), 321);
   const waiting = series.loadSlice(2, 0, queued.signal);
   queued.abort();
   await assert.rejects(waiting, { name: "AbortError" });
   first.abort();
   await assert.rejects(abandoned, { name: "AbortError" });
   assert.equal(active.aborted, true);
+  assert.equal(series.sample(point, 0), 321);
+  assert.equal(series.cachedBytes, 280);
   await series.loadFrame(3);
   assert.equal(series.sample(point, 3), 3321);
+  series.dispose();
+});
+
+test("recovering a partially evicted frame only reads its missing pages", async () => {
+  const { open, requests, reader } = fixture();
+  const series = await open({ maxBytes: 422, chunkBytes: 70 });
+  await series.loadFrame(0);
+  const read = reader.read;
+  reader.read = async (offset, length) => {
+    if (offset === 772) throw new Error("failed third page");
+    return read(offset, length);
+  };
+  await assert.rejects(series.loadFrame(1), /failed third page/);
+  assert.equal(series.cachedBytes, 350);
+  assert.deepEqual([0, 1, 2, 3].map(k => series.isResident(0, k)), [false, true, true, true]);
+  requests.length = 0;
+  await series.loadFrame(0);
+  assert.deepEqual(requests, [[352, 70]]);
+  assert.equal(series.sample(point), 321);
+  assert.equal(series.cachedBytes, 350);
   series.dispose();
 });
 

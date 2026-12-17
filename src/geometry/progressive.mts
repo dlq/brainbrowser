@@ -286,18 +286,28 @@ export async function openNiftiSeries<S extends CancellationSignal>(
   async function ensure(page: number, request: S = signal) {
     io.check();
     if (touch(page)) return;
+    const start = offset + page * pageBytes;
+    let copied = 0;
     if (cache.size === capacity) {
+      // Reuse the existing staging allowance. A stalled or cancelled first
+      // range must leave the oldest page readable until replacement starts.
+      const first = await io.range(start, Math.min(pageBytes, staging), request);
+      io.check();
+      if (request.aborted) throw abortReason(request);
       const oldest = cache.keys().next().value!;
-      spare = cache.get(oldest);
+      spare = cache.get(oldest)!;
       cache.delete(oldest);
+      spare.bytes.set(first);
+      copied = first.length;
     }
     if (!spare) {
       const bytes = new Uint8Array(pageBytes);
       spare = { bytes, sample: createNiftiSampler(header, bytes) };
     }
     const slot = spare;
-    await io.fill(slot.bytes, offset + page * pageBytes, staging, request);
+    if (copied < pageBytes) await io.fill(slot.bytes.subarray(copied), start + copied, staging, request);
     io.check();
+    if (request.aborted) throw abortReason(request);
     cache.set(page, slot);
     spare = undefined;
   }
@@ -329,6 +339,11 @@ export async function openNiftiSeries<S extends CancellationSignal>(
       const page = pageFor(frame, k ?? 0);
       const count = k === undefined ? perFrame : 1;
       if (count > capacity) throw new RangeError("Frame exceeds cache capacity. Load individual slices instead");
+      // During a partial retry, filling a missing prefix must not evict and
+      // re-read the rest of the same frame from a one-frame cache.
+      if (count > 1 && cache.size + count > capacity) {
+        for (let n = 0; n < count; n++) touch(page + n);
+      }
       for (let n = 0; n < count; n++) {
         if (request.aborted) throw abortReason(request);
         await ensure(page + n, request);
