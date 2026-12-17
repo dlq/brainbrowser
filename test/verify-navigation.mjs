@@ -79,6 +79,15 @@ async function inspect(inputs) {
     return [image.transform.selected, image.locate(point).worldMM, image.sample(point)];
   }
 
+  function checkUnits(volume) {
+    const { displayTransform, sform, qform } = volume.header.nifti;
+    const { x, y, z } = volume.voxelToWorld(3, 2, 1);
+    const [, world] = summary(volume);
+    if (world) volume.setWorldCoords(...world);
+    const raw = displayTransform === "sform" ? sform : qform;
+    return { classic: [x, y, z], world, rawX: raw.matrix?.[0][3], sample: world && volume.getIntensityValue() };
+  }
+
   const both = await forms(true, true);
   const image = createNiftiGeometry(both);
   const invalidFrames = [-1, 1.5, 4, NaN].map(frame => {
@@ -108,6 +117,10 @@ async function inspect(inputs) {
     unknownQ: [unknownQ.header.nifti.displayTransform, summary(unknownQ)],
     requiredInvalid: summary(fallback, "sform"),
     missing: summary(await forms(false, false)),
+    metres: checkUnits(await forms(true, false, 9)),
+    microns: checkUnits(await forms(false, true, 11)),
+    spacing: checkUnits(await forms(false, false, 9)),
+    uncalibrated: checkUnits(await forms(true, false, 4)),
     badUnits: summary(await forms(true, false, 4))
   };
 }
@@ -154,6 +167,17 @@ export async function verifyNavigation(page) {
   assert.deepEqual(result.unknown, ["qform", { x: 12, y: 26, z: 18 }, ["qform", [12, 26, 18], 321]]);
   assert.deepEqual(result.unknownQ, ["spacing", [null, null, 321]]);
   assert.deepEqual(result.both, ["sform", [12, 26, 42], 321]);
+  for (const [entry, expected] of [[result.metres, [12000, 26000, 42000]], [result.microns, [0.012, 0.026, 0.018]]]) {
+    assert.equal(entry.rawX, 10);
+    assert.equal(entry.sample, 321);
+    for (const xyz of [entry.world, entry.classic]) {
+      assert.ok(xyz.every((v, i) => Math.abs(v - expected[i]) < 1e-12));
+    }
+  }
+  assert.deepEqual(result.spacing.classic, [2000, 6000, 12000]);
+  assert.deepEqual(result.uncalibrated.classic, [12, 26, 42]);
+  assert.equal(result.spacing.world, null);
+  assert.equal(result.uncalibrated.world, null);
   assert.deepEqual(result.rotatedScaled, ["qform", [8, 14, 18], 635]);
   for (const key of ["explicit", "qform", "fallback"]) {
     assert.deepEqual(result[key], ["qform", [12, 26, 18], 321], key);

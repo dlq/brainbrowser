@@ -162,11 +162,16 @@
       }
     }
 
-    // Preserve the decoded metadata, but only use spaces recognized by
-    // selectNiftiAffine. Spacing alone never supplies a physical transform.
+    // Keep the decoded forms in file units for createNiftiGeometry. Classic
+    // world coordinates and overlay sampling use millimetres when known.
+    var units = nifti.xyztUnits & 7;
+    var scale = units === 1 ? 1000 : units === 3 ? 0.001 : 1;
     function useForm(form) {
-      return form.code >= 1 && form.code <= 5 &&
-        VolumeViewer.utils.setPanelAxes(form.matrix, header, nifti.dimensions);
+      if (!form.matrix || form.code < 1 || form.code > 5) return false;
+      var matrix = form.matrix.slice(0, 3).map(function(row) {
+        return row.map(function(value) { return value * scale; });
+      });
+      return VolumeViewer.utils.setPanelAxes(matrix, header, nifti.dimensions);
     }
     if (useForm(nifti.sform)) {
       nifti.displayTransform = "sform";
@@ -175,7 +180,7 @@
     } else {
       nifti.displayTransform = "spacing";
       var spacing = [xstep, ystep, zstep].map(function(step) {
-        return isFinite(step) && step !== 0 ? step : 1;
+        return isFinite(step) && step !== 0 ? step * scale : 1;
       });
       var fallback = [[spacing[0], 0, 0, 0], [0, spacing[1], 0, 0], [0, 0, spacing[2], 0]];
       if (!VolumeViewer.utils.setPanelAxes(fallback, header, nifti.dimensions)) {
