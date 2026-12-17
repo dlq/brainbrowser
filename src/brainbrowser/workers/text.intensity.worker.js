@@ -27,30 +27,37 @@
 
 (function() {
   "use strict";
-  
+
   self.addEventListener("message", function(e) {
-    var result = parse(e.data.data);
+    var result;
+    try {
+      result = parse(e.data.data);
+    } catch (error) {
+      self.postMessage({ error: true, error_message: "Invalid text intensity data." });
+      return;
+    }
     self.postMessage(result, [result.values.buffer]);
   });
-  
-  function parse(string) {
-    var result = {};
-    var i, count, min, max;
-  
-    result.values = new Float32Array(string.trim().split(/\s+/).map(parseFloat));
-    min = result.values[0];
-    max = result.values[0];
 
-    for(i = 1, count = result.values.length; i < count; i++) {
-      min = Math.min(min, result.values[i]);
-      max = Math.max(max, result.values[i]);
+  function parse(data) {
+    if (typeof data !== "string") throw new TypeError();
+    var tokens = /\S+/g;
+    var decimal = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+    var count = 0, min = Infinity, max = -Infinity;
+    // Count before allocating, without retaining a second array of strings.
+    while (tokens.test(data)) count++;
+    if (!count) throw new RangeError();
+
+    var values = new Float32Array(count);
+    for (var i = 0; i < count; i++) {
+      var token = tokens.exec(data)[0];
+      if (!decimal.test(token)) throw new TypeError();
+      values[i] = Number(token);
+      if (!Number.isFinite(values[i])) throw new RangeError();
+      min = Math.min(min, values[i]);
+      max = Math.max(max, values[i]);
     }
-
-    result.min = min;
-    result.max = max;
-
-    return result;
+    return { values: values, min: min, max: max };
   }
- 
 })();
 

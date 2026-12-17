@@ -8,6 +8,10 @@ const workers = ["../src/brainbrowser/workers/", `../build/brainbrowser-${versio
   const directory = new URL(path, import.meta.url);
   const script = file => new Script(readFileSync(new URL(file, directory), "utf8"), { filename: file });
   return {
+    freesurferasc: script("freesurferasc.worker.js"),
+    ascIntensity: script("freesurferasc.intensity.worker.js"),
+    textIntensity: script("text.intensity.worker.js"),
+    json: script("json.worker.js"), wavefrontobj: script("wavefrontobj.worker.js"),
     freesurferbin: script("freesurferbin.worker.js"),
     thickness: script("freesurferbin.intensity.worker.js"),
     gifti: script("gifti.worker.js"), mniobj: script("mniobj.worker.js"), reader: script("gifti-reader.js")

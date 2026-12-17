@@ -26,40 +26,49 @@
 
 (function() {
   "use strict";
-  
+
   self.addEventListener("message", function(e) {
-    var result = parse(e.data.data);
+    var result;
+    try {
+      result = parse(e.data.data);
+    } catch (error) {
+      self.postMessage({ error: true, error_message: "Invalid FreeSurfer ASCII intensity data." });
+      return;
+    }
     self.postMessage(result, [result.values.buffer]);
   });
-  
-  function parse(string) {
-    var values;
-    var lines, value;
-    var i, num_vals, min, max;
-  
-    string = string.trim();
 
-    lines = string.split("\n");
-    num_vals = lines.length;
-    values = new Float32Array(num_vals);
-    value = parseFloat(lines[0].trim().split(/\s+/)[4]);
-    values[0] = value;
-    min = value;
-    max = value;
+  function parse(data) {
+    if (typeof data !== "string") throw new TypeError();
+    var rows = /[^\r\n]+/g;
+    var decimal = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+    var count = 0, min = Infinity, max = -Infinity;
+    data = data.trim();
+    while (rows.test(data)) count++;
+    if (!count) throw new RangeError();
 
-    for(i = 1; i < num_vals; i++) {
-      value = parseFloat(lines[i].trim().split(/\s+/)[4]);
-      values[i] = value;
+    function number(token) {
+      if (!decimal.test(token)) throw new TypeError();
+      var value = Math.fround(Number(token));
+      if (!Number.isFinite(value)) throw new RangeError();
+      return value;
+    }
+
+    // Dense, zero-based vertex IDs may be padded or out of row order.
+    // Each slot must be written exactly once with a finite scalar.
+    var values = new Float32Array(count).fill(NaN);
+    for (var i = 0; i < count; i++) {
+      var fields = rows.exec(data)[0].trim().split(/\s+/, 6);
+      if (fields.length !== 5 || !/^\d+$/.test(fields[0])) throw new TypeError();
+      var id = Number(fields[0]);
+      if (id >= count || !Number.isNaN(values[id])) throw new RangeError();
+      for (var j = 1; j < 4; j++) number(fields[j]); // vertex coordinates
+      var value = number(fields[4]);
+      values[id] = value;
       min = Math.min(min, value);
       max = Math.max(max, value);
     }
-
-    return {
-      values: new Float32Array(values),
-      min: min,
-      max: max
-    };
+    return { values: values, min: min, max: max };
   }
- 
 })();
 
