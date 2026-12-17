@@ -54,8 +54,30 @@ interface Renderable<A> extends Node {
 interface Intersection {
   object: Node;
   point: { clone(): Vector };
-  face?: { a: number; b: number; c: number } | null;
-  index?: number;
+  face?: { a: number; b: number; c: number } | null | undefined;
+  index?: number | undefined;
+}
+
+export interface SurfaceVertex {
+  readonly index: number;
+  readonly point: Point;
+  readonly scalar: number | null;
+}
+
+/** Retain the host renderer's concrete object type even in exported declarations. */
+export interface ShapeHandle<O> {
+  readonly object: O;
+  vertex(index: number): SurfaceVertex | null;
+  pick(hits: readonly Intersection[], minimumOpacity?: number):
+    (SurfaceVertex & { annotation: boolean; segment?: [number, number] }) | null;
+  annotate(index: number, marker: Node): () => void;
+  setScalars(input: ArrayLike<number>, map: (value: number, index: number) => Point): void;
+  setOpacity(opacity: number): void;
+  dispose(): void;
+}
+
+export interface SurfaceHandle<O> extends ShapeHandle<O> {
+  setWireframe(enabled: boolean, keepSurface?: boolean): void;
 }
 
 function buffers({ vertices, indices, colors }: IndexedShape, size: 2 | 3) {
@@ -85,7 +107,7 @@ export function createSurface<A extends Attribute, M extends MeshMaterial, O ext
   BufferAttribute: AttributeConstructor<A>;
   MeshPhongMaterial: new () => M;
   Mesh: new (geometry: O["geometry"] | undefined, material: M) => O;
-}, input: IndexedSurface) {
+}, input: IndexedSurface): SurfaceHandle<O> {
   const data = buffers(input, 3);
   const normals = input.normals;
   if (normals !== undefined && (!(normals instanceof Float32Array) ||
@@ -122,7 +144,7 @@ export function createLineSegments<A extends Attribute, M extends Material, O ex
   BufferAttribute: AttributeConstructor<A>;
   LineBasicMaterial: new () => M;
   LineSegments: new (geometry: O["geometry"] | undefined, material: M) => O;
-}, input: IndexedShape) {
+}, input: IndexedShape): ShapeHandle<O> {
   const data = buffers(input, 2);
   const material = new three.LineBasicMaterial();
   const object = new three.LineSegments(undefined, material);

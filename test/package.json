@@ -18,6 +18,7 @@
     "build:viewer": "tsc -p ../src/viewer"
   },
   "devDependencies": {
+    "@types/three": "0.187.0",
     "@vscode/test-electron": "4.0.0",
     "daikon": "1.2.45",
     "playwright": "1.66.0",
