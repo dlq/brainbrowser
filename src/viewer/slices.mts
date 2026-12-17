@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { NiftiGeometry } from "../geometry/nifti-volume.mjs";
+import type { ScalarImage } from "../geometry/scalar-image.mjs";
 import type { Position } from "../geometry/voxel-geometry.mjs";
 import { createStatus, describeVoxel } from "./readout.mjs";
 import { layoutSlices, normalizeSliceDisplay, pageIndex, type SliceDisplay, type SliceTile } from "./slice-layout.mjs";
 export { defaultSliceDisplay, normalizeSliceDisplay, type SliceDisplay, type SlicePlane } from "./slice-layout.mjs";
 
 export interface SliceView {
-  draw(image: NiftiGeometry, position: Position, frame: number, display: SliceDisplay): void;
+  draw(image: ScalarImage, position: Position, frame: number, display: SliceDisplay): void;
   exportPNG(maxSize?: number): Promise<Blob>;
   dispose(): void;
 }
@@ -36,7 +36,7 @@ function context(canvas: HTMLCanvasElement) {
 
 // Cap work by the screen raster even on large or remote images. Sampling
 // goes through the exact same inverse mapping as click selection.
-function sample(image: NiftiGeometry, frame: number, tile: SliceTile, range: number[]) {
+function sample(image: ScalarImage, frame: number, tile: SliceTile, range: number[]) {
   const span = tile.size - 2 * tile.inset;
   const values = new Float64Array(span * (tile.rows.length - 1));
   let previous = -1;
@@ -50,9 +50,11 @@ function sample(image: NiftiGeometry, frame: number, tile: SliceTile, range: num
         continue;
       }
       previous = cell;
-      const value = image.sample(tile.position(cell), frame);
+      const point = tile.position(cell);
+      const value = image.sample(point, frame);
       if (value === null || !Number.isFinite(value)) {
-        values[index] = Infinity; // unavailable sample
+        // Keep explicit padding separate from the missing-data swatch.
+        values[index] = image.presentation?.isPadding?.(point, frame) ? -Infinity : Infinity;
         continue;
       }
       values[index] = value;
@@ -64,7 +66,7 @@ function sample(image: NiftiGeometry, frame: number, tile: SliceTile, range: num
 }
 
 function paint(canvas: HTMLCanvasElement, tile: SliceTile, values: Float64Array,
-               [low, high]: readonly number[], colors: number[][]) {
+               [low, high]: readonly number[], colors: number[][], presentation: ScalarImage["presentation"]) {
   const { size, inset, labels, cursor, rows } = tile;
   const span = size - 2 * inset;
   if (canvas.width !== size) canvas.width = canvas.height = size;
@@ -81,13 +83,14 @@ function paint(canvas: HTMLCanvasElement, tile: SliceTile, values: Float64Array,
     const start = rows[row] * stride;
     for (let offset = start; offset < start + stride; offset += 4) {
       const v = values[index++];
+      if (v === -Infinity) continue; // Transparent padding in a new ImageData.
       let rgb;
       if (Number.isNaN(v)) rgb = background;
       else if (!Number.isFinite(v)) rgb = missing;
       else {
-        const f = high === low ? 0.5 : Number.isFinite(width) ? (v - low) / width :
+        const f = high === low ? (presentation ? Number(v > low) : 0.5) : Number.isFinite(width) ? (v - low) / width :
           (v / 2 - low / 2) / (high / 2 - low / 2);
-        rgb = colors[Math.round(255 * Math.max(0, Math.min(1, f)))];
+        rgb = colors[Math.round(255 * Math.max(0, Math.min(1, presentation?.inverted ? 1 - f : f)))];
       }
       data[offset] = rgb[0];
       data[offset + 1] = rgb[1];
@@ -138,7 +141,7 @@ function attribute(node: HTMLElement, key: string, value: string | null) {
 
 // Keep the panel name stable as time and values change. Descriptions are
 // available on focus even when the visual cursor is switched off.
-function describe(canvas: HTMLCanvasElement, tile: SliceTile, image: NiftiGeometry, frame: number,
+function describe(canvas: HTMLCanvasElement, tile: SliceTile, image: ScalarImage, frame: number,
                   lightbox: boolean, index: number, count: number) {
   const [left, right, top, bottom] = tile.labels;
   const panel = tile.name === tile.plane ? tile.name + " slice " : tile.name + " ";
@@ -218,7 +221,7 @@ export function createSliceView(element: HTMLElement, select: (position: Positio
     }
   }
 
-  function draw(image: NiftiGeometry, position: Position, frame: number, display: SliceDisplay) {
+  function draw(image: ScalarImage, position: Position, frame: number, display: SliceDisplay) {
     if (disposed) throw new Error("Slice view disposed");
     if (!Number.isSafeInteger(frame) || frame < 0 || frame >= image.frames) {
       throw new RangeError("Frame outside the image");
@@ -253,7 +256,7 @@ export function createSliceView(element: HTMLElement, select: (position: Positio
       canvas.tabIndex = !lightbox || index === entry ? 0 : -1;
       const readout = describe(canvas, tile, image, frame, lightbox, index, tiles.length);
       if (announce && tile.selected) message = readout;
-      paint(canvas, tile, values[index], settings.window ?? range, colors);
+      paint(canvas, tile, values[index], settings.window ?? image.presentation?.window ?? range, colors, image.presentation);
     });
     if (status.textContent !== message) status.textContent = message;
     if (focused >= tiles.length) canvases[entry].focus({ preventScroll: true });

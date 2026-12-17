@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { gzipSync } from "node:zlib";
 import { reportFixture } from "./report.mjs";
+import { mghFixture } from "./mgh-fixture.mjs";
 import { readImage } from "../build/viewer/input.mjs";
 import { createIndexedGzipReader } from "../build/viewer/index.mjs";
 import { loadNiftiStream } from "../build/geometry/index.mjs";
@@ -12,6 +13,101 @@ const point = { space: "storedVoxel", xyz: [1, 2, 3] };
 const gzip = gzipSync(bytes);
 const noop = () => {};
 const config = { chunkBytes: 48, maxBytes: 4096, maxCompressedBytes: gzip.length };
+
+const mgh = { format: "mgh", chunkBytes: 13, maxBytes: 1024 };
+
+test("MGH and MGZ accept borrowed arrays, Blob, range and forward inputs without a NIfTI preview", async t => {
+  const raw = mghFixture();
+  for (const compression of ["none", "gzip"]) {
+    const data = compression === "gzip" ? gzipSync(raw) : raw;
+    const remote = { size: data.length, async read(offset, length) {
+      assert.ok(length <= mgh.chunkBytes);
+      return data.subarray(offset, offset + length);
+    } };
+    const body = ReadableStream.from((function* () {
+      for (let n = 0; n < data.length; n++) yield data.subarray(n, n + 1);
+    })());
+    for (const input of [data, new Blob([data]), remote, body]) {
+      const headers = [];
+      const options = input === body || input === remote ? { ...mgh, compression } : mgh;
+      const { image } = await readImage(input, options, t.signal, assert.fail, info => headers.push(info));
+      assert.deepEqual(headers, input === raw ? [] : [
+        { dimensions: [3, 4, 5], frames: 2, offset: 284, frameBytes: 120, totalBytes: 524 }
+      ]);
+      const position = { space: "worldMM", xyz: [9, -8, 7] };
+      assert.equal(image.sample(position), -26);
+      assert.equal(image.sample(position, 1), 34);
+      assert.equal(image.transform.selected, "affine");
+    }
+    assert.equal(body.locked, false);
+  }
+  assert.deepEqual(raw, mghFixture());
+});
+
+test("MGH blocks cross frame and transport boundaries without reserving the whole payload", async t => {
+  const count = 65537;
+  const data = new Uint8Array(284 + 2 * count * 4);
+  data.set(mghFixture(3).subarray(0, 284));
+  const view = new DataView(data.buffer);
+  [count, 1, 1].forEach((n, axis) => view.setInt32(4 + 4 * axis, n));
+  const indices = [0, count - 2, count - 1, count, 2 * count - 2, 2 * count - 1];
+  for (const n of indices) view.setFloat32(284 + n * 4, n + 0.5);
+  const allocations = [];
+  const Original = Uint8Array;
+  globalThis.Uint8Array = new Proxy(Original, {
+    construct(target, args) {
+      if (typeof args[0] === "number") allocations.push(args[0]);
+      return Reflect.construct(target, args);
+    }
+  });
+  t.after(() => { globalThis.Uint8Array = Original; });
+  const source = { size: data.length, async read(offset, length) {
+    return data.subarray(offset, offset + length);
+  } };
+  const { image } = await readImage(source, { ...mgh, chunkBytes: 20003, maxBytes: data.length + 20003 },
+    t.signal, assert.fail, () => assert.deepEqual(allocations, [284]));
+  assert.equal(allocations.reduce((sum, size) => sum + size, 0), data.length);
+  assert.ok(allocations.every(size => size <= 256 * 1024));
+  for (const n of indices) assert.equal(image.sample({ space: "storedVoxel", xyz: [n % count, 0, 0] },
+    Math.floor(n / count)), n + 0.5);
+});
+
+test("MGH budgets include staging, decoded metadata and encoded bytes through the gzip trailer", async t => {
+  const raw = mghFixture(), mgz = gzipSync(raw);
+  const load = (source, options) => readImage(source, { ...mgh, ...options }, t.signal, assert.fail, noop);
+  for (const invalid of [{ mode: "paged" }, { maxPreviewBytes: 12 }, { preference: "sform" }, { format: "other" }]) {
+    await assert.rejects(load(raw, invalid), RangeError);
+  }
+  await assert.rejects(load(raw, { maxBytes: raw.length - 1 }), RangeError);
+  await assert.rejects(load(mgz, { maxCompressedBytes: mgz.length - 1 }), /compressed/);
+  for (const size of [NaN, 0, Number.MAX_SAFE_INTEGER + 1]) {
+    await assert.rejects(load({ size, read: assert.fail }), RangeError);
+  }
+  // Voxel extent plus staging would fit. The optional footer still counts.
+  await assert.rejects(load(mgz, { maxBytes: raw.length - 1 }), /decoded/);
+  await assert.rejects(load(new Blob([raw]), { maxBytes: raw.length, chunkBytes: 21 }), /budget/);
+  await assert.rejects(load(new Blob([raw.subarray(0, 523)])), /Truncated/);
+  await assert.rejects(load(new Response(mgz).body, { compression: "gzip", maxCompressedBytes: mgz.length - 1 }), /compressed/);
+  await assert.rejects(load(mgz.subarray(0, -1)));
+  mgz[mgz.length - 8] ^= 1;
+  await assert.rejects(load(mgz));
+});
+
+test("MGH abort releases stalled range and body inputs even when the host never returns", { timeout: 3000 }, async () => {
+  for (const compression of ["none", "gzip"]) for (const stream of [true, false]) {
+    const stop = new AbortController();
+    const started = Promise.withResolvers();
+    const stall = () => { started.resolve(); return new Promise(() => {}); };
+    let cancelled = false;
+    const input = stream ? new ReadableStream({ pull: stall, cancel() { cancelled = true; } }, { highWaterMark: 0 })
+      : { size: 512, read(_offset, _length, signal) { assert.equal(signal, stop.signal); return stall(); } };
+    const load = readImage(input, { ...mgh, compression }, stop.signal, assert.fail, assert.fail);
+    await started.promise;
+    stop.abort();
+    await assert.rejects(load, { name: "AbortError" });
+    if (stream) assert.ok(cancelled && !input.locked);
+  }
+});
 
 test("one-shot bodies handle arbitrary boundaries, require EOF and release locks", async t => {
   for (const compression of ["none", "gzip"]) {

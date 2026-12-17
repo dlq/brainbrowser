@@ -73,8 +73,8 @@ builds the current version.
 
 ```sh
 node test/verify-rollback.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.3.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.4.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.4.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.5.tgz
 ```
 
 The check installs each archive offline, runs three isolated pages in
@@ -90,16 +90,22 @@ read individual modules from each archive.
 
 ```sh
 node test/verify-raster.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.3.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.4.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.4.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.5.tgz
 ```
 
 Both versions draw in the same browser with identical fonts, inputs
 and settings. Compare every RGBA byte across rotated and reflected grids,
 shear, missing samples, different zoom levels, palettes and Lightbox.
-The dev.3 to dev.4 comparison covers 81 tiles. Repeated rows in enlarged
+The dev.4 to dev.5 comparison covers 81 tiles. Repeated rows in enlarged
 orthogonal planes now reuse painted pixels. Sheared planes still project
 each display row independently.
+
+The original NIfTI and world-cut session can travel in both directions.
+Readers before dev.5 reject the additional native cut field and the
+`affine` grid form. Keep the original record and its source revision if
+rolling back. Use a reader that understands the recorded geometry to open
+selections from MINC, DICOM or MGH. Never relabel an affine as an sform.
 
 ## Release decisions still required
 

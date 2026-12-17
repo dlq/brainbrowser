@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { NiftiGeometry } from "../geometry/nifti-volume.mjs";
+import type { ScalarImage } from "../geometry/scalar-image.mjs";
 import type { Position } from "../geometry/voxel-geometry.mjs";
 
 // Read from the source sampler, never the colour map or WebGL texture.
-export function describeVoxel(image: NiftiGeometry, position: Position, frame: number) {
+export function describeVoxel(image: ScalarImage, position: Position, frame: number) {
   const xyz = image.locate(position).nearestStoredVoxel;
   if (!xyz) return "Outside the image.";
   const value = image.sample(position, frame);

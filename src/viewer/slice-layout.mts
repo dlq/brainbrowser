@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { NiftiGeometry } from "../geometry/nifti-volume.mjs";
+import type { ScalarImage } from "../geometry/scalar-image.mjs";
 import type { Point, Position } from "../geometry/voxel-geometry.mjs";
 import type { DisplayState } from "../geometry/viewer-state.mjs";
 
@@ -60,7 +60,7 @@ export function normalizeSliceDisplay(overrides: Partial<SliceDisplay> = {}): Sl
 
 // Orient once per draw through the geometry API. Never guess the ordering
 // from the diagonal or assume that a missing transform is aligned with RAS.
-function sliceGrid(image: NiftiGeometry, position: Position) {
+function sliceGrid(image: ScalarImage, position: Position) {
   const stored = image.locate(position).nearestStoredVoxel;
   if (!stored) throw new RangeError("Selection outside the image");
   const oriented = image.locate({ space: "storedVoxel", xyz: stored }).rasVoxel;
@@ -78,7 +78,7 @@ function sliceGrid(image: NiftiGeometry, position: Position) {
 
 // Orthogonal projection of the two physical voxel steps within their native
 // plane. Retain both unequal spacing and shear. No data is reoriented in memory.
-function tile(image: NiftiGeometry, grid: ReturnType<typeof sliceGrid>, display: SliceDisplay,
+function tile(image: ScalarImage, grid: ReturnType<typeof sliceGrid>, display: SliceDisplay,
               plane: SlicePlane, slice: number) {
   const [i, j, k] = axes[plane];
   const width = grid.dimensions[i], height = grid.dimensions[j];
@@ -168,7 +168,7 @@ function tile(image: NiftiGeometry, grid: ReturnType<typeof sliceGrid>, display:
 
 export type SliceTile = ReturnType<typeof tile>;
 
-export function layoutSlices(image: NiftiGeometry, position: Position, display: SliceDisplay) {
+export function layoutSlices(image: ScalarImage, position: Position, display: SliceDisplay) {
   const mapping = sliceGrid(image, position);
   if (display.layout === "lightbox") {
     const { plane, first, count, step } = display.lightbox;

@@ -128,12 +128,13 @@ export async function verifyVolume3d(page) {
         data[y + 2 + 5 * (2 - x + 5 * (z + 2 + frame * 5))] = intensity(x, y, z, frame);
       }
     }
-    const image = createNiftiGeometry({
+    const slabs = matrix => createNiftiGeometry({
       type: "nifti", data, header: { time: { space_length: 2 }, nifti: {
         dimensions: [5, 5, 5], xyztUnits: 2, qform: { code: 0, qfac: 1 },
-        sform: { code: 1, matrix: [[0, -1, 0, 12], [1, 0, 0, -13], [0, 0, 1, 21]] }
+        sform: { code: 1, matrix }
       } }
     });
+    const image = slabs([[0, -1, 0, 12], [1, 0, 0, -13], [0, 0, 1, 21]]);
 
     // Analytical emission integral over complete slabs. Independent of the
     // shader march, its sampling rate, the image transform and GPU storage.
@@ -177,6 +178,39 @@ export async function verifyVolume3d(page) {
     compare(1, 1, oracle(1, 1, 0, cutaway, false, 1.5));
     view.draw(image, position, 0, { ...display, cutaway });
     if (canvas.width % 2) compare(0, 1, oracle(0, 1, 0, cutaway, false));
+
+    // The same two slabs, now with R = x + 0.75*z relative to the centre.
+    // At (x,z) = (-1,2) native slices say left, world planes say right.
+    // The RAS-voxel signs must follow the reflected and permuted storage.
+    const shear = slabs([[0, -1, 0.75, 10.5], [1, 0, 0, -13], [0, 0, 1, 21]]);
+    const native = { ...display, cutawaySpace: "rasVoxel",
+      camera: { yaw: 0, pitch: 0, zoom: Math.hypot(8.75, 5, 5) / 10.1 } };
+    for (const reversed of [false, true]) {
+      const camera = { ...native.camera, yaw: reversed ? 180 : 0 };
+      for (const cutaway of octants) for (const cutawaySpace of ["rasVoxel", "worldMM"]) {
+        view.draw(shear, position, 0, { ...display, camera, cutaway, cutawaySpace });
+        for (const x of signs) for (const z of [-2, 2]) {
+          const worldX = x + 0.75 * z;
+          const shift = cutawaySpace === "rasVoxel" ? 0 : -0.75 * z;
+          compare(reversed ? -worldX : worldX, z, oracle(x, z, 0, cutaway, reversed, shift), 10.1);
+        }
+      }
+    }
+    view.draw(shear, { space: "rasVoxel", xyz: [3.5, 2, 2] }, 1, { ...native, cutaway });
+    compare(2.5, 2, oracle(1, 2, 1, cutaway, false, 1.5), 10.1);
+    const ambiguous = slabs([[1, -1, 0, 0], [1, 1, 0, 0], [0, 0, 1, 0]]);
+    view.draw(ambiguous, position, 0, { ...display, cutaway });
+    for (const [source, cutawaySpace, reason] of [[ambiguous, "rasVoxel", /orientation/],
+      [image, "storedVoxel", /cutaway space/]]) {
+      let message;
+      try { view.draw(source, position, 0, { ...display, cutaway, cutawaySpace }); }
+      catch (error) { message = error.message; }
+      check(reason.test(message), "Invalid cut planes must be refused");
+    }
+    host.addEventListener("native-test", () => {
+      delete host.dataset.pick;
+      view.draw(shear, position, 0, { ...native, cutaway: [-1, 1, 1] });
+    }, { once: true });
 
     // An oblique basis with two shears. In camera coordinates one stored
     // step along i, j, k is respectively (2,0,0.5), (0,0,1.25), (0,1.5,-0.25)
@@ -342,6 +376,10 @@ export async function verifyVolume3d(page) {
   await canvas.press("ArrowRight");
   assert.equal(JSON.parse(await host.getAttribute("data-camera")).yaw, 5);
   assert.match(await status.textContent(), /Yaw 5 degrees/);
+  await host.dispatchEvent("native-test");
+  assert.match(await canvas.getAttribute("aria-description"), /Native slice cutaway left anterior superior/);
+  await canvas.click({ position: { x: 55, y: 30 } });
+  assert.deepEqual(JSON.parse(await host.getAttribute("data-pick")), { space: "storedVoxel", xyz: [1, 3, 4] });
   await host.dispatchEvent("oblique-test");
   // The clipped oblique landmark lies 8 CSS pixels left and 18 up.
   await canvas.press("Enter");

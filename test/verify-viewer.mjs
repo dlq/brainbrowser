@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
 import { serveReview } from "./review-server.mjs";
 import { reportFixture } from "./report.mjs";
+import { mghFixture } from "./mgh-fixture.mjs";
 import { verifySlices } from "./verify-slices.mjs";
 import { verifyVolume3d } from "./verify-volume3d.mjs";
 import { verifyMesh } from "./verify-mesh.mjs";
@@ -109,9 +110,18 @@ async function sessions(page) {
       await viewer.setFrame(2);
       check(viewer.selection.value === 2321, "shared volume cursor");
       const scene = viewer.capture(ref);
+      check(!Object.hasOwn(scene.volume.settings, "cutawaySpace"), "original world session shape");
       await viewer.reset();
       await viewer.restore(ref, scene);
       check(viewer.volumeMode === "alongside" && viewer.capture(ref).volume.settings.cutaway[1] === -1, "restore GPU and cuts");
+      await viewer.setVolume("only", { cutawaySpace: "rasVoxel" });
+      const native = JSON.parse(JSON.stringify(viewer.capture(ref)));
+      await viewer.reset();
+      await viewer.restore(ref, native);
+      check(viewer.volumeMode === "only" && viewer.capture(ref).volume.settings.cutawaySpace === "rasVoxel",
+        "restore native cut planes");
+      await viewer.setVolume("alongside", { cutawaySpace: "worldMM" });
+      check(!Object.hasOwn(viewer.capture(ref).volume.settings, "cutawaySpace"), "return to world planes");
       await viewer.setVolume("off");
     }
     const abandoned = viewer.load(stalled).catch(error => error.name);
@@ -140,7 +150,13 @@ async function demo(page, url) {
   await page.waitForFunction(() => !document.getElementById("volume").disabled);
   assert.equal(await page.inputValue("#point"), "40, 48, 36");
   assert.equal(await page.textContent("#scalar"), "Value 136");
+  assert.equal(await page.inputValue("#cut-space"), "worldMM");
+  if (await page.isEnabled("#cut-space")) {
+    await page.selectOption("#cut-space", "rasVoxel");
+    assert.equal(await page.inputValue("#point"), "40, 48, 36");
+  }
   await page.selectOption("#volume", "off");
+  await page.waitForFunction(() => document.getElementById("cut-space").disabled);
   await page.click("#trace");
   await page.waitForFunction(() => document.getElementById("curve").hasAttribute("d"));
   assert.equal(await page.textContent("#summary"), "Voxel 40, 48, 36 · 12 frames · 1 s per frame · 136 to 147");
@@ -173,7 +189,27 @@ async function demo(page, url) {
   await page.fill("#point", "1, 2, 3");
   await page.press("#point", "Enter");
   assert.equal(await page.textContent("#scalar"), "Value 321");
-  console.log("Viewer demo passed sample, lightbox, mobile and local file checks");
+  const scan = Buffer.from(mghFixture());
+  for (const [name, buffer] of [["scan.mgh", scan], ["scan.MGZ", gzipSync(scan)]]) {
+    await page.setInputFiles("#local", { name, mimeType: "application/octet-stream", buffer });
+    await page.waitForFunction(() => document.getElementById("frame-number").textContent === "1 / 2" &&
+      !document.getElementById("volume").disabled);
+    assert.equal(await page.textContent("#dataset"), "Local MGH");
+    await page.fill("#point", "1, 3, 2");
+    await page.press("#point", "Enter");
+    assert.equal(await page.textContent("#world"), "RAS 9.0, -8.0, 7.0 mm");
+    assert.equal(await page.textContent("#scalar"), "Value -26");
+    await page.locator("#time").press("End");
+    await page.waitForFunction(() => document.getElementById("scalar").textContent === "Value 34");
+    assert.equal(await page.getAttribute("#time", "aria-valuetext"), "Frame 2 of 2");
+  }
+  const corrupt = gzipSync(scan);
+  corrupt[corrupt.length - 8] ^= 1;
+  await page.setInputFiles("#local", { name: "broken.mgz", mimeType: "application/octet-stream", buffer: corrupt });
+  await page.waitForFunction(() => document.getElementById("hint").textContent.startsWith("Cannot load"));
+  assert.equal(await page.textContent("#scalar"), "");
+  assert.equal(await page.locator("#mount canvas").count(), 0);
+  console.log("Viewer demo passed sample, lightbox, mobile, NIfTI, MGH and MGZ checks");
 }
 
 export async function verifyViewer(browser) {

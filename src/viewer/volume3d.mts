@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { NiftiGeometry } from "../geometry/nifti-volume.mjs";
+import type { ScalarImage } from "../geometry/scalar-image.mjs";
 import type { Position } from "../geometry/voxel-geometry.mjs";
 import { createStatus, describeVoxel } from "./readout.mjs";
 
@@ -15,8 +15,10 @@ export interface VolumeDisplay {
   readonly camera: VolumeCamera;
   /** Scalar low and high, or the finite range of this frame. */
   readonly window: readonly [number, number] | null;
-  /** Signs in world RAS, independent of the camera and stored axis order. */
+  /** Signs in RAS order, independent of the camera and stored axis order. */
   readonly cutaway: Octant | null;
+  /** World axes by default. Use rasVoxel to follow the three native slice planes. */
+  readonly cutawaySpace?: "worldMM" | "rasVoxel";
 }
 export const defaultVolumeDisplay: VolumeDisplay = Object.freeze({
   camera: Object.freeze({ yaw: 35, pitch: 25, zoom: 1 }), window: null, cutaway: null
@@ -27,6 +29,14 @@ const degrees = 180 / Math.PI;
 /** Orient the camera towards the centre from one anatomical octant. */
 export function faceOctant([x, y, z]: Octant, zoom = 1): VolumeCamera {
   return { yaw: degrees * Math.atan2(x, -y), pitch: degrees * Math.asin(z / Math.sqrt(3)), zoom };
+}
+
+// A signed permutation carries the three native cut directions back to the
+// stored grid. Subtract the transformed origin to cancel flip translations.
+function storedOctant(image: ScalarImage, signs: Octant) {
+  const origin = image.locate({ space: "rasVoxel", xyz: [0, 0, 0] }).storedVoxel;
+  const step = image.locate({ space: "rasVoxel", xyz: signs }).storedVoxel;
+  return step.map((v, axis) => v - origin[axis]);
 }
 
 // Full-screen triangle. A single fragment program performs both compositing
@@ -42,7 +52,7 @@ uniform highp sampler3D volume;
 uniform mat3 toStored;
 uniform vec3 across, up, direction, crosshair, corner;
 uniform vec2 viewport, range;
-uniform bool picking;
+uniform bool picking, nativeCuts, inverted;
 out vec4 result;
 void main() {
   result = vec4(0.0, 0.0, 0.0, picking ? 0.0 : 1.0);
@@ -51,8 +61,11 @@ void main() {
   // Coordinates are relative to the physical image centre. The stored box
   // runs from 0 to size, with voxel centres at half-integers.
   vec3 plane = across * pixel.x + up * pixel.y;
-  vec3 origin = toStored * plane + 0.5 * vec3(size);
+  vec3 storedPlane = toStored * plane;
+  vec3 origin = storedPlane + 0.5 * vec3(size);
   vec3 stepDir = toStored * direction;
+  vec3 cutPlane = nativeCuts ? storedPlane : plane;
+  vec3 cutStep = nativeCuts ? stepDir : direction;
   float near = -1e30, far = 1e30;
   for (int axis = 0; axis < 3; ++axis) {
     float v = stepDir[axis];
@@ -80,12 +93,13 @@ void main() {
   uint hit = 0u;
   for (int i = 0; i < int(count); ++i) {
     float t = near + (float(i) + 0.5) * dt;
-    vec3 world = plane + t * direction;
-    if (all(greaterThan(corner * (world - crosshair), vec3(0.0)))) continue;
+    vec3 point = cutPlane + t * cutStep;
+    if (all(greaterThan(corner * (point - crosshair), vec3(0.0)))) continue;
     ivec3 index = clamp(ivec3(floor(origin + stepDir * t)), ivec3(0), size - 1);
     float raw = texelFetch(volume, index, 0).r;
     if (isnan(raw) || isinf(raw)) continue;
-    float level = clamp((raw - range.x) / range.y, 0.0, 1.0);
+    float level = range.y == 0.0 ? (raw > range.x ? 1.0 : 0.0) : clamp((raw - range.x) / range.y, 0.0, 1.0);
+    if (inverted) level = 1.0 - level;
     float alpha = 1.0 - exp(-level * level * dt);
     float light = remaining * alpha * level;
     brightness += light;
@@ -129,7 +143,7 @@ function compile(gl: GL) {
   }
 }
 
-function upload(gl: GL, image: NiftiGeometry, frame: number): readonly [number, number] {
+function upload(gl: GL, image: ScalarImage, frame: number): readonly [number, number] {
   const [nx, ny, nz] = image.dimensions;
   if (!Number.isSafeInteger(frame) || frame < 0 || frame >= image.frames) {
     throw new RangeError("Frame outside image");
@@ -149,7 +163,13 @@ function upload(gl: GL, image: NiftiGeometry, frame: number): readonly [number, 
     for (xyz[1] = 0; xyz[1] < ny; xyz[1]++) {
       for (xyz[0] = 0; xyz[0] < nx; xyz[0]++) {
         const sample = image.sample(point, frame);
-        if (sample === null) throw new RangeError("Load the entire frame for 3D viewing or use slices.");
+        if (sample === null) {
+          if (!image.presentation?.isPadding?.(point, frame)) {
+            throw new RangeError("Load the entire frame for 3D viewing or use slices.");
+          }
+          data[index++] = NaN; // Skip explicit padding before applying polarity.
+          continue;
+        }
         const value = Math.fround(sample);
         if (Number.isFinite(value)) {
           min = Math.min(min, value);
@@ -166,7 +186,7 @@ function upload(gl: GL, image: NiftiGeometry, frame: number): readonly [number, 
 }
 
 interface Scene {
-  image: NiftiGeometry;
+  image: ScalarImage;
   position: Position;
   frame: number;
   display: VolumeDisplay;
@@ -185,7 +205,7 @@ function renderer(gl: GL) {
   gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
   gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
   const uniform = (name: string) => gl.getUniformLocation(program, name);
-  let cached: { image: NiftiGeometry; frame: number; range: readonly [number, number] } | undefined;
+  let cached: { image: ScalarImage; frame: number; range: readonly [number, number] } | undefined;
 
   function draw({ image, position, frame, display }: Scene) {
     const { affineMM, inverseMM } = image.transform;
@@ -194,21 +214,27 @@ function renderer(gl: GL) {
     if (![yaw, pitch, zoom].every(Number.isFinite) || Math.abs(pitch) > 90 || zoom < 0.25 || zoom > 8) {
       throw new RangeError("Use a finite camera, pitch within ±90° and zoom from 0.25 to 8");
     }
-    const corner = display.cutaway;
-    if (corner !== null && (corner.length !== 3 || !corner.every(v => v === -1 || v === 1))) {
+    const { cutaway: corner, cutawaySpace = "worldMM" } = display;
+    if (corner !== null && (!Array.isArray(corner) || corner.length !== 3 ||
+        !Array.from(corner).every(v => v === -1 || v === 1))) {
       throw new RangeError("Expected three anatomical octant signs");
     }
+    if (cutawaySpace !== "worldMM" && cutawaySpace !== "rasVoxel") throw new RangeError("Unknown cutaway space");
+    const nativeCuts = corner !== null && cutawaySpace === "rasVoxel";
+    const signs = nativeCuts ? storedOctant(image, corner) : corner;
     const [nx, ny, nz] = image.dimensions;
     const [i, j, k] = image.locate(position).storedVoxel;
-    const [x, y, z] = [i - (nx - 1) / 2, j - (ny - 1) / 2, k - (nz - 1) / 2];
+    const offsets = [i - (nx - 1) / 2, j - (ny - 1) / 2, k - (nz - 1) / 2];
+    const [x, y, z] = offsets;
     const axes = affineMM.slice(0, 3);
     const size = axes.map(([a, b, c]) => Math.abs(a*nx) + Math.abs(b*ny) + Math.abs(c*nz));
     const centre = axes.map(([a, b, c], r) => {
       // An oblique inverse followed by this dot product can leave a few
-      // double-precision ulps on a central RAS plane. Preserve exact zero
+      // double-precision ulps on a central plane. Preserve exact zero
       // for the shader's strict sign test, relative to this axis's extent.
-      const offset = a*x + b*y + c*z;
-      return Math.abs(offset) <= 8 * Number.EPSILON * size[r] ? 0 : offset;
+      const offset = nativeCuts ? offsets[r] : a*x + b*y + c*z;
+      const extent = nativeCuts ? image.dimensions[r] : size[r];
+      return Math.abs(offset) <= 8 * Number.EPSILON * extent ? 0 : offset;
     });
     const width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
     const mm = Math.hypot(...size) / (zoom * Math.min(width, height));
@@ -220,9 +246,10 @@ function renderer(gl: GL) {
       cached = undefined;
       cached = { image, frame, range: upload(gl, image, frame) };
     }
-    const [lo, hi] = display.window ?? cached.range;
+    const [lo, hi] = display.window ?? image.presentation?.window ?? cached.range;
+    const threshold = display.window === null && image.presentation && lo === hi;
     if (!Number.isFinite(lo) || !Number.isFinite(hi) || !Number.isFinite(Math.fround(lo)) ||
-        !Number.isFinite(Math.fround(hi - lo)) || Math.fround(hi) <= Math.fround(lo)) {
+        !Number.isFinite(Math.fround(hi - lo)) || (!threshold && Math.fround(hi) <= Math.fround(lo))) {
       throw new RangeError("Expected an increasing float32 intensity window");
     }
     const a = yaw / degrees, b = pitch / degrees;
@@ -232,11 +259,13 @@ function renderer(gl: GL) {
     gl.viewport(0, 0, width, height);
     gl.uniform2f(uniform("viewport"), width, height);
     gl.uniform2f(uniform("range"), lo, hi - lo);
+    gl.uniform1i(uniform("inverted"), Number(image.presentation?.inverted === true));
     gl.uniform3f(uniform("across"), ca*mm, sa*mm, 0);
     gl.uniform3f(uniform("up"), -sa*sb*mm, ca*sb*mm, cb*mm);
     gl.uniform3f(uniform("direction"), -sa*cb, ca*cb, -sb);
     gl.uniform3fv(uniform("crosshair"), centre);
-    gl.uniform3fv(uniform("corner"), corner ?? [0, 0, 0]);
+    gl.uniform1i(uniform("nativeCuts"), Number(nativeCuts));
+    gl.uniform3fv(uniform("corner"), signs ?? [0, 0, 0]);
     gl.uniformMatrix3fv(uniform("toStored"), false, toStored);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
@@ -322,8 +351,9 @@ export function createVolumeView(
   }
   function describe() {
     if (!scene) return "";
-    const { image, position, frame, display: { camera, cutaway } } = scene;
-    const corner = cutaway ? "Cutaway " + (cutaway[0] > 0 ? "right" : "left") +
+    const { image, position, frame, display: { camera, cutaway, cutawaySpace } } = scene;
+    const basis = cutawaySpace === "rasVoxel" ? "Native slice cutaway " : "Cutaway ";
+    const corner = cutaway ? basis + (cutaway[0] > 0 ? "right" : "left") +
       (cutaway[1] > 0 ? " anterior" : " posterior") + (cutaway[2] > 0 ? " superior." : " inferior.") : "No cutaway.";
     const location = aim ? "Column " + (aim.x + 1) + " of " + canvas.width +
       ", row " + (aim.y + 1) + " of " + canvas.height + "." : cameraInfo(camera);
@@ -367,7 +397,7 @@ export function createVolumeView(
       throw error;
     }
   }
-  function draw(image: NiftiGeometry, position: Position, frame: number, display: VolumeDisplay) {
+  function draw(image: ScalarImage, position: Position, frame: number, display: VolumeDisplay) {
     if (disposed) return;
     if (status.textContent) status.textContent = "";
     if (!gpu || gl.isContextLost()) {

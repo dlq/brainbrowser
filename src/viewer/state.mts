@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { captureViewerState, restoreViewerState, type ViewerState, type SourceRef } from "../geometry/viewer-state.mjs";
-import type { NiftiGeometry } from "../geometry/nifti-volume.mjs";
+import type { ScalarImage } from "../geometry/scalar-image.mjs";
 import type { Position } from "../geometry/voxel-geometry.mjs";
 import { layoutSlices, normalizeSliceDisplay, type SliceDisplay } from "./slice-layout.mjs";
 import type { Octant, VolumeDisplay } from "./volume3d.mjs";
@@ -25,7 +25,11 @@ function exact(value: unknown, keys: string[]) {
 }
 
 export function normalizeVolumeDisplay(input: VolumeDisplay): VolumeDisplay {
-  exact(input, ["camera", "window", "cutaway"]);
+  const fields = ["camera", "window", "cutaway"];
+  const hasSpace = Object.hasOwn(input, "cutawaySpace");
+  exact(input, hasSpace ? [...fields, "cutawaySpace"] : fields);
+  const cutawaySpace = hasSpace ? input.cutawaySpace : "worldMM";
+  if (cutawaySpace !== "worldMM" && cutawaySpace !== "rasVoxel") throw new RangeError("Unknown cutaway space");
   exact(input.camera, ["yaw", "pitch", "zoom"]);
   const { yaw, pitch, zoom } = input.camera;
   if (![yaw, pitch, zoom].every(Number.isFinite) || Math.abs(pitch) > 90 || zoom < 0.25 || zoom > 8) {
@@ -37,10 +41,12 @@ export function normalizeVolumeDisplay(input: VolumeDisplay): VolumeDisplay {
   }
   const { window } = normalizeSliceDisplay({ window: input.window });
   return Object.freeze({ camera: Object.freeze({ yaw, pitch, zoom }), window,
+    // Keep the original session shape when the cut planes use world axes.
+    ...(cutawaySpace === "rasVoxel" ? { cutawaySpace } : {}),
     cutaway: cut && Object.freeze([...cut]) as Octant });
 }
 
-export function captureSession(image: NiftiGeometry, source: SourceRef, position: Position, frame: number,
+export function captureSession(image: ScalarImage, source: SourceRef, position: Position, frame: number,
   display: SliceDisplay, mode: VolumeMode, volume?: VolumeDisplay): SessionState {
   const { layout, zoom, convention, window, colorMap, cursor } = display;
   const lightbox = layout === "lightbox" ? display.lightbox : null;
@@ -50,7 +56,7 @@ export function captureSession(image: NiftiGeometry, source: SourceRef, position
     volume: mode === "off" || !volume ? null : Object.freeze({ mode, settings: normalizeVolumeDisplay(volume) }) });
 }
 
-export function restoreSession(image: NiftiGeometry, source: SourceRef, input: unknown) {
+export function restoreSession(image: ScalarImage, source: SourceRef, input: unknown) {
   exact(input, ["kind", "version", "selection", "colorMap", "cursor", "lightbox", "volume"]);
   const record = input as SessionState;
   if (record.kind !== "brainbrowser.session" || record.version !== 1) throw new TypeError("Unsupported session");
@@ -68,7 +74,11 @@ export function restoreSession(image: NiftiGeometry, source: SourceRef, input: u
   if (volume !== null) {
     exact(volume, ["mode", "settings"]);
     if (volume.mode !== "only" && volume.mode !== "alongside") throw new TypeError("Unknown volume mode");
-    scene = { mode: volume.mode, settings: normalizeVolumeDisplay(volume.settings) };
+    const settings = normalizeVolumeDisplay(volume.settings);
+    if (settings.cutaway && settings.cutawaySpace === "rasVoxel" && !image.rasDimensions) {
+      throw new RangeError("RAS voxel orientation unavailable");
+    }
+    scene = { mode: volume.mode, settings };
   }
   return { display, position, frame: state.frame, scene };
 }

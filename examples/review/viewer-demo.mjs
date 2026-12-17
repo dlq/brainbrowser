@@ -40,6 +40,7 @@ function controls() {
   const ready = !!viewer.selection;
   for (const id of ["point", "reset", "layout", "volume"]) el(id).disabled = !ready;
   el("cut").disabled = !ready || el("volume").value === "off";
+  el("cut-space").disabled = el("cut").disabled || !el("cut").value;
   el("snapshot").disabled = !ready || viewer.volumeMode === "only";
   el("tiles").hidden = el("layout").value !== "lightbox";
   for (const id of ["time", "play", "speed", "trace"]) el(id).disabled = !(viewer.selection?.frames > 1);
@@ -124,7 +125,9 @@ viewer.on("error", ({ stage }) => {
 async function volume() {
   if (!viewer.selection) return;
   const cutaway = octants.get(el("cut").value) ?? null;
-  await viewer.setVolume(el("volume").value, { cutaway, camera: faceOctant(cutaway ?? [1, -1, 1], 1.4) });
+  await viewer.setVolume(el("volume").value, {
+    cutaway, cutawaySpace: el("cut-space").value, camera: faceOctant(cutaway ?? [1, -1, 1], 1.4)
+  });
   controls();
 }
 function settings() {
@@ -135,6 +138,7 @@ function settings() {
   el("crosshair").checked = true;
   el("low").value = el("high").value = "";
   el("cut").value = "RPS";
+  el("cut-space").value = "worldMM";
   el("volume").value = "alongside";
   el("plane").value = "axial";
   el("first").value = 0;
@@ -147,9 +151,11 @@ async function open(file) {
   closeSignal();
   settings();
   el("phantom").hidden = !file;
-  el("dataset").textContent = file ? "Local NIfTI" : "Synthetic NIfTI";
+  const mgh = file && /\.mg[hz]$/i.test(file.name);
+  el("dataset").textContent = mgh ? "Local MGH" : file ? "Local NIfTI" : "Synthetic NIfTI";
   el("point").value = el("world").textContent = el("scalar").textContent = el("frame-number").textContent = "";
-  const loading = viewer.load(file ?? sampleVolume(), { mode: file && /\.nii$/i.test(file.name) ? "paged" : "sequential" });
+  const loading = viewer.load(file ?? sampleVolume(), mgh ? { format: "mgh" } :
+    { mode: file && /\.nii$/i.test(file.name) ? "paged" : "sequential" });
   viewer.setDisplay(defaultSliceDisplay);
   controls();
   status("Loading volume…");
@@ -161,7 +167,7 @@ async function open(file) {
   } catch {
     if (ticket !== generation) return;
     el("point").value = el("world").textContent = el("scalar").textContent = el("frame-number").textContent = "";
-    status("Cannot load this file. Check that it is a supported scalar NIfTI within the size limit.");
+    status("Cannot load this file. Choose a supported scalar NIfTI, MGH or MGZ within the size limit.");
     controls();
   }
 }
@@ -198,6 +204,7 @@ el("layout").onchange = () => {
   if (viewer.volumeMode === "only") { el("volume").value = "alongside"; void volume(); }
 };
 el("volume").onchange = el("cut").onchange = volume;
+el("cut-space").onchange = () => viewer.setVolume(el("volume").value, { cutawaySpace: el("cut-space").value });
 el("auto").onclick = () => { el("low").value = el("high").value = ""; display(); };
 el("jump").onsubmit = event => {
   event.preventDefault();

@@ -1,7 +1,7 @@
 # BrainBrowser viewer
 
 Private ES module preview for JavaScript and TypeScript. Mount a viewer on a
-DOM element, inspect scalar NIfTI images, and dispose the mount when its host
+DOM element, inspect scalar images, and dispose the mount when its host
 closes. No runtime dependencies, global scripts, CDNs or worker setup are
 required. The library leaves file selection, authentication and persistence
 to your application.
@@ -20,7 +20,7 @@ Advance to frame 11. Its location stays fixed and its intensity changes.
 `npm run pack:local` produces two tarballs. Install the viewer alone in a host.
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.4.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.5.tgz
 ```
 
 ## Mount and unmount
@@ -63,11 +63,21 @@ for gzip. WebGL2 and ResizeObserver are needed for the optional 3D view.
 ## Input and ownership
 
 - `await viewer.load(input, options)` accepts a borrowed Uint8Array, Blob,
-  File, decoded NIfTI geometry, response body or a host range reader. Keep borrowed bytes
+  File, decoded `ScalarImage`, response body or a host range reader. Keep borrowed bytes
   immutable. Replacing a load stops playback, cancels its owned reads,
   clears the previous image and drops its 3D resources. Display settings
   persist. A signal supplied at load time governs that image's lifetime.
-- Sequential reads can emit a first-frame `preview`. The selected voxel
+- Byte inputs default to NIfTI. For MGH and MGZ pass `{ format: "mgh" }`.
+  The sequential reader requires explicit scanner geometry, checks the
+  header and payload, and waits for the end of the input before displaying
+  the volume. Use `compression: "gzip"` for MGZ streams and range readers.
+  Local files and arrays are detected by gzip signature. MGH has no
+  progressive preview, paged mode or NIfTI transform preference.
+- For scalar MINC and DICOM from the classic loaders, pass
+  `createClassicImage(volume, { units: "mm" })` from
+  `@brainbrowser/viewer/geometry` after confirming spatial units.
+  Native DICOM windows and polarity are applied to display only.
+- Sequential NIfTI reads can emit a first-frame `preview`. The selected voxel
   carries forward to `ready`. Wait for readiness before saving or measuring
   a whole series. Corrupt input invalidates the preview. Raw byte arrays
   decode directly. Local gzip is detected by magic bytes. Pass a successful
@@ -144,10 +154,14 @@ speed has no effect on these measurements.
 3D uses a single float32 texture, grayscale compositing and nearest-neighbour
 samples. The frame limit is 128 MiB and each dimension must fit both 2048
 and the device limit. Drag to rotate, scroll to zoom and click to select.
-Keyboard and pointer picks use the same ray. A cutaway removes one world-space octant relative
-to the selected voxel. Positive components mean right, anterior and superior.
-Boundary samples stay visible. Set `cutaway: null` for the full volume or
-use `faceOctant` from `@brainbrowser/viewer/volume3d` to orient the camera.
+Keyboard and pointer picks use the same ray. A cutaway removes one octant
+relative to the selection. Positive components mean right, anterior and
+superior. The default `cutawaySpace: "worldMM"` keeps the planes perpendicular
+to world RAS axes. Use `cutawaySpace: "rasVoxel"` to follow the three native
+slice planes on oblique or sheared images. This requires an unambiguous RAS
+voxel orientation. Samples on a cut plane stay visible. Set `cutaway: null`
+for the full volume or use `faceOctant` from `@brainbrowser/viewer/volume3d`
+to orient the camera. Earlier viewer previews reject sessions with native cuts.
 Quantitative readouts use the CPU sampler. The GPU view is experimental.
 
 ## Optional surface adapter

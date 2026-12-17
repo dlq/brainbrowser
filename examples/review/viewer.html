@@ -30,8 +30,14 @@
         </select>
       </label>
       <label>Cutaway <select id="cut"><option value="">None</option></select></label>
-      <button id="open">Open NIfTI</button>
-      <input id="local" type="file" hidden accept=".nii,.nii.gz">
+      <label>Cut planes
+        <select id="cut-space">
+          <option value="worldMM">World axes</option>
+          <option value="rasVoxel">Slice axes</option>
+        </select>
+      </label>
+      <button id="open" title="Open NIfTI, MGH or MGZ">Open volume</button>
+      <input id="local" type="file" hidden accept=".nii,.nii.gz,.mgh,.mgz">
       <button id="phantom" hidden>Use sample</button>
       <div class="layers" id="tiles" hidden>
         <label>Plane <select id="plane"><option value="axial">Axial</option><option value="coronal">Coronal</option><option value="sagittal">Sagittal</option></select></label>

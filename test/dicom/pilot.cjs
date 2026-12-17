@@ -5,6 +5,9 @@ const phantom = require("./phantom.cjs");
 
 async function pilot({ generated, threshold, invalidWindow, compressed, enhanced, stack, gap }) {
   const { createVoxelGeometry } = await import("https://geometry.test/voxel-geometry.mjs");
+  const { createClassicImage } = await import("https://geometry.test/classic.mjs");
+  const { createSliceView, defaultSliceDisplay } = await import("https://display.test/slices.mjs");
+  const { createVolumeView } = await import("https://display.test/volume3d.mjs");
   const loader = BrainBrowser.VolumeViewer.volume_loaders.dicom;
   const buffer = bytes => Uint8Array.from(bytes).buffer;
   const files = generated.map((bytes, i) => new File([buffer(bytes)], "TESTONLY-" + i + ".dcm"));
@@ -35,6 +38,62 @@ async function pilot({ generated, threshold, invalidWindow, compressed, enhanced
     throw new Error("Expected " + code);
   }
 
+  // The pydicom inputs are 4 × 3, reflected and turned in the axial plane.
+  // The width-one threshold fixture is 5 × 7 and reflected on both axes.
+  // All three are one slice, 2 × 3 × 4 mm. An axial ray crosses exactly
+  // 4 mm of one level, giving a closed form independent of sample count.
+  let gpuChecks = 0;
+  function checkPixels(scalar, values, inverted, binary = false) {
+    const host = document.body.appendChild(document.createElement("div"));
+    host.style.width = host.style.height = "151px";
+    const slices = createSliceView(host, () => {});
+    const position = { space: "storedVoxel", xyz: [0, 0, 0] };
+    const camera = { yaw: 0, pitch: 90, zoom: 1 };
+    const span = binary ? Math.hypot(10, 21, 4) : Math.hypot(11.8, 12, 4);
+    const [nx, ny] = binary ? [5, 7] : [4, 3];
+    const scale = 448 / (3 * ny);
+    let view;
+    try {
+      try { view = createVolumeView(host, () => {}); }
+      catch (error) { if (!/WebGL2 is unavailable/.test(error.message)) throw error; }
+      for (const window of [null, binary ? [999, 1003] : [-15, 15], null]) {
+        const [low, high] = window ?? (binary ? [1000, 1000] : [-10, 10]);
+        slices.draw(scalar, position, 0, { ...defaultSliceDisplay, layout: "axial", cursor: false, window });
+        const ctx = host.querySelector('[data-plane="axial"]').getContext("2d");
+        view?.draw(scalar, position, 0, { camera, window, cutaway: null });
+        const gl = host.querySelector('[aria-label="3D volume"]')?.getContext("webgl2");
+        for (const [id, value] of values.entries()) {
+          const i = id % nx, j = Math.floor(id / nx);
+          const x = (nx - 1) / 2 - i, y = (ny - 1) / 2 - j;
+          const pixel = ctx.getImageData(256 + 2*x*scale, 256 - 3*y*scale, 1, 1).data;
+          const fraction = high === low ? Number(value > low) : Math.max(0, Math.min(1, (value - low) / (high - low)));
+          const level = value === null ? 0 : inverted ? 1 - fraction : fraction;
+          check(pixel[3] === (value === null ? 0 : 255) &&
+            pixel.slice(0, 3).every(c => Math.abs(c - 255 * level) <= 1), "typed axial pixel " + id);
+          if (!gl) continue;
+          const right = binary ? 2*x : 1.6*x - 1.8*y;
+          const anterior = binary ? 3*y : 1.2*x + 2.4*y;
+          const ray = new Uint8Array(4);
+          gl.readPixels(Math.floor((0.5 + right/span) * gl.drawingBufferWidth),
+            Math.floor((0.5 + anterior/span) * gl.drawingBufferHeight), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, ray);
+          const expected = 255 * level * (1 - Math.exp(-4 * level * level));
+          check(Math.abs(ray[0] - expected) <= 1 && ray[3] === 255, "typed 3D ray " + id);
+          gpuChecks++;
+        }
+      }
+      if (view) {
+        let refused = false;
+        try { view.draw({ ...scalar, sample: () => null }, position, 0, { camera, window: null, cutaway: null }); }
+        catch (error) { refused = /entire frame/.test(error.message); }
+        check(refused, "unavailable voxel treated as padding");
+      }
+    } finally {
+      view?.dispose();
+      slices.dispose();
+      host.remove();
+    }
+  }
+
   await reject(options, "DICOM_SERIES");
   await reject({ ...options, maxFiles: 1 }, "DICOM_LIMIT");
   await reject({ ...options, maxBytes: files[0].size + files[1].size - 1 }, "DICOM_LIMIT");
@@ -46,12 +105,14 @@ async function pilot({ generated, threshold, invalidWindow, compressed, enhanced
       check(Object.isFrozen(choices) && choices.every(Object.isFrozen), "mutable selection");
       return n;
     } });
+    const scalar = createClassicImage(volume, { units: "mm" });
     const sample = loader.createSampler(volume, createVoxelGeometry);
     const values = [null, null, -15, -9, -5, -1, 1, 5, 9, 11, 13, 15];
+    checkPixels(scalar, values, n === 0);
     check(volume.header.voxel_min === -15 && volume.header.voxel_max === 15, "padding changed data range");
     check(volume.intensity_min === -10 && volume.intensity_max === 10, "incorrect LINEAR window");
     check(volume.dicom.photometric === "MONOCHROME" + (n + 1), "wrong selected series");
-    privateData([volume.header, volume.dicom, sample]);
+    privateData([volume.header, volume.dicom, sample, scalar]);
     volume.color_map = BrainBrowser.createColorMap(gray, { scale: 255 });
     const image = volume.getSliceImage(volume.slice("zspace", 0));
     check(image.width === 8 && image.height === 9, "wrong physical slice dimensions");
@@ -62,6 +123,7 @@ async function pilot({ generated, threshold, invalidWindow, compressed, enhanced
       const world = [-7 - 1.6*i + 1.8*j, -11 - 1.2*i - 2.4*j, 13];
       const position = { space: "worldMM", xyz: world };
       check(sample.sample(position, 0) === expected, "bad typed patient-space sample " + id);
+      check(scalar.sample(position) === expected, "bad decoded DICOM scalar " + id);
       const stored = sample.locate(position).nearestStoredVoxel;
       check(stored[0] === i && stored[1] === j && stored[2] === 0, "typed landmark mismatch");
       // Negative x and y steps reflect the horizontal pixel order.
@@ -81,9 +143,12 @@ async function pilot({ generated, threshold, invalidWindow, compressed, enhanced
     check(sample.sample({ space: "storedVoxel", xyz: [1, 1, 0] }, 1) === null, "accepted extra frame");
   }
   const scaled = await loader({ dicom_source: stack.map(buffer) });
+  check(createClassicImage(scaled, { units: "mm" }).presentation.window.join() === "1000,2321",
+    "no preset should use the whole series range");
   check(scaled.getIntensityValue(0, 0, 0) === 1000 && scaled.getIntensityValue(0, 0, 1) === 2193,
     "per-slice scaling incorrect");
   const binary = await loader({ dicom_source: buffer(threshold) });
+  checkPixels(createClassicImage(binary, { units: "mm" }), [1000, 1001], false, true);
   check(binary.displayValue(1000) === 0 && binary.displayValue(1001) === 1, "width-one threshold");
   await reject({ dicom_source: buffer(invalidWindow) }, "DICOM_PIXELS");
   await reject({ dicom_source: buffer(enhanced) }, "DICOM_UNSUPPORTED");
@@ -134,14 +199,22 @@ async function pilot({ generated, threshold, invalidWindow, compressed, enhanced
   } finally {
     release();
   }
+  return gpuChecks;
 }
 
 module.exports = async function verifyPilot(page) {
   let disclosure = false;
   const watch = message => { if (/TESTONLY|302719010001234567890/i.test(message.text())) disclosure = true; };
   page.on("console", watch);
+  await page.route("https://display.test/**", route => {
+    const file = new URL(route.request().url()).pathname.slice(1);
+    if (!["slice-layout.mjs", "slices.mjs", "volume3d.mjs", "readout.mjs"].includes(file)) return route.abort();
+    return route.fulfill({ path: join(__dirname, "../../build/viewer", file),
+      contentType: "text/javascript", headers: { "Access-Control-Allow-Origin": "*" } });
+  });
+  let rays;
   try {
-    await page.evaluate(pilot, {
+    rays = await page.evaluate(pilot, {
       generated: [1, 2].map(n => Array.from(readFileSync(join(__dirname, "mono" + n + ".dcm")))),
       stack: [Array.from(phantom(1, { scaled: true })), Array.from(phantom(0))],
       gap: [Array.from(phantom(0)), Array.from(phantom(2))],
@@ -155,5 +228,6 @@ module.exports = async function verifyPilot(page) {
     page.off("console", watch);
   }
   if (disclosure) throw new Error("Synthetic identifier in DICOM console output");
-  console.log("DICOM pydicom reference, display, series selection, bounds, cancellation and privacy passed");
+  console.log("DICOM pydicom, classic and typed presentation, selection, bounds, cancellation and privacy passed.",
+    rays ? rays + " WebGL2 rays." : "WebGL2 unavailable.");
 };

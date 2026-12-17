@@ -1,5 +1,33 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from "node:assert/strict";
+import { mghFixture } from "./mgh-fixture.mjs";
+
+async function verifyMgh(page) {
+  const result = await page.evaluate(async data => {
+    const { createViewer } = await import("/viewer/index.mjs");
+    const { decodeMgh } = await import("/geometry/index.mjs");
+    const host = document.body.appendChild(document.createElement("section"));
+    const viewer = createViewer(host, { display: { layout: "axial", cursor: false, window: [-60, 60] } });
+    try {
+      await viewer.load(decodeMgh(Uint8Array.from(data)));
+      viewer.setPosition({ space: "worldMM", xyz: [9, -8, 7] });
+      await viewer.setFrame(1);
+      const source = { id: "example", revision: "2" };
+      const saved = JSON.parse(JSON.stringify(viewer.capture(source)));
+      await viewer.setFrame(0);
+      viewer.setPosition({ space: "storedVoxel", xyz: [0, 0, 0] });
+      const { nearestStoredVoxel, value, worldMM } = await viewer.restore(source, saved);
+      const canvas = host.querySelector("canvas");
+      const pixel = canvas.getContext("2d").getImageData(canvas.width / 2, canvas.height / 2, 1, 1);
+      return { nearestStoredVoxel, value, worldMM, pixel: [...pixel.data], signal: await viewer.sampleSeries() };
+    } finally {
+      viewer.dispose();
+      host.remove();
+    }
+  }, [...mghFixture()]);
+  assert.deepEqual(result, { nearestStoredVoxel: [1, 3, 2], value: 34, worldMM: [9, -8, 7],
+    pixel: [200, 200, 200, 255], signal: [{ frame: 0, value: -26 }, { frame: 1, value: 34 }] });
+}
 
 // A second viewer in stored order. The top-left sample is 7 and the
 // centre is 5. Keep an editable field in the host alongside the grid.
@@ -223,6 +251,7 @@ async function verifyExportErrors(page) {
 // The stored axes are +A, -R, +S. Although the shape is 5×7×4, each
 // physical side is 7 mm. All three displayed planes should fill a square.
 export async function verifySlices(page) {
+  await verifyMgh(page);
   await page.evaluate(async () => {
     const { createSliceView, defaultSliceDisplay, normalizeSliceDisplay } = await import("/viewer/slices.mjs");
     const { createNiftiGeometry } = await import("/geometry/index.mjs");
