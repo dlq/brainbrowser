@@ -6,9 +6,14 @@ import { faceOctant } from "./viewer/volume3d.mjs";
 const el = id => document.getElementById(id);
 const viewer = createViewer(el("mount"));
 const hint = el("hint").textContent;
-let retryFrame = false;
-function status(text, retry = false) {
-  retryFrame = retry;
+let previousHint;
+function status(text) {
+  previousHint = undefined;
+  el("hint").textContent = text;
+}
+function frameWarning(text) {
+  // A retry should not erase an unrelated warning, such as a 3D fallback.
+  previousHint ??= el("hint").textContent;
   el("hint").textContent = text;
 }
 let generation = 0;
@@ -266,7 +271,7 @@ el("space").onchange = () => showCoordinates(viewer.selection);
 
 viewer.on("selection", selection => {
   const { value, frame, frames, timeSeconds, origin } = selection;
-  if (retryFrame && origin === "frame") status(hint);
+  if (previousHint !== undefined && origin === "frame") status(previousHint);
   const moved = origin !== "frame" && origin !== "overlay";
   if (moved) showCoordinates(selection);
   el("scalar").textContent = "Value " + (value === null ? "—" : Number(value.toPrecision(6)));
@@ -300,7 +305,7 @@ viewer.on("error", ({ stage }) => {
   } else if (stage === "volume") {
     el("volume").value = "off";
     status("3D is unavailable for this image or browser. The slices are still interactive.");
-  } else if (stage === "playback" && viewer.selection) status("Playback stopped. The requested frame was unavailable.", true);
+  } else if (stage === "playback" && viewer.selection) frameWarning("Playback stopped. The requested frame was unavailable.");
   controls();
 });
 
@@ -572,7 +577,7 @@ el("time").oninput = async () => {
   catch (error) {
     if (error.name !== "AbortError" && viewer.selection) {
       el("time").value = viewer.selection.frame + 1;
-      status("Could not load this frame.", true);
+      frameWarning("Could not load this frame.");
     }
   }
 };
