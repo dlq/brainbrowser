@@ -139,6 +139,13 @@ The loader then applies `image-min` and `image-max` for the matching block
 of voxels. A missing pair defaults to 0 and 1. Incomplete or inconsistent
 tables raise an error.
 
+For chunked MINC 2 the loader places blocks by their stored coordinates,
+including partial rows and planes at the image edges. It accepts unfiltered
+blocks and DEFLATE. Numeric datasets and attributes can have different byte
+orders. The loader also applies `maxDecodedBytes` to chunked dataset storage
+before calibration (default 1 GiB). Budget separately for the file, temporary
+blocks and converted samples.
+
 Use the returned `datatype` to interpret the buffer. Calibrated integers
 use `float64` if a finite result would change in `float32`. Existing JSON
 header and raw data pairs still use the type specified in the header.

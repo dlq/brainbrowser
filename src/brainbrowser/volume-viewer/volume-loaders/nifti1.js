@@ -294,20 +294,6 @@
     }
   }
 
-  VolumeViewer.utils.swapn = function(byte_data, n_per_item) {
-    for (var d = 0; d < byte_data.length; d += n_per_item) {
-      var hi_offset = n_per_item - 1;
-      var lo_offset = 0;
-      while (hi_offset > lo_offset) {
-        var tmp = byte_data[d + hi_offset];
-        byte_data[d + hi_offset] = byte_data[d + lo_offset];
-        byte_data[d + lo_offset] = tmp;
-        hi_offset--;
-        lo_offset++;
-      }
-    }
-  };
-
   function createNifti1Data(header, raw_data) {
     var DataType = {
       2: Uint8Array, 4: Int16Array, 8: Int32Array, 16: Float32Array,

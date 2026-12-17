@@ -59,14 +59,9 @@
     return x.constructor.name;
   }
 
-  var type_sizes = [0, 1, 1, 2, 2, 4, 4, 4, 8, 0];
-
-  function typeSize(typ) {
-    if (typ >= type_enum.INT8 && typ < type_sizes.length) {
-      return type_sizes[typ];
-    }
-    throw new Error('Unknown type ' + typ);
-  }
+  var array_types = [null, Int8Array, Uint8Array, Int16Array, Uint16Array,
+                     Int32Array, Uint32Array, Float32Array, Float64Array];
+  var native_big_endian = new Uint8Array(new Uint16Array([1]).buffer)[0] === 0;
 
   function typeIsFloat(data) {
     return data instanceof Float32Array || data instanceof Float64Array;
@@ -83,7 +78,9 @@
    * file structure.
    * @description Attempts to interpret an ArrayBuffer as an HDF5 file.
    */
-  function hdf5Reader(abuf, debug) {
+  function hdf5Reader(abuf, debug, limit) {
+    var remaining = limit === undefined ? 1024 * 1024 * 1024 : limit;
+    if (!Number.isSafeInteger(remaining) || remaining < 0) throw new RangeError("Invalid decoded byte limit");
     /* 'global' variables. */
     var dv_offset = 0;
     var align = 8;
@@ -126,7 +123,6 @@
       r.hdr_offset = 0;         // offset to object header.
       r.data_offset = 0;        // offset to actual data.
       r.data_length = 0;        // length of data.
-      r.n_filled = 0;           // counts elements written to array
       r.chunk_size = 0;         // number of bytes per chunk.
       r.chunk_dims = [];        // dimensions of chunks.
       r.sym_btree = 0;          // offset of symbol table btree
@@ -198,16 +194,6 @@
       dv_offset += 8;
       return v;
     }
-    function getF32() {
-      var v = dv.getFloat32(dv_offset, little_endian);
-      dv_offset += 4;
-      return v;
-    }
-    function getF64() {
-      var v = dv.getFloat64(dv_offset, little_endian);
-      dv_offset += 8;
-      return v;
-    }
     function getOffset(offsz) {
       var v = 0;
       offsz = offsz || superblk.offsz;
@@ -241,107 +227,26 @@
       return r;
     }
 
-    function getArray(typ, n_bytes, new_off) {
-      var value;
-      var n_values;
-      var new_abuf;
-      var i;
-      var spp = dv_offset;
-      if (new_off) {
-        dv_offset = new_off;
+    // The HDF5 container is little-endian, but each numeric dataset or
+    // attribute declares its own byte order. Never swap the caller's bytes.
+    function getArray(typ, n_bytes, swap, offset) {
+      var Type = array_types[typ];
+      if (!Type) throw new Error("Bad type in getArray " + typ);
+      var width = Type.BYTES_PER_ELEMENT;
+      if (!defined(offset)) {
+        offset = dv_offset;
+        dv_offset += n_bytes;
       }
-      switch (typ) {
-      case type_enum.INT8:
-        value = new Int8Array(abuf, dv_offset, n_bytes);
-        break;
-      case type_enum.UINT8:
-        value = new Uint8Array(abuf, dv_offset, n_bytes);
-        break;
-      case type_enum.INT16:
-        if ((dv_offset % 2) !== 0) {
-          new_abuf = new ArrayBuffer(n_bytes);
-          n_values = n_bytes / 2;
-          value = new Int16Array(new_abuf);
-          for (i = 0; i < n_values; i += 1) {
-            value[i] = getU16();
-          }
-        } else {
-          value = new Int16Array(abuf, dv_offset, n_bytes / 2);
-          dv_offset += n_bytes;
-        }
-        break;
-      case type_enum.UINT16:
-        if ((dv_offset % 2) !== 0) {
-          new_abuf = new ArrayBuffer(n_bytes);
-          n_values = n_bytes / 2;
-          value = new Uint16Array(new_abuf);
-          for (i = 0; i < n_values; i += 1) {
-            value[i] = getU16();
-          }
-        } else {
-          value = new Uint16Array(abuf, dv_offset, n_bytes / 2);
-          dv_offset += n_bytes;
-        }
-        break;
-      case type_enum.INT32:
-        if ((dv_offset % 4) !== 0) {
-          new_abuf = new ArrayBuffer(n_bytes);
-          n_values = n_bytes / 4;
-          value = new Int32Array(new_abuf);
-          for (i = 0; i < n_values; i += 1) {
-            value[i] = getU32();
-          }
-        } else {
-          value = new Int32Array(abuf, dv_offset, n_bytes / 4);
-          dv_offset += n_bytes;
-        }
-        break;
-      case type_enum.UINT32:
-        if ((dv_offset % 4) !== 0) {
-          new_abuf = new ArrayBuffer(n_bytes);
-          n_values = n_bytes / 4;
-          value = new Uint32Array(new_abuf);
-          for (i = 0; i < n_values; i += 1) {
-            value[i] = getU32();
-          }
-        } else {
-          value = new Uint32Array(abuf, dv_offset, n_bytes / 4);
-          dv_offset += n_bytes;
-        }
-        break;
-      case type_enum.FLT:
-        if ((dv_offset % 4) !== 0) {
-          new_abuf = new ArrayBuffer(n_bytes);
-          n_values = n_bytes / 4;
-          value = new Float32Array(new_abuf);
-          for (i = 0; i < n_values; i += 1) {
-            value[i] = getF32();
-          }
-        } else {
-          value = new Float32Array(abuf, dv_offset, n_bytes / 4);
-          dv_offset += n_bytes;
-        }
-        break;
-      case type_enum.DBL:
-        if ((dv_offset % 8) !== 0) {
-          new_abuf = new ArrayBuffer(n_bytes);
-          n_values = n_bytes / 8;
-          value = new Float64Array(new_abuf);
-          for (i = 0; i < n_values; i += 1) {
-            value[i] = getF64();
-          }
-        } else {
-          value = new Float64Array(abuf, dv_offset, n_bytes / 8);
-          dv_offset += n_bytes;
-        }
-        break;
-      default:
-        throw new Error('Bad type in getArray ' + typ);
+      if (!Number.isSafeInteger(n_bytes) || n_bytes < 0 || n_bytes % width ||
+          n_bytes > abuf.byteLength - offset) {
+        throw new RangeError("Invalid HDF5 numeric data length");
       }
-      if (new_off) {
-        dv_offset = spp;
+      if (swap || offset % width) {
+        var copy = abuf.slice(offset, offset + n_bytes);
+        if (swap) VolumeViewer.utils.swapn(new Uint8Array(copy), width);
+        return new Type(copy);
       }
-      return value;
+      return new Type(abuf, offset, n_bytes / width);
     }
 
     /* Get a variably-sized integer from the DataView. */
@@ -703,25 +608,49 @@
     }
 
 
-    // Compute the expected uncompressed size of a chunk.  We have to
-    // do some additional calculation because it is possible to have a
-    // "padded" chunk when the chunk dimension is not an even multiple
-    // of the total dataset dimension.
-    //
-    function calcChunkSize(dims, chunk_dims, chunk_offsets) {
-      var j;
-      var result = 1;
-      for (j = 0; j < dims.length; j++) {
-        // compute the number of remaining points in this chunk.
-        var diff = dims[j] - chunk_offsets[j];
-        if ( chunk_dims[j] > diff ) {
-          result *= diff;
+    // HDF5 chunks are rectangular blocks with independent origins. A block
+    // at the edge keeps its full row and plane strides, including padding.
+    function copyChunk(link, chunk, address) {
+      var dims = link.dims;
+      var shape = link.chunk_dims;
+      var origin = chunk.chunk_offsets;
+      var width = link.array.BYTES_PER_ELEMENT;
+      var expected = width;
+      var extent = [];
+      for (var i = 0; i < dims.length; i++) {
+        if (!shape[i] || origin[i] >= dims[i]) {
+          throw new Error("Invalid HDF5 chunk geometry");
         }
-        else {
-          result *= chunk_dims[j];
+        extent[i] = Math.min(shape[i], dims[i] - origin[i]);
+        expected *= shape[i];
+      }
+
+      if (!Number.isSafeInteger(expected) || expected !== link.chunk_size) {
+        throw new RangeError("Invalid HDF5 chunk shape");
+      }
+      var bytes = new Uint8Array(abuf, address, chunk.chunk_size);
+      // DEFLATE is the only supported filter. Bit zero means this block
+      // was written without applying it.
+      if (link.inflate && !(chunk.filter_mask & 1)) {
+        bytes = BrainBrowser.loader.inflate(bytes, expected);
+      }
+      if (!dims.length || bytes.byteLength !== expected) {
+        throw new Error("Invalid HDF5 chunk length");
+      }
+
+      var target = new Uint8Array(link.array.buffer);
+      function copyRows(axis, src, dst) {
+        src *= shape[axis];
+        dst = dst * dims[axis] + origin[axis];
+        if (axis === dims.length - 1) {
+          target.set(bytes.subarray(src * width, (src + extent[axis]) * width), dst * width);
+          return;
+        }
+        for (var j = 0; j < extent[axis]; j++) {
+          copyRows(axis + 1, src + j, dst + j);
         }
       }
-      return result;
+      copyRows(0, 0, 0);
     }
 
     function hdf5V1BtreeNode(link) {
@@ -802,71 +731,8 @@
          * We might have to uncompress!
          */
         if (bt.node_level === 0) {
-          var length;
-          var offset;
-          var sp;
-          var dp;
-
           for (i = 0; i < bt.entries_used; i += 1) {
-            length = chunks[i].chunk_size;
-            offset = bt.keys[i].child_address;
-
-            var dst_length = calcChunkSize(link.dims, link.chunk_dims,
-                                           chunks[i].chunk_offsets);
-            if (link.inflate) {
-              sp = new Uint8Array(abuf, offset, length);
-              // Edge chunks are padded to the full chunk dimensions on disk.
-              var max_bytes = link.chunk_dims.reduce(function(bytes, length) {
-                return bytes * length;
-              }, link.array.BYTES_PER_ELEMENT);
-              dp = BrainBrowser.loader.inflate(sp, max_bytes);
-              switch (link.type) {
-              case type_enum.INT8:
-                dp = new Int8Array(dp.buffer);
-                break;
-              case type_enum.UINT8:
-                dp = new Uint8Array(dp.buffer);
-                break;
-              case type_enum.INT16:
-                dp = new Int16Array(dp.buffer);
-                break;
-              case type_enum.UINT16:
-                dp = new Uint16Array(dp.buffer);
-                break;
-              case type_enum.INT32:
-                dp = new Int32Array(dp.buffer);
-                break;
-              case type_enum.UINT32:
-                dp = new Uint32Array(dp.buffer);
-                break;
-              case type_enum.FLT:
-                dp = new Float32Array(dp.buffer);
-                break;
-              case type_enum.DBL:
-                dp = new Float64Array(dp.buffer);
-                break;
-              default:
-                throw new Error('Unknown type code ' + link.type);
-              }
-              if (dst_length < dp.length) {
-                dp = dp.subarray(0, dst_length);
-              }
-              if (link.array.length - link.n_filled < dp.length) {
-                dp = dp.subarray(0, link.array.length - link.n_filled);
-                console.log("WARNING: Discarding excess data.");
-              }
-              link.array.set(dp, link.n_filled);
-              link.n_filled += dp.length;
-              if (debug) {
-                console.log(link.name + " " + sp.length + " " + dp.length + " " + link.n_filled + "/" + link.array.length);
-              }
-            }
-            else {
-              /* no need to inflate data. */
-              dp = getArray(link.type, length, offset);
-              link.array.set(dp, link.n_filled);
-              link.n_filled += dp.length;
-            }
+            copyChunk(link, chunks[i], bt.keys[i].child_address);
           }
         } else {
           for (i = 0; i < bt.entries_used; i += 1) {
@@ -1101,6 +967,10 @@
         bf[i] = getU8();
       }
       var dt_size = getU32();
+      if (cls === 0 || cls === 1) {
+        if (cls === 1 && (bf[0] & 0x40)) throw new Error("Unsupported floating-point byte order");
+        type.swap = dt_size > 1 && Boolean(bf[0] & 1) !== native_big_endian;
+      }
 
       if (debug) {
         console.log("hdf5MsgDatatype V" + ver + " C" + cls +
@@ -1134,21 +1004,7 @@
         break;
       case 1:                /* Float: uses bits 0,6 for byte order */
         msg = "";
-        if (debug) {
-          switch (bf[0] & 0x41) {
-          case 0:
-            msg += "LE ";
-            break;
-          case 1:
-            msg += "BE ";
-            break;
-          case 0x41:
-            msg += "VX ";
-            break;
-          default:
-            throw new Error('Reserved fp byte order: ' + bf[0]);
-          }
-        }
+        if (debug) msg += (bf[0] & 1) ? "BE " : "LE ";
         bit_offs = getU16();
         bit_prec = getU16();
         exp_loc = getU8();
@@ -1406,15 +1262,11 @@
       }
       var val_type = hdf5MsgDatatype(dt_len);
       var n_items = hdf5MsgDataspace(ds_len);
-      var val_len = 0;
-      if (sz > 0) {
-        if (ver < 3) {
-          val_len = sz - (8 + nm_len + dt_len + ds_len);
-        } else {
-          val_len = sz - (9 + nm_len + dt_len + ds_len);
-        }
-      } else {
-        val_len = val_type.typ_length * n_items;
+      // The message length can include alignment padding after the
+      // attribute. Only the declared elements belong to its value.
+      var val_len = val_type.typ_length * n_items;
+      if (sz > 0 && val_len > sz - ((ver < 3 ? 8 : 9) + nm_len + dt_len + ds_len)) {
+        throw new RangeError("Incomplete HDF5 attribute");
       }
       if (debug) {
         console.log("  attribute data size " + val_len + " " + tell());
@@ -1423,7 +1275,7 @@
       if (val_type.typ_type === type_enum.STR) {
         att_value = getString(val_len);
       } else {
-        att_value = getArray(val_type.typ_type, val_len);
+        att_value = getArray(val_type.typ_type, val_len, val_type.swap);
       }
       link.attributes[att_name] = att_value;
     }
@@ -1707,6 +1559,7 @@
         val_type = hdf5MsgDatatype(msg.hm_size);
         if (link) {
           link.type = val_type.typ_type;
+          link.swap = val_type.swap;
         }
         break;
       case 6:
@@ -1872,53 +1725,25 @@
           link.data_offset > 0 && link.data_offset < superblk.eof_addr) {
         seek(link.data_offset);
 
-        var n_bytes = 1;
-        var i;
-        for (i = 0; i < link.dims.length; i += 1) {
-          n_bytes *= link.dims[i];
+        var Type = array_types[link.type];
+        if (!Type) throw new Error("Illegal type: " + link.type);
+        var count = link.dims.reduce(function(n, size) { return n * size; }, 1);
+        var length = count * Type.BYTES_PER_ELEMENT;
+        if (!Number.isSafeInteger(length) || length > remaining || link.chunk_size > remaining) {
+          throw new RangeError("Chunked HDF5 data exceeds byte limit");
         }
-        n_bytes *= typeSize(link.type);
-        if (debug) {
-          console.log('allocating ' + n_bytes + ' bytes');
-        }
-        var ab = new ArrayBuffer(n_bytes);
-        link.n_filled = 0;
-        switch (link.type) {
-        case type_enum.INT8:
-          link.array = new Int8Array(ab);
-          break;
-        case type_enum.UINT8:
-          link.array = new Uint8Array(ab);
-          break;
-        case type_enum.INT16:
-          link.array = new Int16Array(ab);
-          break;
-        case type_enum.UINT16:
-          link.array = new Uint16Array(ab);
-          break;
-        case type_enum.INT32:
-          link.array = new Int32Array(ab);
-          break;
-        case type_enum.UINT32:
-          link.array = new Uint32Array(ab);
-          break;
-        case type_enum.FLT:
-          link.array = new Float32Array(ab);
-          break;
-        case type_enum.DBL:
-          link.array = new Float64Array(ab);
-          break;
-        default:
-          throw new Error('Illegal type: ' + link.type);
-        }
+        remaining -= length;
+        link.array = new Type(count);
         hdf5V1BtreeNode(link);
+        if (link.swap) {
+          VolumeViewer.utils.swapn(new Uint8Array(link.array.buffer), Type.BYTES_PER_ELEMENT);
+        }
       } else {
         if (link.data_offset > 0 && link.data_offset < superblk.eof_addr) {
           if (debug) {
             console.log('loading ' + link.data_length + ' bytes from ' + link.data_offset + ' to ' + link.name);
           }
-          link.array = getArray(link.type, link.data_length,
-                                     link.data_offset);
+          link.array = getArray(link.type, link.data_length, link.swap, link.data_offset);
         } else {
           if (debug) {
             console.log('data not present for /' + link.name + '/');
@@ -2279,25 +2104,16 @@
    * @param {object} data An ArrayBuffer object that contains the binary
    * data to be interpreted as an HDF5 file.
    *
-   * @description This function is the primary entry point for loading
-   * either MINC 1.0 or 2.0 files. It attempts to interpret the file
-   * as an HDF5 (MINC 2.0) file. If that fails (e.g. throws an
-   * exception), the code falls back to interpreting the file as a
-   * NetCDF (MINC 1.0) file.
+   * @param {number} maxDecodedBytes Optional limit for chunked HDF5 datasets.
+   * @description Decode MINC 1 (NetCDF) or MINC 2 (HDF5). Preserve the
+   * original parsing error if a recognized container is corrupt.
    */
-  VolumeViewer.utils.hdf5Loader = function (data) {
+  VolumeViewer.utils.hdf5Loader = function (data, maxDecodedBytes) {
     var debug = false;
-
-    var root;
-    try {
-      root = hdf5Reader(data, debug);
-    } catch (e) {
-      if (debug) {
-        console.log(e);
-        console.log("Trying as NetCDF...");
-      }
-      root = VolumeViewer.utils.netcdfReader(data, debug);
-    }
+    var bytes = new Uint8Array(data);
+    var netcdf = bytes[0] === 67 && bytes[1] === 68 && bytes[2] === 70; // CDF
+    var root = netcdf ? VolumeViewer.utils.netcdfReader(data, debug) :
+      hdf5Reader(data, debug, maxDecodedBytes);
     if (debug) {
       printStructure(root, 0);
     }

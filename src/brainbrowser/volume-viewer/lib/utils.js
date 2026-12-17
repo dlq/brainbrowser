@@ -119,6 +119,20 @@
   }
 
   BrainBrowser.VolumeViewer.utils = {
+    // Only pass a private, complete sequence of scalar samples.
+    swapn: function(bytes, width) {
+      if (!Number.isSafeInteger(width) || width < 1 || bytes.length % width) {
+        throw new RangeError("Invalid byte-swap width or sample count");
+      }
+      for (var start = 0; start < bytes.length; start += width) {
+        for (var lo = start, hi = start + width - 1; lo < hi; lo++, hi--) {
+          var tmp = bytes[lo];
+          bytes[lo] = bytes[hi];
+          bytes[hi] = tmp;
+        }
+      }
+    },
+
     inverseDirections: inverseDirections,
     transformToMinc: transformToMinc,
     setPanelAxes: setPanelAxes,

@@ -32,7 +32,7 @@ def raw(dtype):
     return np.stack((values, values)).astype(dtype)
 
 
-def minc2(path, samples, calibrated):
+def minc2(path, samples, calibrated, *, chunked=False):
     with h5py.File(path, "w", libver="earliest") as f:
         root = f.create_group("minc-2.0")
         root.create_group("info")
@@ -40,16 +40,29 @@ def minc2(path, samples, calibrated):
         for name, (size, start, step) in AXES.items():
             axis = dims.create_dataset(name, data=np.int32(0), track_times=False)
             axis.attrs["length"] = np.uint32(size)
-            axis.attrs["start"] = np.float64(start)
+            axis.attrs.create("start", start, dtype=">f8" if chunked else np.float64)
             axis.attrs["step"] = np.float64(step)
         group = root.create_group("image/0")
-        image = group.create_dataset("image", data=samples, track_times=False)
+        # Vary the byte order independently of the container and test
+        # two int16 bounds followed by four bytes of attribute padding.
+        if chunked:
+            samples = samples.astype(">i4")
+        layout = {"chunks": (2, 2, 3), "compression": "gzip"} if chunked else {}
+        image = group.create_dataset("image", data=samples, track_times=False, **layout)
         image.attrs["dimorder"] = np.bytes_(",".join(AXES))
         if calibrated:
-            image.attrs["valid_range"] = np.array([-4., 12.])
+            image.attrs["valid_range"] = np.array([-4, 12], dtype=">i2" if chunked else np.float64)
         for key, data in scale_tables(calibrated):
+            if chunked:
+                data = data.astype(">f8")
             var = group.create_dataset(key, data=data, track_times=False)
             var.attrs["dimorder"] = np.bytes_("zspace")
+    if chunked:
+        # The first block skips DEFLATE. The other three cross the X or Y
+        # edge and include padding between valid rows or planes.
+        with h5py.File(path, "r+") as f:
+            image = f["minc-2.0/image/0/image"]
+            image.id.write_direct_chunk((0, 0, 0), samples[:, :2, :3].tobytes(), filter_mask=1)
 
 
 def scale_tables(calibrated):
@@ -113,9 +126,10 @@ def minc1(path, dtype, calibrated, *, records=False, stored_range=False):
 for name, dtype, version in [("signed32", np.int32, 1), ("unsigned32", np.uint32, 2),
                              ("float32", np.float32, 1), ("records", np.uint16, 1),
                              ("double1", np.float64, 1), ("double2", np.float64, 2),
-                             ("limits1", np.int32, 1), ("limits2", np.int32, 2)]:
+                             ("limits1", np.int32, 1), ("limits2", np.int32, 2),
+                             ("chunks2", np.int32, 2)]:
     path = ROOT / (name + ".mnc")
-    calibrated = name.startswith("limits")
+    calibrated = name.startswith("limits") or name == "chunks2"
     if version == 2:
         if calibrated:
             samples = CODES
@@ -123,7 +137,7 @@ for name, dtype, version in [("signed32", np.int32, 1), ("unsigned32", np.uint32
             samples = DOUBLES
         else:
             samples = raw(dtype)
-        minc2(path, samples, calibrated)
+        minc2(path, samples, calibrated, chunked=name == "chunks2")
     else:
         minc1(path, dtype, calibrated, records=name == 'records')
     read = nib.load(path)

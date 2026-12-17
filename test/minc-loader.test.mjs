@@ -5,8 +5,10 @@ import test from "node:test";
 import { createContext, runInContext } from "node:vm";
 
 const read = path => readFileSync(new URL(path, import.meta.url));
-const source = ["lib/utils", "volume-loaders/nifti1", "volume-loaders/netcdf", "volume-loaders/hdf5"]
-  .map(path => "../src/brainbrowser/volume-viewer/" + path + ".js");
+const source = [
+  "lib/pako", "lib/utils", "lib/loader", "volume-viewer/lib/utils",
+  ...["minc", "netcdf", "hdf5"].map(name => "volume-viewer/volume-loaders/" + name)
+].map(path => "../src/brainbrowser/" + path + ".js");
 const bundle = ["../build/brainbrowser-2.5.6/brainbrowser.volume-viewer.min.js"];
 
 function load(files) {
@@ -17,14 +19,42 @@ function load(files) {
   runInContext("this.window = this; delete Array.prototype.find", context);
   for (const file of files) runInContext(read(file).toString(), context, { filename: file });
   const utils = context.BrainBrowser.VolumeViewer.utils;
-  function decode(name) {
+  function decode(name, limit) {
     context.bytes = read("./formats/" + name + ".mnc");
-    return utils.hdf5Loader(runInContext("Uint8Array.from(bytes).buffer", context));
+    const input = runInContext("Uint8Array.from(bytes).buffer", context);
+    const result = utils.hdf5Loader(input, limit);
+    assert.deepEqual(Buffer.from(input), context.bytes, "preserve original bytes");
+    return result;
   }
   return { context, utils, decode };
 }
 
 for (const [name, files] of Object.entries({ source, bundle })) {
+  test(name + " places padded big-endian MINC 2 blocks before applying per-slice calibration", () => {
+    const { context, decode } = load(files);
+    const { header_text, raw_data } = decode("chunks2");
+    let volume;
+    context.BrainBrowser.VolumeViewer.volume_loaders.minc(
+      { header_source: header_text, raw_data_source: raw_data }, result => { volume = result; });
+    assert.equal(volume.header.datatype, "float64");
+    assert.equal(volume.data.length, 24);
+    for (let i = 0; i < 24; i++) {
+      const x = i % 4, y = Math.floor(i / 4) % 3, z = Math.floor(i / 12);
+      const minimum = i < 12 ? -(2 ** 30) : 2 ** 30;
+      const expected = minimum + Math.max(0, Math.min(8, i % 12 - 1)) / 2;
+      volume.setWorldCoords(11 - 2 * x, -20 + 3 * y, 30 + 4 * z);
+      assert.deepEqual({ ...volume.getVoxelCoords() }, { i: z, j: y, k: x });
+      assert.equal(volume.getIntensityValue(), expected, "stored sample " + i);
+    }
+  });
+
+  test(name + " checks the chunked image size before allocating or inflating", () => {
+    const { decode } = load(files);
+    // The stored integer grid needs 24 * 4 bytes before calibration.
+    assert.throws(() => decode("chunks2", 95), /HDF5 data exceeds byte limit/);
+    assert.equal(decode("chunks2", 96).raw_data.byteLength, 24 * 8);
+  });
+
   test(name + " interprets integer range attributes with MINC 1 signedness", () => {
     const { decode } = load(files);
     for (const fixture of ["byte", "ushort", "uint"]) {
