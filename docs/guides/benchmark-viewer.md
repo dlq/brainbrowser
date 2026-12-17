@@ -1,4 +1,4 @@
-# Measure slice viewer latency and retention
+# Measure viewer latency and retention
 
 Run this opt-in [Playwright benchmark](../../test/benchmark-viewer.mjs) from
 the repository root with the [locked test tools](../../test/README.md#command-line).
@@ -80,9 +80,49 @@ served script paths and their SHA-256 digests. Alternate baseline and
 candidate runs on the same idle machine before deciding whether a change
 exceeds normal variation. There is no absolute speed gate.
 
-This measures the typed 2D viewer with an in-memory source. The
+This run measures the typed 2D viewer with an in-memory source. The
 [progressive reader benchmark](../formats/progressive.md#reproduce-the-measurements)
 and [mesh benchmark](surface-link.md#index-cost-and-benchmark) cover other
 parts of the [acceptance protocol](../design/acceptance.md#testing-and-benchmarking).
-Remote transport, gzip, playback cadence and GPU rendering require separate
-measurements.
+Remote transport, gzip and playback cadence require separate measurements.
+
+## Measure the WebGL2 volume renderer
+
+Run the [3D benchmark](../../test/benchmark-volume3d.mjs) separately. Choose
+one installed engine, as for the slice experiment.
+
+```sh
+npm run benchmark:volume3d --prefix test --silent > /tmp/volume3d.json
+npm run benchmark:volume3d --prefix test --silent -- --browser webkit > /tmp/volume3d-webkit.json
+```
+
+Check `status` first. An unavailable WebGL2 context yields `unsupported`
+with a reason and no timings. A failed pixel check, unexpected context loss
+or other error gives `failed` and a nonzero exit code. A `verified` run
+records three warmups and 24 measured cycles with a fresh canvas and context
+per cycle. Each cycle mounts the renderer, draws frame zero (`first`),
+replaces the texture with frame one (`upload`), turns the camera through
+180° with the same frame (`rotate`) and disposes the view.
+
+The fixture contains two 128 × 128 × 64 int16 frames with 1 mm spacing.
+The host holds 4 MiB of samples. One R32F texture and a temporary staging
+array each take another 4 MiB. Each half of the volume contains two emitting
+slabs one voxel thick at y = 24 and 96. After each draw, the benchmark
+reads a horizontal strip from the 256 × 256 canvas. It compares the rays
+at (64, 128) and (192, 128) with the exact two-layer emission integral.
+The expected grayscale pairs are (116, 52), (154, 89) and (84, 172) in
+draw order, with a tolerance of one channel level.
+
+| Field | Interpretation |
+| --- | --- |
+| `mountMS`, `disposeMS` | Browser wall time for synchronous setup or teardown. Graphics driver cleanup can continue after disposal. |
+| `submitMS` | Browser wall time inside the draw call, including CPU sample conversion, texture submission where needed and any driver stalls |
+| `readbackMS` | Wall time from the same start through synchronous pixel readback, including the wait for rendering |
+| `gpuMS` | Elapsed command-stream time from `EXT_disjoint_timer_query_webgl2` around the draw, excluding readback. This can include stalls between commands. |
+
+These intervals overlap. Do not add them or interpret any as physical screen
+latency. The upload phase includes rendering. A missing timer extension,
+disjoint result, timeout or invalid query yields a null `gpuMS` with a reason
+in `timer`. Summaries require at least 20 valid observations for each metric.
+Keep software renderer results separate from physical GPU measurements and
+compare reports with matching `environment.device` and fixture settings.

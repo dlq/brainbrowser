@@ -5,6 +5,7 @@
   "scripts": {
     "build:geometry": "tsc -p ../src/geometry",
     "benchmark:viewer": "npm run build:viewer && node benchmark-viewer.mjs",
+    "benchmark:volume3d": "npm run build:viewer && node benchmark-volume3d.mjs",
     "review": "npm run build:viewer && node review-server.mjs",
     "report": "npm run build:geometry && node report.mjs",
     "check:types": "tsc --strict --module nodenext --noEmit geometry-types.mts",
