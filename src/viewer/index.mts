@@ -205,7 +205,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   function draw(slicesOnly = false) {
     if (!current || !frameResident()) return;
     if (slicesOnly || mode !== "only") {
-      slices ??= createSliceView(planes, setPosition);
+      slices ??= createSliceView(planes, setPosition, () => pendingPosition);
       slices.draw(current.image, position, frame, display, layer?.prepare(position, display, frame));
       if (waiting) showSlices(false);
     }
@@ -257,7 +257,9 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   function setPosition(input: Position) {
     const xyz = loaded().image.locate(input).nearestStoredVoxel;
     if (!xyz) throw new RangeError("Selection outside image");
-    const next: Position = { space: "storedVoxel", xyz: copyPoint(xyz) };
+    // Recovery reuses the pending keyboard selection. A new host edit,
+    // even at the same coordinates, supersedes that selection.
+    const next: Position = input === pendingPosition ? input : { space: "storedVoxel", xyz: copyPoint(xyz) };
     layer?.prepare(next, display, frame);
     pendingPosition = next;
     probe?.abort();

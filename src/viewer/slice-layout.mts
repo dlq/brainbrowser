@@ -176,11 +176,15 @@ function tile(image: ScalarImage, grid: ReturnType<typeof sliceGrid>, display: S
   }
   const position = (index: number) => voxel(index % width, Math.floor(index / width));
 
-  function move(key: string) {
-    const nextX = x + Number(key === "ArrowRight") - Number(key === "ArrowLeft");
-    const nextY = y + Number(key === "ArrowDown") - Number(key === "ArrowUp");
+  function move(key: string, pending?: Position) {
+    // A paged read can leave the previous tile on screen for several keys.
+    // Compose them in its native axes without sampling a partially loaded frame.
+    const point = pending?.space === "storedVoxel" ? pending.xyz : grid.stored;
+    const nextX = (point[col.index] - start[col.index]) * dx + Number(key === "ArrowRight") - Number(key === "ArrowLeft");
+    const nextY = (point[row.index] - start[row.index]) * dy + Number(key === "ArrowDown") - Number(key === "ArrowUp");
+    const z = slice + (point[depth.index] - start[depth.index]) * depth.sign;
     return voxel(Math.max(0, Math.min(width - 1, nextX)), Math.max(0, Math.min(height - 1, nextY)),
-      pageIndex(slice, grid.dimensions[k], key));
+      display.layout === "lightbox" ? slice : pageIndex(z, grid.dimensions[k], key));
   }
 
   const ends = grid.oriented ? [["L", "R"], ["P", "A"], ["I", "S"]] :

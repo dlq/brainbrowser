@@ -128,7 +128,8 @@ function describe(canvas: HTMLCanvasElement, tile: SliceTile, image: ScalarImage
   return readout;
 }
 
-export function createSliceView(element: HTMLElement, select: (position: Position) => void): SliceView {
+export function createSliceView(element: HTMLElement, select: (position: Position) => void,
+                                pendingPosition?: () => Position | undefined): SliceView {
   const doc = element.ownerDocument;
   const grid = doc.createElement("div");
   grid.className = "brainbrowser-slices";
@@ -143,6 +144,7 @@ export function createSliceView(element: HTMLElement, select: (position: Positio
   let disposed = false;
   let lightbox = false;
   let announce = false;
+  let deferred: Position | undefined;
 
   function click(event: MouseEvent) {
     const canvas = event.target as HTMLCanvasElement;
@@ -174,7 +176,10 @@ export function createSliceView(element: HTMLElement, select: (position: Positio
     // just the accepted keyboard selection, never a stream of playback frames.
     announce = target === index;
     try {
-      select(lightbox && !arrow ? tiles[target].anchor : tiles[index].move(key));
+      select(tiles[target].move(key, pendingPosition?.()));
+      // During page eviction focus moves before the new voxel is readable.
+      // Remember only this request so a later pointer or host edit wins.
+      deferred = pendingPosition?.();
     } finally {
       announce = false;
     }
@@ -205,6 +210,8 @@ export function createSliceView(element: HTMLElement, select: (position: Positio
     tiles = next;
     const active = activeCanvas(grid);
     const focused = active ? canvases.indexOf(active) : -1;
+    const report = announce || (focused >= 0 && position === deferred);
+    deferred = undefined;
     const entry = focused >= 0 && focused < tiles.length ? focused : Math.max(0, tiles.findIndex(t => t.selected));
     lightbox = settings.layout === "lightbox";
     columns = lightbox ? Math.ceil(Math.sqrt(tiles.length)) : tiles.length;
@@ -227,7 +234,7 @@ export function createSliceView(element: HTMLElement, select: (position: Positio
       const canvas = canvases[index];
       canvas.tabIndex = !lightbox || index === entry ? 0 : -1;
       const readout = describe(canvas, tile, image, frame, lightbox, index, tiles.length, layer);
-      if (announce && tile.selected) message = readout;
+      if (report && tile.selected) message = readout;
       paint(canvas, tile, values[index], settings.window ?? image.presentation?.window ?? range, colors, image.presentation, layer?.tiles[index]);
     });
     if (status.textContent !== message) status.textContent = message;
