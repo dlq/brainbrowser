@@ -6,6 +6,89 @@ export async function verifyPlayback(page) {
     const { createViewer } = await import("./lib/viewer/index.mjs");
     const bytes = Uint8Array.from(raw);
     const ref = { id: "phantom", revision: "1" };
+    // A provider can start another read synchronously when it receives an
+    // abort. The newest operation must still be reachable for cancellation.
+    async function reenter(action) {
+      const node = document.body.appendChild(document.createElement("div"));
+      const viewer = createViewer(node);
+      const first = Promise.withResolvers(), retry = Promise.withResolvers(), release = Promise.withResolvers();
+      const loads = [];
+      viewer.on("loading", event => loads.push(event.id));
+      let stall = false, attempts = 0, restarted;
+      const source = { size: bytes.length, async read(offset, length, signal) {
+        if (stall) {
+          if (++attempts === 1) {
+            signal.addEventListener("abort", () => {
+              if (action === "dispose") viewer.dispose();
+              else restarted = start(3);
+            }, { once: true });
+            first.resolve(signal);
+          } else retry.resolve(signal);
+          await release.promise;
+        }
+        return bytes.slice(offset, offset + length);
+      } };
+      function start(frame) {
+        const pending = action === "seek" ? viewer.setFrame(frame) :
+          action === "probe" ? viewer.sampleSeries() : viewer.load(source);
+        return pending.then(() => "published", error => error.name);
+      }
+      try {
+        if (action === "seek" || action === "probe") await viewer.load(source, { mode: "paged" });
+        stall = true;
+        const a = start(1);
+        const old = await first.promise;
+        const b = start(2);
+        if (!old.aborted) throw Error("First operation still active");
+        if (action === "dispose") {
+          if (!viewer.disposed || attempts !== 1) throw Error("Read started after disposal");
+        } else {
+          const latest = await retry.promise;
+          if (action === "seek") await viewer.setFrame(0);
+          else if (action === "probe") viewer.setPosition({ space: "storedVoxel", xyz: [1, 2, 3] });
+          else viewer.dispose();
+          if (!latest.aborted || attempts !== 2) throw Error("Lost the latest controller");
+          if (action === "load" && loads.join() !== "1,3") throw Error("Published an obsolete load");
+          if (await restarted !== "AbortError") throw Error("Restart escaped cancellation");
+        }
+        if (await a !== "AbortError" || await b !== "AbortError") throw Error("Superseded read succeeded");
+      } finally {
+        release.resolve();
+        viewer.dispose();
+        node.remove();
+      }
+    }
+    async function subscribers() {
+      const node = document.body.appendChild(document.createElement("div"));
+      const viewer = createViewer(node);
+      try {
+        const samples = [], ready = [], lifetime = new AbortController();
+        let replacement;
+        viewer.on("selection", event => {
+          if (event.id === 2 && event.origin === "load") {
+            viewer.setPosition({ space: "storedVoxel", xyz: [1,2,3] });
+          }
+        });
+        viewer.on("selection", event => samples.push(event.value));
+        viewer.on("ready", event => {
+          if (event.id === 1) replacement = viewer.load(bytes);
+          if (event.id === 3) lifetime.abort();
+        });
+        viewer.on("ready", event => ready.push(event.id));
+        const first = await viewer.load(bytes).catch(error => error.name);
+        await replacement;
+        if (first !== "AbortError" || samples.join() !== "232,321" || viewer.selection.value !== 321) {
+          throw Error("Superseded selection reached a later subscriber");
+        }
+        const third = await viewer.load(bytes, { signal: lifetime.signal }).catch(error => error.name);
+        if (third !== "AbortError" || ready.join() !== "2" || viewer.selection) {
+          throw Error("Delivered readiness for a replaced or cancelled image");
+        }
+      } finally {
+        viewer.dispose();
+        node.remove();
+      }
+    }
     async function edits(action, offset) {
       const node = document.body.appendChild(document.createElement("div"));
       const viewer = createViewer(node);
@@ -263,6 +346,10 @@ export async function verifyPlayback(page) {
     for (const action of ["pause", "hidden", "pagehide", "manual", "replace", "abort", "dispose", "restore", "failure"]) {
       await timed(action, () => exercise(action));
     }
+    for (const action of ["load", "dispose", "seek", "probe"]) {
+      await timed("reentrant " + action, () => reenter(action));
+    }
+    await timed("reentrant subscriptions", subscribers);
     for (const outcome of ["success", "recovered", "failure"]) {
       await timed("pending cursor " + outcome, () => pendingCursor(outcome));
     }
@@ -274,5 +361,5 @@ export async function verifyPlayback(page) {
       for (const offset of [352, 492]) await timed(action, () => edits(action, offset));
     }
   }, [...reportFixture()]);
-  console.log("Paged playback passed pause, visibility, replacement, navigation, reset, restore edits and mode switches during eviction");
+  console.log("Paged playback passed pause, visibility, replacement, reentrant cancellation, reset, restore edits and mode switches during eviction");
 }

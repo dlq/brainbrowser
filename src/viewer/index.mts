@@ -122,7 +122,14 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     assertLive();
     const subscription = new AbortController();
     const signal = AbortSignal.any([lifetime.signal, subscription.signal]);
-    const send = (e: Event) => receive((e as CustomEvent<ViewerEvents[K]>).detail);
+    const send = (e: Event) => {
+      const detail = (e as CustomEvent<ViewerEvents[K]>).detail;
+      // An earlier subscriber may have synchronously replaced this image
+      // or moved the cursor and published a newer selection.
+      if (detail.id !== id || (event === "selection" && detail !== visible) ||
+          ((event === "ready" || event === "preview") && !current)) return;
+      receive(detail);
+    };
     listeners.addEventListener(event, send, { signal });
     // A retained cleanup handle must not close over the callback or viewer.
     return subscription.abort.bind(subscription, undefined);
@@ -223,10 +230,10 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     if (!xyz) throw new RangeError("Selection outside image");
     const next: Position = { space: "storedVoxel", xyz: copyPoint(xyz) };
     layer?.prepare(next, display, frame);
-    probe?.abort();
     pendingPosition = next;
     if (seek?.target) seek.target.position = pendingPosition;
-    if (!frameResident()) return;
+    probe?.abort();
+    if (pendingPosition !== next || !frameResident()) return;
     position = pendingPosition;
     pendingPosition = undefined;
     changed("position");
@@ -244,9 +251,12 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       else layer?.prepare(pendingPosition ?? position, display, next);
     }
     if (item.owned) {
-      seek?.job.abort();
+      // Aborting a provider can synchronously trigger another seek. Give
+      // it this job to cancel before notifying the previous provider.
+      const previous = seek;
       const job = new AbortController();
       seek = { job, target };
+      previous?.job.abort();
       const stop = run ? AbortSignal.any([job.signal, run]) : job.signal;
       try {
         await item.owned.loadFrame(next, stop);
@@ -261,8 +271,9 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
             await item.owned.loadFrame(frame, job.signal);
           } catch (error) {
             if (!job.signal.aborted) {
+              const failed = id;
               clear();
-              emit("error", { id, stage: "load", cause: error });
+              emit("error", { id: failed, stage: "load", cause: error });
             }
             throw error;
           }
@@ -282,6 +293,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     if (target) {
       releaseVolume();
       probe?.abort();
+      if (token !== navigation || item !== current) throw cancelled();
       position = target.position;
       display = target.display;
       layer = target.layer;
@@ -304,16 +316,13 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   win.addEventListener("pagehide", pause, { signal: lifetime.signal });
 
   function clear() {
-    pause();
     navigation++;
-    seek?.job.abort();
+    const closing = current, pending = seek, sampling = probe;
+    current = undefined;
     seek = undefined;
-    probe?.abort();
     probe = undefined;
     access?.release();
     access = undefined;
-    current?.owned?.dispose();
-    current = undefined;
     layer = undefined;
     visible = null;
     pendingPosition = undefined;
@@ -322,13 +331,22 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     releaseVolume();
     frame = 0;
     provisional = false;
+    // Detach the old state before host cancellation callbacks run.
+    pause();
+    pending?.job.abort();
+    sampling?.abort();
+    closing?.owned?.dispose();
   }
 
   async function load(source: ImageSource, config: LoadOptions = {}) {
     assertLive();
     const ticket = ++id;
     request?.abort();
+    // Either abort or teardown can start a newer load or dispose the
+    // mount. Never replace its controller with this superseded request.
+    if (id !== ticket) throw cancelled();
     clear();
+    if (id !== ticket) throw cancelled();
     const job = request = new AbortController();
     const signal = config.signal ? AbortSignal.any([job.signal, config.signal]) : job.signal;
     function verify() {
@@ -347,6 +365,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       verify();
       const result = snapshot();
       emit(preview ? "preview" : "ready", result);
+      verify();
       return result;
     }
     signal.addEventListener("abort", () => { if (id === ticket) clear(); }, { once: true });
@@ -410,9 +429,10 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     // A paged seek has already superseded the visible voxel. Do not queue
     // its stale trace ahead of the read that may need to restore this frame.
     if (pendingPosition) throw cancelled();
-    probe?.abort();
-    probe = new AbortController();
-    const stop = signal ? AbortSignal.any([probe.signal, signal]) : probe.signal;
+    const previous = probe;
+    const job = probe = new AbortController();
+    previous?.abort();
+    const stop = signal ? AbortSignal.any([job.signal, signal]) : job.signal;
     const point = position;
     stop.throwIfAborted();
     if (owned) return owned.sampleSignal(point, { maxSamples, signal: stop });
