@@ -5,7 +5,7 @@ on:
     paths: &inputs
       - .github/workflows/atlas.yml
       - test/registration/**
-      - src/viewer/input.mts
+      - src/viewer/**
       - examples/review/viewer-demo.mjs
       - examples/review/viewer.html
       - test/parse-worker.mjs
@@ -50,6 +50,10 @@ jobs:
         run: |
           python -I test/registration/diffusion.py "$RUNNER_TEMP/diffusion" --download
           node test/registration/diffusion.mjs "$RUNNER_TEMP/diffusion"
+      - name: Estimate absolute direction agreement from two baseline images
+        run: |
+          python -I test/registration/absolute.py "$RUNNER_TEMP/diffusion" --download
+          node test/registration/absolute.mjs "$RUNNER_TEMP/diffusion"
       - name: Check NiBabel landmarks in the local file viewer
         run: |
           npm run browsers --prefix test -- --with-deps chromium firefox webkit
