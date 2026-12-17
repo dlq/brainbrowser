@@ -2,6 +2,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+export const viewerCSS = [
+  ".brainbrowser-viewer {display:grid; width:100%; height:100%; align-items:center}",
+  ".brainbrowser-volume {min-width:0; min-height:0; height:100%}",
+  "[data-layout=quad] .brainbrowser-viewer {grid-template-columns:repeat(2, minmax(0,1fr)); grid-template-rows:repeat(2,minmax(0,1fr))}",
+  "[data-layout=quad] :is(.brainbrowser-planes, .brainbrowser-slices) { display:contents!important }"
+].join("\n");
+
 // Extract the pinned control markup without evaluating extension code.
 // Expand only its two X/Y/Z lists. Fail if a template expression remains.
 export function nativeAssets(read, add) {
@@ -24,12 +31,7 @@ export function nativeAssets(read, add) {
     add(page, head.replace('<script type="module"', imports + '<script type="module"') +
       '<link rel="stylesheet" href="/nifti.css"><body>' + image, "text/html");
   }
-  add("nifti.css", read("media/nifti.css") + "\n" + [
-    ".brainbrowser-viewer {display:grid; width:100%; height:100%; align-items:center}",
-    ".brainbrowser-volume {min-width:0; min-height:0; height:100%}",
-    "[data-layout=quad] .brainbrowser-viewer {grid-template-columns:repeat(2, minmax(0,1fr)); grid-template-rows:repeat(2,minmax(0,1fr))}",
-    "[data-layout=quad] :is(.brainbrowser-planes, .brainbrowser-slices) { display:contents!important }"
-  ].join("\n"), "text/css");
+  add("nifti.css", read("media/nifti.css") + "\n" + viewerCSS, "text/css");
 }
 
 // Exercise actual control elements. The two clients must report a physical

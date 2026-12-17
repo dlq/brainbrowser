@@ -86,6 +86,7 @@ exports.run = async function() {
       assert.equal(result.stream[1].seekMS.length, 24);
       assert.ok(result.stream[1].visibleMS < result.stream[1].readyMS);
     }
+    if (existsSync(join(__dirname, "explorer.cjs"))) result.explorer = await require("./explorer.cjs").run();
     writeFileSync(join(__dirname, "verified.json"), JSON.stringify({
       ...result, version: vscode.version, platform: process.platform, remote, initialBytes, reads
     }));

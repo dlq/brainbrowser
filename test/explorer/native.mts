@@ -1,39 +1,53 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Test-only binding for the pinned native imaging sidebar. Its navigation
 // and signal plot read synchronously, as in the web prototype.
-import { openImage } from "./adapter.mjs";
+import { navigation } from "./adapter.mjs";
 import { faceOctant } from "../../vendor/viewer/volume3d.mjs";
-import type { Octant, SlicePlane } from "../../vendor/viewer/index.mjs";
+import { resolveSignalTiming, type SignalTiming } from "../../src/webview/voxelSignal.js";
+import { createViewer, type Octant, type SlicePlane } from "../../vendor/viewer/index.mjs";
 import { VoxelInspection, goToPosition } from "../../src/webview/viewerState.js";
 import type { ImageControl, ImageState, LightboxSettings } from "../../src/webview/imageViewTypes.js";
 
 declare function acquireVsCodeApi(): { postMessage(message: unknown): void };
 const api = acquireVsCodeApi();
 
-async function mount(bytes: ArrayBuffer) {
+async function mount() {
   const container = document.querySelector<HTMLElement>(".image-renderer")!;
+  const gzip = container.querySelector("canvas")!.dataset.gzip === "true";
   container.replaceChildren();
-  const { viewer, adapter, image } = await openImage(bytes, container);
+  const viewer = createViewer(container, { centerSpace: "rasVoxel", display: { cursor: true, window: [0, 255] } });
   const button = document.querySelector<HTMLButtonElement>("#save-screenshot")!;
+  const cancel = document.querySelector<HTMLButtonElement>("#cancel")!;
+  const status = document.getElementById("load-status")!;
   const state: ImageState = {
-    status: "Ready", previewFrames: 0, loadedFrames: image.frames, navigationEnabled: true,
-    information: [{ label: "Dimensions", value: image.dimensions.join(" × ") + " voxels" }],
+    status: "Loading", previewFrames: 0, loadedFrames: 0, navigationEnabled: false, information: [],
     playbackRate: 5, position: "", display: {
-      layout: "quad", colormap: "gray", minimum: 0, maximum: 255, crosshair: true, frame: 1
+      layout: "multiplanar", colormap: "gray", minimum: 0, maximum: 255, crosshair: true, frame: 1,
+      orientation: "neurological", volumeMode: "cutaway", cutawayCorner: ["right", "anterior", "superior"]
     }
   };
   const d = state.display;
+  let recorded: SignalTiming = {};
   const inspection = new VoxelInspection(state, publish);
-  window.addEventListener("pagehide", () => inspection.cancel(), { once: true });
+  const lifetime = new AbortController();
+  const { signal } = lifetime;
+  function close() {
+    inspection.cancel();
+    lifetime.abort();
+    viewer.dispose();
+  }
+  window.addEventListener("pagehide", close, { once: true, signal });
   function publish() {
-    const selected = viewer.selection;
-    if (!selected) return;
+    const image = viewer.image, selected = viewer.selection;
+    if (!selected || !image || signal.aborted) return;
     d.frame = selected.frame + 1;
     state.playing = viewer.playing;
-    const timing = image.timing;
-    inspection.update(adapter, d.frame, image.frames, image.frames, timing ? {
-      step: timing.stepSeconds, offset: timing.offsetSeconds, source: "Header", units: "s"
-    } : {});
+    const timing = resolveSignalTiming(image.frames, recorded, {
+      units: 8, step: image.timing?.stepSeconds ?? 0, offset: image.timing?.offsetSeconds ?? 0
+    });
+    // Only publish the series after validation. ImageView caches the last
+    // trace when an incremental state message omits its signal.
+    inspection.update(navigation(viewer), d.frame, image.frames, image.frames, timing);
     state.position = "Voxel " + selected.rasVoxel?.join(", ");
     api.postMessage({ type: "imageState", ...state });
   }
@@ -72,6 +86,22 @@ async function mount(bytes: ArrayBuffer) {
 
   // Only the trusted sidebar in this offline fixture issues commands.
   async function handle({ action, value }: ImageControl) {
+    if (action === "cancel" && !state.loadedFrames) return lifetime.abort();
+    if (action === "signalTiming") {
+      if (!value || typeof value !== "object") return;
+      const { step, starts, units } = value as SignalTiming;
+      recorded = {
+        step: step && Number.isFinite(step) && step > 0 ? step : undefined,
+        starts: Array.isArray(starts) && starts.length <= 100000 && starts.length > 1 &&
+          starts.every((t, i) => Number.isFinite(t) && (!i || t > starts[i - 1])) ? starts : undefined,
+        units: typeof units === "string" ? units.slice(0, 80) : undefined
+      };
+      inspection.cancel();
+      if (state.loadedFrames) publish();
+      return;
+    }
+    if (!state.navigationEnabled || (!state.loadedFrames && action !== "position" && action !== "move")) return;
+    const adapter = navigation(viewer);
     switch (action) {
       case "position": state.positionError = goToPosition(adapter, value)?.error; break;
       case "move": {
@@ -109,35 +139,66 @@ async function mount(bytes: ArrayBuffer) {
     publish();
   }
 
-  await handle({ action: "reset" });
-  viewer.on("selection", () => {
-    publish();
-    // A playback tick stops its clock just after publishing the last frame.
-    if (viewer.playing && d.frame === image.frames) requestAnimationFrame(publish);
-  });
-  button.disabled = false;
+  // The real host sends at most one chunk per request. Keep reads
+  // demand-driven even when the decoder is waiting for a gzip block.
+  let output: ReadableStreamDefaultController<Uint8Array> | undefined;
+  const bytes = new ReadableStream<Uint8Array>({
+    start(controller) { output = controller; },
+    pull() { api.postMessage("readNiftiChunk"); },
+    cancel() { output = undefined; api.postMessage("cancelNiftiRead"); }
+  }, { highWaterMark: 0 });
+  cancel.onclick = () => lifetime.abort();
   button.onclick = () => api.postMessage({ type: "saveScreenshot" });
-  const cancel = document.querySelector<HTMLButtonElement>("#cancel")!;
-  cancel.hidden = true;
-  document.getElementById("load-status")!.textContent = state.status;
   window.addEventListener("message", async ({ origin, data }) => {
-    if (origin !== location.origin) return;
-    if (data === "inspect") api.postMessage({ type: "session", state: viewer.capture({ id: "fixture", revision: "1" }) });
+    if (origin !== location.origin || !data) return;
+    if (data.type === "niftiChunk" && data.bytes instanceof ArrayBuffer) output?.enqueue(new Uint8Array(data.bytes));
+    if (data.type === "niftiEnd" || data.type === "niftiReadError") {
+      if (data.type === "niftiEnd") output?.close();
+      else output?.error(new Error("Read failed"));
+      output = undefined;
+    }
     if (data.type === "imageControl") await handle(data.control);
+    if (!state.loadedFrames) return;
+    if (data === "inspect") api.postMessage({ type: "session", state: viewer.capture({ id: "fixture", revision: "1" }) });
     if (data.type === "captureScreenshot") {
       const blob = await viewer.exportPNG({ panels: "visible", caption: [data.imageName,
         d.layout + " · Volume " + d.frame] });
       api.postMessage({ type: "screenshotCaptured", request: data.request, bytes: await blob.arrayBuffer() });
     }
+  }, { signal });
+  viewer.on("preview", sample => {
+    state.previewFrames = sample.frames;
+    status.textContent = state.status = "Preview";
+    state.navigationEnabled = true;
+    publish();
   });
+  viewer.on("selection", selected => {
+    if (selected.origin === "load") return;
+    publish();
+    if (viewer.playing && d.frame === selected.frames) requestAnimationFrame(publish);
+  });
+  api.postMessage({ type: "imageReady" });
+  try {
+    await viewer.load(bytes, { signal, compression: gzip ? "gzip" : "none", chunkBytes: 65536 });
+    await layout("quad");
+    signal.throwIfAborted();
+    const image = viewer.image!;
+    state.information = [{ label: "Dimensions", value: image.dimensions.join(" × ") + " voxels" }];
+    state.navigationEnabled = true;
+    state.previewFrames = 0;
+    state.loadedFrames = image.frames;
+    button.disabled = false;
+    status.textContent = state.status = "Ready";
+    publish();
+  } catch {
+    const message = signal.aborted ? "Cancelled" : "Unable to load image";
+    close();
+    status.textContent = message;
+    api.postMessage({ type: "imageState", status: message, display: d, position: "", information: [],
+      previewFrames: 0, loadedFrames: 0, navigationEnabled: false } satisfies ImageState & { type: string });
+  } finally {
+    cancel.hidden = true;
+  }
 }
 
-// The host sends the complete synthetic file in one message. Delayed reads
-// and preview withdrawal are covered separately in stream.mjs.
-window.addEventListener("message", function receive(event) {
-  if (event.origin !== location.origin || event.data.type !== "niftiChunk") return;
-  window.removeEventListener("message", receive);
-  void mount(event.data.bytes);
-});
-api.postMessage({ type: "imageReady" });
-api.postMessage("readNiftiChunk");
+void mount();

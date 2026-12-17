@@ -18,6 +18,10 @@ BB_VSCODE_VERSION=stable npm run test:vscode --prefix test
 BB_VSCODE_EXECUTABLE="/Applications/Visual Studio Code.app/Contents/MacOS/Code" npm run test:vscode --prefix test
 ```
 
+Supply `BB_EXPLORER_SOURCE` for the optional [Explorer trial](../../test/explorer/README.md#installed-editor-trial).
+It adds the original preview manager, Imaging sidebar, synthetic metadata
+and local file reads to the disposable test extension.
+
 Linux runners need a display, for example `xvfb-run -a npm run test:vscode --prefix test`
 with the version set in the environment. The [CI matrix](../../.github/workflows/webview.yml)
 runs both editor versions on Linux, Windows and macOS. A run succeeds only

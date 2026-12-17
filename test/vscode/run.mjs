@@ -7,8 +7,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { installViewer } from "../embedding/install.mjs";
 import niftiFixture from "../nifti1-fixture.js";
+import { installExplorer } from "../explorer/editor.mjs";
 import { runRemote } from "./remote.mjs";
 
+const explorer = process.env.BB_EXPLORER_SOURCE;
 const version = process.env.BB_VSCODE_VERSION;
 const installed = process.env.BB_VSCODE_EXECUTABLE;
 const remoteServer = process.env.BB_CODE_OSS_SERVER;
@@ -20,11 +22,12 @@ if (!version && !installed) throw new Error("Specify a VS Code executable or set
 // macOS limits Unix socket paths to 103 bytes including the VS Code suffix.
 const temp = realpathSync(mkdtempSync(join(tmpdir(), "bb-")));
 try {
-  installViewer(temp);
+  const dist = installViewer(temp);
   const extension = join(temp, "extension");
   mkdirSync(extension);
   writeFileSync(join(extension, "package.json"), JSON.stringify({
     name: "brainbrowser-smoke", publisher: "local", version: "0.0.0", private: true,
+    contributes: explorer ? installExplorer(explorer, temp, extension, dist) : undefined,
     engines: { vscode: "^1.96.0" }, main: "./extension.cjs", activationEvents: [], extensionKind: ["workspace"]
   }));
   writeFileSync(join(extension, "extension.cjs"), "exports.activate = () => {};\n");
@@ -58,6 +61,7 @@ try {
   ], { cwd: temp, stdio: "inherit", timeout: 120_000 });
   const report = JSON.parse(readFileSync(join(extension, "verified.json"), "utf8"));
   if (report.remote !== Boolean(remoteServer)) throw new Error("Unexpected extension host");
+  if (!!explorer !== !!report.explorer) throw new Error("Unexpected Explorer trial mode");
   if (https !== !!report.transfer) throw new Error("Unexpected acquisition mode");
   if (version && version !== "stable" && report.version !== version) throw new Error("Unexpected VS Code version");
   console.log("Verified packaged viewer in VS Code webview", JSON.stringify(report));

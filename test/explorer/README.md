@@ -79,10 +79,42 @@ the initial and reset selection is RAS (16, 20, 12), X = −62 mm, value
   [analytical rays](../verify-volume3d.mjs). Raster sizes and transfer
   functions can differ between renderers.
 
-The sidebar receives one complete synthetic scan. This check does not
-exercise a running extension, file access, metadata delivery or the
-extension’s own transport. Use the [installed editor check](../../docs/guides/webview.md)
-for the independent viewer webview trial.
+The browser bridge delivers the scan in one chunk. The editor trial
+below uses the host's own file transport.
+
+## Installed editor trial
+
+From the fork root, use a trusted local checkout containing the same
+commit. The editor runs with a disposable profile and no open workspace.
+
+```sh
+BB_EXPLORER_SOURCE="$PWD/../bids-explorer" BB_VSCODE_VERSION=stable npm run test:vscode --prefix test
+```
+
+To reuse a local installation, set [`BB_VSCODE_EXECUTABLE`](../../docs/guides/webview.md#run-the-integration-check)
+in place of the version. The [builder](editor.mjs) reads pinned Git
+objects, compiles the original preview manager, Imaging view and sidebar
+client in temporary storage, and supplies the test renderer at the
+expected NIfTI entry point. Its data source is a set of synthetic files.
+The [extension test](editor.cjs) observes the actual panels and messages.
+
+- Open each URI twice concurrently and require a single panel. Check
+  first-frame preview and continuation over the host's 256 KiB reads.
+- Use physical coordinates to find the native and reflected landmarks
+  in plain NIfTI and gzip respectively. Verify all eight signal values,
+  the sidebar canvas and the last frame. A synthetic metadata resolver
+  supplies a repetition time of 1.25 seconds to the original Imaging
+  view. Its plot must end at 8.75 seconds instead of the header's 14.
+- Capture each PNG in memory. No file picker or screenshot write occurs.
+- Stop a 48-frame load at preview and verify the cancellation message
+  before the last read. Truncate a separate file by one byte. In both
+  cases verify that the controls and plot withdraw the partial result.
+
+The [editor workflow](../../.github/workflows/webview.yml) enables this
+trial on Linux for stable VS Code and the loopback Code OSS server on
+push and manual dispatch. This fixture exercises selected host modules.
+Dataset indexing, metadata inheritance, production remote transport and
+the rest of the extension still need validation in the application.
 
 ## Progressive input
 
@@ -95,7 +127,7 @@ The test explicitly withdraws the host's separate preview on failure
 and reapplies its position after successful replacement. The package
 does both within one load.
 
-The iframe adapter requires a complete in-memory scalar image for
-synchronous value reads. The streamed tests use decoded synthetic bytes.
-This leaves remote transport, archives, deployed VS Code integration,
-host approval and any default viewer change outside this rehearsal.
+The prototype uses a complete in-memory scan. The native adapter reads
+a demand-driven stream and queries [the viewer's resident image](../../src/viewer/README.md#measure-the-loaded-image).
+It publishes a provisional selection and waits for a validated series
+before sending a trace. No host checkout or default renderer changes.
