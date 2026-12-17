@@ -317,14 +317,15 @@ $(function() {
         // Show grayscale images in gray rather than with the default
         // color map.
         if (volume.header.datatype === "uint8") {
-          $("#color-map-select").val("color-maps/gray-scale.txt").change();
+          $("#color-map-select-0").val("color-maps/gray-scale.txt").change();
         }
       });
     });
 
-    $(document).keypress(function(e) {
-      if (e.keyCode === 114) {
-        // Reset displays if user presses 'r' key.
+    BrainBrowser.utils.listen(viewer, viewer.dom_element, "keydown", function(e) {
+      if (e.key === "r" && !e.ctrlKey && !e.metaKey && !e.altKey &&
+          viewer.active_panel && e.target === viewer.active_panel.canvas) {
+        e.preventDefault();
         viewer.resetDisplays();
         viewer.redrawVolumes();
       }
@@ -380,7 +381,7 @@ $(function() {
       }
     };
 
-    window.addEventListener('resize', viewer.doAutoResize, false);
+    BrainBrowser.utils.listen(viewer, window, "resize", viewer.doAutoResize);
 
     //////////////////////////////////
     // Per volume UI hooks go in here.
@@ -392,6 +393,10 @@ $(function() {
 
       container = $(container);
 
+      volume.addEventListener("eventmodelcleanup", function() {
+        // Let jQuery release its widget data and event handlers as well.
+        container.remove();
+      });
       container.find(".button").button();
 
       // The world coordinate input fields.
@@ -462,7 +467,7 @@ $(function() {
 
       // Color map URLs are read from the config file and added to the
       // color map select box.
-      var color_map_select = $('<select id="color-map-select"></select>').change(function() {
+      var color_map_select = $('<select aria-label="Color map"></select>').attr("id", "color-map-select-" + vol_id).change(function() {
         var selection = $(this).find(":selected");
 
         viewer.loadVolumeColorMapFromURL(vol_id, selection.val(), selection.data("cursor-color"), function() {
@@ -471,10 +476,8 @@ $(function() {
       });
 
       BrainBrowser.config.get("color_maps").forEach(function(color_map) {
-        color_map_select.append('<option value="' + color_map.url +
-          '" data-cursor-color="' + color_map.cursor_color + '">' +
-          color_map.name +'</option>'
-        );
+        color_map_select.append($("<option></option>").val(color_map.url)
+          .attr("data-cursor-color", color_map.cursor_color).text(color_map.name));
       });
 
       $("#color-map-" + vol_id).append(color_map_select);
@@ -615,9 +618,21 @@ $(function() {
           viewer.redrawVolumes();
         });
 
+        function stopPlayback() {
+          clearInterval(play_interval);
+          play_interval = null;
+        }
+
+        volume.addEventListener("eventmodelcleanup", stopPlayback);
+        BrainBrowser.utils.listen(volume, document, "visibilitychange", function() {
+          if (document.hidden) {
+            stopPlayback();
+            play_button.prop("checked", false).button("refresh");
+          }
+        });
         play_button.change(function() {
-          if(play_button.is(":checked")){
-            clearInterval(play_interval);
+          stopPlayback();
+          if (this.checked && !document.hidden) {
             play_interval = setInterval(function() {
               var value = volume.current_time + 1;
               value = value > max ? 0 : value;
@@ -626,8 +641,6 @@ $(function() {
               slider.slider("value", value);
               viewer.redrawVolumes();
             }, 200);
-          } else {
-            clearInterval(play_interval);
           }
         });
 
@@ -694,7 +707,7 @@ $(function() {
       container.find(".blend-div").each(function() {
         var div = $(this);
         var slider = div.find(".slider");
-        var blend_input = div.find("#blend-val");
+        var blend_input = div.find("#blend-val-" + vol_id);
 
         // Slider to select blend value.
         slider.slider({
@@ -740,7 +753,7 @@ $(function() {
       container.find(".contrast-div").each(function() {
         var div = $(this);
         var slider = div.find(".slider");
-        var contrast_input = div.find("#contrast-val");
+        var contrast_input = div.find("#contrast-val-" + vol_id);
 
         // Slider to select contrast value.
         slider.slider({
@@ -783,7 +796,7 @@ $(function() {
       container.find(".brightness-div").each(function() {
         var div = $(this);
         var slider = div.find(".slider");
-        var brightness_input = div.find("#brightness-val");
+        var brightness_input = div.find("#brightness-val-" + vol_id);
 
         // Slider to select brightness value.
         slider.slider({
@@ -896,7 +909,7 @@ $(function() {
       $("#intensity-value-" + vol_id)
       .css("background-color", "#" + bg_color)
       .css("color", fg_color)
-      .html(value);
+      .text(value);
 
       if (volume.header && volume.header.time) {
         $("#time-slider-" + vol_id).slider("option", "value", volume.current_time);

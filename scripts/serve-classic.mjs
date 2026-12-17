@@ -2,6 +2,7 @@
 // Serve the tracked classic examples with their precompressed sidecars. Do
 // not expose untracked local scans or depend on checkout symlink support.
 import { execFileSync } from "node:child_process";
+import { once } from "node:events";
 import { createReadStream, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { extname, resolve } from "node:path";
@@ -24,7 +25,7 @@ for (const file of tracked.split("\0")) {
 }
 files.set("/", "examples/index.html");
 
-const server = createServer((request, response) => {
+function serveFile(request, response) {
   if (!["HEAD", "GET"].includes(request.method)) return response.writeHead(405).end();
   // Classic worker URLs sometimes append a slash to a configured directory.
   const path = request.url.split("?")[0].replace(/\/{2,}/g, "/");
@@ -40,7 +41,16 @@ const server = createServer((request, response) => {
   });
   if (request.method === "HEAD") return response.end();
   pipeline(createReadStream(name), response, () => {});
-});
-server.listen(Number(process.env.PORT ?? 8000), "127.0.0.1", () => {
-  console.log("Classic examples at http://127.0.0.1:" + server.address().port + "/");
-});
+}
+
+export async function serveClassic(port = 0) {
+  const server = createServer(serveFile);
+  server.listen(port, "127.0.0.1");
+  await once(server, "listening");
+  return { server, url: "http://127.0.0.1:" + server.address().port + "/" };
+}
+
+if (import.meta.main) {
+  const { url } = await serveClassic(Number(process.env.PORT ?? 8000));
+  console.log("Classic examples at " + url);
+}

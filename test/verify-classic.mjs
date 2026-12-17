@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import assert from "node:assert/strict";
+import { serveClassic } from "../scripts/serve-classic.mjs";
+
+async function volume(page) {
+  await page.waitForFunction(() => document.querySelectorAll("canvas.slice-display").length === 9);
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("input, select")]
+    .filter(field => !field.labels.length && !field.getAttribute("aria-label")).map(field => field.id)), []);
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("[id]")]
+    .filter(node => document.getElementById(node.id) !== node).map(node => node.id)), []);
+
+  const load = async () => {
+    await page.selectOption("#volume-type", "functional_minc");
+    await page.locator("#time-val-0").waitFor();
+  };
+  await load();
+  const slice = page.locator("canvas.slice-display").first();
+  const horizontal = () => page.evaluate(() => {
+    const panel = viewer.active_panel;
+    return panel.volume.position[panel.slice.width_space.name];
+  });
+  await slice.focus();
+  const x = await horizontal();
+  await slice.press("ArrowRight");
+  assert.equal(await horizontal(), x + 1);
+  await slice.press("Space");
+  assert.equal(await page.evaluate(() => viewer.volumes[0].current_time), 1);
+  await slice.press("Shift+Space");
+  assert.equal(await page.evaluate(() => viewer.volumes[0].current_time), 0);
+
+  const zoom = await page.evaluate(() => {
+    window.panel = viewer.active_panel;
+    panel.zoom *= 2;
+    return panel.default_zoom;
+  });
+  await page.locator("#time-val-0").press("r");
+  assert.equal(await page.evaluate(() => panel.zoom), 2 * zoom);
+  await slice.press("r");
+  assert.equal(await page.evaluate(() => panel.zoom), zoom);
+
+  for (const action of ["clearVolumes", "dispose"]) {
+    await page.locator('label[for="play-0"]').click();
+    await page.waitForFunction(() => viewer.volumes[0].current_time > 0);
+    const frame = await page.evaluate(action => {
+      window.removed = viewer.volumes[0];
+      viewer[action]();
+      return removed.current_time;
+    }, action);
+    await page.clock.fastForward(500); // More than two playback intervals.
+    assert.equal(await page.evaluate(() => removed.current_time), frame);
+    assert.equal(await page.locator("#play-0").count(), 0);
+    if (action === "clearVolumes") {
+      await page.selectOption("#volume-type", "file");
+      await load();
+    }
+  }
+}
+
+async function surface(page, demo) {
+  const name = "a & b ' <b>quoted</b>";
+  await page.evaluate(name => {
+    const tabs = $("<div></div>");
+    SurfaceDemoUI.intensityTabs(tabs, [{ name }], '<div id="data-file0"></div>');
+    if (tabs.find("a").text() !== name) throw new Error("Incorrect intensity tab label");
+    if (document.getElementById("pick-label")) {
+      SurfaceDemoUI.showLabel(name);
+      SurfaceDemoUI.showAnnotation({ text: name, url: "about:blank" });
+      if (!$("#pick-label").text().startsWith(name) || !$("#annotation-media").text().includes(name) ||
+          $("#annotation-media a").length) throw new Error("Incorrect label or annotation");
+    }
+  }, name);
+
+  if (demo !== "bigbrain" || !await page.evaluate(() => BrainBrowser.WEBGL_ENABLED)) return;
+  const mesh = { type: "polygon", vertices: [0, 0, 0, 1, 0, 0, 0, 1, 0],
+    shapes: [{ name, indices: [0, 1, 2], color: [0.4, 0.5, 0.6, 1] }] };
+  const file = "Demo <b>file.json";
+  await page.locator("#objfile").setInputFiles({
+    name: file, mimeType: "application/json", buffer: Buffer.from(JSON.stringify(mesh))
+  });
+  assert.equal(await page.locator(".shape-name").first().textContent(), name);
+  assert.equal(await page.locator("#tabid-1").textContent(), file);
+  await page.evaluate(() => $("#opacity-slider-0").slider("value", 47));
+  const toggle = page.locator("#individualtoggleopacity-0");
+  await toggle.press("Enter");
+  assert.equal(await toggle.textContent(), "Off");
+  await toggle.press("Enter");
+  assert.equal(await page.evaluate(() => viewer.model.children[0].material.opacity), 0.47);
+}
+
+export async function verifyClassic(browser) {
+  const { server, url } = await serveClassic();
+  const errors = [];
+  try {
+    for (const demo of ["volume", "surface", "bigbrain"]) {
+      const page = await browser.newPage();
+      try {
+        page.on("pageerror", error => errors.push(demo + ": " + error.message));
+        if (demo === "volume") await page.clock.install();
+        await page.goto(url + demo + "-viewer-demo.html");
+        if (demo === "volume") await volume(page);
+        else await surface(page, demo);
+      } finally {
+        await page.close();
+      }
+    }
+    assert.deepEqual(errors, []);
+    console.log("Classic demo controls, playback disposal and literal labels passed");
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+}

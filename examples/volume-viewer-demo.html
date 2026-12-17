@@ -43,17 +43,17 @@
           Voxel Coordinates:
         </div>
         <div class="voxel-coords" data-volume-id="{{VOLID}}">
-          I:<input id="voxel-i-{{VOLID}}" class="control-inputs">
-          J:<input id="voxel-j-{{VOLID}}" class="control-inputs">
-          K:<input id="voxel-k-{{VOLID}}" class="control-inputs">
+          <label for="voxel-i-{{VOLID}}">I:</label><input id="voxel-i-{{VOLID}}" class="control-inputs">
+          <label for="voxel-j-{{VOLID}}">J:</label><input id="voxel-j-{{VOLID}}" class="control-inputs">
+          <label for="voxel-k-{{VOLID}}">K:</label><input id="voxel-k-{{VOLID}}" class="control-inputs">
         </div>
         <div class="control-heading" id="world-coordinates-heading-{{VOLID}}">
           World Coordinates:
         </div>
         <div class="world-coords" data-volume-id="{{VOLID}}">
-          X:<input id="world-x-{{VOLID}}" class="control-inputs">
-          Y:<input id="world-y-{{VOLID}}" class="control-inputs">
-          Z:<input id="world-z-{{VOLID}}" class="control-inputs">
+          <label for="world-x-{{VOLID}}">X:</label><input id="world-x-{{VOLID}}" class="control-inputs">
+          <label for="world-y-{{VOLID}}">Y:</label><input id="world-y-{{VOLID}}" class="control-inputs">
+          <label for="world-z-{{VOLID}}">Z:</label><input id="world-z-{{VOLID}}" class="control-inputs">
         </div>
       </div>
 
@@ -71,7 +71,7 @@
       </div>
 
       <div id="color-map-file-{{VOLID}}" class="color-map-file-div" data-volume-id="{{VOLID}}" >
-        <span class="control-heading">Color map file: </span><input type="file" name="color-map-file-{{VOLID}}" class="color-map-file">
+        <label class="control-heading" for="map-file-{{VOLID}}">Color map file: </label><input type="file" id="map-file-{{VOLID}}" name="color-map-file-{{VOLID}}" class="color-map-file">
       </div>
 
       <div class="threshold-div" data-volume-id="{{VOLID}}">
@@ -79,36 +79,36 @@
           Threshold:
         </div>
         <div class="thresh-inputs">
-          <input id="min-threshold-{{VOLID}}" class="control-inputs thresh-input-left" value="0"/>
-          <input id="max-threshold-{{VOLID}}" class="control-inputs thresh-input-right" value="255"/>
+          <input aria-label="Minimum threshold" id="min-threshold-{{VOLID}}" class="control-inputs thresh-input-left" value="0"/>
+          <input aria-label="Maximum threshold" id="max-threshold-{{VOLID}}" class="control-inputs thresh-input-right" value="255"/>
         </div>
         <div class="slider volume-viewer-threshold" id="threshold-slider-{{VOLID}}"></div>
       </div>
 
       <div id="time-{{VOLID}}" class="time-div" data-volume-id="{{VOLID}}" style="display:none">
-        <span class="control-heading">Time:</span>
+        <label class="control-heading" for="time-val-{{VOLID}}">Time:</label>
         <input class="control-inputs" value="0" id="time-val-{{VOLID}}"/>
         <div class="slider volume-viewer-threshold" id="time-slider-{{VOLID}}"></div>
         <input type="checkbox" class="button" id="play-{{VOLID}}"><label for="play-{{VOLID}}">Play</label>
       </div>
 
       <div class="contrast-div" data-volume-id="{{VOLID}}">
-        <span class="control-heading" id="contrast-heading{{VOLID}}">Contrast (0.0 to 2.0):</span>
-        <input class="control-inputs" value="1.0" id="contrast-val"/>
-        <div id="contrast-slider" class="slider volume-viewer-contrast"></div>
+        <label class="control-heading" for="contrast-val-{{VOLID}}">Contrast (0.0 to 2.0):</label>
+        <input class="control-inputs" value="1.0" id="contrast-val-{{VOLID}}"/>
+        <div class="slider volume-viewer-contrast"></div>
       </div>
 
       <div class="brightness-div" data-volume-id="{{VOLID}}">
-        <span class="control-heading" id="brightness-heading{{VOLID}}">Brightness (-1 to 1):</span>
-        <input class="control-inputs" value="0" id="brightness-val"/>
-        <div id="brightness-slider" class="slider volume-viewer-brightness"></div>
+        <label class="control-heading" for="brightness-val-{{VOLID}}">Brightness (-1 to 1):</label>
+        <input class="control-inputs" value="0" id="brightness-val-{{VOLID}}"/>
+        <div class="slider volume-viewer-brightness"></div>
       </div>
 
       <div id="slice-series-{{VOLID}}" class="slice-series-div" data-volume-id="{{VOLID}}">
         <div class="control-heading" id="slice-series-heading-{{VOLID}}">All slices: </div>
-        <span class="slice-series-button button" data-axis="xspace">Sagittal</span>
-        <span class="slice-series-button button" data-axis="yspace">Coronal</span>
-        <span class="slice-series-button button" data-axis="zspace">Transverse</span>
+        <button type="button" class="slice-series-button button" data-axis="xspace">Sagittal</button>
+        <button type="button" class="slice-series-button button" data-axis="yspace">Coronal</button>
+        <button type="button" class="slice-series-button button" data-axis="zspace">Transverse</button>
       </div>
 
     </div>
@@ -123,17 +123,17 @@
           Voxel Coordinates:
         </div>
         <div class="voxel-coords" data-volume-id="{{VOLID}}">
-          I:<input id="voxel-i-{{VOLID}}" class="control-inputs">
-          J:<input id="voxel-j-{{VOLID}}" class="control-inputs">
-          K:<input id="voxel-k-{{VOLID}}" class="control-inputs">
+          <label for="voxel-i-{{VOLID}}">I:</label><input id="voxel-i-{{VOLID}}" class="control-inputs">
+          <label for="voxel-j-{{VOLID}}">J:</label><input id="voxel-j-{{VOLID}}" class="control-inputs">
+          <label for="voxel-k-{{VOLID}}">K:</label><input id="voxel-k-{{VOLID}}" class="control-inputs">
         </div>
         <div class="control-heading" id="world-coordinates-heading-{{VOLID}}">
           World Coordinates:
         </div>
         <div class="world-coords" data-volume-id="{{VOLID}}">
-          X:<input id="world-x-{{VOLID}}" class="control-inputs">
-          Y:<input id="world-y-{{VOLID}}" class="control-inputs">
-          Z:<input id="world-z-{{VOLID}}" class="control-inputs">
+          <label for="world-x-{{VOLID}}">X:</label><input id="world-x-{{VOLID}}" class="control-inputs">
+          <label for="world-y-{{VOLID}}">Y:</label><input id="world-y-{{VOLID}}" class="control-inputs">
+          <label for="world-z-{{VOLID}}">Z:</label><input id="world-z-{{VOLID}}" class="control-inputs">
         </div>
       </div>
 
@@ -145,21 +145,21 @@
       </div>
 
       <div class="blend-div" data-volume-id="{{VOLID}}">
-        <span class="control-heading" id="blend-heading{{VOLID}}">Blend (0.0 to 1.0):</span>
-        <input class="control-inputs" value="0.5" id="blend-val"/>
-        <div id="blend-slider" class="slider volume-viewer-blend"></div>
+        <label class="control-heading" for="blend-val-{{VOLID}}">Blend (0.0 to 1.0):</label>
+        <input class="control-inputs" value="0.5" id="blend-val-{{VOLID}}"/>
+        <div class="slider volume-viewer-blend"></div>
       </div>
 
       <div class="contrast-div" data-volume-id="{{VOLID}}">
-        <span class="control-heading" id="contrast-heading{{VOLID}}">Contrast (0.0 to 2.0):</span>
-        <input class="control-inputs" value="1.0" id="contrast-val"/>
-        <div id="contrast-slider" class="slider volume-viewer-contrast"></div>
+        <label class="control-heading" for="contrast-val-{{VOLID}}">Contrast (0.0 to 2.0):</label>
+        <input class="control-inputs" value="1.0" id="contrast-val-{{VOLID}}"/>
+        <div class="slider volume-viewer-contrast"></div>
       </div>
 
       <div class="brightness-div" data-volume-id="{{VOLID}}">
-        <span class="control-heading" id="brightness-heading{{VOLID}}">Brightness (-1 to 1):</span>
-        <input class="control-inputs" value="0" id="brightness-val"/>
-        <div id="brightness-slider" class="slider volume-viewer-brightness"></div>
+        <label class="control-heading" for="brightness-val-{{VOLID}}">Brightness (-1 to 1):</label>
+        <input class="control-inputs" value="0" id="brightness-val-{{VOLID}}"/>
+        <div class="slider volume-viewer-brightness"></div>
       </div>
     </div>
   </script>
@@ -167,7 +167,7 @@
   <div id="brainbrowser-wrapper" style="display:none">
     <div id="volume-viewer">
       <div id="global-controls" class="volume-viewer-controls">
-        <span class="control-heading">Volume type:</span>
+        <label class="control-heading" for="volume-type">Volume type:</label>
         <select id="volume-type">
           <option value="structural_minc">MINC Structural</option>
           <option value="functional_minc">MINC Functional</option>
@@ -175,7 +175,7 @@
           <option value="MGH">FreeSurfer/MGH</option>
           <option value="file">Load your own volume!</option>
         </select>
-        <span class="control-heading">Panel size:</span>
+        <label class="control-heading" for="panel-size">Panel size:</label>
         <select id="panel-size">
           <option value="-1">Auto</option>
           <option value="128">128</option>
@@ -185,44 +185,44 @@
         <span id="sync-volumes-wrapper">
           <input type="checkbox" class="button" id="sync-volumes"><label for="sync-volumes">Synchronize</label>
         </span>
-        <span id="screenshot" class="button">Screenshot</span>
+        <button type="button" id="screenshot" class="button">Screenshot</button>
 
         <div id="volume-file" class="file-select">
           <h3><u>For MINC file:</u></h3>
           <div>
-            <span class="control-heading">MINC file: </span><input type="file" name="raw-data-file" id="raw-data-file">
+            <label class="control-heading" for="raw-data-file">MINC file: </label><input type="file" name="raw-data-file" id="raw-data-file">
           </div>
           <div id="volume-file-minc-submit">
-            <span class="button">Load</span>
+            <button type="button" class="button">Load</button>
           </div>
 
           <h3><u>For NIfTI-1 file:</u></h3>
           <div>
-            <span class="control-heading">NIfTI-1 file: </span><input type="file" name="nifti1-file" id="nifti1-file">
+            <label class="control-heading" for="nifti1-file">NIfTI-1 file: </label><input type="file" name="nifti1-file" id="nifti1-file">
           </div>
           <div id="volume-file-nifti1-submit">
-            <span class="button">Load</span>
+            <button type="button" class="button">Load</button>
           </div>
 
           <h3><u>For MGH file:</u></h3>
           <div>
-            <span class="control-heading">MGH file: </span><input type="file" name="mgh-file" id="mgh-file">
+            <label class="control-heading" for="mgh-file">MGH file: </label><input type="file" name="mgh-file" id="mgh-file">
           </div>
           <div id="volume-file-mgh-submit">
-            <span class="button">Load</span>
+            <button type="button" class="button">Load</button>
           </div>
 
           <h3><u>For PNG image:</u></h3>
           <div>
-            <span class="control-heading">PNG file: </span><input type="file" name="png-file" id="png-file" accept="image/png">
+            <label class="control-heading" for="png-file">PNG file: </label><input type="file" name="png-file" id="png-file" accept="image/png">
           </div>
           <div id="volume-file-png-submit">
-            <span class="button">Load</span>
+            <button type="button" class="button">Load</button>
           </div>
 
         </div>
 
-        <div class="instructions">Shift-click to drag. Hold ctrl to measure distance.</div>
+        <div class="instructions">Focus a slice, then use arrow keys to move or R to reset. Space steps forward in time and Shift+Space steps back. Shift-drag to pan. Hold Ctrl to measure distance.</div>
       </div>
       <div id="brainbrowser"></div>
     </div>

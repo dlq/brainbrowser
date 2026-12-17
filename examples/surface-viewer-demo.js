@@ -92,10 +92,11 @@ $(function() {
         children.slice(current_count).forEach(function(shape, i) {
           slider_div = $("<div id=\"shape_" + i + "\" class=\"shape\">" +
             "<h4>Shape "+ (i + 1 + current_count) + "</h4>" +
-            "Name: " + shape.name + "<br />" +
+            "Name: <span class='shape-name'></span><br />" +
             "Opacity: " +
             "</div>");
-          slider = $("<div class=\"opacity-slider slider\" data-shape-name=\"" + shape.name + "\"></div>");
+          slider_div.find(".shape-name").text(shape.name);
+          slider = $('<div class="opacity-slider slider"></div>').attr("data-shape-name", shape.name);
           slider.slider({
             value: 100,
             min: -1,
@@ -156,14 +157,11 @@ $(function() {
       var model_data = event.model_data;
       var intensity_data = event.intensity_data;
       var container = $("#data-range");
-      var headers = '<div id="data-range-multiple"><ul>';
       var controls = "";
       var i, count;
       var data_set = model_data.intensity_data;
 
-      container.html("");
       for(i = 0, count = data_set.length; i < count; i++) {
-        headers += '<li><a href="#data-file' + i + '">' + data_set[i].name + '</a></li>';
         controls += '<div id="data-file' + i + '" class="box range-controls">';
         controls += 'Min: <input class="range-box" id="data-range-min" type="text" name="range_min" size="5" >';
         controls += '<div id="range-slider' + i + '" data-blend-index="' + i + '" class="slider"></div>';
@@ -179,10 +177,7 @@ $(function() {
                     '><label for="flip_range">Flip Colors</label>';
         controls += '</div>';
       }
-      headers += "</ul>";
-
-
-      container.html(headers + controls + "</div>");
+      window.SurfaceDemoUI.intensityTabs(container, data_set, controls);
       $("#data-range-box").show();
       $("#color-map-box").show();
       container.find("#data-range-multiple").tabs();
@@ -501,7 +496,7 @@ $(function() {
     });
 
     BrainBrowser.config.get("color_maps").forEach(function(color_map) {
-      color_map_select.append('<option value="' + color_map.url + '">' + color_map.name +'</option>');
+      color_map_select.append($("<option></option>").val(color_map.url).text(color_map.name));
     });
 
     $("#color-map-box").append(color_map_select);
@@ -524,12 +519,10 @@ $(function() {
       if (!event.shiftKey && !event.ctrlKey) return;
       if (viewer.model.children.length === 0) return;
 
-      var annotation_display = $("#annotation-display");
-      var media              = $("#annotation-media");
       var pick_info          = viewer.pick();
       var model_data, intensity_data;
       var annotation_info;
-      var value, label, text;
+      var value;
 
       if (pick_info) {
         $("#pick-x").html(pick_info.point.x.toPrecision(4));
@@ -558,18 +551,7 @@ $(function() {
             min: intensity_data.range_min,
             max: intensity_data.range_max
           }));
-          label = atlas_labels[value];
-          if (label) {
-            text = label + '<BR><a target="_blank" href="http://www.ncbi.nlm.nih.gov/pubmed/?term=' +
-              label.split(/\s+/).join("+") +
-              '">Search on PubMed</a>';
-            text += '<BR><a target="_blank" href="http://scholar.google.com/scholar?q=' +
-              label.split(/\s+/).join("+") +
-              '">Search on Google Scholar</a>';
-          } else {
-            text = "None";
-          }
-          $("#pick-label").html(text);
+          window.SurfaceDemoUI.showLabel(atlas_labels[value]);
         }
 
         if ($("#centric_rotation").is(":checked")) {
@@ -591,24 +573,7 @@ $(function() {
         $("#annotation-url").val(annotation_info.data.url);
         $("#annotation-text").val(annotation_info.data.text);
 
-        annotation_display.hide();
-        media.html("");
-
-        if (annotation_info.data.image) {
-          var image    = new Image();
-          image.height = 200;
-          image.src    = annotation_info.data.image;
-          annotation_display.show();
-          media.append(image);
-        }
-        if (annotation_info.data.url) {
-          annotation_display.show();
-          media.append($('<div><a href="' + annotation_info.data.url + '" target="_blank">' + annotation_info.data.url + '</a></div>'));
-        }
-        if (annotation_info.data.text) {
-          annotation_display.show();
-          media.append($('<div>' + annotation_info.data.text + '</div>'));
-        }
+        window.SurfaceDemoUI.showAnnotation(annotation_info.data);
       } else {
         $("#pick-x").html("");
         $("#pick-y").html("");
@@ -651,8 +616,6 @@ $(function() {
 
     $("#annotation-save").click(function() {
       var vertex_num         = parseInt($("#pick-index").html(), 10);
-      var annotation_display = $("#annotation-display");
-      var media              = $("#annotation-media");
 
       var annotation, annotation_data;
       var vertex;
@@ -677,24 +640,7 @@ $(function() {
         annotation_data.url   = $("#annotation-url").val();
         annotation_data.text  = $("#annotation-text").val();
 
-        media.html("");
-
-        if (annotation_data.image) {
-          var image   = new Image();
-          image.width = 200;
-          image.src   = annotation_data.image;
-          annotation_display.show();
-          media.append(image);
-        }
-        if (annotation_data.url) {
-          annotation_display.show();
-          media.append($('<div><a href="' + annotation_data.url + '" target="_blank">' + annotation_data.url + '</a></div>'));
-        }
-
-        if (annotation_data.text) {
-          annotation_display.show();
-          media.append($('<div>' + annotation_data.text + '</div>'));
-        }
+        window.SurfaceDemoUI.showAnnotation(annotation_data);
       }
     });
 

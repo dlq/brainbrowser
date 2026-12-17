@@ -35,6 +35,10 @@
 $(function() {
   "use strict";
 
+  function shapeSlider(index) {
+    return $("#opacity-slider-" + index);
+  }
+
   var THREE = BrainBrowser.SurfaceViewer.THREE;
 
   // Request variables used to cancel the current request
@@ -71,7 +75,7 @@ $(function() {
     var opacity_toggle_customoff_1 = "custom";
     var opacity_toggle_customoff_2 = "custom";
     var axes_toggle = "off";
-    var slider_backup = {};
+    var slider_backup = Object.create(null);
     var on_off_backup = {};
     var marker = "";
     var axes_length = 100;
@@ -170,7 +174,9 @@ $(function() {
         m2_model_data_get = viewer.model_data.get();
       }
 
-      var tab_div = $("<li class=\"tab-link current\" id=\"tabid-" + m + "\" data-tab=\"shapes-" + m + "\">" + document.getElementById("objfile").value + "</li>");
+      var file = document.getElementById("objfile").files[0];
+      var tab_div = $('<li class="tab-link current"></li>').attr("id", "tabid-" + m)
+        .attr("data-tab", "shapes-" + m).text(file ? file.name : "Model " + m);
       tab_div.appendTo("#shape-tab-titles");
 
       var shapes_div = $("<div id=\"shapes-" + m + "\" class=\"tab-content current\"></div>");
@@ -192,7 +198,7 @@ $(function() {
 
       shapes_header_div.appendTo("#select");
 
-      var slider, slider_div, slider_div_end;
+      var slider_div, slider_div_end;
       var children = event.model_data.shapes;
       current_count = $("#shapes-" + m).children().length;
       m_index_begin[m] = total_children;
@@ -214,10 +220,13 @@ $(function() {
             "<div id=\"top-" + j + "\" style=\"visibility: hidden\"><p class=\"alignright\">" +
             "<input type=\"button\" onClick=\"window.location.hash='#shapes-" + m + "';window.location.hash='#views'\" value=\"back to top\"/></p></div><br />" +
             "<div style=\"clear: both;\">" +
-            "Name: " + shape.name + "<br />" +
+            "Name: <span class='shape-name'></span><br />" +
             "<p class=\"alignleft\"> Opacity: </p></div>");
-          slider = $("<div id=\"opacity-slider-" + j + "\" class=\"opacity-slider aligncenter slider\" data-shape-name=\"" + shape.name + "-" + j + "\">");
-          slider_div_end = $("<p class=\"alignright\"><a class=\"on-off-button\" id=\"individualtoggleopacity-" + j + "\">On</a></p>");
+          slider_div.find(".shape-name").text(shape.name);
+          shape.name += "-" + j;
+          var slider = $('<div class="opacity-slider aligncenter slider"></div>').attr("id", "opacity-slider-" + j)
+            .attr("data-shape-name", shape.name);
+          slider_div_end = $("<p class=\"alignright\"><button type=\"button\" class=\"on-off-button\" id=\"individualtoggleopacity-" + j + "\">On</button></p>");
           slider.slider({
             value: 100,
             min: 0,
@@ -263,18 +272,18 @@ $(function() {
                 }
                 //END TEMP FIX
               }
-              slider_backup[shape.name + "-" + j] = $(".opacity-slider[data-shape-name='" + shape.name + "-" + j + "']").slider("value");
+              slider_backup[shape.name] = ui.value;
             }
           });
 
           slider_div_end.appendTo(slider_div);
           slider.appendTo(slider_div);
           slider_div.appendTo("#shapes-" + m);
-          slider_backup[shape.name + "-" + j] = $(".opacity-slider[data-shape-name='" + shape.name + "-" + j + "']").slider("value");
+          slider_backup[shape.name] = slider.slider("value");
           $("#individualtoggleopacity-" + j).click(function() {
 
             if ($(this).html() === "On"){
-              slider_backup[shape.name + "-" + j] = $(".opacity-slider[data-shape-name='" + shape.name + "-" + j + "']").slider("value");
+              slider_backup[shape.name] = slider.slider("value");
               viewer.setTransparency(0, {shape_name: shape.name});
               $(this).html("Off");
               document.getElementById("individualtoggleopacity-" + j).style.backgroundColor = "red";
@@ -304,7 +313,7 @@ $(function() {
             } else {
               var alpha = slider_backup[shape.name] / 100;
               viewer.setTransparency(alpha, {shape_name: shape.name});
-              $(".opacity-slider[data-shape-name='" + shape.name + "-" + j + "']").slider("value", slider_backup[shape.name + "-" + j]);
+              slider.slider("value", slider_backup[shape.name]);
               $(this).html("On");
               document.getElementById("individualtoggleopacity-" + j).style.backgroundColor = "green";
               document.getElementById("opacity-slider-" + j).style.visibility = "visible";
@@ -338,7 +347,6 @@ $(function() {
             }
           });
           viewer.model.children[j].model = m;
-          shape.name                     = shape.name === shape.name + "-" + j ? shape.name : shape.name + "-" + j;
           viewer.model.children[j].name  = shape.name;
 
           // Change opacity slider background to same color as the shape it represents
@@ -414,7 +422,7 @@ $(function() {
             else if (m_selected === 2) {m_unselected = 1;}
             viewer.model.children.forEach(function(child,i) {
               if ((child.name !== "axes") && (child.name !== "marker") && (child.name !== "grid") && (i >= m_index_begin[m_selected]) && (i < m_index_end[m_selected])){
-                slider_backup[child.name] = $(".opacity-slider[data-shape-name='" + child.name + "']").slider("value");
+                slider_backup[child.name] = shapeSlider(i).slider("value");
                 on_off_backup[i] = $("#individualtoggleopacity-" + i).html();
                 viewer.setTransparency(0, {shape_name: child.name});
                 document.getElementById("individualtoggleopacity-" + i).style.backgroundColor = "red";
@@ -436,7 +444,7 @@ $(function() {
               if ((child.name !== "axes") && (child.name !== "marker") && (child.name !== "grid") && (i >= m_index_begin[m_selected]) && (i < m_index_end[m_selected])){
                 var alpha = slider_backup[child.name] / 100;
                 viewer.setTransparency(alpha, {shape_name: child.name});
-                $(".opacity-slider[data-shape-name='" + child.name + "']").slider("value", slider_backup[child.name]);
+                shapeSlider(i).slider("value", slider_backup[child.name]);
                 $("#individualtoggleopacity-" + i).html(on_off_backup[i]);
                 if (on_off_backup[i] === "On"){
                   document.getElementById("individualtoggleopacity-" + i).style.backgroundColor = "green";
@@ -494,7 +502,7 @@ $(function() {
             viewer.model.children.forEach(function(child,i) {
               if ((child.name !== "axes") && (child.name !== "marker") && (child.name !== "grid")){
                 on_off_backup[i] = $("#individualtoggleopacity-" + i).html();
-                slider_backup[child.name] = $(".opacity-slider[data-shape-name='" + child.name + "']").slider("value");
+                slider_backup[child.name] = shapeSlider(i).slider("value");
                 if (child.name === searchshapes_value_long) {
 
                   var offset       = viewer.model.userData.model_center_offset || new THREE.Vector3(0,0,0);
@@ -513,13 +521,13 @@ $(function() {
                   changeCenterRotation(center);
 
                   $("#pick-shape-number").html(i+1);
-                  $("#pick-name").html(input_searchshapes);
+                  $("#pick-name").text(input_searchshapes);
                   window.location.hash = "#shape-" + i;
                   window.location.hash = "#views";
                   document.getElementById("shape-" + i).style.backgroundColor = "#1E8FFF";
                   document.getElementById("top-" + i).style.visibility = "visible";
                   viewer.setTransparency(1, {shape_name: child.name});
-                  $(".opacity-slider[data-shape-name='" + child.name + "']").slider("value", 100);
+                  shapeSlider(i).slider("value", 100);
                   document.getElementById("opacity-slider-" + i).style.visibility = "visible";
                   document.getElementById("individualtoggleopacity-" + i).style.backgroundColor = "green";
                   $("#individualtoggleopacity-" + i).html("On");
@@ -569,14 +577,14 @@ $(function() {
 
               if ((child.name !== "axes") && (child.name !== "marker") && (child.name !== "grid")){
                 on_off_backup[i] = $("#individualtoggleopacity-" + i).html();
-                slider_backup[viewer.model.children[i].name] = $(".opacity-slider[data-shape-name='" + child.name + "']").slider("value");
+                slider_backup[viewer.model.children[i].name] = shapeSlider(i).slider("value");
                 if (child.name === picked_object.name) {
                   window.location.hash = "#shape-" + i;
                   window.location.hash = "#views";
                   document.getElementById("shape-"+ i).style.backgroundColor = "#1E8FFF";
                   document.getElementById("top-" + i).style.visibility = "visible";
                   viewer.setTransparency(1, {shape_name: child.name});
-                  $(".opacity-slider[data-shape-name='" + child.name + "-" + i + "']").slider("value", 100);
+                  shapeSlider(i).slider("value", 100);
                   document.getElementById("opacity-slider-" + i).style.visibility = "visible";
                   document.getElementById("individualtoggleopacity-" + i).style.backgroundColor = "green";
                   $("#individualtoggleopacity-" + i).html("On");
@@ -646,7 +654,7 @@ $(function() {
             document.getElementById("top-" + i).style.visibility = "hidden";
             var alpha = slider_backup[child.name] / 100;
             viewer.setTransparency(alpha, {shape_name: child.name});
-            $(".opacity-slider[data-shape-name='" + child.name + "']").slider("value", slider_backup[child.name]);
+            shapeSlider(i).slider("value", slider_backup[child.name]);
             $("#individualtoggleopacity-" + i).html(on_off_backup[i]);
             if (on_off_backup[i] === "Off"){
               document.getElementById("individualtoggleopacity-" + i).style.backgroundColor = "red";
@@ -692,9 +700,9 @@ $(function() {
             if ((child.name !== "axes") && (child.name !== "marker") && (child.name !== "grid")){
               if (child.name !== name) {
                 ct = ct+1;
-                slider_backup[child.name] = $(".opacity-slider[data-shape-name='" + child.name + "']").slider("value");
+                slider_backup[child.name] = shapeSlider(i).slider("value");
                 viewer.setTransparency(0, {shape_name: child.name});
-                $(".opacity-slider[data-shape-name='" + child.name + "']").slider("value", 0);
+                shapeSlider(i).slider("value", 0);
                 document.getElementById("opacity-slider-" + i).style.visibility = "hidden";
                 document.getElementById("individualtoggleopacity-" + i).style.backgroundColor = "red";
                 $("#individualtoggleopacity-" + i).html("Off");
@@ -730,7 +738,7 @@ $(function() {
                 ct=ct+1;
                 var alpha = slider_backup[child.name] / 100;
                 viewer.setTransparency(alpha, {shape_name: child.name});
-                $(".opacity-slider[data-shape-name='" + child.name + "']").slider("value", slider_backup[child.name]);
+                shapeSlider(i).slider("value", slider_backup[child.name]);
                 document.getElementById("opacity-slider-" + i).style.visibility = "visible";
                 document.getElementById("individualtoggleopacity-" + i).style.backgroundColor = "green";
                 $("#individualtoggleopacity-" + i).html("On");
@@ -816,14 +824,11 @@ $(function() {
       var model_data = event.model_data;
       var intensity_data = event.intensity_data;
       var container = $("#data-range");
-      var headers = '<div id="data-range-multiple"><ul>';
       var controls = "";
       var i, count;
       var data_set = model_data.intensity_data;
 
-      container.html("");
       for(i = 0, count = data_set.length; i < count; i++) {
-        headers += '<li><a href="#data-file' + i + '">' + data_set[i].name + '</a></li>';
         controls += '<div id="data-file' + i + '" class="box range-controls"><div style=\"clear: both;\"><p class=\"alignleft\">';
         controls += 'Min: <input class="range-box" id="data-range-min" type="text" name="range_min" size="3" ></p></div><p class=\"alignright\">';
         controls += 'Max: <input class="range-box" id="data-range-max" type="text" name="range_max" size="3"></p>';
@@ -839,9 +844,7 @@ $(function() {
                     '><label for="flip_range">Flip Colors</label>';
         controls += '</div>';
       }
-      headers += "</ul>";
-
-      container.html(headers + controls + "</div>");
+      window.SurfaceDemoUI.intensityTabs(container, data_set, controls);
       $("#data-range-box").show();
       $("#color-map-box").show();
       container.find("#data-range-multiple").tabs();
@@ -1041,7 +1044,7 @@ $(function() {
       viewer.model.children.forEach(function(child,i) {
         if ((child.name !== "axes") && (child.name !== "marker") && (child.name !== "grid")){
           viewer.setTransparency(1, {shape_name: child.name});
-          $(".opacity-slider[data-shape-name='" + child.name + "']").slider("value", 100);
+          shapeSlider(i).slider("value", 100);
           document.getElementById("individualtoggleopacity-" + i).style.backgroundColor = "green";
           $("#individualtoggleopacity-" + i).html("On");
           document.getElementById("opacity-slider-" + i).style.visibility = "visible";
@@ -1083,7 +1086,7 @@ $(function() {
           if ((child.name !== "axes") && (child.name !== "marker") && (child.name !== "grid")){
             var alpha = slider_backup[child.name] / 100;
             viewer.setTransparency(alpha, {shape_name: child.name});
-            $(".opacity-slider[data-shape-name='" + viewer.model.children[i].name + "']").slider("value", slider_backup[child.name]);
+            shapeSlider(i).slider("value", slider_backup[child.name]);
             $("#individualtoggleopacity-" + i).html(on_off_backup[i]);
             if (on_off_backup[i] === "On"){
               document.getElementById("individualtoggleopacity-" + i).style.backgroundColor = "green";
@@ -1105,10 +1108,10 @@ $(function() {
         }
         viewer.model.children.forEach(function(child,i) {
           if ((child.name !== "axes") && (child.name !== "marker") && (child.name !== "grid")){
-            slider_backup[child.name] = $(".opacity-slider[data-shape-name='" + child.name + "']").slider("value");
+            slider_backup[child.name] = shapeSlider(i).slider("value");
             on_off_backup[i] = $("#individualtoggleopacity-" + i).html();
             viewer.setTransparency(1, {shape_name: child.name});
-            $(".opacity-slider[data-shape-name='" + child.name + "']").slider("value", 100);
+            shapeSlider(i).slider("value", 100);
             document.getElementById("individualtoggleopacity-" + i).style.backgroundColor = "green";
             $("#individualtoggleopacity-" + i).html("On");
             document.getElementById("opacity-slider-" + i).style.visibility = "visible";
@@ -1295,9 +1298,9 @@ $(function() {
 
         clearShape("marker");
 
-        viewer.model.children.forEach(function(child) {
+        viewer.model.children.forEach(function(child, i) {
           if ((child.name !== "axes") && (child.name !== "marker") && (child.name !== "grid")){
-            slider_backup[child.name] = $(".opacity-slider[data-shape-name='" + child.name + "']").slider("value");
+            slider_backup[child.name] = shapeSlider(i).slider("value");
           }
         });
 
@@ -1656,8 +1659,6 @@ $(function() {
 
     $("#annotation-save").click(function() {
       var vertex_num = parseInt($("#pick-index").html(), 10);
-      var annotation_display = $("#annotation-display");
-      var media = $("#annotation-media");
 
       var annotation, annotation_data;
       var vertex;
@@ -1682,32 +1683,13 @@ $(function() {
         annotation_data.url   = $("#annotation-url").val();
         annotation_data.text  = $("#annotation-text").val();
 
-        media.html("");
-
-        if (annotation_data.image) {
-          var image = new Image();
-          image.width = 200;
-          image.src = annotation_data.image;
-          annotation_display.show();
-          media.append(image);
-        }
-        if (annotation_data.url) {
-          annotation_display.show();
-          media.append($('<div><a href="' + annotation_data.url + '" target="_blank">' + annotation_data.url + '</a></div>'));
-        }
-
-        if (annotation_data.text) {
-          annotation_display.show();
-          media.append($('<div>' + annotation_data.text + '</div>'));
-        }
+        window.SurfaceDemoUI.showAnnotation(annotation_data);
       }
     });
 
     function pick(x, y, vertex) {
       if (viewer.model.children.length === 0) return;
 
-      var annotation_display = $("#annotation-display");
-      var media = $("#annotation-media");
       var model_data_get_selected;
 
       if (m_selected === 1 ){
@@ -1726,7 +1708,7 @@ $(function() {
 
       var model_data, intensity_data;
       var annotation_info;
-      var value, label, text;
+      var value;
 
       if (pick_info) {
 
@@ -1739,7 +1721,7 @@ $(function() {
           obj_name_short = pick_info.object.name.substr(0,n);
         }
 
-        $("#pick-name").html(obj_name_short);
+        $("#pick-name").text(obj_name_short);
         $("#pick-shape-number").html(shapeNumber(pick_info.object.name));
         $("#pick-x").html(pick_info.point.x.toPrecision(4));
         $("#pick-y").html(pick_info.point.y.toPrecision(4));
@@ -1767,18 +1749,7 @@ $(function() {
             min: intensity_data.range_min,
             max: intensity_data.range_max
           }));
-          label = atlas_labels[value];
-          if (label) {
-            text = label + '<BR><a target="_blank" href="http://www.ncbi.nlm.nih.gov/pubmed/?term=' +
-              label.split(/\s+/).join("+") +
-              '">Search on PubMed</a>';
-            text += '<BR><a target="_blank" href="http://scholar.google.com/scholar?q=' +
-              label.split(/\s+/).join("+") +
-              '">Search on Google Scholar</a>';
-          } else {
-            text = "None";
-          }
-          $("#pick-label").html(text);
+          window.SurfaceDemoUI.showLabel(atlas_labels[value]);
         }
 
         annotation_info = pick_info.object.userData.annotation_info;
@@ -1795,25 +1766,7 @@ $(function() {
         $("#annotation-url").val(annotation_info.data.url);
         $("#annotation-text").val(annotation_info.data.text);
 
-        annotation_display.hide();
-        media.html("");
-
-        if (annotation_info.data.image) {
-          var image = new Image();
-          image.height = 200;
-          image.src = annotation_info.data.image;
-          annotation_display.show();
-          media.append(image);
-        }
-        if (annotation_info.data.url) {
-          annotation_display.show();
-          media.append($('<div><a href="' + annotation_info.data.url + '" target="_blank">' + annotation_info.data.url + '</a></div>'));
-        }
-
-        if (annotation_info.data.text) {
-          annotation_display.show();
-          media.append($('<div>' + annotation_info.data.text + '</div>'));
-        }
+        window.SurfaceDemoUI.showAnnotation(annotation_info.data);
 
       } else {
         picked_object = null;

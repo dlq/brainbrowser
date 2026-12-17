@@ -102,10 +102,10 @@
               (Note: your data will remain on your computer and will not be transferred to the BrainBrowser server.)
             </p>
               <div id="obj_file_select" class="file-select">
-                Object File:
+                <label for="objfile">Object File:</label>
                 <input type="file" name="objfile" id="objfile"><br>
-                Format:
-                <select  id="obj_file_format" class="file-format" name="format">
+                <label for="obj_file_format">Format:</label>
+                <select id="obj_file_format" class="file-format" name="format">
                   <option value="mniobj">MNI OBJ</option>
                   <option value="freesurferbin">Freesurfer Binary</option>
                   <option value="freesurferasc">Freesurfer ASC</option>
@@ -115,13 +115,13 @@
                 </select><br>
                 <div class="format-hint"></div>
                 <div id="obj_file_submit_div" class="file-submit-div">
-                  <span id="obj_file_submit" class="button">Load</span><br>
+                  <button type="button" id="obj_file_submit" class="button">Load</button><br>
                 </div>
               </div>
               <div id="data-file-select" class="file-select">
-                Per-vertex data: <input type="file" name="datafile" id="datafile" class="datafile"><br>
-                Format:
-                <select  id="data-file-format" class="file-format" name="format">
+                <label for="datafile">Per-vertex data:</label> <input type="file" name="datafile" id="datafile" class="datafile"><br>
+                <label for="data-file-format">Format:</label>
+                <select id="data-file-format" class="file-format" name="format">
                   <option value="text">Text</option>
                   <option value="freesurferbin">Freesurfer Binary</option>
                   <option value="freesurferasc">Freesurfer ASC</option>
@@ -129,13 +129,13 @@
                 </select><br>
                 <div class="format-hint"></div>
                 <div id="data-submit-div" class="file-submit-div">
-                  <span id="data-submit" class="button">Load</span><br>
+                  <button type="button" id="data-submit" class="button">Load</button><br>
                 </div>
               </div>
               <div>
-                Color Map: <input type="file" name="color-map" id="color-map"><br />
+                <label for="color-map">Color Map:</label> <input type="file" name="color-map" id="color-map"><br />
               </div>
-              <span id="clearshapes" class="button">Clear Shapes</span>
+              <button type="button" id="clearshapes" class="button">Clear Shapes</button>
           </div>
           <div id="color-map-box" class="box full_box">
             Color Map:
@@ -200,7 +200,7 @@
               </p>
               <p>
                 <input type="checkbox" class="button" id="threedee"><label for="threedee">3D Glasses!</label>
-                <span id="screenshot" class="button">Screenshot</span>
+                <button type="button" id="screenshot" class="button">Screenshot</button>
               </p>
             </div>
             <div id="shape-cell" class="box half_box">
@@ -234,6 +234,7 @@
     <script src="js/brainbrowser/surface-viewer/modules/views.js"></script>
     <script src="surface-viewer-demo.config.js"></script>
     <script src="js/AnaglyphEffect.js"></script>
+    <script src="surface-viewer-demo-ui.js"></script>
     <script src="surface-viewer-demo.js"></script>
   </body>
 </html>

@@ -38,9 +38,9 @@
               (Note: your data will remain on your computer and will not be transferred to the BrainBrowser server.)
             </div>
             <div id="obj_file_select" class="file-select">
-              Model File:
+              <label for="objfile">Model File:</label>
               <div id="browse_obj_file"><input type="file" name="objfile" id="objfile"></div><br>
-              Format:
+              <label for="obj_file_format">Format:</label>
               <select id="obj_file_format" class="file-format" name="format">
                 <option value="unknown">Unknown format</option>
                 <option value="json">JSON</option>
@@ -50,8 +50,8 @@
               </select>
               <div class="format-hint"></div>
               <div id="obj_file_submit_div" class="file-submit-div">
-                <span id="obj_file_submit" class="button file-submit">Load</span>
-	        <span id="clearshapes" class="button">Unload All</span>
+                <button type="button" id="obj_file_submit" class="button file-submit">Load</button>
+	        <button type="button" id="clearshapes" class="button">Unload All</button>
               </div>
             </div>
           </div>
@@ -113,6 +113,7 @@
     <script src="js/brainbrowser/surface-viewer/modules/views.js"></script>
     <script src="js/AnaglyphEffect.js"></script>
     <script src="bigbrain-viewer-demo.config.js"></script>
+    <script src="surface-viewer-demo-ui.js"></script>
     <script src="bigbrain-viewer-demo.js"></script>
   </body>
 </html>
