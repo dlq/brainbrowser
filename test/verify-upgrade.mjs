@@ -11,7 +11,8 @@ import { join, resolve } from "node:path";
 const references = [
   ["a06348b7ee3b5ed5a4733d52389d0fa8536b15d7", "ac224a35e9e0212dbeb251bb14964906517ec871506e578de01731cbca8f2eec"],
   ["93161a4dc76f9db8828a672b9d49a45d59a89887", "559c2d732188f9e10cfea87dc7a97938ca2af9500dc41e2f1f2b37080bcfa10e"],
-  ["cc6dc7df1632b6c08fea0a7f28daf0c510aa3fbd", "7388d76347e28a44a4198f59c90160cb66bf3c2cd0f493be70baf15fee8bccf3"]
+  ["cc6dc7df1632b6c08fea0a7f28daf0c510aa3fbd", "7388d76347e28a44a4198f59c90160cb66bf3c2cd0f493be70baf15fee8bccf3"],
+  ["f650a6bce910eb5b942f346e5165e286b479dc07", "bc727f98ec17abca25987621b50d59943a8a7808f11d4c3bceb7da02c265ed79"]
 ];
 const root = resolve(import.meta.dirname, "..");
 const engines = process.argv.slice(2);

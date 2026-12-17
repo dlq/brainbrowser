@@ -28,7 +28,7 @@ try {
       if (response.body) await instance.load(response.body, { compression: "gzip" });
     }
     export async function mount(element: HTMLElement, bytes: Uint8Array) {
-      const instance: Viewer = createViewer(element);
+      const instance: Viewer = createViewer(element, { centerSpace: "rasVoxel" });
       instance.on("selection", point => point.storedVoxel);
       const image = decodeNifti(bytes);
       const ref = { id: "image", revision: "1" };

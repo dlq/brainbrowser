@@ -82,10 +82,19 @@ event. Hosts implementing a custom Three.js subset need the two
 [geometry cleanup methods](../../src/viewer/README.md#optional-surface-adapter)
 provided by Three.js r187. Regular Three.js consumers need no code changes.
 
+Viewer dev.12 includes geometry dev.13. Use the optional
+[`centerSpace`](../../src/viewer/README.md#choose-a-centre-on-load-and-reset)
+when a host defines the centre in oriented voxel order. Earlier viewers
+preserve the saved point but reset to the stored centre. Retry signal
+sampling at the next selection event after an aborted cursor update.
+In the [paged reader](../formats/progressive.md), `pageBytes` is an upper
+bound. Use `cachedBytes` for occupancy because a final page can be short.
+
 From a full checkout of the fork after setup, run both browser checks
 against [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7),
 [dev.9](https://github.com/dlq/brainbrowser/commit/93161a4dc76f9db8828a672b9d49a45d59a89887)
-and [dev.10](https://github.com/dlq/brainbrowser/commit/cc6dc7df1632b6c08fea0a7f28daf0c510aa3fbd).
+[dev.10](https://github.com/dlq/brainbrowser/commit/cc6dc7df1632b6c08fea0a7f28daf0c510aa3fbd)
+and [dev.11](https://github.com/dlq/brainbrowser/commit/f650a6bce910eb5b942f346e5165e286b479dc07).
 The [upgrade script](../../test/verify-upgrade.mjs) rebuilds each revision
 from local Git objects in a temporary directory, verifies its archive
 SHA-256 and packs the current viewer. This requires `tar` and the installed
@@ -100,8 +109,8 @@ inventory before running the [rollback test](../../test/verify-rollback.mjs).
 
 ```sh
 node test/verify-rollback.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.10.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.11.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.11.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.12.tgz
 ```
 
 The check installs each archive offline, runs three isolated pages in
@@ -112,7 +121,7 @@ rejection of mismatched source revisions. It also installs a fixed-frame
 overlay with value 121 in the candidate, restores it using a trusted
 binding and checks that the earlier build reads that layer with the same
 binding. All versions must refuse an unresolved source. Dev.8 must
-reject a tint setting without changing the view. Dev.9 and dev.10 must restore it.
+reject a tint setting without changing the view. Dev.9 through dev.11 must restore it.
 Use `BROWSER_ENGINE=webkit`
 for a second engine. Repeat in the real host before switching any default.
 
@@ -122,8 +131,8 @@ read individual modules from each archive.
 
 ```sh
 node test/verify-raster.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.10.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.11.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.11.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.12.tgz
 ```
 
 Both versions draw in the same browser with identical fonts, inputs

@@ -30,7 +30,7 @@ This example limits local maps to 64 MiB and 256³ voxels.
 `npm run pack:local` produces two tarballs. Install the viewer alone in a host.
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.11.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.12.tgz
 ```
 
 ## Mount and unmount
@@ -69,6 +69,23 @@ modules in place. The browser tests use a nested path and a same-origin CSP.
 The host must permit those modules including dynamic imports. This build
 uses ES2022, AbortSignal.any, Canvas 2D, and native DecompressionStream
 for gzip. WebGL2 and ResizeObserver are needed for the optional 3D view.
+
+### Choose a centre on load and reset
+
+By default the viewer selects `floor(length / 2)` on each stored axis.
+On an even reflected axis the two middle voxels swap places. For a
+32-voxel axis with world X = −32 − 2i mm, the default stored index 16
+has RAS index 15 and X = −64 mm. A host using oriented voxel controls
+can opt in to RAS index 16, stored index 15 and X = −62 mm.
+
+```ts
+const viewer = createViewer(element, { centerSpace: "rasVoxel" });
+```
+
+This choice affects the initial position and `reset()`. Explicit positions,
+session restore, world coordinates and the display convention keep their
+existing meaning. Without a reliable orientation the viewer uses storage
+order and reports `selection.rasVoxel` as null.
 
 ## Input and ownership
 
@@ -154,7 +171,7 @@ speed has no effect on these measurements.
 | `setDisplay({ layout: "axial", convention: "radiological", zoom: 2 })` | Layouts include three, axial, coronal, sagittal and lightbox. Uses native planes and nearest-neighbour sampling. Orientation follows available transforms. Arrows move the focused slice cursor. |
 | `setDisplay({ colorMap: "hot", cursor: true, window: [0, 500] })` | Gray, hot and a piecewise Viridis approximation apply to slices and 3D. With no explicit or source window, slices use the visible range and 3D uses the full frame range. |
 | `setDisplay({ layout: "lightbox", lightbox: { plane: "axial", first: 0, step: 2, count: 12 } })` | Up to 24 tiles in display order. Use `sliceCounts` for dimensions. A tile click selects its voxel. |
-| `await setFrame(3)`, `play(5)`, `pause()` | Frames start at zero. The clock skips missed frames and stops at the end. Playing again restarts. Hidden documents pause. |
+| `await setFrame(3)`, `play(5)`, `pause()` | Frames start at zero. The clock skips missed frames and stops at the end. Playing again requests frame zero on the first clock tick. Hidden documents pause. |
 | `await sampleSeries({ maxSamples: 512, signal })` | Returns original frame indices and values. The default cap is 4096. A new probe or selection cancels the previous probe. |
 | `await setVolume("only", { camera: { yaw: 35, pitch: 25, zoom: 1 } })` | Modes are off, only and alongside. Returns whether 3D is active. Unsupported images and graphics failures revert to slices. |
 | `await exportPNG(1024)` | Returns a PNG Blob of slice tiles with labels and visible crosshairs. The maximum edge is 2048 pixels. Requires visible slices. Pixels can contain identifying content. |
@@ -183,8 +200,9 @@ Quantitative readouts use the CPU sampler. The GPU view is experimental.
 continues. While a replacement is loading, the selection describes the
 last displayed frame. With a tight cache, the viewer may have to reload
 evicted pages of that frame after a pause or failed seek. Pending cursor
-changes wait for a complete frame. Wait for navigation to settle before
-capturing a session or PNG. If restoring missing pages fails, the viewer
+changes wait for a complete frame. While a cursor change is queued,
+`sampleSeries()` rejects with `AbortError`. Sample the settled point from
+its next selection event. Wait for navigation to settle before capturing a session or PNG. If restoring missing pages fails, the viewer
 clears the image and emits a load error. A new load or disposal cancels
 recovery.
 
