@@ -9,6 +9,9 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Viewer dev.20 keeps the displayed pixels, accessible descriptions and
+  saved measurement together after a failed display or overlay edit.
+  If the old view cannot be redrawn, the viewer clears the scan.
 - Geometry dev.20 and viewer dev.19 preserve the side of an oblique
   voxel boundary during affine registration in either direction. Recheck
   registered labels and [paired findings](docs/guides/migration.md#rehearse-an-upgrade-and-rollback)

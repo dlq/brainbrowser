@@ -54,10 +54,10 @@ export async function verifyPlayback(page) {
     async function failedDraw() {
       const node = document.body.appendChild(document.createElement("div"));
       const viewer = createViewer(node, { display: { layout: "axial", window: [0,54] } });
-      let fault;
+      let fault, reads = 0, failAt = -1;
       const scan = createScalarImage({ dimensions: [3,3,3], frames: 2,
         affineMM: [[1,0,0,0],[0,1,0,0],[0,0,1,0]], read(i) {
-          if (i === fault || fault === "all") throw Error("decoder fault");
+          if (++reads === failAt || i === fault || fault === "all") throw Error("decoder fault");
           return i;
         } });
       try {
@@ -84,6 +84,42 @@ export async function verifyPlayback(page) {
           }
         }
         fault = undefined;
+        // A transient failure during the second panel's readout or the final
+        // selection snapshot must leave all three panels on the old view.
+        reads = 0;
+        viewer.setDisplay({ layout: "three", cursor: false });
+        const drawReads = reads;
+        const panels = () => Array.from(node.querySelectorAll("canvas"), c =>
+          [c.toDataURL(), c.getAttribute("aria-description")]);
+        const baseline = JSON.stringify([viewer.capture(ref), panels()]);
+        const overlay = { image: createScalarImage({ dimensions: scan.dimensions, read: () => 1,
+          affineMM: scan.transform.affineMM }), source: { id: "mask", revision: "1" }, registration: "same-world",
+          frame: 0, style: { kind: "labels", color: [255,0,0] }, opacity: 1 };
+        for (const [offset, change] of [
+          [-1, () => viewer.setDisplay({ colorMap: "hot" })],
+          [-1, () => viewer.setOverlay(overlay)],
+          [1, () => viewer.setOverlay(overlay)]
+        ]) {
+          failAt = reads + drawReads + offset;
+          const error = await Promise.resolve().then(change).then(() => null, e => e.message);
+          if (error !== "decoder fault" || viewer.selection.overlay || selections.length ||
+              JSON.stringify([viewer.capture(ref), panels()]) !== baseline) {
+            throw Error("A failed display or overlay edit changed the measurement, readout or pixels");
+          }
+        }
+        // Fail the second paint after the first canvas has already changed.
+        const second = node.querySelectorAll("canvas")[1].getContext("2d");
+        const paint = second.putImageData;
+        second.putImageData = () => {
+          second.putImageData = paint;
+          throw Error("paint interrupted");
+        };
+        const interruption = await Promise.resolve().then(() => viewer.setDisplay({ window: [0,27] }))
+          .then(() => null, e => e.message);
+        if (interruption !== "paint interrupted" || JSON.stringify([viewer.capture(ref), panels()]) !== baseline) {
+          throw Error("A partial paint left mismatched panels");
+        }
+        viewer.setDisplay({ layout: "axial", cursor: true });
         await viewer.setFrame(1);
         viewer.setPosition(point);
         if (selections.join() !== "40,49" || gray() !== Math.round(255 * 49 / 54) ||

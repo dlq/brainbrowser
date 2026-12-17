@@ -139,6 +139,11 @@ inspecting an older finding, keep the original anchor and recompute
 the partner before accepting a changed sample. A stale partner can fail
 verification even when its intensity matches the correct neighbour.
 
+Viewer dev.20 keeps the same geometry. If a display or overlay edit fails
+after drawing starts, the viewer redraws the previous view. If recovery
+also fails it clears the scan and emits a load error. A host can then load
+another image on the same mount.
+
 From a full checkout of the fork after setup, run both browser checks
 against [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7),
 [dev.9](https://github.com/dlq/brainbrowser/commit/93161a4dc76f9db8828a672b9d49a45d59a89887),
@@ -149,8 +154,9 @@ against [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733
 [dev.14](https://github.com/dlq/brainbrowser/commit/1226b74397a4fc84459a8996b2b11002e0ad063c),
 [dev.15](https://github.com/dlq/brainbrowser/commit/bf16f1b5b5ad79597aa200d6b70195a6d39333cd),
 [dev.16](https://github.com/dlq/brainbrowser/commit/a4a76bbcacb825df0190ae99ca3c59d462dbc121),
-[dev.17](https://github.com/dlq/brainbrowser/commit/1bea8f0121ea61efb1b7b0de7c57a3405efed289)
-and [dev.18](https://github.com/dlq/brainbrowser/commit/38948707e02b7de2c5061568a1059d90e8b573ca).
+[dev.17](https://github.com/dlq/brainbrowser/commit/1bea8f0121ea61efb1b7b0de7c57a3405efed289),
+[dev.18](https://github.com/dlq/brainbrowser/commit/38948707e02b7de2c5061568a1059d90e8b573ca)
+and [dev.19](https://github.com/dlq/brainbrowser/commit/e2d7ed5604fdc682ee7d913e20b3e8554c4262a9).
 The [upgrade script](../../test/verify-upgrade.mjs) rebuilds each revision
 from local Git objects in a temporary directory, verifies its archive
 SHA-256 and packs the current viewer. This requires `tar` and the installed
@@ -165,8 +171,8 @@ inventory before running the [rollback test](../../test/verify-rollback.mjs).
 
 ```sh
 node test/verify-rollback.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.18.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.19.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.19.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.20.tgz
 ```
 
 The check installs each archive offline, runs three isolated pages in
@@ -187,8 +193,8 @@ read individual modules from each archive.
 
 ```sh
 node test/verify-raster.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.18.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.19.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.19.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.20.tgz
 ```
 
 Both versions draw in the same browser with identical fonts, inputs

@@ -111,21 +111,18 @@ function attribute(node: HTMLElement, key: string, value: string | null) {
 
 // Keep the panel name stable as time and values change. Descriptions are
 // available on focus even when the visual cursor is switched off.
-function describe(canvas: HTMLCanvasElement, tile: SliceTile, image: ScalarImage, frame: number,
-                  lightbox: boolean, index: number, count: number, layer?: OverlayFrame) {
+function describe(canvas: HTMLCanvasElement, tile: SliceTile, readout: string,
+                  lightbox: boolean, index: number, count: number) {
   const [left, right, top, bottom] = tile.labels;
   const panel = tile.name === tile.plane ? tile.name + " slice " : tile.name + " ";
   const name = (lightbox ? "Lightbox " + (index + 1) + " of " + count + ". " : "") +
     panel + tile.slice + ". Left " + left + ", right " + right + ", top " + top + ", bottom " + bottom + ".";
-  const readout = describeVoxel(image, tile.anchor, frame) + (layer ?
-    describeOverlay(layer.index, layer.tiles[index].anchor) : "");
   const instructions = " Arrow keys move within the plane. Page Up and Page Down change slices. " +
     "Home and End go to the first and last." + (lightbox ? " Enter or Space selects this slice." : "");
   attribute(canvas, "aria-label", name);
   attribute(canvas, "aria-description", readout + instructions);
   attribute(canvas, "aria-keyshortcuts", shortcuts + (lightbox ? " Enter Space" : ""));
   attribute(canvas, "aria-current", lightbox && tile.selected ? "true" : null);
-  return readout;
 }
 
 export function createSliceView(element: HTMLElement, select: (position: Position) => void,
@@ -206,6 +203,9 @@ export function createSliceView(element: HTMLElement, select: (position: Positio
     const next = layoutSlices(image, position, settings);
     const range = [Infinity, -Infinity];
     const values = next.map(tile => sample(image, frame, tile, range));
+    // Finish all decoder calls before changing the grid or any canvas.
+    const readouts = next.map((tile, index) => describeVoxel(image, tile.anchor, frame) +
+      (layer ? describeOverlay(layer.index, layer.tiles[index].anchor) : ""));
     const colors = lookup(settings.colorMap);
     tiles = next;
     const active = activeCanvas(grid);
@@ -233,8 +233,8 @@ export function createSliceView(element: HTMLElement, select: (position: Positio
       }
       const canvas = canvases[index];
       canvas.tabIndex = !lightbox || index === entry ? 0 : -1;
-      const readout = describe(canvas, tile, image, frame, lightbox, index, tiles.length, layer);
-      if (report && tile.selected) message = readout;
+      describe(canvas, tile, readouts[index], lightbox, index, tiles.length);
+      if (report && tile.selected) message = readouts[index];
       paint(canvas, tile, values[index], settings.window ?? image.presentation?.window ?? range, colors, image.presentation, layer?.tiles[index]);
     });
     if (status.textContent !== message) status.textContent = message;

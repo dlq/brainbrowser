@@ -232,30 +232,39 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     visible = next;
     emit("selection", next);
   }
-  function commit(reason: Selection["origin"], next: number, point: Position, target?: PendingView) {
-    const item = current, before = visible;
-    const previous = { frame, position, display, layer, origin };
-    frame = next;
-    position = point;
-    if (target) {
-      display = target.display;
-      layer = target.layer;
-    }
+  // A borrowed decoder or a canvas can fail after part of a view has
+  // changed. Restore pixels, readouts and capture state together, unless
+  // a host callback already replaced the scan or published a newer point.
+  function editView(change: () => void) {
+    const item = current, before = visible, renderer = volume;
+    const target = seek?.target, staged = target?.layer;
+    const previous = { frame, position, display, layer, origin, volumeDisplay };
     try {
-      changed(reason, !!target);
+      change();
     } catch (cause) {
-      // A borrowed decoder can fail on any pixel, even away from the
-      // cursor. Never let capture() attribute the old raster to a new point.
       if (current === item && visible === before) {
         ({ frame, position, display, layer, origin } = previous);
+        if (renderer === volume) volumeDisplay = previous.volumeDisplay;
+        if (target && target === seek?.target) target.layer = staged;
         try {
           draw(); // If pages were evicted, navigate recovers them first.
         } catch (error) {
-          failLoad(error);
+          if (current === item && visible === before) failLoad(error);
         }
       }
       throw cause;
     }
+  }
+  function commit(reason: Selection["origin"], next: number, point: Position, target?: PendingView) {
+    editView(() => {
+      frame = next;
+      position = point;
+      if (target) {
+        display = target.display;
+        layer = target.layer;
+      }
+      changed(reason, !!target);
+    });
   }
   function setPosition(input: Position) {
     const xyz = loaded().image.locate(input).nearestStoredVoxel;
@@ -561,19 +570,12 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       if (provisional || !frameResident()) throw new Error("Wait for the current frame before changing overlays");
       const next = input === null ? undefined : prepareOverlay(image, input);
       next?.prepare(position, display, frame);
-      const previous = layer;
-      // Edit only the navigation already in progress. A selection listener
-      // can synchronously start a different restore with its own layer.
-      const target = seek?.target, staged = target?.layer;
-      if (target) target.layer = next;
-      layer = next;
-      try {
+      editView(() => {
+        // A selection listener can start a different restore with its own layer.
+        if (seek?.target) seek.target.layer = next;
+        layer = next;
         changed("overlay");
-      } catch (error) {
-        layer = previous;
-        if (target) target.layer = staged;
-        throw error;
-      }
+      });
     },
     play(fps = 5) {
       const { image } = loaded();
@@ -590,10 +592,9 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       if (target && staged) layoutSlices(loaded().image, target.position, staged);
       // Hidden slices must be ready to draw on a mode switch or WebGL fallback.
       if (current && (mode === "only" || !frameResident())) layoutSlices(current.image, position, next);
-      const previous = display, previousVolume = volumeDisplay;
-      if (volumeDisplay && "window" in update) volumeDisplay = { ...volumeDisplay, window: next.window };
-      display = next;
-      try {
+      editView(() => {
+        if (volumeDisplay && "window" in update) volumeDisplay = { ...volumeDisplay, window: next.window };
+        display = next;
         draw();
         if (target && staged) {
           target.display = staged;
@@ -601,11 +602,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
             target.scene.settings = { ...target.scene.settings, window: staged.window };
           }
         }
-      } catch (error) {
-        display = previous;
-        volumeDisplay = previousVolume;
-        throw error;
-      }
+      });
     },
     async exportPNG(options: number | PNGOptions = {}) {
       loaded();
