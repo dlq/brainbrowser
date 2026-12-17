@@ -37,9 +37,9 @@ until their independent evidence is available.
 
 | Workstream | Implemented and checked | Remaining validation or work |
 | --- | --- | --- |
-| P0 · Correctness | All 48 signed permutations, [mirrored slice ties](test/slice-layout.test.mjs), shear and [loader inverses](test/README.md#inverse-transforms-and-loader-compatibility). [NIfTI-1/2 tests](test/nifti-codec.test.mjs) reject dependent sforms, and the [classic loader](docs/formats/nifti-volume.md) preserves scaled sample precision. [Paired findings](test/paired-finding.test.mjs) and nearest overlays agree at half-voxel ties, including [different origins and both support edges](test/reslice.test.mjs). [NiBabel](test/nifti-reference/README.md), MINC and SciPy references. [Historical tests](docs/research/test-runner.md) pass on both pinned trees. Traced [all 39 historical example assets](docs/research/provenance.md) in Git. | Confirm redistribution rights and obtain independent anatomical review beyond the phantom checks. |
+| P0 · Correctness | All 48 signed permutations, [mirrored slice ties](test/slice-layout.test.mjs), shear and [loader inverses](test/README.md#inverse-transforms-and-loader-compatibility). [NIfTI-1/2 tests](test/nifti-codec.test.mjs) reject dependent sforms, and the classic [NIfTI](docs/formats/nifti-volume.md) and [MINC](docs/guides/classic.md#read-minc-values) readers preserve scaled sample precision. [Paired findings](test/paired-finding.test.mjs) and nearest overlays agree at half-voxel ties, including [different origins and both support edges](test/reslice.test.mjs). [NiBabel](test/nifti-reference/README.md), MINC and SciPy references. [Historical tests](docs/research/test-runner.md) pass on both pinned trees. Traced [all 39 historical example assets](docs/research/provenance.md) in Git. | Confirm redistribution rights and obtain independent anatomical review beyond the phantom checks. |
 | P1 · Lifecycle | [Classic teardown](docs/guides/classic.md) covers workers, parser queues, URLs, events and draw loops. [Two installed mounts](docs/guides/embedding.md) cover playback, cancellation, [reentrant loads](test/verify-playback.mjs), stale reads, disposal and remount under CSP. [Failed draws](test/verify-playback.mjs) restore the prior measurement or clear an unreadable scan. Lightbox recovers on shorter stacks. The [retention test](test/benchmark-retention.mjs) checks collection of callback-owned bytes and detached documents even with retained cleanup handles or revoked image views, plus 32 cancelled requests queued behind a stalled transfer. The [CBRAIN replay](docs/guides/portal.md) exercises the pinned controller action and templates during 100 AJAX replacements. Opening the same file twice exposes a duplicate ID. The [Rails trial](docs/guides/portal.md#exercise-rails-and-jquery-ujs) reproduces a relative template path failure and lost panel targets. A fixture-only partial lookup allows 100 UJS submissions with access checks. | Verify template lookup, persistent panel IDs, file plugins and access controls in a deployment. |
-| P1 · Toolchain and embedding | Locked classic builds, QUnit 3, Playwright, strict TypeScript 7 and two private packages. [Desktop VS Code and remote Code OSS](docs/guides/webview.md) validate range messages and PNG pixels. The [HTTPS extension test](docs/guides/webview.md#stream-a-public-scan-through-the-extension) cancels a preview, restores a 72-frame trace and checks 24 seeks. An [Explorer replay](test/explorer/README.md) uses the host’s own controls to recover the native, reflected and permuted probes across eight frames. The [native sidebar](test/explorer/README.md#native-imaging-sidebar) checks the RAS centre, all eight cuts, Lightbox and image export through the host controls. The [installed trial](test/explorer/README.md#installed-editor-trial) exercises the pinned preview manager, plain and gzip transport, inherited and irregular timing, missing and ambiguous sidecars, cancellation and truncation. An [editor finding in Rails](docs/guides/portal.md#reopen-an-editor-finding-in-rails) reproduces value 128 and rejects altered records and revoked access. [Browser](test/verify-accessibility.mjs) and [macOS accessibility checks](test/accessibility/README.md) cover slider numbering, focus and registered readouts across mounts. Desktop 1.96.0 and stable run on [three platforms](https://github.com/dlq/brainbrowser/actions/runs/49962031521). [Safari 27.2](https://github.com/dlq/brainbrowser/actions/runs/49958215038/job/153986652358) runs on Intel macOS. | Check the deployed remote editor over a real network. Verify physical assistive technology and host-specific policies. Repeat Safari checks on target hardware. |
+| P1 · Toolchain and embedding | Locked classic builds, QUnit 3, Playwright, strict TypeScript 7 and two private packages. [Desktop VS Code and remote Code OSS](docs/guides/webview.md) validate range messages and PNG pixels. The [HTTPS extension test](docs/guides/webview.md#stream-a-public-scan-through-the-extension) cancels a preview, restores a 72-frame trace and checks 24 seeks. An [Explorer replay](test/explorer/README.md) uses the host’s own controls to recover the native, reflected and permuted probes across eight frames. The [native sidebar](test/explorer/README.md#native-imaging-sidebar) checks the RAS centre, all eight cuts, Lightbox and image export through the host controls. The [installed trial](test/explorer/README.md#installed-editor-trial) exercises the pinned preview manager, plain and gzip transport, inherited and irregular timing, missing and ambiguous sidecars, cancellation and truncation. An [editor finding in Rails](docs/guides/portal.md#reopen-an-editor-finding-in-rails) reproduces value 128 and rejects altered records and revoked access. [Browser](test/verify-accessibility.mjs) and [macOS accessibility checks](test/accessibility/README.md) cover slider numbering, focus and registered readouts across mounts. Desktop 1.96.0 and stable run on [three platforms](https://github.com/dlq/brainbrowser/actions/runs/50130798767). [Safari 27.2](https://github.com/dlq/brainbrowser/actions/runs/50133609166/job/154587175327) runs on Intel macOS. | Check the deployed remote editor over a real network. Verify physical assistive technology and host-specific policies. Repeat Safari checks on target hardware. |
 | P2.1–5 · Large scans | [NIfTI-1/2](docs/formats/progressive.md), single-response preview, strong ETag ranges, bounded paging with short final pages, timer cancellation during immediate NIfTI, MGH and MGZ reads, sparse probes and indexed gzip members. Corrupt tails invalidate previews. A [live HTTPS check](docs/guides/benchmark-remote.md#live-https-transfer) cancels one request and checks a complete 72-frame acquisition against NiBabel. A separate [indexed trial](test/registration/ranges.md) repacks the scan on a host and verifies three frames, interrupted reads and revision changes across browser origins. | Measure deployment-specific transport and decoder budgets. Ordinary gzip remains sequential. |
 | S1 and D1–6 · Formats | MINC 1/2, MGH, PNG, overlays, [NiBabel GIFTI](test/gifti-reference/README.md) and regular [DICOM](docs/formats/dicom.md). Group selection, oblique positions, MONOCHROME polarity, windowing, unsigned implicit VR padding, size limits and cancellation. [Four physical phantom series](test/dicom/scanner/README.md) cover axial, sagittal and oblique planes, 16,842,752 samples and display pixels, all 83 origins and 676 RAS probes. | Seek independent anatomical review. Compressed and enhanced DICOM stay outside the pilot. |
 | Review | [Two MNI templates](test/registration/README.md) cover 256 paired T1/T2 findings, a million-node warp, 32 human-rater landmark pairs and a 354,450-vertex tissue surface. [Frame-specific gradient rotations](docs/guides/inspection.md#preserve-diffusion-frame-identity) match SciPy after reordering. [Scanner and QSIPrep checks](test/registration/diffusion.md) cover three signed scanner directions, 2,016 gradient pairs and 41,664 signed triples. Two [image-only fits](test/registration/absolute.md) predict all 64 signed ACPC directions to within 0.051° on this acquisition. [Individual cortical surfaces](test/registration/README.md#individual-cortical-surfaces) match NiBabel at 295,519 midpoints. [Surface findings](docs/guides/surface-link.md#save-a-surface-finding) replay twelve browser picks headlessly and preserve distinct vertices that share a voxel. | Confirm the exact DWI registration if the original transform becomes available. Have experts review alignment and motion estimates. |
@@ -83,31 +83,58 @@ disposals and zero stale writes using the fixture's scoped IDs.
 The [MNI references](test/registration/README.md) and
 [registered MGZ checks](test/registration/README.md#open-the-same-mgz-in-the-browser)
 also passed, including 512 cutaway and full-volume rays on Apple M3 Metal.
-Repeat the checks below with the new package before wider adoption.
+The [hosted browser suite](https://github.com/dlq/brainbrowser/actions/runs/50133609166)
+and [registration checks](https://github.com/dlq/brainbrowser/actions/runs/50133609229)
+passed on the same viewer. The macOS accessibility probe passed eight
+checks in a separate WKWebView.
 
 ### Production-mode checks and open issues
 
-Local checks on 17 December 2026 used the private viewer dev.16 and public
-scans. Both host checkouts stayed unchanged. Keep the following checks in
-the [host acceptance process](docs/design/acceptance.md#release-gates-and-project-practice).
+On 17 December 2026, disposable copies of both hosts staged the same
+private dev.17 package and used public scans. The changes below are
+candidates for host review. Both host checkouts and defaults stayed
+unchanged.
 
-- **BIDS Explorer `00360cf`.** Test the installed VSIX separately from the
-  development extension. On VS Code 1.96 and 1.151 the ordinary package
-  fell back to NiiVue when the pilot was requested. A disposable installation
-  with separately staged pilot files exercised both renderers. Recheck
-  playback with other windows open after a timeout on 1.96. The Volume
-  slider still needs its own accessible name in the host.
-- **CBRAIN `d0699037d`.** Exercise signed-in requests, precompiled assets,
-  QC and denied reads with the deployment's URL prefix. The classic neuro
-  plugin lost its colour map under `/portal`. Scratch changes fixed asset
-  paths, labelled the classic controls and aligned the pilot slider with
-  the displayed frame. The combined changes passed on local production
-  Rails and MariaDB with Chromium, Firefox and WebKit. Verify the fixes
-  in the host and plugin before wider use.
-- **Still open.** Run a moderated keyboard and [screen reader trial](docs/guides/embedding.md)
-  in both hosts. Check focus after Play and Pause, navigation at high zoom
-  and return to the original viewer. Repeat on native Safari where applicable
-  and on approved remote workspaces and deployed portal infrastructure.
+- **Repeat the measurement.** On the reflected 72-frame diffusion image,
+  stored IJK (47, 63, 34) corresponds to RAS voxel (64, 63, 34) at
+  (17.9240, 23.2537, −6.6270) mm. Both hosts reproduced 108, 57 and 109
+  at frames 1, 2 and 72. The classic CBRAIN plugin numbers those frames
+  0, 1 and 71. The scaled T1 reference at (0, −18, 18) mm was 3820.002.
+- **BIDS Explorer `00360cf`.** Eight installed VS Code 1.96 and 1.151
+  sessions completed 15 cases each. The ordinary VSIX fell back to NiiVue.
+  Staged profiles exercised both engines and rollback. Restricted Mode
+  prevented activation on both versions. A separate installed build with
+  a named Volume slider and Play/Pause focus transfer passed keyboard
+  checks at high contrast and zoom +2.
+- **Window visibility.** An additional 1.96 run timed out waiting for
+  NiiVue playback. With a second process covering the window, both engines
+  stayed at frame 1. NiiVue advanced on uncovering. BrainBrowser stayed
+  paused until Play was pressed again. Unfocused windows can still advance.
+  Test visible playback separately from hidden behavior and check the
+  state shown on return. Six of the eight completed sessions used a
+  test-only flag to suppress backgrounding of covered windows.
+- **CBRAIN `d0699037d` and neuro plugin `e35d97565`.** Precompiled
+  production Rails and SQLite passed Chromium and WebKit at both `/` and
+  `/portal`, with the pilot enabled and disabled. Disabled pages made zero
+  pilot requests. Checks included QC notes, independent same-file panels,
+  CIVET navigation, preview cancellation, recovery, access denial and
+  return to the original canvas. The trial used local asset-path, control
+  label and frame-numbering fixes. MariaDB also passed the signed-in QC
+  and permission checks under `/portal`.
+- **Portal keyboard controls.** The pilot initially exposed only a frame
+  slider for playback. A separate host patch added Play and Pause. In both
+  browsers an already-focused slider could move offscreen on resize. A
+  second patch kept it visible at 770 and 385 pixels wide and revealed it
+  on the next arrow key after CSS zoom. The portal still scrolls horizontally.
+  Check WebKit keyboard settings, including Option-Tab. Investigate the
+  failed simultaneous sign-in with one test account separately from the
+  successful sequential sessions.
+- **Before wider adoption.** Repeat the [host checks](docs/design/acceptance.md#release-gates-and-project-practice)
+  with approved remote editor and deployed portal infrastructure, including
+  sign-in, the proxy prefix and live file providers. Run moderated keyboard
+  and [screen reader trials](docs/guides/embedding.md) in each host. Check
+  speech, focus through playback and resizing, native Safari where applicable
+  and rollback to the original viewer.
 
 ### Later work on speed and memory usage
 
