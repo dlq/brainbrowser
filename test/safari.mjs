@@ -82,12 +82,42 @@ async function checkHost() {
   const restored = !a.viewer.selection.overlay && a.viewer.selection.value === center &&
     !canvas.getAttribute("aria-description").includes("Overlay") && ctx.getImageData(166, 256, 1, 1).data[0] === 121;
 
+  // A hosted browser may allocate a WebGL2 context without a working
+  // shader compiler. Distinguish that from a bug in the volume program
+  // with an independent vertex and fragment shader on a fresh canvas.
+  function shaderControl() {
+    const test = document.createElement("canvas");
+    test.width = test.height = 4;
+    const gl = test.getContext("webgl2", {
+      alpha: true, premultipliedAlpha: false, antialias: false, depth: false, preserveDrawingBuffer: true
+    });
+    if (!gl) return "no WebGL2 context";
+    try {
+      for (const [type, code] of [
+        [gl.VERTEX_SHADER, "void main() { gl_Position = vec4(0.0,0.0,0.0,1.0); }"],
+        [gl.FRAGMENT_SHADER, "precision highp float; out vec4 color; void main() { color = vec4(1.0); }"]
+      ]) {
+        const stage = type === gl.VERTEX_SHADER ? "vertex" : "fragment";
+        const shader = gl.createShader(type);
+        if (!shader) return "no " + stage + " shader";
+        gl.shaderSource(shader, "#version 300 es\n" + code);
+        gl.compileShader(shader);
+        const ok = gl.getShaderParameter(shader, gl.COMPILE_STATUS);
+        gl.deleteShader(shader);
+        if (!ok) return "minimal " + stage + " shader failed, lost=" + gl.isContextLost() +
+          ", GL error=" + gl.getError();
+      }
+      return null;
+    } finally {
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
+    }
+  }
   document.title = "WebGL2";
   // Give the linked panel a definite size independent of WebDriver's
   // window geometry and the enclosing page's intrinsic height.
   const panel = document.querySelector("#a .brainbrowser-volume");
   panel.style.width = panel.style.height = "101px";
-  let failure;
+  let failure, unavailable = null;
   const off = a.viewer.on("error", e => { if (e.stage === "volume") failure = e.cause?.message; });
   const gpu = await a.viewer.setVolume("alongside", { window: [0, 1], camera: { yaw: 0, pitch: 0, zoom: 1 } });
   await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -109,11 +139,12 @@ async function checkHost() {
   } else {
     // A shader or upload error on a capable machine must fail the test.
     document.title = "slice fallback";
-    const probe3d = document.createElement("canvas").getContext("webgl2", {
-      alpha: true, premultipliedAlpha: false, antialias: false, depth: false, preserveDrawingBuffer: true
-    });
-    if (probe3d) throw Error(failure || "Unexpected slice fallback on WebGL2");
-    if (!canvas.isConnected || ctx.getImageData(64, 64, 1, 1).data[0] !== pixel) {
+    unavailable = shaderControl();
+    if (!unavailable || !/WebGL2 is unavailable|Cannot (compile volume|allocate a WebGL2 volume) shader|WebGL2 context lost/.test(failure)) {
+      throw Error(failure || "Unexpected slice fallback on WebGL2");
+    }
+    if (a.viewer.volumeMode !== "off" || panel.childElementCount || !canvas.isConnected ||
+        ctx.getImageData(64, 64, 1, 1).data[0] !== pixel) {
       throw Error("Slice changed during fallback");
     }
   }
@@ -124,7 +155,7 @@ async function checkHost() {
   a.viewer.dispose();
   b.viewer.dispose();
   const remaining = document.querySelectorAll(".brainbrowser-viewer, canvas, input[type=range]").length;
-  return { pixel, center, values, readout, slider, png, restored, gpu, remaining, errors };
+  return { pixel, center, values, readout, slider, png, restored, gpu, unavailable, remaining, errors };
 }
 
 async function test(command) {
@@ -158,14 +189,16 @@ async function test(command) {
       await wait(100);
     }
     assert.ok(title.startsWith("{"), "Safari did not complete the smoke check at " + title);
-    const result = JSON.parse(title);
+    const { unavailable, ...result } = JSON.parse(title);
     const gpu = result.gpu === true;
     assert.deepEqual(result, {
       pixel: 140, center: 122, values: [121, 124, 3121], readout: true, slider: "Frame 4 of 4",
       png: ["image/png", 255, 0, 0, 255, 122, 122, 122, 255], restored: true, gpu,
       remaining: 0, errors: gpu ? [] : ["volume"]
     });
-    console.log(gpu ? "WebGL2 ray verified" : "WebGL2 unavailable, slice fallback verified");
+    if (gpu) assert.equal(unavailable, null);
+    else assert.ok(unavailable);
+    console.log(gpu ? "WebGL2 ray verified" : "3D unverified (" + unavailable + "), slice fallback verified");
   } finally {
     server.closeAllConnections();
     server.close();

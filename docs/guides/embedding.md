@@ -186,8 +186,10 @@ requires an existing opt-in.
 The Safari command starts its own local driver and serves only a synthetic
 case on a temporary loopback port. It checks registered labels, mirrored
 picks, keyboard and slider readouts, PNG pixels, plain session restore and
-disposal. A known five-voxel ray verifies WebGL2 when available. Otherwise
-the check requires slice fallback. It leaves automation preferences
+disposal. A known five-voxel ray verifies WebGL2 when available. If volume
+setup fails, a separate canvas must also lack a WebGL2 context or fail to
+compile a minimal shader. In that case the check requires slice fallback
+and records 3D as unverified. It leaves automation preferences
 unchanged. Exit code 2 means Safari or a session was unavailable. Treat
 that result as untested. A successful WebKit run is separate evidence.
 Exercise the target host's permissions, focus order and screen reader
