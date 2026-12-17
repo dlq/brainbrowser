@@ -161,6 +161,8 @@ export function parseNiftiPrefix(bytes: Uint8Array, size: number): NiftiHeader {
     : undefined;
   const nifti = Object.freeze({
     dimensions, xyztUnits,
+    frameStep: rank === 4 ? real(v2 ? 136 : 92) : undefined,
+    timeOffset: rank === 4 ? real(v2 ? 216 : 136) : undefined,
     sform: Object.freeze({ code: sCode, matrix: sMatrix }),
     qform: Object.freeze({ code: qCode, qfac, matrix: qMatrix })
   });

@@ -210,6 +210,8 @@
       dimensions: [dview.getInt16(42, littleEndian), dview.getInt16(44, littleEndian),
                    dview.getInt16(46, littleEndian)],
       xyztUnits: dview.getUint8(123),
+      frameStep: ndims === 4 ? tstep : undefined,
+      timeOffset: ndims === 4 ? dview.getFloat32(136, littleEndian) : undefined,
       sform: {code: dview.getInt16(254, littleEndian)},
       qform: {code: dview.getInt16(252, littleEndian), qfac: dview.getFloat32(76, littleEndian)}
     };

@@ -26,6 +26,10 @@ async function inspect(inputs) {
     const rows = [[a, b, 0, -32], [c, d, 0, -50], [0, 0, 3, -36]];
     const bytes = window.niftiFixture([32, 40, 24], [2, 2.5, 3], 8, rows,
       (i, j, k, t) => 20 + i + 2 * j + 3 * k + 4 * t);
+    const time = new DataView(bytes);
+    time.setUint8(123, 18); // Millimetres and milliseconds.
+    time.setFloat32(92, 1250, true);
+    time.setFloat32(136, -250, true);
     const volume = await load(bytes);
     const image = createNiftiGeometry(volume);
     const point = { space: "rasVoxel", xyz: [9, 17, 8] };
@@ -36,7 +40,7 @@ async function inspect(inputs) {
     volume.setWorldCoords(x, y, z);
     volume.current_time = 3;
     navigation.push({
-      nearestStoredVoxel, worldMM, legacyWorld: [x, y, z],
+      nearestStoredVoxel, worldMM, timing: image.timing, legacyWorld: [x, y, z],
       signal: Array.from({ length: image.frames }, (_, t) => image.sample(point, t)),
       legacySignal: Array.from({ length: 8 }, (_, t) => volume.getIntensityValue(k, j, i, t)),
       worldValue: image.sample({ space: "worldMM", xyz: worldMM }, 3),
@@ -122,6 +126,7 @@ export async function verifyNavigation(page) {
     const signal = Array.from({ length: 8 }, (_, t) => value + 4 * (t - 3));
     assert.deepEqual(actual.nearestStoredVoxel, stored, name);
     assert.deepEqual(actual.worldMM, mm, name);
+    assert.deepEqual(actual.timing, { stepSeconds: 1.25, offsetSeconds: -0.25 }, name);
     assert.deepEqual(actual.legacyWorld, mm, name);
     assert.deepEqual(actual.voxel, { i: stored[2], j: stored[1], k: stored[0] }, name);
     assert.deepEqual(actual.signal, signal, name);

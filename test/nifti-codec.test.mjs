@@ -302,3 +302,31 @@ test("both bounded readers reject bad NIfTI-2 magic without requesting extension
     assert.deepEqual(source.visited, interval(0, prefix));
   }
 });
+
+test("regular NIfTI time axes preserve offsets and do not assume units or playback speed", () => {
+  for (const version of [1, 2]) for (const little of [false, true]) {
+    const { bytes, view } = fixture({ version, little });
+    function timed(unit, interval, offset) {
+      if (version === 1) {
+        view.setUint8(123, 2 | unit);
+        view.setFloat32(92, interval, little);
+        view.setFloat32(136, offset, little);
+      } else {
+        view.setInt32(500, 2 | unit, little);
+        view.setFloat64(136, interval, little);
+        view.setFloat64(216, offset, little);
+      }
+      return decodeNifti(bytes).timing;
+    }
+    for (const [unit, factor] of [[8, 1], [16, 1000], [24, 1000000]]) {
+      const timing = timed(unit, 1.25 * factor, -0.5 * factor);
+      assert.deepEqual(timing, { stepSeconds: 1.25, offsetSeconds: -0.5 });
+      assert(Object.isFrozen(timing));
+    }
+    for (const unit of [0, 32, 40, 48, 56]) assert.equal(timed(unit, 1, 0), null);
+    for (const invalid of [0, -1, NaN, Infinity]) assert.equal(timed(8, invalid, 0), null);
+    assert.equal(timed(8, 1, NaN), null);
+    assert.equal(timed(8, 1, 1e30), null);
+    assert.equal(decodeNifti(fixture({ version, little, shape: [2, 3, 4] }).bytes).timing, null);
+  }
+});

@@ -17,6 +17,9 @@ export interface NiftiVolume {
     readonly nifti: {
       readonly dimensions: Point;
       readonly xyztUnits: number;
+      /** Original rank-four pixdim[4] and toffset, in header units. */
+      readonly frameStep?: number;
+      readonly timeOffset?: number;
       readonly displayTransform?: "sform" | "qform" | "spacing";
       readonly sform: Form;
       readonly qform: Form & { readonly qfac: number };
@@ -24,9 +27,30 @@ export interface NiftiVolume {
   };
 }
 
+export interface NiftiTiming {
+  readonly stepSeconds: number;
+  readonly offsetSeconds: number;
+}
+
+function frameTiming({ xyztUnits, frameStep, timeOffset }: NiftiVolume["header"]["nifti"],
+  frames: number): NiftiTiming | null {
+  // Bits 3 through 5 can also name frequency, ppm or angular velocity.
+  const unit = xyztUnits & 56;
+  const divisor = unit === 8 ? 1 : unit === 16 ? 1000 : unit === 24 ? 1_000_000 : 0;
+  if (!divisor || frameStep === undefined || timeOffset === undefined) return null;
+  const stepSeconds = frameStep / divisor;
+  const offsetSeconds = timeOffset / divisor;
+  const last = offsetSeconds + stepSeconds * (frames - 1);
+  if (!(stepSeconds > 0) || !Number.isFinite(last) ||
+      (frames > 1 && (offsetSeconds + stepSeconds <= offsetSeconds || last - stepSeconds >= last))) return null;
+  return Object.freeze({ stepSeconds, offsetSeconds });
+}
+
 export interface NiftiGeometry extends VoxelGeometry {
   readonly transform: NiftiTransform;
   readonly frames: number;
+  /** Regular header time axis. Null for 3D, non-time units or invalid timing. */
+  readonly timing: NiftiTiming | null;
   /** Zero-based frame. Returns null outside the image. */
   sample(position: Position, frame?: number): number | null;
 }
@@ -78,5 +102,5 @@ export function createSampledNiftiGeometry(
     return read(i + nx * (j + ny * (k + nz * frame)));
   }
 
-  return Object.freeze({ ...geometry, transform, frames, sample });
+  return Object.freeze({ ...geometry, transform, frames, timing: frameTiming(nifti, frames), sample });
 }

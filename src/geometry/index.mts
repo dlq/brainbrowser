@@ -4,7 +4,7 @@ export type { CheckedAffine, InvalidReason, Matrix, MatrixInput, SpatialUnits } 
 export { selectNiftiAffine } from "./nifti-affine.mjs";
 export type { NiftiTransform } from "./nifti-affine.mjs";
 export { createNiftiGeometry } from "./nifti-volume.mjs";
-export type { NiftiGeometry, NiftiVolume } from "./nifti-volume.mjs";
+export type { NiftiGeometry, NiftiVolume, NiftiTiming } from "./nifti-volume.mjs";
 export { decodeNifti, parseNiftiHeader, niftiHeaderSize, createNiftiSampler } from "./nifti-codec.mjs";
 export type { NiftiHeader } from "./nifti-codec.mjs";
 export { createVoxelGeometry } from "./voxel-geometry.mjs";

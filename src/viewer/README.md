@@ -79,7 +79,7 @@ for gzip. WebGL2 and ResizeObserver are needed for the optional 3D view.
 - `mode: "paged"` reads an uncompressed frame at a time from a seekable
   source. A new seek aborts a superseded range. Without a usable physical
   transform, the viewer permits index inspection and keeps unavailable
-  coordinates null. A single gzip stream is sequential. For independently
+  physical coordinates null. A single gzip stream is sequential. For independently
   compressed blocks, pass `createIndexedGzipReader(source, members)`
   as the uncompressed range source. Supply the exact compressed and
   decoded byte counts per member from the same trusted revision. The
@@ -96,6 +96,15 @@ for gzip. WebGL2 and ResizeObserver are needed for the optional 3D view.
   and restore. Error events report a stage and cause. Treat host errors as private.
   Handle rejected operations, including AbortError on supersession.
   Call `dispose()` on removal, even after a failed load. Repeated disposal is safe.
+
+## Frame timing
+
+`viewer.timing` gives the file's regular `stepSeconds` and `offsetSeconds`
+for a valid rank-four NIfTI time axis. `selection.timeSeconds` includes
+that offset. Both are null when timing is unavailable. Use the original
+zero-based frame index in sparse samples. With a known time axis, the
+corresponding time is `offsetSeconds + frame * stepSeconds`. Host playback
+speed has no effect on these measurements.
 
 ## Controls and state
 

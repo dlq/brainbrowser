@@ -24,6 +24,8 @@ export interface Selection extends Location {
   readonly provisional: boolean;
   readonly frame: number;
   readonly frames: number;
+  /** Position on the file's regular time axis, independent of playback speed. */
+  readonly timeSeconds: number | null;
   readonly value: number | null;
 }
 export type VolumeMode = "off" | "alongside" | "only";
@@ -93,8 +95,9 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   function snapshot(): Selection {
     const { image } = loaded();
     const value = image.sample(position, frame);
+    const timeSeconds = image.timing ? image.timing.offsetSeconds + frame * image.timing.stepSeconds : null;
     return Object.freeze({ ...image.locate(position), frame, frames: image.frames, id, origin,
-      provisional, value: Number.isFinite(value) ? value : null });
+      provisional, timeSeconds, value: Number.isFinite(value) ? value : null });
   }
   function center(): Position {
     const [x, y, z] = loaded().image.dimensions;
@@ -279,6 +282,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     on, load, setPosition, pause, sampleSeries, setVolume,
     get selection() { return current ? snapshot() : null; },
     /** Slice counts in display order, falling back to storage order for unorientable grids. */
+    get timing() { return current?.image.timing ?? null; },
     get sliceCounts() { return current?.image.rasDimensions ?? current?.image.dimensions ?? null; },
     get display() { return display; },
     get volumeMode() { return mode; },

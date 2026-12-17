@@ -69,7 +69,9 @@ async function showSignal() {
     if (!values.length) { el("summary").textContent = "No finite samples"; return; }
     const low = Math.min(...values), high = Math.max(...values);
     const count = samples.length < frames ? samples.length + " sampled frames of " + frames : frames + " frames";
-    el("summary").textContent = "Voxel " + storedVoxel.join(", ") + " · " + count + " · " +
+    const step = viewer.timing?.stepSeconds;
+    const interval = step ? " · " + Number(step.toPrecision(6)) + " s per frame" : "";
+    el("summary").textContent = "Voxel " + storedVoxel.join(", ") + " · " + count + interval + " · " +
       Number(low.toPrecision(5)) + " to " + Number(high.toPrecision(5));
     let path = "", move = "M";
     for (const { frame, value } of samples) {
@@ -95,13 +97,15 @@ el("signal").onclick = event => {
   el("time").dispatchEvent(new Event("input"));
 };
 
-viewer.on("selection", ({ storedVoxel, worldMM, value, frame, frames, origin }) => {
+viewer.on("selection", ({ storedVoxel, worldMM, value, frame, frames, timeSeconds, origin }) => {
   el("point").value = storedVoxel.join(", ");
   el("world").textContent = worldMM ? "RAS " + worldMM.map(x => x.toFixed(1)).join(", ") + " mm" : "World position unavailable";
   el("scalar").textContent = "Value " + (value === null ? "—" : Number(value.toPrecision(6)));
   el("frame-number").textContent = (frame + 1) + " / " + frames;
   el("time").max = frames - 1;
   el("time").value = frame;
+  const time = timeSeconds === null ? "" : ", " + Number(timeSeconds.toPrecision(6)) + " seconds";
+  el("time").setAttribute("aria-valuetext", "Frame " + (frame + 1) + " of " + frames + time);
   el("time").style.setProperty("--progress", (100 * frame / Math.max(1, frames - 1)) + "%");
   const x = 1000 * frame / Math.max(1, frames - 1);
   el("mark").setAttribute("x1", x);

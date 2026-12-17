@@ -143,10 +143,11 @@ async function demo(page, url) {
   await page.selectOption("#volume", "off");
   await page.click("#trace");
   await page.waitForFunction(() => document.getElementById("curve").hasAttribute("d"));
-  assert.equal(await page.textContent("#summary"), "Voxel 40, 48, 36 · 12 frames · 136 to 147");
+  assert.equal(await page.textContent("#summary"), "Voxel 40, 48, 36 · 12 frames · 1 s per frame · 136 to 147");
   const signal = page.locator("#signal");
   await signal.click({ position: { x: (await signal.boundingBox()).width * 0.55, y: 20 } });
   assert.equal(await page.textContent("#scalar"), "Value 142");
+  assert.equal(await page.getAttribute("#time", "aria-valuetext"), "Frame 7 of 12, 6 seconds");
   await page.locator("#time").press("Home");
   await page.fill("#point", "56, 36, 36");
   await page.press("#point", "Enter");

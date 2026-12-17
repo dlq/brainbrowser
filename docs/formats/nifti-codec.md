@@ -26,6 +26,22 @@ Inspect [transform diagnostics](nifti-affine.md) before linking images.
 Stored samples remain accessible when missing units or transforms make
 `location.worldMM` unavailable.
 
+## Frame times
+
+Read `image.timing` from the typed reader, the classic NIfTI adapter or
+a paged series. A regular rank-four time axis provides `stepSeconds` and
+`offsetSeconds`. For zero-based frame `t` use
+`offsetSeconds + t * stepSeconds`. The file can start before time zero.
+Header seconds, milliseconds and microseconds are converted to seconds
+using the [NIfTI time convention](https://github.com/NIFTI-Imaging/nifti_clib/blob/master/niftilib/nifti1.h#L1158-L1203).
+
+Timing is null for a 3D image, unknown or frequency units, or invalid
+timing such as a nonpositive step. Retain frame numbers in those cases.
+A playback rate controls presentation only. The host supplies any
+irregular acquisition times, offsets relative to external events and
+slice-specific timing. The [NiBabel reference](../../test/nifti-reference/README.md)
+checks the 2.5-second interval in the repository's functional example.
+
 ## Supported inputs
 
 Both byte orders are supported for rank 3 or 4 scalar images. The codec
