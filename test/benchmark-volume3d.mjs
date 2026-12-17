@@ -7,7 +7,8 @@ import { parseArgs } from "node:util";
 import playwright from "playwright";
 import { serveReview } from "./review-server.mjs";
 
-const { values: { browser: engine } } = parseArgs({ options: {
+const { values: { browser: engine, large } } = parseArgs({ options: {
+  large: { type: "boolean", default: false },
   browser: { type: "string", default: process.env.BROWSER_ENGINE ?? "chromium" }
 } });
 if (!["chromium", "firefox", "webkit"].includes(engine)) throw new Error("Unknown browser engine");
@@ -18,33 +19,37 @@ const report = {
   viewport: { width: 800, height: 600 }, warmup: [], samples: [], failures: []
 };
 
-async function prepare() {
+async function prepare(large) {
   const { createNiftiGeometry } = await import("/geometry/index.mjs");
   const { createVolumeView } = await import("/viewer/volume3d.mjs");
   const host = document.body.appendChild(document.createElement("div"));
   host.style.width = host.style.height = "256px";
-  const dimensions = [128, 128, 64];
+  const dimensions = large ? [256, 256, 256] : [128, 128, 64];
+  const [nx, ny, nz] = dimensions;
+  const frames = large ? 1 : 2;
   const matrix = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]];
-  const data = new Int16Array(128 * 128 * 64 * 2);
-  const position = { space: "storedVoxel", xyz: [64, 64, 32] };
-  const display = { window: [0, 8], camera: { yaw: 0, pitch: 0, zoom: 1.5 }, cutaway: null };
-  // Each half of the image has two 1 mm slabs. Frame and direction changes
-  // must yield different intensities on *both* reference rays.
+  const data = new Int16Array(nx * ny * nz * frames);
+  if (large) data.fill(-1); // Commit all host pages, with a sub-window background.
+  const position = { space: "storedVoxel", xyz: dimensions.map(n => n / 2) };
+  const display = { window: [0, 8], camera: { yaw: 0, pitch: 0, zoom: large ? Math.sqrt(3) : 1.5 }, cutaway: null };
+  // The two patterns occupy separate frames or, on the single large frame,
+  // opposite Z halves. Each ray traverses both emitting slabs for exactly 1 mm.
   const slabs = [[[2, 7], [5, 1]], [[4, 8], [6, 3]]];
-  for (const frame of [0, 1]) for (let z = 0; z < 64; z++) for (let x = 0; x < 128; x++) {
-    const offset = x + 128 * 128 * (z + 64 * frame);
-    const [a, b] = slabs[frame][Number(x >= 64)];
-    data[offset + 128 * 24] = a;
-    data[offset + 128 * 96] = b;
+  const planes = large ? [0, ny - 1] : [24, 96];
+  for (let frame = 0; frame < frames; frame++) for (let z = 0; z < nz; z++) for (let x = 0; x < nx; x++) {
+    const offset = x + nx * ny * (z + nz * frame);
+    const [a, b] = slabs[large ? Number(z >= nz / 2) : frame][Number(x >= nx / 2)];
+    data[offset + nx * planes[0]] = a;
+    data[offset + nx * planes[1]] = b;
   }
   const image = createNiftiGeometry({ type: "nifti", data, header: {
-    time: { space_length: 2 }, nifti: { dimensions, xyztUnits: 2, qform: { code: 0, qfac: 1 },
+    time: { space_length: frames }, nifti: { dimensions, xyztUnits: 2, qform: { code: 0, qfac: 1 },
       sform: { code: 1, matrix } }
   } });
-  function expected(frame, reverse) {
+  function expected(pattern, reverse) {
     // Integrate the two homogeneous layers exactly, independent of shader step size.
     return [0, 1].map(side => {
-      const pair = slabs[frame][reverse ? 1 - side : side];
+      const pair = slabs[pattern][reverse ? 1 - side : side];
       const a = pair[Number(reverse)] / 8, b = pair[Number(!reverse)] / 8;
       const transmittance = Math.exp(-a * a);
       return Math.round(255 * ((1 - transmittance) * a + transmittance * (1 - Math.exp(-b * b)) * b));
@@ -71,7 +76,8 @@ async function prepare() {
       version: gl.getParameter(gl.VERSION), textureLimit: gl.getParameter(gl.MAX_3D_TEXTURE_SIZE),
       timer: !!timer, explicitLoss: !!gl.getExtension("WEBGL_lose_context")
     };
-    const pixels = new Uint8Array(129 * 4);
+    const x0 = large ? 0 : 64, width = large ? 256 : 129;
+    const rows = (large ? [0, 255] : [128]).map(y => ({ y, pixels: new Uint8Array(width * 4) }));
     async function draw(frame, reverse) {
       const settings = { ...display, camera: { ...display.camera, yaw: reverse ? 180 : 0 } };
       const query = timer && gl.createQuery();
@@ -81,18 +87,20 @@ async function prepare() {
         view.draw(image, position, frame, settings);
         const submitMS = now() - t;
         if (query) gl.endQuery(timer.TIME_ELAPSED_EXT);
-        gl.readPixels(64, 128, 129, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        for (const { y, pixels } of rows) gl.readPixels(x0, y, width, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
         const readbackMS = now() - t;
         if (gl.getError() !== gl.NO_ERROR || gl.drawingBufferWidth !== 256 || gl.drawingBufferHeight !== 256) {
           throw new Error("Unexpected WebGL error or raster size");
         }
-        const reference = expected(frame, reverse);
-        const rays = [0, 512].map((index, side) => {
-          const rgba = pixels.slice(index, index + 4);
-          if (rgba[3] !== 255 || rgba.slice(0, 3).some(c => Math.abs(c - reference[side]) > 1)) {
-            throw new Error("Incorrect ray " + rgba + " expected " + reference[side]);
-          }
-          return rgba[0];
+        const rays = rows.flatMap(({ pixels }, row) => {
+          const reference = expected(large ? row : frame, reverse);
+          return [0, pixels.length - 4].map((index, side) => {
+            const rgba = pixels.slice(index, index + 4);
+            if (rgba[3] !== 255 || rgba.slice(0, 3).some(c => Math.abs(c - reference[side]) > 1)) {
+              throw new Error("Incorrect ray " + rgba + " expected " + reference[side]);
+            }
+            return rgba[0];
+          });
         });
         // Never substitute wall time for a missing, disjoint or invalid GPU query.
         const result = { submitMS, readbackMS, rays, gpuMS: null, timer: "unavailable" };
@@ -113,21 +121,28 @@ async function prepare() {
     }
     try {
       const first = await draw(0, false);
-      const upload = await draw(1, false);
-      const rotate = await draw(1, true);
+      const upload = large ? undefined : await draw(1, false);
+      const rotate = await draw(frames - 1, true);
+      const texture = gl.getParameter(gl.TEXTURE_BINDING_3D);
+      const program = gl.getParameter(gl.CURRENT_PROGRAM);
+      if (!gl.isTexture(texture) || !gl.isProgram(program)) throw new Error("Missing live GPU resources");
+      if (window.recordMemory) await window.recordMemory();
       const before = now();
       view.dispose();
       const disposeMS = now() - before;
-      if (host.firstChild) throw new Error("Canvas survived disposal");
-      return { device, mountMS, first, upload, rotate, disposeMS };
+      const released = { canvas: !host.firstChild, texture: !gl.isTexture(texture),
+        program: !gl.isProgram(program), contextLost: gl.isContextLost() };
+      if (!released.canvas || !released.texture || !released.program) throw new Error("Incomplete WebGL teardown");
+      return { device, mountMS, first, upload, rotate, disposeMS, released };
     } finally {
       view.dispose();
     }
   };
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
-  return { dimensions, matrix, frames: 2, inputBytes: data.byteLength, textureBytes: 128 * 128 * 64 * 4,
+  const textureBytes = nx * ny * nz * Float32Array.BYTES_PER_ELEMENT;
+  return { dimensions, matrix, frames, inputBytes: data.byteLength, textureBytes, stagingBytes: textureBytes,
     inputSHA256: Array.from(digest, x => x.toString(16).padStart(2, "0")).join(""),
-    display, raster: [256, 256], deviceScale: devicePixelRatio, slabs };
+    display, raster: [256, 256], deviceScale: devicePixelRatio, slabs, planes };
 }
 
 function summarize(input) {
@@ -148,8 +163,19 @@ async function run(browser, url) {
       [new URL(response.url()).pathname, createHash("sha256").update(bytes).digest("hex")]));
   });
   await page.goto(url + "test-host/");
-  report.fixture = await page.evaluate(prepare);
+  report.fixture = await page.evaluate(prepare, large);
   report.buildSHA256 = createHash("sha256").update(JSON.stringify((await Promise.all(scripts)).sort())).digest("hex");
+  const cdp = large && engine === "chromium" && await page.context().newCDPSession(page);
+  async function memory(collect) {
+    if (collect) await cdp.send("HeapProfiler.collectGarbage");
+    const { usedSize, backingStorageSize } = await cdp.send("Runtime.getHeapUsage");
+    return { heapBytes: usedSize, backingBytes: backingStorageSize, ...await cdp.send("Memory.getDOMCounters") };
+  }
+  let mounted;
+  if (cdp) {
+    report.memory = { fixture: await memory(true) };
+    await page.exposeFunction("recordMemory", async () => { mounted = await memory(false); });
+  } else if (large) report.memory = { unavailable: "Chromium DevTools memory counters unavailable" };
   for (let i = -3; i < report.cycles; i++) {
     const { device, unsupported, ...sample } = await page.evaluate(() => window.measure());
     if (report.failures.length) throw new Error("Page error");
@@ -160,13 +186,21 @@ async function run(browser, url) {
       return;
     }
     if (i === -3) report.environment.device = device;
+    if (cdp) sample.memory = { mounted, disposed: await memory(true) };
     (i < 0 ? report.warmup : report.samples).push(sample);
+  }
+  if (cdp) {
+    const baseline = report.warmup.at(-1).memory.disposed;
+    const last = report.samples.at(-1).memory.disposed;
+    report.memory.postGCDelta = Object.fromEntries(Object.keys(last).map(key => [key, last[key] - baseline[key]]));
+    await page.evaluate(() => { delete window.measure; });
+    report.memory.afterSourceRelease = await memory(true);
   }
   report.summaryMS = {
     mount: summarize(report.samples.map(s => s.mountMS)),
     dispose: summarize(report.samples.map(s => s.disposeMS))
   };
-  for (const phase of ["first", "upload", "rotate"]) {
+  for (const phase of large ? ["first", "rotate"] : ["first", "upload", "rotate"]) {
     report.summaryMS[phase] = Object.fromEntries(["submitMS", "readbackMS", "gpuMS"].map(key =>
       [key, summarize(report.samples.map(s => s[phase][key]))]));
   }

@@ -94,17 +94,21 @@ one installed engine, as for the slice experiment.
 ```sh
 npm run benchmark:volume3d --prefix test --silent > /tmp/volume3d.json
 npm run benchmark:volume3d --prefix test --silent -- --browser webkit > /tmp/volume3d-webkit.json
+npm run benchmark:volume3d --prefix test --silent -- --large > /tmp/volume3d-large.json
 ```
 
 Check `status` first. An unavailable WebGL2 context yields `unsupported`
 with a reason and no timings. A failed pixel check, unexpected context loss
 or other error gives `failed` and a nonzero exit code. A `verified` run
 records three warmups and 24 measured cycles with a fresh canvas and context
-per cycle. Each cycle mounts the renderer, draws frame zero (`first`),
-replaces the texture with frame one (`upload`), turns the camera through
-180° with the same frame (`rotate`) and disposes the view.
+per cycle. Each cycle mounts the renderer, uploads and draws frame zero
+(`first`), optionally replaces it with frame one (`upload`), turns the camera
+through 180° with the current frame (`rotate`) and disposes the view. Each
+cycle verifies that disposal removes the canvas and invalidates the active
+texture and program handles. `released.contextLost` records whether the
+context was lost at that point.
 
-The fixture contains two 128 × 128 × 64 int16 frames with 1 mm spacing.
+The default fixture contains two 128 × 128 × 64 int16 frames with 1 mm spacing.
 The host holds 4 MiB of samples. One R32F texture and a temporary staging
 array each take another 4 MiB. Each half of the volume contains two emitting
 slabs one voxel thick at y = 24 and 96. After each draw, the benchmark
@@ -112,6 +116,24 @@ reads a horizontal strip from the 256 × 256 canvas. It compares the rays
 at (64, 128) and (192, 128) with the exact two-layer emission integral.
 The expected grayscale pairs are (116, 52), (154, 89) and (84, 172) in
 draw order, with a tolerance of one channel level.
+
+Use `--large` for one 256³ int16 frame with 1 mm spacing. Allow 32 MiB for
+the source, 64 MiB for the staging array and 64 MiB for the R32F texture,
+plus browser and driver overhead. The first draw includes the entire upload.
+There is no replacement frame. The two intensity patterns occupy opposite
+halves along Z, with emitting faces at y = 0 and 255. Each of the four
+corner rays crosses both faces. From bottom left to top right in row order,
+the grayscale values should be (116, 52, 154, 89) and then (51, 121, 84, 172)
+after rotation.
+
+For large runs, Chromium samples page memory after rotation and after forced
+garbage collection following each disposal. These samples are outside the
+timed calls. Compare `memory.postGCDelta` from the final warmup to the last
+measured cycle. `memory.afterSourceRelease` captures a final collection once
+the host drops the fixture. Backing storage includes ArrayBuffers and other
+V8 data. Other engines report these counters as unavailable. Texture size
+is calculated from the format and dimensions. Actual GPU memory use and the
+time when the driver reclaims it remain unmeasured.
 
 | Field | Interpretation |
 | --- | --- |
