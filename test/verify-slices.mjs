@@ -248,10 +248,63 @@ async function verifyExportErrors(page) {
   }
 }
 
+// The same physical boundary passes through the centre of a real canvas
+// pixel in either convention. Test the pixel, pointer, readout and label.
+async function verifyHalfTies(page) {
+  await page.evaluate(async () => {
+    const { createViewer } = await import("/viewer/index.mjs");
+    const { createScalarImage } = await import("/geometry/index.mjs");
+    const host = document.createElement("section");
+    host.id = "boundary-test";
+    host.style.width = "512px";
+    document.body.prepend(host);
+    const viewer = createViewer(host, { display: { layout: "axial", cursor: false, window: [0, 255] } });
+    const grid = { dimensions: [128, 128, 1], affineMM: [[1,0,0,0], [0,1,0,0], [0,0,1,0]] };
+    const labels = createScalarImage({ ...grid, read: i => Number(i === 129) });
+    window.boundaryTest = { viewer, host, labels };
+    await viewer.load(createScalarImage({ ...grid, read: i => i }));
+  });
+  const canvas = page.locator("#boundary-test canvas");
+  try {
+    for (const convention of ["neurological", "radiological"]) {
+      await page.evaluate(convention => {
+        const { viewer } = window.boundaryTest;
+        viewer.setOverlay(null);
+        viewer.setPosition({ space: "storedVoxel", xyz: [0, 0, 0] });
+        viewer.setDisplay({ convention });
+      }, convention);
+      // 448 / 128 = 3.5 pixels per voxel. At (0.5, 0.5, 0) mm the
+      // nearest stored cell is (1, 1, 0), index 1 + 128 = 129.
+      const x = convention === "neurological" ? 35 : 476;
+      const pixel = () => canvas.evaluate((c, x) =>
+        [...c.getContext("2d").getImageData(x, 476, 1, 1).data], x);
+      assert.deepEqual(await pixel(), [129, 129, 129, 255]);
+      await canvas.click({ position: { x, y: 476 } });
+      const selection = await page.evaluate(() => window.boundaryTest.viewer.selection);
+      assert.deepEqual(selection.storedVoxel, [1, 1, 0]);
+      assert.equal(selection.value, 129);
+      await page.evaluate(() => {
+        const { viewer, labels } = window.boundaryTest;
+        viewer.setOverlay({ image: labels, registration: "same-world", source: { id: "labels", revision: "1" },
+          frame: 0, opacity: 1, style: { kind: "labels", color: [14, 219, 66] } });
+      });
+      assert.deepEqual(await pixel(), [14, 219, 66, 255]);
+      assert.match(await canvas.getAttribute("aria-description"), /Value 129\. Overlay frame 0\. Value 1\./);
+    }
+  } finally {
+    await page.evaluate(() => {
+      window.boundaryTest.viewer.dispose();
+      window.boundaryTest.host.remove();
+      delete window.boundaryTest;
+    });
+  }
+}
+
 // The stored axes are +A, -R, +S. Although the shape is 5×7×4, each
 // physical side is 7 mm. All three displayed planes should fill a square.
 export async function verifySlices(page) {
   await verifyMgh(page);
+  await verifyHalfTies(page);
   await page.evaluate(async () => {
     const { createSliceView, defaultSliceDisplay, normalizeSliceDisplay } = await import("/viewer/slices.mjs");
     const { createNiftiGeometry } = await import("/geometry/index.mjs");

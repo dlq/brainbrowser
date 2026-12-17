@@ -117,6 +117,14 @@ have a separate record kind. Older clients can still verify the embedded
 volume finding. Update [classic loader error handling](classic.md) if a
 host parses file names or URLs from the error string.
 
+Viewer dev.17 includes geometry dev.18. Recheck scans with nearly parallel
+affine rows. A dependent sform may now fall back to a valid qform or
+leave only stored indices. Verify the selected form before replaying old
+measurements. At exact half-voxel boundaries on reversed axes, slice pixels
+and clicks now choose the higher stored index. Saved integer indices retain
+their meaning. A failed slice read restores the previous selection or clears
+the image if recovery fails. The session format is unchanged.
+
 From a full checkout of the fork after setup, run both browser checks
 against [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7),
 [dev.9](https://github.com/dlq/brainbrowser/commit/93161a4dc76f9db8828a672b9d49a45d59a89887),
@@ -124,8 +132,9 @@ against [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733
 [dev.11](https://github.com/dlq/brainbrowser/commit/f650a6bce910eb5b942f346e5165e286b479dc07),
 [dev.12](https://github.com/dlq/brainbrowser/commit/5a6e9391409740e2c394a43341c0e010a499c86a),
 [dev.13](https://github.com/dlq/brainbrowser/commit/de94bf9e5efd58e29da4cf7db36f2536e5a9c96c),
-[dev.14](https://github.com/dlq/brainbrowser/commit/1226b74397a4fc84459a8996b2b11002e0ad063c)
-and [dev.15](https://github.com/dlq/brainbrowser/commit/bf16f1b5b5ad79597aa200d6b70195a6d39333cd).
+[dev.14](https://github.com/dlq/brainbrowser/commit/1226b74397a4fc84459a8996b2b11002e0ad063c),
+[dev.15](https://github.com/dlq/brainbrowser/commit/bf16f1b5b5ad79597aa200d6b70195a6d39333cd)
+and [dev.16](https://github.com/dlq/brainbrowser/commit/a4a76bbcacb825df0190ae99ca3c59d462dbc121).
 The [upgrade script](../../test/verify-upgrade.mjs) rebuilds each revision
 from local Git objects in a temporary directory, verifies its archive
 SHA-256 and packs the current viewer. This requires `tar` and the installed
@@ -140,8 +149,8 @@ inventory before running the [rollback test](../../test/verify-rollback.mjs).
 
 ```sh
 node test/verify-rollback.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.15.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.16.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.16.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.17.tgz
 ```
 
 The check installs each archive offline, runs three isolated pages in
@@ -152,7 +161,7 @@ rejection of mismatched source revisions. It also installs a fixed-frame
 overlay with value 121 in the candidate, restores it using a trusted
 binding and checks that the earlier build reads that layer with the same
 binding. All versions must refuse an unresolved source. Dev.8 must
-reject a tint setting without changing the view. Dev.9 through dev.15 must restore it.
+reject a tint setting without changing the view. Dev.9 through dev.16 must restore it.
 Use `BROWSER_ENGINE=webkit`
 for a second engine. Repeat in the real host before switching any default.
 
@@ -162,8 +171,8 @@ read individual modules from each archive.
 
 ```sh
 node test/verify-raster.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.15.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.16.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.16.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.17.tgz
 ```
 
 Both versions draw in the same browser with identical fonts, inputs

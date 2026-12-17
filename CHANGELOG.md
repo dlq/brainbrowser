@@ -9,6 +9,17 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Viewer dev.17 uses the higher stored index for slice pixels, labels and
+  clicks exactly between voxels, including after a display flip. A failed
+  navigation restores the prior pixels and measurement or clears an
+  unreadable scan. An out-of-range Lightbox start resets to zero when
+  opening a smaller stack.
+- Geometry dev.18 uses partial pivoting for [affine inverses](docs/formats/nifti-affine.md).
+  Recheck files with nearly dependent directions. An invalid sform can
+  now give way to a valid qform.
+- The [classic NIfTI-1 loader](docs/formats/nifti-volume.md) rejects
+  malformed quaternion directions and nonfinite active scaling. Nonidentity
+  scaling uses Float64 when Float32 would lose a finite value.
 - Geometry dev.17 adds [surface findings](docs/guides/surface-link.md#save-a-surface-finding).
   Save a specific vertex or start from a volume sample. Verify the mesh,
   registration, scalar and voxel together in another host.

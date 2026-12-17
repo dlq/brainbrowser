@@ -4,8 +4,106 @@ import { reportFixture } from "./report.mjs";
 export async function verifyPlayback(page) {
   await page.evaluate(async raw => {
     const { createViewer } = await import("./lib/viewer/index.mjs");
+    const { createScalarImage } = await import("./lib/geometry/index.mjs");
     const bytes = Uint8Array.from(raw);
     const ref = { id: "phantom", revision: "1" };
+    async function shorterStack() {
+      const node = document.body.appendChild(document.createElement("div"));
+      const lightbox = { plane: "axial", first: 4, count: 2, step: 2 };
+      const viewer = createViewer(node, { display: { layout: "lightbox", colorMap: "hot", lightbox } });
+      // Stored i, not k, supplies the axial slice index on this grid.
+      const scan = depth => createScalarImage({ dimensions: [depth, 3, 7], frames: 2, read: i => i,
+        affineMM: [[0,1,0,0],[0,0,1,0],[1,0,0,0]] });
+      const check = (first, last) => {
+        const tiles = [...node.querySelectorAll("canvas")].map(c => c.dataset.slice).join();
+        const saved = viewer.capture(ref);
+        if (tiles !== [first, last].join() || saved.lightbox.first !== first ||
+            saved.colorMap !== "hot" || saved.lightbox.step !== 2 || saved.lightbox.count !== 2) {
+          throw Error("Carried Lightbox settings did not fit the new stack");
+        }
+      };
+      try {
+        await viewer.load(scan(7));
+        await viewer.load(scan(8));
+        check(4, 6);
+        await viewer.load(scan(3));
+        check(0, 2);
+        const saved = viewer.capture(ref);
+        for (const edit of [() => viewer.setDisplay({ lightbox }), () => viewer.restore(ref, { ...saved, lightbox })]) {
+          const err = await Promise.resolve().then(edit).then(() => null, e => e);
+          if (!(err instanceof RangeError)) throw Error("Accepted explicit invalid Lightbox settings");
+          check(0, 2);
+        }
+        viewer.setDisplay({ layout: "axial" });
+        await viewer.setFrame(1);
+        await viewer.reset();
+        check(0, 2);
+        if (viewer.selection.frame !== 0 || viewer.selection.value !== 31) throw Error("Incorrect reset voxel");
+        await viewer.load(scan(7));
+        await viewer.reset();
+        check(4, 6);
+        viewer.setDisplay({ layout: "axial" });
+        await viewer.load(scan(3));
+        viewer.setDisplay({ layout: "lightbox" });
+        check(0, 2);
+      } finally {
+        viewer.dispose();
+        node.remove();
+      }
+    }
+    async function failedDraw() {
+      const node = document.body.appendChild(document.createElement("div"));
+      const viewer = createViewer(node, { display: { layout: "axial", window: [0,54] } });
+      let fault;
+      const scan = createScalarImage({ dimensions: [3,3,3], frames: 2,
+        affineMM: [[1,0,0,0],[0,1,0,0],[0,0,1,0]], read(i) {
+          if (i === fault || fault === "all") throw Error("decoder fault");
+          return i;
+        } });
+      try {
+        await viewer.load(scan);
+        const canvas = node.querySelector("canvas");
+        const gray = () => canvas.getContext("2d").getImageData(231, 231, 1, 1).data[0];
+        const pixels = canvas.toDataURL(), state = viewer.capture(ref);
+        const edited = structuredClone(state);
+        edited.selection.frame = 1;
+        edited.selection.display.zoom = 2;
+        const point = { space: "storedVoxel", xyz: [1,1,2] };
+        const selections = [];
+        viewer.on("selection", s => selections.push(s.value));
+        // An off-cursor decoder failure must not change the saved measurement.
+        for (const [index, action] of [[36, () => viewer.setFrame(1)], [18, () => viewer.setPosition(point)],
+          [36, () => viewer.restore(ref, edited)]]) {
+          fault = index;
+          const error = await Promise.resolve().then(action).then(() => null, e => e.message);
+          if (error !== "decoder fault" || selections.length || viewer.selection.value !== 13 ||
+              JSON.stringify(viewer.capture(ref)) !== JSON.stringify(state) || canvas.toDataURL() !== pixels ||
+              gray() !== Math.round(255 * 13 / 54) ||
+              !canvas.getAttribute("aria-description").includes("Frame 0. Value 13.")) {
+            throw Error("A failed draw changed the visible or captured measurement");
+          }
+        }
+        fault = undefined;
+        await viewer.setFrame(1);
+        viewer.setPosition(point);
+        if (selections.join() !== "40,49" || gray() !== Math.round(255 * 49 / 54) ||
+            !canvas.getAttribute("aria-description").includes("Frame 1. Value 49.")) {
+          throw Error("Cannot retry after a failed draw");
+        }
+        fault = "all";
+        const errors = [];
+        viewer.on("error", e => errors.push(e.stage));
+        const failed = await viewer.setFrame(0).then(() => false, () => true);
+        if (!failed || viewer.selection || node.querySelector("canvas") || errors.join() !== "load") {
+          throw Error("Retained an unreadable image after recovery failed");
+        }
+        fault = undefined;
+        if ((await viewer.load(scan)).value !== 13) throw Error("Cannot reload after decoder failure");
+      } finally {
+        viewer.dispose();
+        node.remove();
+      }
+    }
     // A provider can start another read synchronously when it receives an
     // abort. The newest operation must still be reachable for cancellation.
     async function reenter(action) {
@@ -350,6 +448,8 @@ export async function verifyPlayback(page) {
       await timed("reentrant " + action, () => reenter(action));
     }
     await timed("reentrant subscriptions", subscribers);
+    await timed("shorter Lightbox stack", shorterStack);
+    await timed("decoder failure during navigation", failedDraw);
     for (const outcome of ["success", "recovered", "failure"]) {
       await timed("pending cursor " + outcome, () => pendingCursor(outcome));
     }

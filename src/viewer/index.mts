@@ -6,7 +6,7 @@ import type { MeasurementReport } from "../geometry/measurement.mjs";
 import type { ProgressiveHeader } from "../geometry/progressive.mjs";
 import { createSliceView, defaultSliceDisplay, normalizeSliceDisplay,
   type SliceDisplay, type SliceView } from "./slices.mjs";
-import { layoutSlices } from "./slice-layout.mjs";
+import { fitDisplay, layoutSlices } from "./slice-layout.mjs";
 import type { VolumeDisplay, createVolumeView } from "./volume3d.mjs";
 import { imageAccess } from "./image-access.mjs";
 import { readImage, type ImageSource, type LoadedImage, type LoadOptions } from "./input.mjs";
@@ -202,14 +202,14 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     for (let k = 0; k < nz; k += depth) if (!series.isResident(frame, k)) return false;
     return true;
   }
-  function draw() {
+  function draw(slicesOnly = false) {
     if (!current || !frameResident()) return;
-    if (mode !== "only") {
+    if (slicesOnly || mode !== "only") {
       slices ??= createSliceView(planes, setPosition);
       slices.draw(current.image, position, frame, display, layer?.prepare(position, display, frame));
       if (waiting) showSlices(false);
     }
-    if (volume && volumeDisplay) {
+    if (!slicesOnly && volume && volumeDisplay) {
       try {
         volume.draw(current.image, position, frame, volumeDisplay, display.colorMap, layer?.tint?.(frame));
       } catch (error) {
@@ -217,12 +217,41 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       }
     }
   }
-  function changed(reason: Selection["origin"]) {
-    draw();
-    if (current) {
-      origin = reason;
-      visible = snapshot();
-      emit("selection", visible);
+  function changed(reason: Selection["origin"], slicesOnly = false) {
+    const item = current, before = visible;
+    draw(slicesOnly);
+    if (current !== item || visible !== before) return;
+    origin = reason;
+    const next = snapshot();
+    // Keep the previous 3D view until the new slices and readout both work.
+    if (slicesOnly) releaseVolume();
+    if (current !== item || visible !== before) return;
+    visible = next;
+    emit("selection", next);
+  }
+  function commit(reason: Selection["origin"], next: number, point: Position, target?: PendingView) {
+    const item = current, before = visible;
+    const previous = { frame, position, display, layer, origin };
+    frame = next;
+    position = point;
+    if (target) {
+      display = target.display;
+      layer = target.layer;
+    }
+    try {
+      changed(reason, !!target);
+    } catch (cause) {
+      // A borrowed decoder can fail on any pixel, even away from the
+      // cursor. Never let capture() attribute the old raster to a new point.
+      if (current === item && visible === before) {
+        ({ frame, position, display, layer, origin } = previous);
+        try {
+          draw(); // If pages were evicted, navigate recovers them first.
+        } catch (error) {
+          failLoad(error);
+        }
+      }
+      throw cause;
     }
   }
   function setPosition(input: Position) {
@@ -231,12 +260,16 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     const next: Position = { space: "storedVoxel", xyz: copyPoint(xyz) };
     layer?.prepare(next, display, frame);
     pendingPosition = next;
-    if (seek?.target) seek.target.position = pendingPosition;
     probe?.abort();
-    if (pendingPosition !== next || !frameResident()) return;
-    position = pendingPosition;
+    if (pendingPosition !== next) return;
+    if (!frameResident()) {
+      if (seek?.target) seek.target.position = next;
+      return;
+    }
     pendingPosition = undefined;
-    changed("position");
+    const target = seek?.target;
+    commit("position", frame, next);
+    if (target && position === next) target.position = next;
   }
 
   async function navigate(next: number, target?: PendingView, run?: AbortSignal) {
@@ -245,10 +278,18 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       throw new RangeError("Frame outside image");
     }
     const token = ++navigation;
-    function prepareView() {
+    function applyView() {
       target?.validate?.();
       if (target) target.layer?.prepare(target.position, target.display, next);
       else layer?.prepare(pendingPosition ?? position, display, next);
+      if (token !== navigation || item !== current) throw cancelled();
+      if (target) {
+        probe?.abort();
+        if (token !== navigation || item !== current) throw cancelled();
+      }
+      const point = pendingPosition;
+      pendingPosition = undefined;
+      commit(target?.origin ?? (point ? "position" : "frame"), next, target?.position ?? point ?? position, target);
     }
     if (item.owned) {
       // Aborting a provider can synchronously trigger another seek. Give
@@ -261,7 +302,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       try {
         await item.owned.loadFrame(next, stop);
         stop.throwIfAborted();
-        prepareView();
+        applyView();
       } catch (cause) {
         if (seek?.job === job) seek.target = undefined;
         // A superseding seek owns the cache now. Only recover a frame when
@@ -269,40 +310,19 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
         if (!job.signal.aborted && !frameResident()) {
           try {
             await item.owned.loadFrame(frame, job.signal);
+            job.signal.throwIfAborted();
+            if (pendingPosition) setPosition(pendingPosition);
+            else draw();
           } catch (error) {
-            if (!job.signal.aborted) {
-              const failed = id;
-              clear();
-              emit("error", { id: failed, stage: "load", cause: error });
-            }
+            if (!job.signal.aborted) failLoad(error);
             throw error;
           }
-          job.signal.throwIfAborted();
-          if (pendingPosition) setPosition(pendingPosition);
-          else draw();
         }
         throw cause;
       } finally {
         if (seek?.job === job) seek = undefined;
       }
-    } else prepareView();
-    if (token !== navigation || item !== current) throw cancelled();
-    frame = next;
-    const point = pendingPosition;
-    pendingPosition = undefined;
-    if (target) {
-      releaseVolume();
-      probe?.abort();
-      if (token !== navigation || item !== current) throw cancelled();
-      position = target.position;
-      display = target.display;
-      layer = target.layer;
-      changed(target.origin);
-    } else if (point) {
-      position = point;
-      changed("position");
-    }
-    else changed("frame");
+    } else applyView();
     return token;
   }
   async function move(next: number, run?: AbortSignal) { await navigate(next, undefined, run); }
@@ -338,6 +358,12 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     closing?.owned?.dispose();
   }
 
+  function failLoad(cause: unknown) {
+    const failed = id;
+    clear();
+    emit("error", { id: failed, stage: "load", cause });
+  }
+
   async function load(source: ImageSource, config: LoadOptions = {}) {
     assertLive();
     const ticket = ++id;
@@ -360,7 +386,10 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       access = imageAccess(item.image);
       current = item;
       provisional = preview;
-      if (!keepSelection) position = center();
+      if (!keepSelection) {
+        position = center();
+        display = fitDisplay(item.image, display);
+      }
       changed("load");
       verify();
       const result = snapshot();
@@ -375,10 +404,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
         info => { verify(); emit("header", { ...info, id: ticket }); });
       return show(item, false);
     } catch (cause) {
-      if (id === ticket && !signal.aborted) {
-        clear();
-        emit("error", { id: ticket, stage: "load", cause });
-      }
+      if (id === ticket && !signal.aborted) failLoad(cause);
       job.abort();
       throw signal.reason && id !== ticket ? cancelled() : cause;
     }
@@ -577,9 +603,9 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       return slices.exportPNG(maxSize, caption, extra);
     },
     async reset() {
-      loaded();
+      const { image } = loaded();
       pause();
-      await navigate(0, { origin: "reset", display: initial, position: center() });
+      await navigate(0, { origin: "reset", display: fitDisplay(image, initial), position: center() });
     },
     dispose() {
       if (lifetime.signal.aborted) return;

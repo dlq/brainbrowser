@@ -28,6 +28,15 @@ export const defaultSliceDisplay: SliceDisplay = Object.freeze({
 const planes: SlicePlane[] = ["axial", "coronal", "sagittal"];
 const axes = { axial: [0, 1, 2], coronal: [0, 2, 1], sagittal: [1, 2, 0] };
 
+// A previous scan or the mount defaults can start beyond a shorter stack.
+// Explicit display edits and restored sessions are validated separately.
+export function fitDisplay(image: ScalarImage, settings: SliceDisplay) {
+  const { lightbox } = settings;
+  const depth = (image.rasDimensions ?? image.dimensions)[axes[lightbox.plane][2]];
+  return lightbox.first < depth ? settings :
+    normalizeSliceDisplay({ ...settings, lightbox: { ...lightbox, first: 0 } });
+}
+
 // A single plane steps through slice indices. A lightbox steps through the
 // displayed tiles, whose indices can be noncontiguous.
 export function pageIndex(current: number, count: number, key: string) {
@@ -134,12 +143,23 @@ function tile(image: ScalarImage, grid: ReturnType<typeof sliceGrid>, display: S
   // Consecutive pixel rows on a magnified orthogonal grid can share all
   // samples. With shear, even a fractional change in Y can move a column
   // boundary, so each row must be sampled independently.
+  // Coordinates here run from one voxel edge to the next. At an exact
+  // edge, the higher stored index is the preceding cell on a reversed
+  // axis. Use the same rule for repeated rows, pixel sampling and picks.
+  // Computing a physical scale and subtracting the centred offset can
+  // lose a few ulps of the full extent, even near the first column.
+  const tolerance = Math.min(1e-10, 8 * Number.EPSILON * Math.max(width, height));
+  function cell(edge: number, step: number) {
+    const boundary = Math.round(edge);
+    if (Math.abs(edge - boundary) <= tolerance) edge = boundary;
+    return step > 0 ? Math.floor(edge) : Math.ceil(edge) - 1;
+  }
   const rowAt = (py: number) => (py - y0) / sy;
   const rows: number[] = [];
   let previous: number | undefined;
   for (let row = 0; row < span; row++) {
-    const b = rowAt(row + inset + 0.5);
-    const native = b < 0 || b >= height ? -1 : Math.floor(b);
+    const b = cell(rowAt(row + inset + 0.5), dy);
+    const native = b < 0 || b >= height ? -1 : b;
     if (shear !== 0 || native !== previous) rows.push(row);
     previous = native;
   }
@@ -150,8 +170,9 @@ function tile(image: ScalarImage, grid: ReturnType<typeof sliceGrid>, display: S
   function indexAt(px: number, py: number): number {
     if (px < inset || py < inset || px >= size - inset || py >= size - inset) return -1;
     const b = rowAt(py);
-    const a = (px - x0 - shear * b) / sx;
-    return a < 0 || a >= width || b < 0 || b >= height ? -1 : Math.floor(a) + width * Math.floor(b);
+    const i = cell((px - x0 - shear * b) / sx, dx);
+    const j = cell(b, dy);
+    return i < 0 || i >= width || j < 0 || j >= height ? -1 : i + width * j;
   }
   const position = (index: number) => voxel(index % width, Math.floor(index / width));
 

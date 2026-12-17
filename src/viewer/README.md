@@ -30,7 +30,7 @@ This example limits local maps to 64 MiB and 256³ voxels.
 `npm run pack:local` produces two tarballs. Install the viewer alone in a host.
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.16.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.17.tgz
 ```
 
 ## Mount and unmount
@@ -209,6 +209,16 @@ speed has no effect on these measurements.
 | `capture(ref)`, `await restore(ref, state)` | Provide an opaque `{ id, revision }`. Version 1 JSON includes the measurement, display, Lightbox and optional camera and cutaway. Restore validates source and geometry first. The host verifies access to that revision. |
 | `captureFinding(ref, note?)`, `await restoreFinding(ref, input, { signal })` | Record and verify a finite base voxel value. See [portable findings](#portable-findings). |
 | `await reset()` | Stops playback, removes the overlay, releases 3D, restores mount defaults and selects the centre on frame zero. |
+
+Slice pixels, overlay samples and pointer picks resolve an exact half-voxel
+tie toward the higher **stored** index, including on reversed axes. On load
+or reset, a carried Lightbox starting slice beyond the new stack returns to
+zero. Explicitly requesting an out-of-range Lightbox still fails.
+
+If a frame or cursor change fails while sampling a slice, the viewer
+restores the previous measurement and pixels. If those samples are also
+unreadable, it clears the image and emits a load error. The mount can
+then load a new image.
 
 3D uses a single float32 texture and nearest-neighbour samples. Colour is
 applied per sample. Opacity and picking depend on intensity, so a new map
