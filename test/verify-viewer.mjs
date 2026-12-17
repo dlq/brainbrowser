@@ -9,6 +9,7 @@ import { verifyVolume3d } from "./verify-volume3d.mjs";
 import { verifyPNG } from "./verify-png.mjs";
 import { verifyOverlay } from "./verify-overlay.mjs";
 import { verifyVoxelEntry } from "./verify-voxel-entry.mjs";
+import { verifyMaskDemo } from "./verify-mask-demo.mjs";
 import { verifyPlayback } from "./verify-playback.mjs";
 import { verifyMesh } from "./verify-mesh.mjs";
 import { verifyModernSurface } from "./verify-modern-surface.mjs";
@@ -240,6 +241,8 @@ async function verifyScale(browser, url, deviceScaleFactor) {
       await demo(page, url);
       await page.setViewportSize({ width: 1280, height: 900 });
       await verifyVoxelEntry(page, url);
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await verifyMaskDemo(page, url);
     }
     assert.deepEqual(errors, []);
   } finally {

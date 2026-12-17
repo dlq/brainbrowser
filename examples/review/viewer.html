@@ -57,6 +57,30 @@
         <label>Window <input type="number" id="low" aria-label="Window minimum" placeholder="Auto" step="any"> to <input type="number" id="high" aria-label="Window maximum" placeholder="Auto" step="any"></label>
         <button id="auto">Auto</button>
         <button id="reset">Reset</button>
+        <button id="mask-toggle" aria-expanded="false" aria-controls="mask-panel">Segmentation</button>
+      </div>
+      <div id="mask-panel" class="layers" role="group" aria-label="Slice segmentation" hidden>
+        <button id="mask-sample">Moving sphere</button>
+        <button id="mask-open" title="Choose a single-frame NIfTI, MGH or MGZ label map">Open labels</button>
+        <input id="mask-local" type="file" hidden accept=".nii,.nii.gz,.mgh,.mgz">
+        <label>Style
+          <select id="mask-mode">
+            <option value="labels">Fill</option><option value="boundaries">Outline</option>
+          </select>
+        </label>
+        <label>Opacity
+          <select id="mask-opacity">
+            <option value="0.25">25%</option><option value="0.5">50%</option>
+            <option value="0.75" selected>75%</option><option value="1">100%</option>
+          </select>
+        </label>
+        <button id="mask-remove">Remove</button>
+        <span id="mask-status" role="status"></span>
+        <div id="mask-confirm" hidden>
+          <span id="mask-question">Are these labels aligned with this volume in the same RAS space (mm)?</span>
+          <button id="mask-apply" aria-describedby="mask-question">Yes, load labels</button>
+          <button id="mask-cancel">Cancel</button>
+        </div>
       </div>
     </section>
 
@@ -74,6 +98,7 @@
       </form>
       <span id="world"></span>
       <strong id="scalar"></strong>
+      <strong id="mask-value" hidden></strong>
       <button id="snapshot">Save PNG</button>
     </section>
     <section class="controls" aria-label="Playback">

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { createViewer, defaultSliceDisplay } from "./viewer/index.mjs";
+import { createScalarImage } from "./geometry/index.mjs";
+import { createViewer, defaultSliceDisplay, readScalarImage } from "./viewer/index.mjs";
 import { faceOctant } from "./viewer/volume3d.mjs";
 
 const el = id => document.getElementById(id);
@@ -16,9 +17,13 @@ for (const x of [1, -1]) for (const y of [-1, 1]) for (const z of [1, -1]) {
 }
 
 // An asymmetric analytic shell, two cavities and a moving high-intensity sphere.
+const grid = { dimensions: [80, 96, 72], frames: 12, affineMM: [[1, 0, 0, -40], [0, 1, 0, -48], [0, 0, 1, -36]] };
+function sphere(i, j, k, t) {
+  return (i - 56) ** 2 + (j - 36 - 2 * t) ** 2 + (k - 36) ** 2 < 28;
+}
 function sampleVolume() {
-  return new Uint8Array(window.niftiFixture([80, 96, 72], [1, 1, 1], 12,
-    [[1, 0, 0, -40], [0, 1, 0, -48], [0, 0, 1, -36]], (i, j, k, t) => {
+  return new Uint8Array(window.niftiFixture(grid.dimensions, [1, 1, 1], grid.frames,
+    grid.affineMM, (i, j, k, t) => {
       const x = i - 40, y = j - 48, z = k - 36;
       const r = (x / 35) ** 2 + (y / 43) ** 2 + (z / 31) ** 2;
       if (r > 1) return 0;
@@ -27,17 +32,131 @@ function sampleVolume() {
       if (r > 0.81) return 22;
       const wave = Math.sin((x + y) / 3) * Math.cos((z - y) / 4) * Math.sin((x + z) / 4);
       if (r + 0.2 * wave > 0.6) return 95 + wave * 32;
-      if ((x - 16) ** 2 + (y + 12 - 2 * t) ** 2 + z ** 2 < 28) return 240;
+      if (sphere(i, j, k, t)) return 240;
       if (((Math.abs(x) - 7) / 4) ** 2 + (y / 14) ** 2 + (z / 5) ** 2 < 1) return 18;
       return 136 + 10 * wave + t;
     }));
 }
+
+let mask, maskRead;
+let maskRevision = 0;
+function maskControls(error) {
+  const ready = viewer.selection?.worldMM && !viewer.selection.provisional;
+  const chosen = el("mask-local").files.length > 0;
+  el("mask-confirm").hidden = !chosen;
+  el("mask-sample").hidden = !el("phantom").hidden;
+  el("mask-sample").disabled = el("mask-open").disabled = el("mask-apply").disabled = !ready;
+  el("mask-mode").disabled = el("mask-opacity").disabled = !mask;
+  el("mask-mode").value = mask?.style.kind ?? "labels";
+  el("mask-opacity").value = mask?.opacity ?? 0.75;
+  el("mask-remove").disabled = !mask && !maskRead;
+  el("mask-remove").textContent = maskRead ? "Cancel load" : "Remove";
+  const name = mask?.frame === "linked" ? "Moving sphere" : "Local labels";
+  el("mask-status").textContent = error || (maskRead ? "Checking labels…" :
+    !ready ? "A volume with RAS coordinates in mm is required." :
+    mask ? name + " · Slices only" : "Slices only · Label 0 is transparent");
+}
+function stopMaskRead() {
+  maskRead?.abort();
+  maskRead = undefined;
+  el("mask-local").value = "";
+}
+function applyMask(binding) {
+  const next = binding && { ...binding, opacity: Number(el("mask-opacity").value),
+    style: { kind: el("mask-mode").value, color: [255, 90, 50] } };
+  viewer.setOverlay(next);
+  mask = next;
+}
+
+// Validate even off-screen labels before publishing. Yield between batches
+// so a replacement volume or cancellation can interrupt a large file.
+async function checkLabels(image, signal) {
+  const [nx, ny, nz] = image.dimensions;
+  if (image.frames !== 1 || !image.transform.affineMM || nx * ny * nz > 256 ** 3) throw new RangeError();
+  const xyz = [0, 0, 0];
+  const point = { space: "storedVoxel", xyz };
+  for (let i = 0; i < nx * ny * nz; i++) {
+    if (i && i % 131072 === 0) {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      signal.throwIfAborted();
+    }
+    xyz[0] = i % nx;
+    xyz[1] = Math.floor(i / nx) % ny;
+    xyz[2] = Math.floor(i / (nx * ny));
+    const value = image.sample(point);
+    if (!Number.isSafeInteger(value) || value < 0) throw new RangeError();
+  }
+}
+async function loadMask(file) {
+  stopMaskRead();
+  maskRead = new AbortController();
+  const { signal } = maskRead;
+  maskControls();
+  try {
+    let image;
+    if (file) {
+      image = await readScalarImage(file, {
+        format: /\.mg[hz]$/i.test(file.name) ? "mgh" : "nifti", signal, maxBytes: 64 * 1024 ** 2
+      });
+      await checkLabels(image, signal);
+    } else {
+      const [nx, ny, nz] = grid.dimensions;
+      image = createScalarImage({ ...grid, read: i => Number(sphere(i % nx, Math.floor(i / nx) % ny,
+        Math.floor(i / (nx * ny)) % nz, Math.floor(i / (nx * ny * nz)))) });
+    }
+    signal.throwIfAborted();
+    applyMask({ image, frame: file ? 0 : "linked", source: { id: "mask", revision: String(++maskRevision) },
+      registration: "same-world" });
+    maskRead = undefined;
+    maskControls();
+  } catch {
+    if (signal.aborted) return;
+    maskRead = undefined;
+    maskControls("Choose one frame of nonnegative integer labels with RAS coordinates in mm (64 MiB, up to 256³ voxels).");
+  }
+}
+el("mask-toggle").onclick = () => {
+  el("mask-panel").hidden = !el("mask-panel").hidden;
+  el("mask-toggle").setAttribute("aria-expanded", String(!el("mask-panel").hidden));
+};
+el("mask-open").onclick = () => el("mask-local").click();
+el("mask-local").onchange = () => {
+  maskRead?.abort();
+  maskRead = undefined;
+  maskControls();
+  el("mask-apply").focus();
+};
+el("mask-apply").onclick = () => {
+  const file = el("mask-local").files[0];
+  if (file) void loadMask(file);
+  el("mask-open").focus();
+};
+el("mask-cancel").onclick = () => {
+  stopMaskRead();
+  maskControls();
+  el("mask-open").focus();
+};
+el("mask-sample").onclick = () => loadMask();
+function changeMask(next) {
+  try {
+    applyMask(next);
+    maskControls();
+  } catch { maskControls("Wait for the current frame to load and try again."); }
+}
+el("mask-mode").onchange = el("mask-opacity").onchange = () => changeMask(mask);
+el("mask-remove").onclick = () => {
+  const cancel = !!maskRead;
+  stopMaskRead();
+  if (cancel) maskControls();
+  else changeMask(null);
+};
 
 function playbackButton() {
   el("play").textContent = viewer.playing ? "Pause" : "Play";
 }
 function controls() {
   const ready = !!viewer.selection;
+  maskControls();
   for (const id of ["space", "point", "go", "reset", "layout", "volume"]) el(id).disabled = !ready;
   el("cut").disabled = !ready || el("volume").value === "off";
   el("cut-space").disabled = el("cut").disabled || !el("cut").value;
@@ -139,8 +258,11 @@ el("space").onchange = () => showCoordinates(viewer.selection);
 
 viewer.on("selection", selection => {
   const { value, frame, frames, timeSeconds, origin } = selection;
-  if (origin !== "frame") showCoordinates(selection);
+  const moved = origin !== "frame" && origin !== "overlay";
+  if (moved) showCoordinates(selection);
   el("scalar").textContent = "Value " + (value === null ? "—" : Number(value.toPrecision(6)));
+  el("mask-value").hidden = !selection.overlay;
+  el("mask-value").textContent = selection.overlay ? "Label " + (selection.overlay.value ?? "—") : "";
   el("frame-number").textContent = (frame + 1) + " / " + frames;
   // Keep the native range and signal slider in the same units even when
   // the platform exposes numeric values without the custom value text.
@@ -156,7 +278,7 @@ viewer.on("selection", selection => {
   const x = 1000 * frame / Math.max(1, frames - 1);
   el("mark").setAttribute("x1", x);
   el("mark").setAttribute("x2", x);
-  if (!el("signal-panel").hidden && origin !== "frame") void showSignal();
+  if (!el("signal-panel").hidden && moved) void showSignal();
   if (frame === frames - 1) el("play").textContent = "Play";
 });
 viewer.on("error", ({ stage }) => {
@@ -176,6 +298,9 @@ async function volume() {
   controls();
 }
 function settings() {
+  mask = undefined;
+  el("mask-value").hidden = true;
+  el("mask-value").textContent = "";
   el("layout").value = "three";
   el("convention").value = "neurological";
   el("palette").value = "gray";
@@ -193,6 +318,7 @@ function settings() {
 }
 async function open(file) {
   const ticket = ++generation;
+  stopMaskRead();
   closeSignal();
   clearPointError();
   settings();
@@ -280,6 +406,7 @@ el("local").onchange = event => {
 el("phantom").onclick = () => open();
 el("reset").onclick = async () => {
   const ticket = generation;
+  stopMaskRead();
   closeSignal();
   try {
     await viewer.reset();
@@ -301,9 +428,10 @@ el("snapshot").onclick = async () => {
     const cut = mode !== "off" && el("cut").value ? " · " + el("cut").value + " " +
       el("cut-space").selectedOptions[0].textContent.toLowerCase() : "";
     const range = layout === "lightbox" && mode !== "only" ? " · step " + viewer.display.lightbox.step : "";
+    const maskLabel = mask && mode !== "only" ? " · Label " + (viewer.selection.overlay?.value ?? "—") : "";
     const blob = await viewer.exportPNG({
       panels: "visible", caption: [panel + range + cut + " · " + colorMap,
-        "Frame " + (frame + 1) + " / " + frames + " · Stored voxel " + storedVoxel.join(", ")]
+        "Frame " + (frame + 1) + " / " + frames + " · Stored voxel " + storedVoxel.join(", ") + maskLabel]
     });
     if (ticket !== generation) return;
     const link = document.createElement("a");
@@ -332,7 +460,7 @@ el("play").onclick = () => {
 el("speed").onchange = () => { if (viewer.playing) play(); };
 document.addEventListener("visibilitychange", playbackButton);
 window.addEventListener("pagehide", event => {
-  if (!event.persisted) { generation++; viewer.dispose(); }
+  if (!event.persisted) { generation++; stopMaskRead(); viewer.dispose(); }
   playbackButton();
 });
 await open();
