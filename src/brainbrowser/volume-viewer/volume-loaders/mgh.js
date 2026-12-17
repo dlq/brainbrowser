@@ -53,14 +53,14 @@
         parseMGHHeader(data, function(header) {
           createMGHVolume(header, data, callback);
         });
-      }, {result_type: "arraybuffer" });
+      }, { result_type: "arraybuffer", signal: description.signal, maxDecodedBytes: description.maxDecodedBytes });
 
     } else if (description.file) {
       BrainBrowser.loader.loadFromFile(description.file, function(data) {
         parseMGHHeader(data, function(header) {
           createMGHVolume(header, data, callback);
         });
-      }, {result_type: "arraybuffer" });
+      }, { result_type: "arraybuffer", signal: description.signal, maxDecodedBytes: description.maxDecodedBytes });
     } else if (description.source) {
       parseMGHHeader(description.source, function(header) {
         createMGHVolume(header, description.source, callback);

@@ -42,14 +42,14 @@
         parseNifti1Header(nii_data, function(header) {
           createNifti1Volume(header, nii_data, callback);
         });
-      }, {result_type: "arraybuffer" });
+      }, { result_type: "arraybuffer", signal: description.signal, maxDecodedBytes: description.maxDecodedBytes });
 
     } else if (description.nii_file) {
       BrainBrowser.loader.loadFromFile(description.nii_file, function(nii_data) {
         parseNifti1Header(nii_data, function(header) {
           createNifti1Volume(header, nii_data, callback);
         });
-      }, {result_type: "arraybuffer" });
+      }, { result_type: "arraybuffer", signal: description.signal, maxDecodedBytes: description.maxDecodedBytes });
     } else if (description.nii_source) {
       parseNifti1Header(description.nii_source, function(header) {
         createNifti1Volume(header, description.nii_source, callback);

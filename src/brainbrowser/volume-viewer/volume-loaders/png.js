@@ -50,13 +50,14 @@
       throw new Error(error_message);
     }
 
-    loadImage(source, function(image) {
+    loadImage(source, description.signal, function(image) {
       createPNGVolume(description, image, callback);
     });
   };
 
   // Decode the source (URL, File/Blob or already loaded image) into an ImageData.
-  function loadImage(source, callback) {
+  function loadImage(source, signal, callback) {
+    if (signal && signal.aborted) return;
     var object_url = null;
 
     if (source instanceof HTMLImageElement || source instanceof HTMLCanvasElement) {
@@ -66,16 +67,22 @@
 
     var image = new Image();
     image.crossOrigin = "anonymous";
+    function release() {
+      image.onload = image.onerror = null;
+      if (object_url) URL.revokeObjectURL(object_url);
+      if (signal) signal.removeEventListener("abort", abort);
+    }
+    function abort() {
+      release();
+      image.removeAttribute("src");
+    }
+    if (signal) signal.addEventListener("abort", abort, { once: true });
     image.onload = function() {
-      if (object_url) {
-        URL.revokeObjectURL(object_url);
-      }
+      release();
       callback(getImageData(image));
     };
     image.onerror = function() {
-      if (object_url) {
-        URL.revokeObjectURL(object_url);
-      }
+      release();
       BrainBrowser.events.triggerEvent("error", { message: "Unable to decode image: " + (source.name || source) });
     };
 

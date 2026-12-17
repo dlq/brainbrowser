@@ -839,7 +839,11 @@
                                            chunks[i].chunk_offsets);
             if (link.inflate) {
               sp = new Uint8Array(abuf, offset, length);
-              dp = pako.inflate(sp);
+              // Edge chunks are padded to the full chunk dimensions on disk.
+              var max_bytes = link.chunk_dims.reduce(function(bytes, length) {
+                return bytes * length;
+              }, link.array.BYTES_PER_ELEMENT);
+              dp = BrainBrowser.loader.inflate(sp, max_bytes);
               switch (link.type) {
               case type_enum.INT8:
                 dp = new Int8Array(dp.buffer);

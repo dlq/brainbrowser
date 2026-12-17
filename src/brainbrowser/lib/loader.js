@@ -27,7 +27,52 @@
 (function() {
   "use strict";
 
+  // XHR and FileReader both signal loadend after success, failure or abort.
+  // Attaching before starting also handles synchronous exceptions from send().
+  function start(request, signal, run) {
+    if (!signal) return run();
+    if (signal.aborted) return;
+    function abort() { request.abort(); }
+    function release() { signal.removeEventListener("abort", abort); }
+    signal.addEventListener("abort", abort, { once: true });
+    request.addEventListener("loadend", release, { once: true });
+    try {
+      run();
+    } catch (error) {
+      release();
+      throw error;
+    }
+  }
+
+  function decodeFile(buffer, limit) {
+    var bytes = new Uint8Array(buffer);
+    var gzip = bytes[0] === 31 && bytes[1] === 139;
+    var zlib = (bytes[0] & 15) === 8 && bytes[0] < 128 && (bytes[0] * 256 + bytes[1]) % 31 === 0;
+    if (gzip || zlib) return loader.inflate(bytes, limit).buffer;
+    if (limit !== undefined && buffer.byteLength > limit) throw new RangeError("File exceeds byte limit");
+    return buffer;
+  }
+
   var loader = BrainBrowser.loader = {
+    // Decode an exact view, enforcing the output ceiling before appending
+    // each chunk. Never reinterpret a corrupt stream as uncompressed voxels.
+    inflate: function(bytes, max_bytes) {
+      var limit = max_bytes === undefined ? 1024 * 1024 * 1024 : max_bytes;
+      if (!Number.isSafeInteger(limit) || limit < 0) throw new RangeError("Invalid decoded byte limit");
+      var codec = new pako.Inflate({ chunkSize: Math.min(65536, limit + 1) });
+      var total = 0;
+      var append = codec.onData;
+      codec.onData = function(chunk) {
+        total += chunk.byteLength;
+        if (total > limit) throw new RangeError("Decoded data exceeds byte limit");
+        append.call(codec, chunk);
+      };
+      if (!codec.push(bytes, true) || codec.err || !codec.ended) {
+        throw new Error("Invalid or incomplete compressed data");
+      }
+      return codec.result;
+    },
+
 
     /**
     * @doc function
@@ -40,7 +85,7 @@
     * * The name of the file requested.
     * * Any options that were passed to loadFromURL
     *
-    * @param {object} options The only option used by this method is **result_type**,
+    * @param {object} options Supply an optional cancellation **signal** and **result_type**,
     *   which can be set to **text** or **arraybuffer** (default is **text**). Other
     *   options are passed on to the **callback** function.
     *
@@ -67,7 +112,7 @@
       }
 
       request.onreadystatechange = function() {
-        if (request.readyState === 4){
+        if (request.readyState === 4 && !(options.signal && options.signal.aborted)) {
           status = request.status;
 
           // Based on jQuery's "success" codes.
@@ -97,7 +142,7 @@
         }
       };
 
-      request.send();
+      start(request, options.signal, function() { request.send(); });
 
     },
 
@@ -112,7 +157,7 @@
     * * The name of the file.
     * * Any options that were passed to loadFromFile
     *
-    * @param {object} options The only option used by this method is **result_type**,
+    * @param {object} options Supply an optional cancellation **signal** and **result_type**,
     *   which can be set to **text** or **arraybuffer** (default is **text**). Other
     *   options are passed on to the **callback** function.
     *
@@ -125,78 +170,30 @@
     * ```
     */
     loadFromFile: function(file_input, callback, options) {
-      var files = file_input.files;
-
-      if (files.length === 0) {
-        return;
-      }
-
       options = options || {};
-      var result_type = options.result_type;
-
+      var file = file_input.files[0];
+      if (!file || (options.signal && options.signal.aborted)) return;
       var reader = new FileReader();
-      var parts = file_input.value.split("\\");
-      var filename = parts[parts.length-1];
-
-      reader.file = files[0];
-
-      reader.onloadend = function(event) {
-        var result = event.target.result;
+      reader.onload = function() {
+        if (loader.checkCancel(options)) return;
+        var result;
         try {
-          /* See if the data can be inflated.
-           */
-          var unzipped = pako.inflate(result);
-          result = unzipped.buffer;
-        } catch(e) {
-          /* pako probably didn't recognize this as gzip.
-           */
-        } finally {
-          /* At this point, we have a binary hunk of data that may
-           * have been inflated.
-           */
-          if (result_type !== 'arraybuffer') {
-            /* The caller requested the data as a string, so we have
-             * to perform an additional step to convert the
-             * arraybuffer we have into the string the caller wants.
-             */
-            if (typeof TextDecoder !== 'function') {
-              /* Use the slightly slower blob-to-filereader conversion
-               * to string.
-               */
-              var blob = new Blob([result]);
-              var rdr2 = new FileReader();
-              rdr2.onload = function(event) {
-                callback(event.target.result, filename, options);
-              };
-              rdr2.readAsText(blob);
-            }
-            else {
-              /* Simpler but newer conversion using TextDecoder, this
-               * might not work on some browsers.
-               */
-              var dv = new DataView(result);
-              var decoder = new TextDecoder();
-              result = decoder.decode(dv);
-              callback(result, filename, options);
-            }
-          }
-          else {
-            /* The caller requested an arraybuffer, so we just pass it
-             * back now.
-             */
-            callback(result, filename, options);
-          }
+          result = decodeFile(reader.result, options.maxDecodedBytes);
+        } catch (error) {
+          BrainBrowser.events.triggerEvent("error", { message: error.message });
+          if (options.onError) options.onError(error);
+          return;
         }
+        callback(options.result_type === "arraybuffer" ? result : new TextDecoder().decode(result),
+                 file.name, options);
       };
-
       reader.onerror = function() {
-        var error_message = "error reading file: " + filename;
-
-        BrainBrowser.events.triggerEvent("error", { message: error_message });
-        throw new Error(error_message);
+        if (options.signal && options.signal.aborted) return;
+        var error = reader.error || new Error("Error reading file");
+        BrainBrowser.events.triggerEvent("error", { message: error.message });
+        if (options.onError) options.onError(error);
       };
-
-      reader.readAsArrayBuffer(files[0]);
+      start(reader, options.signal, function() { reader.readAsArrayBuffer(file); });
     },
 
     /**
@@ -290,6 +287,7 @@
         options = { test: options };
       }
 
+      if (options.signal && options.signal.aborted) return true;
       var cancelTest = options.test;
       var cancelCleanup = options.cleanup;
       var cancelled = false;

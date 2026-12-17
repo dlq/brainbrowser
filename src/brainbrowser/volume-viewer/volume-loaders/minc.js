@@ -39,30 +39,30 @@
         parseHeader(tmp.header_text, function(header) {
           createMincVolume(header, tmp.raw_data, callback);
         });
-      }, { result_type: "arraybuffer" });
+      }, { result_type: "arraybuffer", signal: description.signal, maxDecodedBytes: description.maxDecodedBytes });
     } else if (!description.header_url && description.raw_data_url) {
       BrainBrowser.loader.loadFromURL(description.raw_data_url, function(raw_data) {
         var tmp = VolumeViewer.utils.hdf5Loader(raw_data);
         parseHeader(tmp.header_text, function(header) {
           createMincVolume(header, tmp.raw_data, callback);
         });
-      }, { result_type: "arraybuffer" });
+      }, { result_type: "arraybuffer", signal: description.signal, maxDecodedBytes: description.maxDecodedBytes });
     } else if (description.header_url && description.raw_data_url) {
       BrainBrowser.loader.loadFromURL(description.header_url, function(header_text) {
         parseHeader(header_text, function(header) {
           BrainBrowser.loader.loadFromURL(description.raw_data_url, function(raw_data) {
             createMincVolume(header, raw_data, callback);
-          }, { result_type: "arraybuffer" });
+          }, { result_type: "arraybuffer", signal: description.signal, maxDecodedBytes: description.maxDecodedBytes });
         });
-      });
+      }, { signal: description.signal, maxDecodedBytes: description.maxDecodedBytes });
     } else if (description.header_file && description.raw_data_file) {
       BrainBrowser.loader.loadFromFile(description.header_file, function(header_text) {
         parseHeader(header_text, function(header) {
           BrainBrowser.loader.loadFromFile(description.raw_data_file, function(raw_data) {
             createMincVolume(header, raw_data, callback);
-          }, { result_type: "arraybuffer" });
+          }, { result_type: "arraybuffer", signal: description.signal, maxDecodedBytes: description.maxDecodedBytes });
         });
-      });
+      }, { signal: description.signal, maxDecodedBytes: description.maxDecodedBytes });
     } else if (description.header_source && description.raw_data_source) {
       parseHeader(description.header_source, function(header) {
         createMincVolume(header, description.raw_data_source, callback);
