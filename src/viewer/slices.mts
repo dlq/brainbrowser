@@ -38,9 +38,10 @@ function context(canvas: HTMLCanvasElement) {
 // goes through the exact same inverse mapping as click selection.
 function sample(image: NiftiGeometry, frame: number, tile: SliceTile, range: number[]) {
   const span = tile.size - 2 * tile.inset;
-  const values = new Float64Array(span * span);
+  const values = new Float64Array(span * (tile.rows.length - 1));
   let previous = -1;
-  for (let y = 0, index = 0; y < span; y++) {
+  for (let row = 0, index = 0; row < tile.rows.length - 1; row++) {
+    const y = tile.rows[row];
     for (let x = 0; x < span; x++, index++) {
       const cell = tile.indexAt(x + tile.inset + 0.5, y + tile.inset + 0.5);
       if (cell < 0 || cell === previous) {
@@ -64,7 +65,7 @@ function sample(image: NiftiGeometry, frame: number, tile: SliceTile, range: num
 
 function paint(canvas: HTMLCanvasElement, tile: SliceTile, values: Float64Array,
                [low, high]: readonly number[], colors: number[][]) {
-  const { size, inset, labels, cursor } = tile;
+  const { size, inset, labels, cursor, rows } = tile;
   const span = size - 2 * inset;
   if (canvas.width !== size) canvas.width = canvas.height = size;
   canvas.dataset.plane = tile.name;
@@ -75,21 +76,27 @@ function paint(canvas: HTMLCanvasElement, tile: SliceTile, values: Float64Array,
   const data = pixels.data;
   const background = [6, 12, 21], missing = [54, 43, 70];
   const width = high - low;
-  for (let index = 0; index < values.length; index++) {
-    const v = values[index];
-    let rgb;
-    if (Number.isNaN(v)) rgb = background;
-    else if (!Number.isFinite(v)) rgb = missing;
-    else {
-      const f = high === low ? 0.5 : Number.isFinite(width) ? (v - low) / width :
-        (v / 2 - low / 2) / (high / 2 - low / 2);
-      rgb = colors[Math.round(255 * Math.max(0, Math.min(1, f)))];
+  const stride = span * 4;
+  for (let row = 0, index = 0; row < rows.length - 1; row++) {
+    const start = rows[row] * stride;
+    for (let offset = start; offset < start + stride; offset += 4) {
+      const v = values[index++];
+      let rgb;
+      if (Number.isNaN(v)) rgb = background;
+      else if (!Number.isFinite(v)) rgb = missing;
+      else {
+        const f = high === low ? 0.5 : Number.isFinite(width) ? (v - low) / width :
+          (v / 2 - low / 2) / (high / 2 - low / 2);
+        rgb = colors[Math.round(255 * Math.max(0, Math.min(1, f)))];
+      }
+      data[offset] = rgb[0];
+      data[offset + 1] = rgb[1];
+      data[offset + 2] = rgb[2];
+      data[offset + 3] = 255;
     }
-    const offset = index * 4;
-    data[offset] = rgb[0];
-    data[offset + 1] = rgb[1];
-    data[offset + 2] = rgb[2];
-    data[offset + 3] = 255;
+    for (let y = rows[row] + 1; y < rows[row + 1]; y++) {
+      data.copyWithin(y * stride, start, start + stride);
+    }
   }
   ctx.fillStyle = "#060c15";
   ctx.fillRect(0, 0, size, size);

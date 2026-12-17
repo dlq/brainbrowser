@@ -73,8 +73,8 @@ builds the current version.
 
 ```sh
 node test/verify-rollback.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.2.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.3.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.3.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.4.tgz
 ```
 
 The check installs each archive offline, runs three isolated pages in
@@ -83,6 +83,23 @@ and back. It verifies a paged signal of 3121 at stored voxel (1, 2, 1) on
 frame 3, display settings, PNG output, removal of all owned DOM and
 rejection of mismatched source revisions. Use `BROWSER_ENGINE=webkit`
 for a second engine. Repeat in the real host before switching any default.
+
+To compare a renderer change, also run the [raster check](../../test/verify-raster.mjs)
+with the same two trusted tarballs. It uses the system `tar` command to
+read individual modules from each archive.
+
+```sh
+node test/verify-raster.mjs \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.3.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.4.tgz
+```
+
+Both versions draw in the same browser with identical fonts, inputs
+and settings. Compare every RGBA byte across rotated and reflected grids,
+shear, missing samples, different zoom levels, palettes and Lightbox.
+The dev.3 to dev.4 comparison covers 81 tiles. Repeated rows in enlarged
+orthogonal planes now reuse painted pixels. Sheared planes still project
+each display row independently.
 
 ## Release decisions still required
 

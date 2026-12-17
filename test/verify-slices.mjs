@@ -18,9 +18,11 @@ async function mountProbe(hidden) {
   host.appendChild(document.createElement("input")).value = "abc";
   const picks = [];
   const view = createSliceView(host, position => picks.push(position.xyz));
-  view.draw(image, { space: "storedVoxel", xyz: [1, 1, 0] }, 0,
+  let samples = 0;
+  const measured = { ...image, sample(...args) { samples++; return image.sample(...args); } };
+  view.draw(measured, { space: "storedVoxel", xyz: [1, 1, 0] }, 0,
     normalizeSliceDisplay({ layout: "axial", cursor: false, window: [0, 255] }));
-  window.sliceProbe = { host, view, picks };
+  window.sliceProbe = { host, view, picks, samples };
 }
 
 async function verifyIsolation(page, primary) {
@@ -33,7 +35,21 @@ async function verifyIsolation(page, primary) {
     await canvas.dispatchEvent("click");
     await page.evaluate(() => { window.sliceProbe.host.hidden = false; });
     await canvas.waitFor();
-    assert.equal(await canvas.evaluate(c => c.getContext("2d").getImageData(100, 100, 1, 1).data[0]), 7);
+    // Every 448 × 448 interior pixel is known. Read each of the nine
+    // voxels once, plus the single accessible readout at the cursor.
+    assert.equal(await page.evaluate(() => window.sliceProbe.samples), 10);
+    assert.equal(await canvas.evaluate(c => {
+      const { data } = c.getContext("2d").getImageData(32, 32, 448, 448);
+      for (let y = 0; y < 448; y++) {
+        for (let x = 0; x < 448; x++) {
+          const expected = 7 + Math.floor(3 * (x + 0.5) / 448) - 3 * Math.floor(3 * (y + 0.5) / 448);
+          const offset = (448 * y + x) * 4;
+          if (data[offset] !== expected || data[offset + 1] !== expected ||
+              data[offset + 2] !== expected || data[offset + 3] !== 255) return [x, y];
+        }
+      }
+      return null;
+    }), null);
     await canvas.click({ position: { x: 48, y: 48 } });
     await canvas.press("ArrowRight");
     await field.focus();
@@ -324,6 +340,9 @@ export async function verifySlices(page) {
         normalizeSliceDisplay({ layout: "axial", window: [0, 255], cursor: false }));
     });
     assert.deepEqual(await pixel(tile, 230, 98), [160, 160, 160, 255]);
+    // Two Y positions in the same native row straddle a sheared edge.
+    assert.deepEqual(await pixel(tile, 202, 79), [6, 12, 21, 255]);
+    assert.deepEqual(await pixel(tile, 202, 116), [160, 160, 160, 255]);
     assert.deepEqual(await pixel(tile, 71, 414), [100, 100, 100, 255]);
     const before = (await picks()).length;
     await click(tile, 0.14, 0.19); // inside the bounding box, outside the sheared plane

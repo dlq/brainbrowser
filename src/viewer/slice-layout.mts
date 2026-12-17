@@ -126,11 +126,25 @@ function tile(image: NiftiGeometry, grid: ReturnType<typeof sliceGrid>, display:
   const x0 = offset(width * sx + Math.abs(shear * height), cx - shift) - shift;
   const y0 = offset(height * sy, cy);
 
+  // Consecutive pixel rows on a magnified orthogonal grid can share all
+  // samples. With shear, even a fractional change in Y can move a column
+  // boundary, so each row must be sampled independently.
+  const rowAt = (py: number) => (py - y0) / sy;
+  const rows: number[] = [];
+  let previous: number | undefined;
+  for (let row = 0; row < span; row++) {
+    const b = rowAt(row + inset + 0.5);
+    const native = b < 0 || b >= height ? -1 : Math.floor(b);
+    if (shear !== 0 || native !== previous) rows.push(row);
+    previous = native;
+  }
+  rows.push(span);
+
   // Keep raster lookup allocation-free. Adjacent pixels often address the
   // same native sample when zoomed or displaying a low-resolution scan.
   function indexAt(px: number, py: number): number {
     if (px < inset || py < inset || px >= size - inset || py >= size - inset) return -1;
-    const b = (py - y0) / sy;
+    const b = rowAt(py);
     const a = (px - x0 - shear * b) / sx;
     return a < 0 || a >= width || b < 0 || b >= height ? -1 : Math.floor(a) + width * Math.floor(b);
   }
@@ -149,7 +163,7 @@ function tile(image: NiftiGeometry, grid: ReturnType<typeof sliceGrid>, display:
   const name = grid.oriented ? plane : "Stored " + "ijk"[k];
   const selected = grid.cursor[k] === slice;
   const cursor = display.cursor && selected ? [cx + x0, cy + y0] : null;
-  return { plane, slice, name, size, inset, cursor, selected, anchor: voxel(x, y), labels, indexAt, position, move };
+  return { plane, slice, name, size, inset, cursor, selected, anchor: voxel(x, y), labels, rows, indexAt, position, move };
 }
 
 export type SliceTile = ReturnType<typeof tile>;
