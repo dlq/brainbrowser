@@ -2,7 +2,7 @@
 import { decodeNifti } from "../geometry/nifti-codec.mjs";
 import type { NiftiGeometry } from "../geometry/nifti-volume.mjs";
 import { loadProgressiveNifti, openNiftiSeries,
-  type NiftiSeries, type ProgressiveOptions, type RangeReader } from "../geometry/progressive.mjs";
+  type NiftiSeries, type ProgressiveHeader, type ProgressiveOptions, type RangeReader } from "../geometry/progressive.mjs";
 import { loadGzipNifti } from "../geometry/stream.mjs";
 
 export type ImageSource = NiftiGeometry | Uint8Array | Blob | RangeReader<AbortSignal>;
@@ -72,16 +72,18 @@ function gzipDecoder(chunkBytes: number) {
 
 /** Decoded inputs are borrowed. The viewer owns only the series it opens. */
 export async function readImage(source: ImageSource, options: LoadOptions,
-  signal: AbortSignal, onPreview: (image: NiftiGeometry) => void): Promise<LoadedImage> {
+  signal: AbortSignal, onPreview: (image: NiftiGeometry) => void,
+  onHeader: (header: ProgressiveHeader) => void): Promise<LoadedImage> {
   signal.throwIfAborted();
   const { mode = "sequential", maxBytes = 256 * 1024 ** 2, chunkBytes = 256 * 1024,
     maxPreviewBytes = 16 * 1024 ** 2, maxCompressedBytes = maxBytes, preference } = options;
+  if (mode !== "sequential" && mode !== "paged") throw new RangeError("Unknown loading mode");
   if (![maxBytes, chunkBytes, maxCompressedBytes].every(value => Number.isSafeInteger(value) && value > 0)) {
     throw new RangeError("Expected positive integer byte limits");
   }
   if ("sample" in source) return { image: source };
   const config: ProgressiveOptions<AbortSignal> = {
-    maxBytes, chunkBytes, maxPreviewBytes, signal, preference, onPreview
+    maxBytes, chunkBytes, maxPreviewBytes, signal, preference, onPreview, onHeader, allowIndexOnly: true
   };
   if (source instanceof Uint8Array && mode === "sequential" && !(source[0] === 31 && source[1] === 139)) {
     if (source.length > maxBytes) throw new RangeError("Image exceeds memory budget");

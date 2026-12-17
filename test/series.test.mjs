@@ -159,6 +159,33 @@ test("abort or disposal interrupts a blocked request and invalidates all queued 
   }
 });
 
+test("seek cancellation skips blocked and queued frames without poisoning the series", { timeout: 3000 }, async () => {
+  const { open, reader } = fixture();
+  const series = await open({ maxBytes: 704 });
+  const read = reader.read;
+  const blocked = Promise.withResolvers();
+  const first = new AbortController(), queued = new AbortController();
+  reader.read = async (offset, length, signal) => {
+    if (offset === 632) {
+      blocked.resolve(signal);
+      return new Promise(() => {});
+    }
+    assert.notEqual(offset, 912, "cancelled frame never reached provider");
+    return read(offset, length);
+  };
+  const abandoned = series.loadFrame(1, first.signal);
+  const active = await blocked.promise;
+  const waiting = series.loadSlice(2, 0, queued.signal);
+  queued.abort();
+  await assert.rejects(waiting, { name: "AbortError" });
+  first.abort();
+  await assert.rejects(abandoned, { name: "AbortError" });
+  assert.equal(active.aborted, true);
+  await series.loadFrame(3);
+  assert.equal(series.sample(point, 3), 3321);
+  series.dispose();
+});
+
 test("a capped signal reads missing scalars only and retains the displayed frame", async () => {
   const { open, requests } = fixture();
   const series = await open({ maxBytes: 704 });

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Location, Position } from "../geometry/voxel-geometry.mjs";
 import type { MeasurementReport } from "../geometry/measurement.mjs";
+import type { ProgressiveHeader } from "../geometry/progressive.mjs";
 import { createSliceView, defaultSliceDisplay, normalizeSliceDisplay,
   type SliceDisplay, type SliceView } from "./slices.mjs";
 import type { VolumeDisplay, createVolumeView } from "./volume3d.mjs";
@@ -26,6 +27,7 @@ export interface Selection extends Location {
 export type VolumeMode = "off" | "alongside" | "only";
 export interface ViewerEvents {
   loading: { id: number };
+  header: ProgressiveHeader & { id: number };
   selection: Selection;
   preview: Selection;
   ready: Selection;
@@ -59,6 +61,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   let current: LoadedImage | undefined;
   let request: AbortController | undefined;
   let probe: AbortController | undefined;
+  let seek: AbortController | undefined;
   let position: Position;
   let frame = 0, id = 0, navigation = 0, graphics = 0;
   let provisional = false;
@@ -135,13 +138,22 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     changed();
   }
 
+  async function prepareFrame(series: NonNullable<LoadedImage["owned"]>, next: number) {
+    seek?.abort();
+    const job = seek = new AbortController();
+    try {
+      await series.loadFrame(next, job.signal);
+    } finally {
+      if (seek === job) seek = undefined;
+    }
+  }
   async function move(next: number) {
     const item = loaded();
     if (!Number.isSafeInteger(next) || next < 0 || next >= item.image.frames) {
       throw new RangeError("Frame outside image");
     }
     const token = ++navigation;
-    if (item.owned) await item.owned.loadFrame(next);
+    if (item.owned) await prepareFrame(item.owned, next);
     if (token !== navigation || item !== current) throw cancelled();
     frame = next;
     changed();
@@ -158,6 +170,8 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   function clear() {
     pause();
     navigation++;
+    seek?.abort();
+    seek = undefined;
     probe?.abort();
     probe = undefined;
     current?.owned?.dispose();
@@ -195,7 +209,8 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     signal.addEventListener("abort", () => { if (id === ticket) clear(); }, { once: true });
     try {
       emit("loading", { id: ticket });
-      const item = await readImage(source, config, signal, image => { show({ image }, true); });
+      const item = await readImage(source, config, signal, image => { show({ image }, true); },
+        info => { verify(); emit("header", { ...info, id: ticket }); });
       return show(item, false);
     } catch (cause) {
       if (id === ticket && !signal.aborted) {
@@ -276,7 +291,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       const next = restoreSession(item.image, source, input);
       pause();
       const token = ++navigation;
-      if (item.owned) await item.owned.loadFrame(next.frame);
+      if (item.owned) await prepareFrame(item.owned, next.frame);
       if (token !== navigation || item !== current) throw cancelled();
       releaseVolume();
       probe?.abort();

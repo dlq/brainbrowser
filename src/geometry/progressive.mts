@@ -33,6 +33,8 @@ export interface SeriesOptions<S extends CancellationSignal = CancellationSignal
   readonly maxBytes: number;
   readonly chunkBytes: number;
   readonly preference?: "auto" | "sform" | "qform";
+  /** Permit stored-index inspection even when no physical transform can be selected. */
+  readonly allowIndexOnly?: boolean;
   onHeader?(info: ProgressiveHeader): void | Promise<void>;
 }
 
@@ -56,9 +58,9 @@ export interface NiftiSeries<S extends CancellationSignal = CancellationSignal> 
   readonly pageBytes: number;
   readonly capacityBytes: number;
   /** Load the stored Z slice containing the desired points. Both indices are zero-based. */
-  loadSlice(frame: number, k: number): Promise<void>;
+  loadSlice(frame: number, k: number, signal?: S): Promise<void>;
   /** Require the entire frame to fit at once. */
-  loadFrame(frame: number): Promise<void>;
+  loadFrame(frame: number, signal?: S): Promise<void>;
   /** Sample one voxel through time, retaining the original frame indices. */
   sampleSignal(position: Position, options: SignalOptions<S>): Promise<MeasurementReport["samples"]>;
   isResident(frame: number, k: number): boolean;
@@ -145,7 +147,7 @@ function transport<S extends CancellationSignal>(reader: RangeReader<S>, options
       await fill(prefix.subarray(352), 352);
     }
     const parsed = exactSize ? parseNiftiHeader(prefix, size) : parseNiftiPrefix(prefix, size);
-    if (!selectNiftiAffine(parsed.nifti, preference).affineMM) {
+    if (!selectNiftiAffine(parsed.nifti, preference).affineMM && !options.allowIndexOnly) {
       throw new RangeError("Expected a usable NIfTI transform with known spatial units");
     }
     return parsed;
@@ -304,6 +306,7 @@ export async function openNiftiSeries<S extends CancellationSignal>(
   }
   let queue = Promise.resolve();
   async function enqueue<T>(task: () => Promise<T>, request = signal) {
+    if (request.aborted) throw abortReason(request);
     const result = queue.then(task);
     queue = result.then(() => {}, () => {});
     // A superseded probe may still be waiting behind a blocked frame read.
@@ -317,15 +320,19 @@ export async function openNiftiSeries<S extends CancellationSignal>(
       request.removeEventListener("abort", stop);
     }
   }
-  function schedule(frame: number, k?: number) {
+  function schedule(frame: number, k?: number, request = signal) {
     return enqueue(async () => {
       io.check();
+      if (request.aborted) throw abortReason(request);
       const page = pageFor(frame, k ?? 0);
       const count = k === undefined ? perFrame : 1;
       if (count > capacity) throw new RangeError("Frame exceeds cache capacity. Load individual slices instead");
-      for (let n = 0; n < count; n++) await ensure(page + n);
+      for (let n = 0; n < count; n++) {
+        if (request.aborted) throw abortReason(request);
+        await ensure(page + n, request);
+      }
       io.check();
-    });
+    }, request);
   }
   async function sampleSignal(position: Position, { maxSamples, signal: request = signal }: SignalOptions<S>) {
     io.check();
@@ -377,9 +384,9 @@ export async function openNiftiSeries<S extends CancellationSignal>(
     ...image, header, pageBytes, capacityBytes: capacity * pageBytes,
     get cachedBytes() { return cache.size * pageBytes; },
     isResident: (frame: number, k: number) => cache.has(pageFor(frame, k)),
-    loadSlice: (frame: number, k: number) => Number.isSafeInteger(k) ? schedule(frame, k) :
+    loadSlice: (frame: number, k: number, request?: S) => Number.isSafeInteger(k) ? schedule(frame, k, request) :
       Promise.reject(new RangeError("Invalid stored slice")),
-    loadFrame: (frame: number) => schedule(frame),
+    loadFrame: (frame: number, request?: S) => schedule(frame, undefined, request),
     sampleSignal,
     dispose
   });
