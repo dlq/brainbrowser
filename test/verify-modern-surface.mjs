@@ -2,6 +2,7 @@
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
+import { verifySurfaceControls } from "./verify-surface-controls.mjs";
 
 export async function verifyModernSurface(page) {
   const route = "**/surface-test/**";
@@ -21,7 +22,8 @@ export async function verifyModernSurface(page) {
     }
     // Resolve the add-ons' bare imports to the same pinned engine as the host.
     // Only this Playwright page serves Three.js and its effect dependencies.
-    if (["effects/AnaglyphEffect.js", "postprocessing/Pass.js", "utils/CameraUtils.js"].includes(name)) {
+    if (["controls/OrbitControls.js", "effects/AnaglyphEffect.js",
+      "postprocessing/Pass.js", "utils/CameraUtils.js"].includes(name)) {
       const source = await readFile(new URL("./node_modules/three/examples/jsm/" + name, import.meta.url), "utf8");
       return handler.fulfill({ contentType: js, body: source.replace("from 'three'", "from '/surface-test/three.module.js'") });
     }
@@ -389,6 +391,7 @@ export async function verifyModernSurface(page) {
     });
     console.log("Three.js r187 matched r69 triangles and depth across six mesh formats. " +
       "Disjoint lines, picks, scalars and annotation anchors passed on " + result);
+    await verifySurfaceControls(page);
   } finally {
     await page.unroute(route);
   }
