@@ -10,6 +10,7 @@ import { serveReview } from "./review-server.mjs";
 
 const { values } = parseArgs({ options: {
   volume: { type: "boolean" },
+  overlay: { type: "boolean", default: false },
   browser: { type: "string", default: process.env.BROWSER_ENGINE ?? "chromium" }
 } });
 const engine = values.browser;
@@ -23,8 +24,9 @@ const chunkBytes = 256 * 1024;
 
 // This entire function runs inside the isolated host page. Preserve the host's
 // synthetic source between cycles, but never retain an old viewer or its DOM.
-async function prepare({ dimensions: [nx, ny, nz, frames], display, chunkBytes }) {
+async function prepare({ dimensions: [nx, ny, nz, frames], display, chunkBytes, overlay }) {
   const { createViewer } = await import("./lib/viewer/index.mjs");
+  const geometry = overlay && await import("./lib/geometry/index.mjs");
   const check = (ok, reason) => { if (!ok) throw new Error(reason); };
   const now = () => performance.now();
   const raf = () => new Promise(resolve => requestAnimationFrame(resolve));
@@ -44,14 +46,28 @@ async function prepare({ dimensions: [nx, ny, nz, frames], display, chunkBytes }
     Math.floor(256 + (extent / 2 - index - 0.5) * 448 / longest);
   const axial = [pixel(i, nx, ny), pixel(j, ny, ny)];
   const sagittal = [pixel(j, ny, ny), pixel(k, nz, ny)];
-  async function verifyPixel(plane, [x, y], frame) {
+  async function verifyPixel(plane, [x, y], frame, marked = false) {
     await raf();
     await raf();
     const canvas = host.querySelector('canvas[data-plane="' + plane + '"]');
     const rgba = canvas.getContext("2d").getImageData(x, y, 1, 1).data;
     const gray = Math.round((19200 + 100 * frame) * 255 / 20000);
-    check(rgba.join() === [gray, gray, gray, 255].join(), plane + " landmark " + rgba);
+    const expected = marked ? [255, 0, 0, 255] : [gray, gray, gray, 255];
+    check(rgba.join() === expected.join(), plane + " landmark " + rgba);
     return canvas;
+  }
+
+  // The coarse mask swaps the first two axes. Its one labelled voxel
+  // corresponds to the same physical point as the reflected marker.
+  const maskShape = [ny / 2, nx / 2, nz / 2];
+  const affineMM = [[0,-2,0,100],[2,0,0,-10],[0,0,2,-15]];
+  const cell = j / 2 + ny / 2 * (i / 2 + nx / 2 * (k / 2));
+  function attach(viewer) {
+    const labels = new Uint8Array(nx * ny * nz / 8);
+    labels[cell] = 4;
+    const image = geometry.createScalarImage({ dimensions: maskShape, affineMM, read: n => labels[n] });
+    viewer.setOverlay({ image, source: { id: "mask", revision: "1" }, registration: "same-world",
+      frame: 0, opacity: 1, style: { kind: "labels", color: [255,0,0] } });
   }
 
   window.startCycle = async () => {
@@ -114,19 +130,27 @@ async function prepare({ dimensions: [nx, ny, nz, frames], display, chunkBytes }
     check(bytesRead === bytes.length && (frames === 1 || ms.usable !== undefined), "Missing frame");
     const canvas = await verifyPixel("axial", axial, 0);
     if (frames === 1) ms.usable = now() - request;
+    if (overlay) {
+      const start = now();
+      attach(viewer);
+      ms.overlay = now() - start;
+      await verifyPixel("axial", axial, 0, true);
+      ms.overlayVerified = now() - start;
+    }
     const box = canvas.getBoundingClientRect();
     check(box.width === 512 && box.height === 512, "Unexpected tile scaling");
     let click, verified;
     canvas.addEventListener("click", () => {
       click = now();
       // Start in the page's event handler to exclude Playwright round trips.
-      verified = verifyPixel("sagittal", sagittal, 0).then(() => { ms.pickVerified = now() - click; });
+      verified = verifyPixel("sagittal", sagittal, 0, overlay).then(() => { ms.pickVerified = now() - click; });
     }, { once: true });
     const stop = viewer.on("selection", () => { ms.pick = now() - click; });
     window.finishCycle = async () => {
       window.finishCycle = null;
       stop();
       const hit = viewer.selection;
+      if (overlay) check(hit.overlay?.value === 4, "Incorrect label");
       check(Number.isFinite(ms.pick) && hit.value === 9200 && hit.frame === 0 &&
         hit.storedVoxel.join() === [i, j, k].join() &&
         hit.worldMM.join() === [100 - i, j - 10, k - 15].join(), "Incorrect pointer pick");
@@ -135,7 +159,8 @@ async function prepare({ dimensions: [nx, ny, nz, frames], display, chunkBytes }
         const seek = now();
         await viewer.setFrame(frames - 1);
         check(viewer.selection.value === 9900, "Incorrect last frame");
-        await verifyPixel("axial", axial, frames - 1);
+        if (overlay) check(viewer.selection.overlay?.value === 4, "Lost the fixed frame overlay");
+        await verifyPixel("axial", axial, frames - 1, overlay);
         ms.seekVerified = now() - seek;
         viewer.play(5);
         check(viewer.playing && pending.size === 1, "Playback was not scheduled");
@@ -153,7 +178,8 @@ async function prepare({ dimensions: [nx, ny, nz, frames], display, chunkBytes }
   };
   return {
     bytes: bytes.length, sha256: Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join(""),
-    matrix, marker: [i, j, k], deviceScale: devicePixelRatio
+    matrix, marker: [i, j, k], deviceScale: devicePixelRatio,
+    overlay: overlay ? { maskShape, affineMM, cell, label: 4, bytes: nx * ny * nz / 8 } : null
   };
 }
 
@@ -192,7 +218,7 @@ async function run(browser, url) {
   });
   await page.goto(url + "test-host/");
   await page.addScriptTag({ url: "/nifti1-fixture.js" });
-  report.fixture = await page.evaluate(prepare, { dimensions, display, chunkBytes });
+  report.fixture = await page.evaluate(prepare, { dimensions, display, chunkBytes, overlay: values.overlay });
   report.buildSHA256 = createHash("sha256").update(JSON.stringify((await Promise.all(modules)).sort())).digest("hex");
   report.environment.browser = browser.version();
   const cdp = engine === "chromium" && await page.context().newCDPSession(page);

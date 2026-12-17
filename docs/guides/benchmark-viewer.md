@@ -10,6 +10,8 @@ npm ci --prefix test --ignore-scripts
 npm run browsers --prefix test -- chromium
 npm run benchmark:viewer --prefix test --silent > /tmp/series.json
 npm run benchmark:viewer --prefix test --silent -- --volume > /tmp/volume.json
+npm run benchmark:viewer --prefix test --silent -- --overlay > /tmp/series-mask.json
+npm run benchmark:viewer --prefix test --silent -- --volume --overlay > /tmp/volume-mask.json
 ```
 
 The default run uses 100 warm cycles of a 32 × 40 × 24 × 8 series. The
@@ -38,6 +40,17 @@ Its value at zero-based frame `t` is `9200 + 100t`. Elsewhere the value is
 to `(100 - x, y - 10, z - 15)` mm. This reflected axis, the high marker value
 and the fixed grayscale window make incorrect picks or stale frames visible.
 The test calculates expected screen positions independently of viewer code.
+
+Use `--overlay` to repeat each cycle with a registered static label map
+after the first usable base image. It swaps X and Y, doubles each voxel
+step and contains one nonzero label, 4, at `(Y/8, X/8, Z/4)`. The map uses
+one byte per coarse voxel. This adds 2 MiB of input for the 256³ case.
+The `overlay` timing includes mask creation, attachment and synchronous
+rendering. `overlayVerified` also includes two animation callbacks and
+pixel readback. The pointer pick must report the original base value
+and the label. The sagittal pixel becomes red after the pick. The axial
+pixel must remain red on the final frame of the series. The test recreates
+the mask on every cycle and disposes the viewer with the layer attached.
 
 ## Read the report
 
