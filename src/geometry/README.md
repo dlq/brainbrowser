@@ -1,6 +1,6 @@
 # BrainBrowser geometry
 
-Experimental ESM for selecting decoded NIfTI transforms and mapping stored
+Experimental ESM for sampling scalar images and mapping stored
 voxels, RAS-oriented voxels and world points. The private package name
 `@brainbrowser/geometry` is a local development identifier. No npm scope or
 name reservation is assumed. The package has no runtime dependencies.
@@ -19,14 +19,14 @@ npm run pack:local --prefix src/geometry
 The test runs npm pack, installs the tarball offline in a temporary consumer,
 checks the source, maps, declarations and license, then runs a JavaScript
 example and compiles a strict TypeScript client. The last command retains
-`build/geometry/brainbrowser-geometry-0.0.0-dev.7.tgz` for local use.
+`build/geometry/brainbrowser-geometry-0.0.0-dev.8.tgz` for local use.
 The package build writes to `src/geometry/dist`. The separate browser test
 build can continue to emit modules into `build/geometry`.
 
 ## Install in an ESM consumer
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/geometry/brainbrowser-geometry-0.0.0-dev.7.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/geometry/brainbrowser-geometry-0.0.0-dev.8.tgz
 ```
 
 ```js
@@ -64,6 +64,24 @@ serve the compiled directory intact and import `index.mjs` directly.
 TypeScript applications can use NodeNext or bundler module resolution.
 Check for unavailable physical coordinates or missing samples before use.
 The package includes TypeScript sources and the GNU AGPL license.
+
+## Other scalar sources
+
+All decoded images implement `ScalarImage`. The geometric mapping, sample
+lookup, measurement, session and finding APIs use this common type.
+
+- `decodeMgh(bytes)` borrows an uncompressed big-endian MGH v1 byte view
+  with explicit scanner geometry. Pass its `surfaceToWorld` to
+  `createSurfaceLink` for the matching reconstruction's surface RAS vertices.
+- `createClassicImage(volume, { units: "mm" })` borrows a decoded scalar
+  MINC or DICOM volume. Confirm millimetres first. Its stored tuple follows
+  the classic header order even when the last axis varies fastest.
+  DICOM padding yields null. Intensity samples retain modality units.
+- `createScalarImage({ dimensions, affineMM, frames, read })` adapts a
+  synchronous host decoder with a stored-to-RAS affine in millimetres.
+  `read` receives the flat index `i + nx * (j + ny * (k + nz * frame))`.
+  It returns a number or null for unavailable data. Keep the source valid
+  for the image lifetime. Changing the source requires a new revision.
 
 ## Research review
 

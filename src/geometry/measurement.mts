@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { NiftiGeometry } from "./nifti-volume.mjs";
+import type { ScalarImage } from "./scalar-image.mjs";
 import type { Point, Position } from "./voxel-geometry.mjs";
 
 export interface MeasurementReport {
   readonly storedVoxel: Point;
   readonly worldMM: Point | null;
-  readonly form: "sform" | "qform" | null;
+  readonly form: ScalarImage["transform"]["selected"];
   readonly diagnostics: readonly string[];
   readonly samples: readonly { readonly frame: number; readonly value: number | null }[];
 }
 
 /** Report the sampled voxel centre. No notes, source metadata, graphics or viewer state. */
 export function measureVoxel(
-  image: NiftiGeometry, position: Position, frames: readonly number[]
+  image: ScalarImage, position: Position, frames: readonly number[]
 ): MeasurementReport {
   const storedVoxel = image.locate(position).nearestStoredVoxel;
   if (!storedVoxel) throw new RangeError("Measurement outside the image");

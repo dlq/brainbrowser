@@ -3,7 +3,8 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
 // Generated independently by formats/generate-minc.py and checked with NiBabel.
-function verifyMinc({ name, bytes }) {
+async function verifyMinc({ name, bytes }) {
+  const { createClassicImage } = await import("https://geometry.test/classic.mjs");
   const { utils, volume_loaders } = BrainBrowser.VolumeViewer;
   const raw = Uint8Array.from(bytes);
   const frames = name === "records" ? 2 : 1;
@@ -17,6 +18,7 @@ function verifyMinc({ name, bytes }) {
     if (frames > 1 && (volume.header.time.space_length !== frames || volume.header.time.step !== 1.5)) {
       throw Error(name + " incorrect time dimension");
     }
+    const image = createClassicImage(volume, { units: "mm" });
     for (let t = 0; t < frames; t++) {
       volume.current_time = t;
       for (let z = 0; z < 2; z++) {
@@ -27,6 +29,9 @@ function verifyMinc({ name, bytes }) {
           volume.setWorldCoords(11 - 2 * x, -20 + 3 * y, 30 + 4 * z);
           const { i, j, k } = volume.getVoxelCoords();
           const sample = volume.getIntensityValue();
+          const world = { space: "worldMM", xyz: [11 - 2 * x, -20 + 3 * y, 30 + 4 * z] };
+          if (image.locate(world).nearestStoredVoxel.join() !== [z, y, x].join() ||
+              image.sample(world, t) !== expected) throw Error(name + " typed MINC grid or sample");
           if (i !== z || j !== y || k !== x || sample !== expected) {
             throw Error(name + " at " + [x, y, z, t] + " expected " + expected + ", got " + sample);
           }

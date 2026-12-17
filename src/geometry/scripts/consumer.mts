@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { Point, Position } from "@brainbrowser/geometry";
+import { createClassicImage, createScalarImage, decodeMgh, type Point, type Position, type ClassicVolume, type ScalarImage } from "@brainbrowser/geometry";
 import { compareLandmarks, type Landmark } from "@brainbrowser/geometry";
 import { createVoxelGeometry } from "@brainbrowser/geometry/voxel-geometry";
 import { selectNiftiAffine } from "@brainbrowser/geometry/nifti-affine";
@@ -40,6 +40,16 @@ declare const view: PairedFindingView;
 view.autoplay;
 
 declare const bytes: Uint8Array;
+declare const classic: ClassicVolume;
+const minc: ScalarImage = createClassicImage(classic, { units: "mm" });
+const cortex = decodeMgh(bytes);
+const secondary: ScalarImage = createScalarImage({
+  dimensions: cortex.dimensions, affineMM: cortex.transform.affineMM, read(index) { return bytes[index]; }
+});
+// @ts-expect-error An affine in scanner millimetres has no NIfTI form.
+cortex.transform.sform;
+// @ts-expect-error The bridge requires an explicit assertion of spatial units.
+createClassicImage(classic);
 const header = parseNiftiHeader(bytes, reader.size);
 const decoded = decodeNifti(bytes, "sform");
 const series: NiftiSeries = await openNiftiSeries(reader, { signal, maxBytes: 4096, chunkBytes: 64 });

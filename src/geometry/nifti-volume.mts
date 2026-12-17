@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { selectNiftiAffine, type NiftiTransform } from "./nifti-affine.mjs";
-import { createVoxelGeometry, type Point, type Position, type VoxelGeometry } from "./voxel-geometry.mjs";
+import type { Point } from "./voxel-geometry.mjs";
+import { sampledImage, type ScalarImage } from "./scalar-image.mjs";
 import type { MatrixInput } from "./affine.mjs";
 
 interface Form {
@@ -46,13 +47,10 @@ function frameTiming({ xyztUnits, frameStep, timeOffset }: NiftiVolume["header"]
   return Object.freeze({ stepSeconds, offsetSeconds });
 }
 
-export interface NiftiGeometry extends VoxelGeometry {
+export interface NiftiGeometry extends ScalarImage {
   readonly transform: NiftiTransform;
-  readonly frames: number;
   /** Regular header time axis. Null for 3D, non-time units or invalid timing. */
   readonly timing: NiftiTiming | null;
-  /** Zero-based frame. Returns null outside the image. */
-  sample(position: Position, frame?: number): number | null;
 }
 
 /** Read an already decoded volume. Does not move the cursor or change the legacy viewer. */
@@ -79,28 +77,5 @@ export function createSampledNiftiGeometry(
   preference: "auto" | "sform" | "qform" = "auto"
 ): NiftiGeometry {
   const transform = selectNiftiAffine(nifti, preference);
-  const geometry = createVoxelGeometry(nifti.dimensions, transform);
-  const [nx, ny, nz] = geometry.dimensions;
-  if (!Number.isSafeInteger(frames) || frames < 1 || !Number.isSafeInteger(nx * ny * nz * frames)) {
-    throw new RangeError("Invalid NIfTI frame count or incomplete voxel buffer");
-  }
-
-  function sample(position: Position, frame = 0): number | null {
-    if (!Number.isInteger(frame) || frame < 0 || frame >= frames) {
-      throw new RangeError("Frame index outside the loaded NIfTI volume");
-    }
-    // Reslicing repeatedly samples integer taps. Avoid constructing a full
-    // coordinate snapshot for each of these already located voxel centres.
-    const point = position.xyz;
-    const integer = position.space === "storedVoxel" && point?.length === 3 &&
-      Number.isInteger(point[0]) && Number.isInteger(point[1]) && Number.isInteger(point[2]);
-    const voxel = integer ? point : geometry.locate(position).nearestStoredVoxel;
-    if (!voxel) return null;
-    // NIfTI samples are already scaled. The first file dimension varies fastest.
-    const [i, j, k] = voxel;
-    if (i < 0 || i >= nx || j < 0 || j >= ny || k < 0 || k >= nz) return null;
-    return read(i + nx * (j + ny * (k + nz * frame)));
-  }
-
-  return Object.freeze({ ...geometry, transform, frames, timing: frameTiming(nifti, frames), sample });
+  return sampledImage(nifti.dimensions, transform, frames, frameTiming(nifti, frames), read);
 }

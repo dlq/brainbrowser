@@ -3,7 +3,7 @@ import { validateAffine, type Matrix } from "./affine.mjs";
 import { checkedRegistration, mapRegisteredPoint, type Registration } from "./comparison.mjs";
 import { checkedDeformation } from "./deformation.mjs";
 import { captureFinding, parseFinding, plainText, verifyFinding, type Finding } from "./finding.mjs";
-import type { NiftiGeometry } from "./nifti-volume.mjs";
+import type { ScalarImage } from "./scalar-image.mjs";
 import { sourceRef, type SourceRef, type ViewerState } from "./viewer-state.mjs";
 import { createVoxelGeometry } from "./voxel-geometry.mjs";
 
@@ -92,7 +92,7 @@ function registrationRef(input: Registration): SavedRegistration {
 // Finding verification checks both sample values separately. Check their
 // spatial relationship even if the wrong partner has the same intensity.
 function checkAnchor(
-  pair: PairedFinding, registration: Registration, live?: { a: NiftiGeometry; b: NiftiGeometry }
+  pair: PairedFinding, registration: Registration, live?: { a: ScalarImage; b: ScalarImage }
 ) {
   const { from } = pair;
   const to = from === "a" ? "b" : "a";
@@ -145,7 +145,7 @@ export function parsePairedFinding(input: unknown): PairedFinding {
 
 /** Capture a pair only when the supplied partner is the mapped nearest sample. */
 export function capturePairedFinding(
-  a: NiftiGeometry, b: NiftiGeometry, options: PairedFindingOptions
+  a: ScalarImage, b: ScalarImage, options: PairedFindingOptions
 ): PairedFinding {
   const { note = "", registration, ...settings } = options;
   const pair = parsePairedFinding({
@@ -173,7 +173,7 @@ function sameRegistration(left: SavedRegistration, right: SavedRegistration): bo
 
 /** Check the host's registration and source revisions before reopening either side. */
 export function verifyPairedFinding(
-  a: NiftiGeometry, b: NiftiGeometry, expected: PairedFindingSources, input: unknown
+  a: ScalarImage, b: ScalarImage, expected: PairedFindingSources, input: unknown
 ): PairedFinding {
   const pair = parsePairedFinding(input);
   if (!sameRegistration(pair.registration, registrationRef(expected.registration))) {

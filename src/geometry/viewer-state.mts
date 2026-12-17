@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { validateAffine, type Matrix, type SpatialUnits } from "./affine.mjs";
-import type { NiftiGeometry } from "./nifti-volume.mjs";
+import type { ScalarImage } from "./scalar-image.mjs";
 import { createVoxelGeometry, type Point, type Position } from "./voxel-geometry.mjs";
 
 /** Opaque host tokens. Never use paths, access tokens or identifying metadata. */
@@ -19,7 +19,7 @@ export interface DisplayState {
 interface Grid {
   readonly dimensions: Point;
   readonly frames: number;
-  readonly form: "sform" | "qform" | null;
+  readonly form: ScalarImage["transform"]["selected"];
   readonly code: number | null;
   readonly units: SpatialUnits | null;
   readonly affine: Matrix | null;
@@ -99,6 +99,9 @@ function parseGrid(input: unknown): Grid {
     return Object.freeze({ dimensions, frames, form, code, units, affine: null });
   }
   const affine = validateAffine(raw.affine);
+  if (form === "affine" && code === null && units === "mm" && affine.valid) {
+    return Object.freeze({ dimensions, frames, form, code, units, affine: affine.matrix });
+  }
   if ((form !== "sform" && form !== "qform") || typeof code !== "number" ||
       !Number.isInteger(code) || code < 1 || code > 5 || !affine.valid) {
     throw new RangeError("Invalid selected transform");
@@ -106,11 +109,11 @@ function parseGrid(input: unknown): Grid {
   return Object.freeze({ dimensions, frames, form, code, units, affine: affine.matrix });
 }
 
-function gridOf(image: NiftiGeometry): Grid {
+function gridOf(image: ScalarImage): Grid {
   const { selected: form, units, affine } = image.transform;
   return Object.freeze({
     dimensions: image.dimensions, frames: image.frames, form,
-    code: form ? image.transform[form].code : null, units, affine
+    code: form && form !== "affine" ? image.transform[form].code : null, units, affine
   });
 }
 
@@ -125,7 +128,7 @@ function snapshot(source: SourceRef, grid: Grid, storedVoxel: Point, worldMM: Po
 }
 
 /** Snap once to the centre of the voxel that will be measured. */
-export function captureViewerState(image: NiftiGeometry, selection: ViewerSelection): ViewerState {
+export function captureViewerState(image: ScalarImage, selection: ViewerSelection): ViewerState {
   const { source, position, frame = 0, display = {} } = selection;
   if (!display || typeof display !== "object" || Array.isArray(display)) {
     throw new TypeError("Expected display settings");
@@ -159,7 +162,7 @@ export function parseViewerState(input: unknown): ViewerState {
 }
 
 /** Validate before the host applies any cursor, frame or display changes. */
-export function restoreViewerState(image: NiftiGeometry, source: SourceRef, input: unknown): ViewerState {
+export function restoreViewerState(image: ScalarImage, source: SourceRef, input: unknown): ViewerState {
   const state = parseViewerState(input);
   const target = sourceRef(source);
   if (target.id !== state.source.id || target.revision !== state.source.revision) {

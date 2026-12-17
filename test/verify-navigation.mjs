@@ -107,7 +107,7 @@ async function inspect(inputs) {
 
 export async function serveGeometry(page) {
   // Intercept module imports locally so the file-based pages work in every engine.
-  const modules = ["nifti-volume.mjs", "voxel-geometry.mjs", "nifti-affine.mjs", "affine.mjs"];
+  const modules = ["classic.mjs", "scalar-image.mjs", "nifti-volume.mjs", "voxel-geometry.mjs", "nifti-affine.mjs", "affine.mjs"];
   await page.route("https://geometry.test/**", route => {
     const name = new URL(route.request().url()).pathname.slice(1);
     if (!modules.includes(name)) return route.abort();

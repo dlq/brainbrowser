@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { NiftiGeometry } from "./nifti-volume.mjs";
+import type { ScalarImage } from "./scalar-image.mjs";
 import { parseViewerState, restoreViewerState, type SourceRef, type ViewerState } from "./viewer-state.mjs";
 
 /** A portable observation. Hosts control source tokens, note contents and persistence. */
@@ -32,7 +32,7 @@ function finding(state: ViewerState, value: number, note: string): Finding {
 
 /** Sample the nearest voxel in the selected frame without moving the viewer. */
 export function captureFinding(
-  image: NiftiGeometry, source: SourceRef, state: ViewerState, note = ""
+  image: ScalarImage, source: SourceRef, state: ViewerState, note = ""
 ): Finding {
   const text = plainText(note);
   const snapshot = restoreViewerState(image, source, state);
@@ -55,7 +55,7 @@ export function parseFinding(input: unknown): Finding {
 }
 
 /** Revalidate identity, geometry and scalar against the current image before reopening. */
-export function verifyFinding(image: NiftiGeometry, source: SourceRef, input: unknown): Finding {
+export function verifyFinding(image: ScalarImage, source: SourceRef, input: unknown): Finding {
   const saved = parseFinding(input);
   const current = captureFinding(image, source, saved.state, saved.note);
   if (current.value !== saved.value) throw new RangeError("Finding voxel value has changed");

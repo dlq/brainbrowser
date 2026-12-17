@@ -92,7 +92,9 @@ const portableFinding = JSON.stringify(captureFinding(image, source, state, "Che
 // A receiving application resolves and authorizes the source independently.
 const parsed = parseFinding(JSON.parse(portableFinding));
 const { volume: loaded, source: current } = await host.resolve(parsed.state.source.id);
-const target = createNiftiGeometry(loaded, parsed.state.grid.form ?? "auto");
+const form = parsed.state.grid.form;
+if (form === "affine") throw new Error("Resolve the original scalar image with its own decoder");
+const target = createNiftiGeometry(loaded, form ?? "auto");
 const verified = verifyFinding(target, current, parsed);
 // For a standalone state without an observation, validate it separately.
 const restored = restoreViewerState(target, current, JSON.parse(portableState));
@@ -110,6 +112,12 @@ functions return immutable data and never move a viewer themselves.
   affine, stored voxel, world millimetres when available, frame and display.
   Capture snaps to the nearest stored voxel centre, with half ties toward
   the higher index. Frame and voxel indices start at zero.
+- Grids from `createScalarImage`, `createClassicImage` and `decodeMgh` use
+  `form: "affine"`, `code: null` and `units: "mm"`. Reopen them with the
+  matching decoder and pass the decoded image directly to `verifyFinding`.
+  Readers predating the affine option reject these records. NIfTI selections
+  retain the previous form names and codes. Bind changes to display presets
+  or polarity to a new source revision.
 - The display defaults to three planes, neurological orientation, automatic
   window and zoom 1. Other supported layout names are axial, sagittal and
   coronal. Explicit windows are increasing low/high pairs. A host can reject
