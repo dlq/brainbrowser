@@ -99,6 +99,10 @@ try {
 
 Here `lifetime` is the host's controller for the series. Call `probe.abort()`
 to cancel just the trace, including queued work, without closing the series.
+Aborting a queued frame or probe removes it immediately. Surviving requests
+keep their original order. A snapshot read rejects even if the provider
+has yet to return headers. If a response arrives later the reader cancels
+its body. The host still controls the underlying network request.
 For a transport that must also stop on unmount, pass the union of the probe
 and lifetime signals using `AbortSignal.any`.
 
@@ -265,3 +269,8 @@ requires that source to be collectible even while the disposed or aborted
 handle remains reachable. Cache size alone would miss this leak. On Node 24,
 the preview retained 256 KiB, the complete image retained 32 MiB, and both
 disposed and aborted handles retained zero image bytes.
+
+The same test stalls a transfer, cancels 32 queued frame and signal requests
+and checks collection of their 1 MiB abort payloads before the transfer
+resumes. It also verifies that the two surviving requests still read the
+expected ranges in order.

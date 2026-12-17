@@ -9,6 +9,15 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Recheck paired findings on translated grids that sample exactly halfway
+  between voxels. The corrected nearest lookup can select the higher index
+  where subtracting the origin previously rounded down. Replay rejects
+  records that no longer match. Linear interpolation remains unchanged.
+- Cancelling a queued seek or trace releases its pending work even during a
+  stalled transfer. Snapshot reads also reject while waiting for headers.
+- Viewer dev.10 shares a [4 MiB staging buffer](docs/guides/benchmark-viewer.md#verify-a-registered-3d-tint)
+  across base and tint uploads. It keeps the active slice or 3D keyboard
+  target when switching views in a background webview or a shadow root.
 - Set [`volume: "tint"`](src/viewer/README.md#tinting-a-volume) to show registered
   labels or scalar colours in a 3D cutaway. The underlying anatomy determines
   visibility and picks. Existing overlays remain on the slices by default.
