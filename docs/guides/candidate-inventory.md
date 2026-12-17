@@ -23,8 +23,8 @@ install packages, extract archives or contact a registry.
 ## Reading the report
 
 - `source.commit` records Git HEAD when available. `source.differingPaths`
-  lists covered inputs whose bytes differ from that tree, including new
-  files. Both fields are null outside a Git checkout. For handoff, use a
+  lists differing inputs and tracked classic and demo outputs, including
+  added or missing loaders. Both fields are null outside a Git checkout. For handoff, use a
   clean revision and check that the list is empty.
 - `source.files` records byte lengths and SHA-256 hashes for classic scripts,
   TypeScript sources, package metadata, locks, licences and build inputs.

@@ -47,7 +47,11 @@ function revision(inputs) {
   const head = git(["rev-parse", "--verify", "HEAD"]);
   if (head.status !== 0) return { commit: null, differingPaths: null };
   const commit = head.stdout.trim();
-  const tree = git(["ls-tree", "-rz", commit, "--", ...inputs.map(file => file.path)]);
+  // Query whole dynamically enumerated directories as well as current
+  // files. Otherwise deleting a loader before rebuilding hides it from
+  // both sides of the comparison.
+  const tree = git(["ls-tree", "-rz", commit, "--", "src/brainbrowser", "src/geometry",
+    "src/viewer", target, theme, ...inputs.map(file => file.path)]);
   assert.equal(tree.status, 0, "Could not inspect candidate sources at HEAD");
   const blobs = new Map(tree.stdout.split("\0").filter(Boolean).map(row => {
     const [meta, path] = row.split("\t");
@@ -58,7 +62,13 @@ function revision(inputs) {
     const hash = createHash(algorithm).update("blob " + bytes + "\0").update(read(path)).digest("hex");
     return hash !== blobs.get(path);
   }).map(file => file.path);
-  return { commit, differingPaths };
+  const present = new Set(inputs.map(file => file.path));
+  for (const path of blobs.keys()) {
+    if (present.has(path)) continue;
+    if (/^src\/brainbrowser\/.*\.js$/.test(path) || /^src\/(geometry|viewer)\/[^/]+\.mts$/.test(path) ||
+        path.startsWith(target + "/") || path.startsWith(theme + "/")) differingPaths.push(path);
+  }
+  return { commit, differingPaths: differingPaths.sort() };
 }
 
 // npm currently emits short USTAR paths and regular files. Fail closed on
@@ -202,7 +212,7 @@ const report = {
   schemaVersion: 1,
   scope: "private candidates only",
   contentSha256: content,
-  source: { ...revision(source), sha256: digest(source), files: source },
+  source: { ...revision([...source, ...classic, ...demo]), sha256: digest(source), files: source },
   classic, demo, packages, notices,
   historical: { ...record(baseline), commit: historical.commit, guide: "docs/research/inventory.md" },
   outstanding: [
