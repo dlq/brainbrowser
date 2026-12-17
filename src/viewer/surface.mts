@@ -4,7 +4,7 @@ import type { Point } from "../geometry/voxel-geometry.mjs";
 /** Borrowed, immutable triples in file order. Indices always refer to original vertices. */
 export interface IndexedSurface {
   readonly vertices: Float32Array;
-  readonly indices: Uint16Array | Uint32Array;
+  readonly indices: Uint16Array | Uint32Array | Int32Array;
 }
 
 // Only the host imports Three.js. Preserve its concrete mesh type for scene.add(),
@@ -56,12 +56,17 @@ export function createSurface<A extends Attribute, M extends Material, O extends
   const count = vertices.length / 3;
   if (!(vertices instanceof Float32Array) || !Number.isInteger(count) || count < 3 ||
       !vertices.every(Number.isFinite)) throw new RangeError("Expected finite XYZ triples");
-  if (!(indices instanceof Uint16Array || indices instanceof Uint32Array) ||
-      !indices.length || indices.length % 3 || indices.some(index => index >= count)) {
+  if (!(indices instanceof Uint16Array || indices instanceof Uint32Array || indices instanceof Int32Array) ||
+      !indices.length || indices.length % 3 || indices.some(index => index < 0 || index >= count)) {
     throw new RangeError("Expected valid indexed triangles");
   }
   if (indices instanceof Uint16Array && indices.includes(65535)) {
     throw new RangeError("Use Uint32 indices for WebGL2's reserved restart index");
+  }
+  // GIFTI supplies signed indices. After validating every ID, reuse the
+  // exact byte range as an unsigned WebGL element array without a copy.
+  if (indices instanceof Int32Array) {
+    indices = new Uint32Array(indices.buffer, indices.byteOffset, indices.length);
   }
   const fill = new three.MeshPhongMaterial();
   const lines = new three.MeshPhongMaterial();

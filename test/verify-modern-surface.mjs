@@ -7,7 +7,9 @@ export async function verifyModernSurface(page) {
   const route = "**/surface-test/**";
   const files = new Map([
     ...["three.module.js", "three.core.js"].map(file => [file, "./node_modules/three/build/" + file]),
-    ...["freesurferasc.worker.js", "freesurferasc.intensity.worker.js"].map(file =>
+    ...["freesurferasc.worker.js", "freesurferasc.intensity.worker.js",
+      "freesurferbin.worker.js", "freesurferbin.intensity.worker.js", "text.intensity.worker.js",
+      "gifti.worker.js", "gifti-reader.js", "wavefrontobj.worker.js", "mniobj.worker.js", "json.worker.js"].map(file =>
       [file, "../src/brainbrowser/workers/" + file])
   ]);
   await page.route(route, async handler => {
@@ -17,9 +19,11 @@ export async function verifyModernSurface(page) {
       const path = fileURLToPath(new URL(files.get(name), import.meta.url));
       return handler.fulfill({ path, contentType: js });
     }
-    if (name === "freesurfer-surface.asc" || name === "freesurfer-thickness.asc") {
+    if (["freesurfer-surface.asc", "freesurfer-thickness.asc",
+      "freesurfer-binary-surface", "freesurfer-binary-thickness"].includes(name)) {
       const data = await readFile(new URL("../examples/models/" + name + ".gz", import.meta.url));
-      return handler.fulfill({ body: gunzipSync(data), contentType: "text/plain" });
+      const contentType = name.endsWith(".asc") ? "text/plain" : "application/octet-stream";
+      return handler.fulfill({ body: gunzipSync(data), contentType });
     }
     if (name === "classic.mjs") {
       const source = new URL("../src/brainbrowser/surface-viewer/lib/three.js", import.meta.url);
@@ -35,19 +39,29 @@ export async function verifyModernSurface(page) {
       const classic = window.BrainBrowser?.SurfaceViewer?.THREE ?? (await import("/surface-test/classic.mjs")).default;
       const check = (ok, label) => { if (!ok) throw new Error(label); };
       check(THREE.REVISION === "187" && classic.REVISION === "69", "Independent Three.js engines");
-      async function parse(file, worker) {
-        const data = await (await fetch("/surface-test/freesurfer-" + file + ".asc")).text();
+      async function parse(worker, data, options = {}) {
         const parser = new Worker("/surface-test/" + worker + ".worker.js");
+        let timeout;
         try {
           return await new Promise((resolve, reject) => {
-            const timeout = setTimeout(() => reject(new Error("FreeSurfer worker timeout")), 20000);
-            parser.onmessage = e => { clearTimeout(timeout); resolve(e.data); };
-            parser.onerror = e => { clearTimeout(timeout); reject(new Error(e.message)); };
-            parser.postMessage({ data });
+            const fail = message => reject(new Error(worker + ": " + message));
+            timeout = setTimeout(() => fail("Worker timeout"), 20000);
+            parser.onmessage = e => e.data.error ? fail(e.data.error_message) : resolve(e.data);
+            parser.onerror = e => fail(e.message);
+            const url = new URL("/surface-test/", location.href).href;
+            parser.postMessage({ data, options, url }, data instanceof ArrayBuffer ? [data] : []);
           });
         } finally {
+          clearTimeout(timeout);
           parser.terminate();
         }
+      }
+      async function freeSurfer(file, binary) {
+        const name = binary ? "binary-" + file : file + ".asc";
+        const data = await fetch("/surface-test/freesurfer-" + name);
+        const worker = binary ? "freesurferbin" : "freesurferasc";
+        return parse(worker + (file === "thickness" ? ".intensity" : ""),
+          binary ? await data.arrayBuffer() : await data.text());
       }
       const scene = new THREE.Scene();
       scene.add(new THREE.AmbientLight(0xffffff, Math.PI));
@@ -67,11 +81,8 @@ export async function verifyModernSurface(page) {
         renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
       }
 
-      try {
-        // Feed the very same worker buffers to r69 and the modern adapter.
-        const { vertices, shapes } = await parse("surface", "freesurferasc");
-        const { values } = await parse("thickness", "freesurferasc.intensity");
-        const indices = shapes[0].indices;
+      // Feed the same worker buffers to r69 and the modern adapter.
+      function compare(label, vertices, indices, values, landmarks) {
         const surface = createSurface(THREE, { vertices, indices });
         const geometry = new classic.BufferGeometry();
         geometry.addAttribute("position", new classic.BufferAttribute(vertices, 3));
@@ -79,26 +90,74 @@ export async function verifyModernSurface(page) {
         const original = new classic.Mesh(geometry, new classic.MeshPhongMaterial());
         scene.add(surface.object);
         surface.setScalars(values, v => [Math.min(1, Math.max(0, v / 8)), 0, 0]);
-        renderer?.render(scene, camera);
-        check(surface.object.geometry.index.array === indices &&
-          surface.object.geometry.attributes.position.array === vertices, "Borrow original worker arrays");
-        // Independent landmark IDs from the classic scene checks.
-        for (const [x, y, id] of [[100, 128, 95343], [106, 132, 91645], [94, 112, 109534]]) {
+        if (renderer) {
+          renderer.render(scene, camera);
+          check(renderer.info.render.triangles === indices.length / 3 && context.getError() === context.NO_ERROR,
+            label + " renders indexed triangles");
+        }
+        const gpu = surface.object.geometry.index.array;
+        const borrowed = indices instanceof Int32Array ?
+          gpu instanceof Uint32Array && gpu.buffer === indices.buffer &&
+          gpu.byteOffset === indices.byteOffset && gpu.length === indices.length : gpu === indices;
+        check(borrowed && surface.object.geometry.attributes.position.array === vertices, label + " borrows worker buffers");
+        for (const [x, y, id, scalar] of landmarks) {
           const list = hits(surface, x, y);
           const hit = surface.pick(list);
           const dir = ray.ray.direction;
           const old = new classic.Raycaster(new classic.Vector3(0, 0, 500),
             new classic.Vector3(dir.x, dir.y, dir.z)).intersectObject(original)[0];
-          check(hit?.index === id && hit.scalar === values[id], "Vertex and thickness " + id);
-          check(["a", "b", "c"].every(k => old.face[k] === list[0].face[k]) &&
-            Math.abs(old.distance - list[0].distance) < 1e-4, "Classic triangle and depth " + id);
+          check(hit?.index === id && hit.scalar === values[id], label + " vertex and scalar " + id);
+          check(old && ["a", "b", "c"].every(k => old.face[k] === list[0].face[k]) &&
+            Math.abs(old.distance - list[0].distance) < 1e-4, label + " classic triangle and depth " + id);
+          if (scalar !== undefined) {
+            check(Math.abs(surface.vertex(id).scalar - scalar) < 1e-6 &&
+              surface.object.geometry.attributes.color.getX(id) === values[id] / 8, label + " scalar map " + id);
+          }
         }
-        check(Math.abs(surface.vertex(95343).scalar - 3.17731) < 1e-6 &&
-          surface.object.geometry.attributes.color.getX(95343) === values[95343] / 8, "Thickness map");
         original.material.dispose();
         geometry.dispose();
         surface.dispose();
-        check(!renderer || renderer.info.memory.geometries === 0, "Released cortical geometry");
+        check(!renderer || renderer.info.memory.geometries === 0, label + " released geometry");
+      }
+
+      try {
+        // ASC landmarks match verify-mesh. Binary landmarks come from projecting
+        // the distinct big-endian model onto the same 256 x 256 viewport.
+        for (const binary of [false, true]) {
+          const { vertices, shapes } = await freeSurfer("surface", binary);
+          const { values } = await freeSurfer("thickness", binary);
+          compare(binary ? "FreeSurfer binary" : "FreeSurfer ASC", vertices, shapes[0].indices, values,
+            binary ? [[100, 128, 17919, 2.315436], [106, 132, 94049, 2.871349], [94, 112, 5864, 2.207357]] :
+              [[100, 128, 95343, 3.17731], [106, 132, 91645], [94, 112, 109534]]);
+        }
+
+        // A square with two counterclockwise faces. The lower right ray
+        // selects vertex 1 and the upper left selects 3, including split shapes.
+        const points = [[-40,-40,0], [40,-40,0], [40,40,0], [-40,40,0]];
+        const xyz = points.flat().join(" ");
+        const rays = [[160, 150, 1, 2], [95, 100, 3, 4]];
+        const { values } = await parse("text.intensity", "1 2 3 4");
+        async function square(format, data, scalars = values, split = false) {
+          const model = await parse(format, data, { split });
+          // Like the classic viewer, skip Wavefront's empty initial group.
+          const shapes = model.shapes.filter(shape => shape.indices.length);
+          check(model.vertices.join(" ") === xyz && shapes.length === (split ? 2 : 1) &&
+            shapes.map(shape => shape.indices.join()).join() === "0,1,2,0,2,3", format + " winding and IDs");
+          shapes.forEach(({ indices }, n) => compare(format, model.vertices, indices, scalars, split ? [rays[n]] : rays));
+        }
+        await square("wavefrontobj", points.map(point => "v " + point.join(" ")).join("\n") + "\ng square\nf 1 2 3 4");
+        await square("json", JSON.stringify({ type: "polygon", vertices: points,
+          shapes: [{ one_indexed: true, indices: [[1,2,3], [1,3,4]] }] }));
+        await square("mniobj", "P 0.3 0.3 0.4 10 1 4 " + xyz +
+          " 0 0 1 0 0 1 0 0 1 0 0 1 2 0 1 0 0 1 3 6 0 1 2 0 2 3", values, true);
+        const shape = await parse("gifti", `<GIFTI Version="1.0" NumberOfDataArrays="1">
+          <DataArray Intent="NIFTI_INTENT_SHAPE" DataType="NIFTI_TYPE_FLOAT32" Dimensionality="1"
+            Dim0="4" Encoding="ASCII"><Data>1 2 3 4</Data></DataArray></GIFTI>`);
+        await square("gifti", `<GIFTI Version="1.0" NumberOfDataArrays="2">
+          <DataArray Intent="NIFTI_INTENT_POINTSET" DataType="NIFTI_TYPE_FLOAT32" Dimensionality="2"
+            Dim0="4" Dim1="3" Encoding="ASCII"><Data>${xyz}</Data></DataArray>
+          <DataArray Intent="NIFTI_INTENT_TRIANGLE" DataType="NIFTI_TYPE_INT32" Dimensionality="2"
+            Dim0="2" Dim1="3" Encoding="ASCII"><Data>0 1 2 0 2 3</Data></DataArray></GIFTI>`, shape.values);
 
         // Same two-triangle patch as verify-mesh.mjs, now with 16-bit indices.
         const patch = { vertices: new Float32Array([-40,-40,0, 40,-40,0, 0,0,0, -40,40,0]),
@@ -109,6 +168,10 @@ export async function verifyModernSurface(page) {
         }
         check(rejects(() => createSurface(THREE, { ...patch, indices: new Uint16Array([0,1,4]) })),
           "Invalid triangle");
+        check(rejects(() => createSurface(THREE, { ...patch, indices: new Int32Array([0,1,-1]) })),
+          "Invalid signed triangle");
+        const signed = new Int32Array([-1, 0,1,2, 0,2,3, -1]).subarray(1, 7);
+        compare("Signed subview", new Float32Array(points.flat()), signed, values, rays);
         const front = createSurface(THREE, patch), back = createSurface(THREE, patch);
         const object = front.object;
         const wire = object.children[0];
@@ -178,7 +241,8 @@ export async function verifyModernSurface(page) {
         renderer?.forceContextLoss();
       }
     });
-    console.log("Three.js r187 matched r69 picks, scalars and annotation anchors on " + result);
+    console.log("Three.js r187 matched r69 triangles and depth across six mesh formats. " +
+      "Picks, scalars and annotation anchors passed on " + result);
   } finally {
     await page.unroute(route);
   }
