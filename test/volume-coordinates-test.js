@@ -232,6 +232,12 @@
     });
   });
 
+  function mapRed(values, options) {
+    for (var index = 0; index < values.length; index++) {
+      options.destination[4 * index] = values[index];
+    }
+  }
+
   QUnit.test("Overlay pixels use the sampled frame and nearest voxel bounds", function(assert) {
     assert.expect(6);
     var done = assert.async();
@@ -244,11 +250,7 @@
     };
     var data = new Uint8Array([10, 11, 12, 13, 20, 21, 22, 23]);
     loaders.minc({ header_source: JSON.stringify(header), raw_data_source: data.buffer }, function(layer) {
-      layer.color_map = { mapColors: function(values, options) {
-        for (var index = 0; index < values.length; index++) {
-          options.destination[4 * index] = values[index];
-        }
-      } };
+      layer.color_map = { mapColors: mapRed };
       loaders.overlay({ volumes: [layer] }, function(overlay) {
         overlay.size = 4;
         overlay.setWorldCoords(0, 0, 0);
@@ -266,6 +268,60 @@
         assert.strictEqual(red(6), 21, "last voxel in the requested frame");
         assert.strictEqual(red(7), 0, "outside the image cannot wrap to the next row");
         done();
+      });
+    });
+  });
+
+  function overlayRow(overlay, slice) {
+    var pixels = overlay.getSliceImage(slice, 2).data;
+    return Array.from({ length: 8 }, function(_, x) { return pixels[4 * (4 * 8 + x)]; });
+  }
+
+  QUnit.test("Overlay samples each world position and keeps the requested plane", function(assert) {
+    assert.expect(7);
+    // Two 2 mm X samples at -1 and +1. Each bright band spans four
+    // half-millimetre pixels. The first pixel is exactly on the low edge.
+    var header = {
+      order: ["zspace", "yspace", "xspace"],
+      xspace: { space_length: 2, start: -1, step: 2 },
+      yspace: { space_length: 2, start: 0, step: 1 },
+      zspace: { space_length: 2, start: 0, step: 1 }
+    };
+    var data = new Uint8Array([10, 11, 12, 13, 20, 21, 22, 23]);
+    loaders.minc({ header_source: JSON.stringify(header), raw_data_source: data.buffer }, function(layer) {
+      layer.color_map = { mapColors: mapRed };
+      loaders.overlay({ volumes: [layer] }, function(overlay) {
+        overlay.size = 4;
+        overlay.setWorldCoords(0, 0, 0);
+        var first = overlay.slice("zspace");
+        var second = overlay.slice("zspace", 129);
+        assert.deepEqual(overlayRow(overlay, first), [10, 10, 10, 10, 11, 11, 11, 11], "no early rounding");
+        assert.deepEqual(overlayRow(overlay, second), [20, 20, 20, 20, 21, 21, 21, 21], "explicit Z plane");
+        assert.strictEqual(overlayRow(overlay, second)[6], overlay.getIntensityValue(129, 128, 129), "X=1 mm");
+        assert.strictEqual(overlayRow(overlay, overlay.slice("xspace", 127))[4], 10, "X plane at -1 mm");
+        assert.strictEqual(overlayRow(overlay, overlay.slice("yspace", 129))[4], 13, "Y plane at 1 mm");
+        assert.deepEqual(overlay.getWorldCoords(), { x: 0, y: 0, z: 0 }, "cursor stays put");
+        overlay.setWorldCoords(0, 0, 1);
+        assert.deepEqual(overlayRow(overlay, first), [10, 10, 10, 10, 11, 11, 11, 11], "retained plane");
+      });
+    });
+  });
+
+  QUnit.test("Overlay preserves native order and reflected half-voxel boundaries", function(assert) {
+    assert.expect(2);
+    // Stored (i,j,k) maps to (1 - 2j, i, k). At X = 0 choose j = 1;
+    // X = -2 is just outside the image, while X = 1.5 still samples j = 0.
+    var rows = [[0, -2, 0, 1], [1, 0, 0, 0], [0, 0, 1, 0]];
+    var bytes = niftiFixture([2, 2, 2], [1, 2, 1], 1, rows, function(i, j, k) {
+      return 10 + i + 2 * j + 4 * k;
+    });
+    loaders.nifti1({ nii_source: bytes }, function(layer) {
+      layer.color_map = { mapColors: mapRed };
+      loaders.overlay({ volumes: [layer] }, function(overlay) {
+        overlay.size = 4;
+        overlay.setWorldCoords(0, 0, 0);
+        assert.deepEqual(overlayRow(overlay, overlay.slice("zspace", 129)), [0, 16, 16, 16, 16, 14, 14, 14]);
+        assert.deepEqual(Array.from(overlay.slice("xspace", 127).slices[0].data), [16, 17, 12, 13]);
       });
     });
   });

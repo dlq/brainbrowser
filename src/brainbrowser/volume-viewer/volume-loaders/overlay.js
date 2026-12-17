@@ -86,32 +86,29 @@
 
     overlay_volume.saveOriginAndTransform(header);
 
-    /* Override the default slice function. This one does not really
-     * return the data at all, since the overlay contains no data of
-     * its own. It just gets references to the slices in the overlaid
-     * volumes and returns a more-or-less valid slice object.
-     */
+    // Snapshot the plane and frames at slice creation. A later cursor or
+    // playback update must not change an already requested image.
     overlay_volume.slice = function(axis, slice_num, time) {
       slice_num = slice_num === undefined ? this.position[axis] : slice_num;
       time = time === undefined ? this.current_time : time;
 
+      var centre = { x: 0, y: 0, z: 0 };
+      centre[axis[0]] = header[axis].start + slice_num * header[axis].step;
       var frames = [];
-
       var slices = this.volumes.map(function(volume) {
-        /*
-         * We need to correct the slice_num for images with different
-         * numbers of points along an axis. Otherwise we won't form
-         * the composite image correctly.
-         * TODO: This is only a partial fix, and should be improved.
-         */
-        var factor = volume.header[axis].step / volumes[0].header[axis].step;
-        var corrected_slice_num = Math.round(slice_num / factor);
+        // Keep the native layer slices for callers. For an oblique layer
+        // this gives the native slice through the centre of the plane.
+        var voxel = volume.worldToVoxel(centre.x, centre.y, centre.z);
+        var index = [voxel.i, voxel.j, voxel.k][volume.header.order.indexOf(axis)];
+        var space = volume.header[axis];
         var frame = layerFrame(volume, time);
         frames.push(frame);
-        return volume.slice(axis, corrected_slice_num, frame);
+        return volume.slice(axis, space.step < 0 ? space.space_length - 1 - index : index, frame);
       });
 
       return {
+        axis: axis,
+        position: centre[axis[0]],
         height_space: header[axis].height_space,
         width_space: header[axis].width_space,
         slices: slices,
@@ -119,144 +116,49 @@
       };
     };
 
-    // Get the slice image, at the requested zoom level, contrast
-    // and brightness. Zoom values of less than one imply a smaller
-    // image (therefore a larger field of view)
+    function sample(volume, world, frame) {
+      var voxel = volume.worldToVoxel(world.x, world.y, world.z);
+      return volume.getIntensityValue(voxel.i, voxel.j, voxel.k, frame);
+    }
+
     overlay_volume.getSliceImage = function(slice, zoom, contrast, brightness) {
       zoom = zoom || 1;
+      var size = Math.max(1, Math.round(this.size * zoom));
+      var horizontal = slice.width_space.name[0];
+      var vertical = slice.height_space.name[0];
+      var world = { x: 0, y: 0, z: 0 };
+      world[slice.axis[0]] = slice.position;
 
-      var slices = slice.slices;
-      var frames = slice.frames;
-      var images = [];
-      var max_width = Math.round(this.size * zoom);
-      var max_height = max_width;
-
-      // Stepping through the dimensions efficiently means we need
-      // to keep stepping our voxel coordinates by the appropriate
-      // amount relative to the world coordinate frame. We do this
-      // by grabbing the appropriate column from the world-to-voxel
-      // transform and scaling those values by the zoom factor.
-      //
-      function voxelStepForSpace(header, name, zoom) {
-        var index = name.charCodeAt(0) - "x".charCodeAt(0);
-        var temp = {
-          xspace: header.w2v[0][index],
-          yspace: header.w2v[1][index],
-          zspace: header.w2v[2][index]
-        };
-        return {
-          di: temp[header.order[0]] / zoom,
-          dj: temp[header.order[1]] / zoom,
-          dk: temp[header.order[2]] / zoom
-        };
-      }
-
-      slices.forEach(function(slice, i) {
-        var volume = overlay_volume.volumes[i];
-        var color_map = volume.color_map;
-        var intensity_min = volume.intensity_min;
-        var intensity_max = volume.intensity_max;
-        var error_message;
-
-        if (!color_map) {
-          error_message = "No color map set for this volume. Cannot render slice.";
-          this.triggerEvent("error", { message: error_message });
-          throw new Error(error_message);
+      var images = this.volumes.map(function(volume, i) {
+        if (!volume.color_map) {
+          var message = "No color map set for this volume. Cannot render slice.";
+          if (overlay_volume.triggerEvent) overlay_volume.triggerEvent("error", { message: message });
+          throw new Error(message);
         }
 
-        var target_image = image_creation_context.createImageData(max_width, max_height);
-
-        var min_col = -max_width / 2;
-        var max_col = max_width / 2;
-        var min_row = -max_height / 2;
-        var max_row = max_height / 2;
-
-        var header = volume.header;
-
-        var time_offset = header.time ? frames[i] * header.time.offset : 0;
-
-        var axis_space = header[slice.axis];
-        var width_space = axis_space.width_space;
-        var height_space = axis_space.height_space;
-
-        var i_offset = header[header.order[0]].offset;
-        var j_offset = header[header.order[1]].offset;
-        var k_offset = header[header.order[2]].offset;
-
-        var i_size = header[header.order[0]].space_length;
-        var j_size = header[header.order[1]].space_length;
-        var k_size = header[header.order[2]].space_length;
-
-        var data_length = max_width * max_height;
-
-        // Calling the volume data's constructor guarantees that the
-        // slice data buffer has the same type as the volume.
-        //
-        var slice_data = new volume.data.constructor(data_length);
-        var data_index = 0;
-
-        // We need to calculate the slice coordinate in world
-        // space in order to properly align the volumes.
-        //
-        var w_origin = overlay_volume.getWorldCoords();
-        w_origin[width_space.name[0]] = min_col / zoom;
-        w_origin[height_space.name[0]] = max_row / zoom;
-
-        var v_origin = volume.worldToVoxel(w_origin.x, w_origin.y, w_origin.z);
-
-        // Get the appropriate values for stepping through
-        // the width and height dimensions.
-        //
-        var col_step = voxelStepForSpace(header, width_space.name, zoom);
-        var row_step = voxelStepForSpace(header, height_space.name, zoom);
-
-        // Set the initial coordinate used in the loop.
-        var row_coord = {
-          i: v_origin.i,
-          j: v_origin.j,
-          k: v_origin.k
-        };
-
-        for (var c_row = max_row-1; c_row >= min_row; c_row--) {
-          var coord = {
-            i: row_coord.i,
-            j: row_coord.j,
-            k: row_coord.k
-          };
-          for (var c_col = min_col; c_col < max_col; c_col++) {
-            // Bounds apply to the nearest voxel. Leave other pixels at zero.
-            var vi = Math.round(coord.i);
-            var vj = Math.round(coord.j);
-            var vk = Math.round(coord.k);
-            if (vi >= 0 && vi < i_size && vj >= 0 && vj < j_size && vk >= 0 && vk < k_size) {
-              slice_data[data_index] = volume.data[time_offset + vi * i_offset + vj * j_offset + vk * k_offset];
-            }
-            data_index++;
-            coord.i += col_step.di;
-            coord.j += col_step.dj;
-            coord.k += col_step.dk;
+        // Round only the final voxel. Stepping from a rounded corner shifts
+        // every boundary on grids with unequal spacing or oblique axes.
+        var data = new volume.data.constructor(size * size);
+        var index = 0;
+        for (var row = 0; row < size; row++) {
+          world[vertical] = (size / 2 - row) / zoom;
+          for (var col = 0; col < size; col++) {
+            world[horizontal] = (col - size / 2) / zoom;
+            data[index++] = sample(volume, world, slice.frames[i]);
           }
-          row_coord.i -= row_step.di;
-          row_coord.j -= row_step.dj;
-          row_coord.k -= row_step.dk;
         }
 
-        color_map.mapColors(slice_data, {
-          min: intensity_min,
-          max: intensity_max,
+        var image = image_creation_context.createImageData(size, size);
+        volume.color_map.mapColors(data, {
+          min: volume.intensity_min,
+          max: volume.intensity_max,
           contrast: contrast,
           brightness: brightness,
-          destination: target_image.data
+          destination: image.data
         });
-
-        images.push(target_image);
+        return image;
       });
-
-      return blendImages(
-        images,
-        overlay_volume.blend_ratios,
-        image_creation_context.createImageData(max_width, max_height)
-      );
+      return blendImages(images, this.blend_ratios, image_creation_context.createImageData(size, size));
     };
 
     /* Override the getIntensityValue function. The intensity of
@@ -269,17 +171,9 @@
       j = j === undefined ? vc.j : j;
       k = k === undefined ? vc.k : k;
       time = time === undefined ? this.current_time : time;
-      var values = [];
-
-      var wc = overlay_volume.voxelToWorld(i, j, k);
-
-      this.volumes.forEach(function(volume) {
-        var vc = volume.worldToVoxel(wc.x, wc.y, wc.z);
-        values.push(volume.getIntensityValue(vc.i, vc.j, vc.k, layerFrame(volume, time)));
-      });
-
-      return values.reduce(function(intensity, current_value, i) {
-        return intensity + current_value * overlay_volume.blend_ratios[i];
+      var world = overlay_volume.voxelToWorld(i, j, k);
+      return this.volumes.reduce(function(intensity, volume, index) {
+        return intensity + sample(volume, world, layerFrame(volume, time)) * overlay_volume.blend_ratios[index];
       }, 0);
     };
 
