@@ -1,56 +1,173 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from "node:assert/strict";
 import test from "node:test";
-import { constants, createGzip, createGunzip } from "node:zlib";
-import { loadProgressiveNifti, measureVoxel } from "../build/geometry/index.mjs";
+import { constants, createGzip, gzipSync } from "node:zlib";
+import { measureVoxel } from "../build/geometry/measurement.mjs";
+import { createSnapshotReader, loadGzipNifti } from "../build/geometry/stream.mjs";
+import { openNiftiSeries } from "../build/geometry/progressive.mjs";
 import { reportFixture, headlessReport } from "./report.mjs";
 
-// A host can expose a sequential decompressed stream through the range API.
-// Deliberately withhold the rest of the gzip member until the first sample.
-test("preview is usable while a gzip provider withholds the tail", { timeout: 5000 }, async t => {
-  const bytes = reportFixture();
-  const compressor = createGzip();
-  const stream = compressor.pipe(createGunzip());
-  t.after(() => { compressor.destroy(); stream.destroy(); });
-  const chunks = stream[Symbol.asyncIterator]();
-  const controller = new AbortController();
-  const firstEnd = 352 + 280;
-  let received = 0;
-  let pending = new Uint8Array(0);
-  const reader = {
-    size: bytes.length,
-    async read(offset, length, signal) {
-      assert.equal(offset, received);
-      const result = new Uint8Array(length);
-      for (let n = 0; n < length;) {
-        signal.throwIfAborted();
-        if (!pending.length) {
-          const chunk = await chunks.next();
-          assert.ok(!chunk.done);
-          pending = chunk.value;
-        }
-        const count = Math.min(length - n, pending.length);
-        result.set(pending.subarray(0, count), n);
-        pending = pending.subarray(count);
-        n += count;
-      }
-      received += length;
-      return result;
-    }
-  };
-  compressor.write(bytes.subarray(0, firstEnd));
-  compressor.flush(constants.Z_SYNC_FLUSH);
-  const point = { space: "storedVoxel", xyz: [1, 2, 3] };
-  const image = await loadProgressiveNifti(reader, {
-    signal: controller.signal, chunkBytes: 64, maxBytes: 2048, maxPreviewBytes: firstEnd,
-    onPreview(preview) {
-      assert.equal(received, firstEnd);
-      assert.equal(compressor.writableEnded, false);
-      assert.equal(preview.sample(point), 321);
-      compressor.end(bytes.subarray(firstEnd));
+const point = { space: "storedVoxel", xyz: [1, 2, 3] };
+const etag = '"revision-1"';
+const bytes = reportFixture();
+
+test("the snapshot reader sends exact ranges and fails before mixing revisions", async t => {
+  const requests = [];
+  let revision = etag;
+  const reader = createSnapshotReader({
+    size: bytes.length, etag,
+    async request(headers, signal) {
+      requests.push(headers);
+      assert.equal(signal, t.signal);
+      const [, start, end] = /^bytes=(\d+)-(\d+)$/.exec(headers.Range);
+      return new Response(bytes.slice(Number(start), Number(end) + 1), {
+        status: 206, headers: { ETag: revision, "Content-Range": "bytes " + start + "-" + end + "/" + bytes.length }
+      });
     }
   });
-  assert.ok((await chunks.next()).done);
-  assert.equal(received, bytes.length);
+  const series = await openNiftiSeries(reader, { signal: t.signal, maxBytes: 4096, chunkBytes: 352 });
+  await series.loadFrame(0);
+  revision = '"revision-2"';
+  await assert.rejects(series.loadFrame(3), /snapshot revision/);
+  assert.equal(series.sample(point, 0), 321);
+  assert.equal(series.sample(point, 3), null);
+  assert.deepEqual(requests, ["0-351", "352-631", "1192-1471"].map(span =>
+    ({ Range: "bytes=" + span, "If-Match": etag })));
+  series.dispose();
+});
+
+test("snapshot requests reject weak validators, invalid ranges and ambiguous responses", async t => {
+  function reader(overrides = {}) {
+    return createSnapshotReader({
+      size: 10, etag, async request() { assert.fail("unexpected request"); }, ...overrides
+    });
+  }
+  for (const bad of ["", "revision", "W/" + etag, '"a"\n', '"a","b"']) {
+    assert.throws(() => reader({ etag: bad }), RangeError);
+  }
+  for (const [start, length] of [[-1, 2], [0, 0], [0, 2.5], [8, 3]]) {
+    await assert.rejects(reader().read(start, length, t.signal), RangeError);
+  }
+  const headers = { ETag: etag, "Content-Range": "bytes 1-2/10", "Content-Length": "2" };
+  for (const [status, changes] of [
+    [200, {}], [412, {}], [206, { ETag: "" }], [206, { "Content-Range": "bytes 2-3/10" }],
+    [206, { "Content-Range": "bytes 1-2/11" }], [206, { "Content-Length": "3" }],
+    [206, { "Content-Encoding": "gzip" }]
+  ]) {
+    let cancelled = false;
+    const source = reader({
+      async request() {
+        const body = new ReadableStream({ cancel() { cancelled = true; } });
+        return new Response(body, { status, headers: { ...headers, ...changes } });
+      }
+    });
+    await assert.rejects(source.read(1, 2, t.signal), /snapshot/);
+    assert.equal(cancelled, true);
+  }
+  for (const size of [1, 2, 3]) {
+    const source = reader({ async request() { return new Response(new Uint8Array(size), { status: 206, headers }); } });
+    if (size === 2) assert.deepEqual(await source.read(1, 2, t.signal), new Uint8Array(2));
+    else await assert.rejects(source.read(1, 2, t.signal), RangeError);
+  }
+});
+
+test("snapshot cancellation closes a stalled body even if the host ignores the signal",
+  { timeout: 3000 }, async () => {
+    const controller = new AbortController();
+    const { promise, resolve } = Promise.withResolvers();
+    let cancelled = false;
+    const snapshot = createSnapshotReader({
+      size: 1, etag, async request() {
+        return new Response(new ReadableStream({
+          pull() { resolve(); }, cancel() { cancelled = true; }
+        }, { highWaterMark: 0 }), {
+          status: 206, headers: { ETag: etag, "Content-Range": "bytes 0-0/1" }
+        });
+      }
+    });
+    const read = snapshot.read(0, 1, controller.signal);
+    await promise;
+    controller.abort();
+    await assert.rejects(read, { name: "AbortError" });
+    assert.equal(cancelled, true);
+  });
+
+function options(signal) {
+  return {
+    signal, maxBytes: 8192, chunkBytes: 2048, maxPreviewBytes: 632,
+    maxCompressedBytes: 4096, maxDecodedBytes: 4096,
+    decompress(input, signal) {
+      return ReadableStream.from(input).pipeThrough(new DecompressionStream("gzip"), { signal });
+    }
+  };
+}
+
+async function* chunks(data, size = 64) {
+  for (let i = 0; i < data.length; i += size) yield data.subarray(i, i + size);
+}
+
+test("a gzip preview is usable while the producer withholds the tail", { timeout: 5000 }, async t => {
+  const compressor = createGzip();
+  t.after(() => compressor.destroy());
+  compressor.write(bytes.subarray(0, 632));
+  compressor.flush(constants.Z_SYNC_FLUSH);
+  const image = await loadGzipNifti(compressor, {
+    ...options(t.signal), onPreview(preview) {
+      assert.equal(compressor.writableEnded, false);
+      assert.equal(preview.sample(point), 321);
+      compressor.end(bytes.subarray(632));
+    }
+  });
   assert.deepEqual(measureVoxel(image, point, [0, 3]), await headlessReport());
 });
+
+test("gzip bounds compressed and decoded bytes independently, including one-byte input", async t => {
+  const data = gzipSync(bytes);
+  const limits = { ...options(t.signal), maxCompressedBytes: data.length, maxDecodedBytes: bytes.length };
+  const image = await loadGzipNifti(chunks(data, 1), limits);
+  assert.equal(image.sample(point, 3), 3321);
+  for (const changes of [{ maxCompressedBytes: data.length - 1 }, { maxDecodedBytes: bytes.length - 1 },
+    { chunkBytes: 16 }, { maxBytes: 2048 }, { maxCompressedBytes: NaN }]) {
+    await assert.rejects(loadGzipNifti(chunks(data, data.length), { ...limits, ...changes }), RangeError);
+  }
+});
+
+test("a complete payload cannot mask late corruption, truncation or extra decoded data", { timeout: 5000 }, async t => {
+  const full = gzipSync(bytes);
+  const corrupt = Buffer.from(full);
+  corrupt[corrupt.length - 8] ^= 1;
+  const { promise: previewed, resolve: release } = Promise.withResolvers();
+  async function* split() {
+    yield full.subarray(0, full.length - 8);
+    // The final sample has already arrived when the bad checksum is read.
+    await previewed;
+    yield corrupt.subarray(-8);
+  }
+  await assert.rejects(loadGzipNifti(split(), {
+    ...options(t.signal), onPreview() { release(); }
+  }));
+  for (const bad of [full.subarray(0, -1), gzipSync(bytes.slice(0, -1)), gzipSync(Buffer.concat([bytes, bytes]))]) {
+    await assert.rejects(loadGzipNifti(chunks(bad), options(t.signal)));
+  }
+});
+
+test("aborting a blocked gzip decoder closes both iterators and suppresses late output",
+  { timeout: 3000 }, async () => {
+    const controller = new AbortController();
+    const { promise, resolve } = Promise.withResolvers();
+    let closed = 0;
+    function blocked() {
+      return {
+        [Symbol.asyncIterator]() { return this; },
+        async next() { resolve(); return new Promise(() => {}); },
+        async return() { closed++; return { done: true }; }
+      };
+    }
+    const result = loadGzipNifti(blocked(), {
+      ...options(controller.signal), decompress: blocked, onHeader() { assert.fail("late header"); }
+    });
+    await promise;
+    controller.abort();
+    await assert.rejects(result, { name: "AbortError" });
+    assert.equal(closed, 2);
+  });

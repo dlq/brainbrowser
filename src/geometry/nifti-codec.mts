@@ -96,6 +96,14 @@ function quaternion(
 /** Parse a fixed header against the exact size of its uncompressed .nii.
  * Extension bodies are opaque. No allocation depends on a file dimension. */
 export function parseNiftiHeader(bytes: Uint8Array, size: number): NiftiHeader {
+  const header = parseNiftiPrefix(bytes, size);
+  if (header.info.totalBytes !== size) throw new RangeError("Unexpected trailing bytes in NIfTI file");
+  return header;
+}
+
+/** @internal Decode a streaming header against a hard limit. The caller
+ * must still check the exact byte count when the stream ends. */
+export function parseNiftiPrefix(bytes: Uint8Array, size: number): NiftiHeader {
   const prefix = niftiHeaderSize(bytes);
   if (bytes.length < prefix || !Number.isSafeInteger(size) || size < bytes.length) {
     throw new RangeError("Invalid NIfTI size or truncated header");
@@ -130,8 +138,8 @@ export function parseNiftiHeader(bytes: Uint8Array, size: number): NiftiHeader {
   }
   const frameBytes = dimensions[0] * dimensions[1] * dimensions[2] * scalar.bytes;
   const totalBytes = offset + frameBytes * frames;
-  if (!Number.isSafeInteger(totalBytes) || totalBytes !== size) {
-    throw new RangeError("Unsafe NIfTI size, truncated data or unexpected trailing bytes");
+  if (!Number.isSafeInteger(totalBytes) || totalBytes > size) {
+    throw new RangeError("Unsafe NIfTI size, truncated data or decoded byte limit exceeded");
   }
   const slope = real(v2 ? 176 : 112);
   const intercept = slope === 0 ? 0 : real(v2 ? 184 : 116);

@@ -13,6 +13,7 @@ import { diffusionTable } from "../build/geometry/acquisition.mjs";
 import { createDisplacementField, type DisplacementFieldInput } from "../build/geometry/deformation.mjs";
 import { decodeNifti, parseNiftiHeader, createNiftiSampler } from "../build/geometry/nifti-codec.mjs";
 import { openNiftiSeries, type RangeReader, type SeriesOptions } from "../build/geometry/progressive.mjs";
+import { createSnapshotReader, loadGzipNifti } from "../build/geometry/stream.mjs";
 
 const transform = selectNiftiAffine({
   xyztUnits: 10,
@@ -97,4 +98,20 @@ await series.loadSlice(1, 2);
 reslice(series, plane, { registration, frame: 1, interpolation: "nearest" });
 // @ts-expect-error Nonresident samples can be unavailable.
 const resident: number = series.sample(probe.position, 1);
+const samples = await series.sampleSignal(probe.position, { maxSamples: 100, signal: budget.signal });
+const signalValue: number | null = samples[0].value;
+// @ts-expect-error A signal probe requires an explicit frame cap.
+series.sampleSignal(probe.position, {});
 series.dispose();
+
+// A fetch Response is structurally compatible without DOM types in the package.
+const snapshot: RangeReader<AbortSignal> = createSnapshotReader<AbortSignal>({
+  size: bytes.length, etag: '"scan-1"',
+  request: (headers, signal) => fetch("/scan.nii", { headers, signal })
+});
+declare const compressed: AsyncIterable<Uint8Array>;
+declare const decodeStream: (input: AsyncIterable<Uint8Array>, signal: AbortSignal) => AsyncIterable<Uint8Array>;
+const transfer = { ...budget, signal: new AbortController().signal, maxPreviewBytes: 0, decompress: decodeStream };
+loadGzipNifti(compressed, { ...transfer, maxCompressedBytes: 1000, maxDecodedBytes: 4000 });
+// @ts-expect-error A gzip stream must declare its expansion limit.
+loadGzipNifti(compressed, { ...transfer, maxCompressedBytes: 1000 });

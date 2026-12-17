@@ -158,3 +158,89 @@ test("abort or disposal interrupts a blocked request and invalidates all queued 
     assert.equal(series.sample(point, 2), null);
   }
 });
+
+test("a capped signal reads missing scalars only and retains the displayed frame", async () => {
+  const { open, requests } = fixture();
+  const series = await open({ maxBytes: 704 });
+  await series.loadFrame(0);
+  requests.length = 0;
+  const signal = await series.sampleSignal({ space: "worldMM", xyz: [12, 26, 42] }, { maxSamples: 3 });
+  assert.deepEqual(signal, [
+    { frame: 0, value: 321 }, { frame: 2, value: 2321 }, { frame: 3, value: 3321 }
+  ]);
+  // i=1, j=2, k=3 is 232 bytes into each 280-byte frame.
+  assert.deepEqual(requests, [[1144, 2], [1424, 2]]);
+  assert.equal(series.cachedBytes, 280);
+  assert.equal(series.isResident(0, 3), true);
+  assert.equal(series.isResident(3, 3), false);
+  assert.equal(series.sample(point), 321);
+  requests.length = 0;
+  assert.deepEqual(await series.sampleSignal(point, { maxSamples: 1 }), [{ frame: 0, value: 321 }]);
+  for (const maxSamples of [0, -1, 1.5, Infinity, NaN]) {
+    await assert.rejects(series.sampleSignal(point, { maxSamples }), RangeError);
+  }
+  await assert.rejects(series.sampleSignal({ ...point, xyz: [5, 2, 3] }, { maxSamples: 2 }), /outside/);
+  assert.deepEqual(requests, []);
+  series.dispose();
+});
+
+test("one-byte transfers preserve frame indices and zero in a complete signal", async () => {
+  const { open, requests } = fixture();
+  const series = await open({ chunkBytes: 1, maxBytes: 353 });
+  requests.length = 0;
+  const samples = await series.sampleSignal({ ...point, xyz: [0, 0, 0] }, { maxSamples: 8 });
+  assert.deepEqual(samples, [0, 1, 2, 3].map(frame => ({ frame, value: 1000 * frame })));
+  assert.ok(requests.every(([, length]) => length === 1));
+  assert.ok(series.cachedBytes <= series.capacityBytes);
+  series.dispose();
+});
+
+test("a blocked signal can be cancelled without invalidating the series or issuing stale reads",
+  { timeout: 3000 }, async () => {
+    const { open, reader, requests } = fixture();
+    const series = await open();
+    const original = reader.read;
+    const controller = new AbortController();
+    const { promise: started, resolve: start } = Promise.withResolvers();
+    let calls = 0;
+    reader.read = (offset, length, signal) => {
+      calls++;
+      assert.equal(signal, controller.signal);
+      if (calls === 1) return original(offset, length, signal);
+      start();
+      return new Promise(() => {});
+    };
+    const work = series.sampleSignal(point, { maxSamples: 4, signal: controller.signal });
+    await started;
+    const reason = new Error("superseded probe");
+    controller.abort(reason);
+    await assert.rejects(work, reason);
+    await assert.rejects(series.sampleSignal(point, { maxSamples: 4, signal: controller.signal }), reason);
+    assert.equal(calls, 2);
+    reader.read = original;
+    requests.length = 0;
+    await series.loadFrame(3);
+    assert.deepEqual(requests, [[1192, 280]]);
+    assert.equal(series.sample(point, 3), 3321);
+    series.dispose();
+  });
+
+test("cancelling a queued signal never waits for or interrupts active navigation", { timeout: 3000 }, async () => {
+  const { open, reader, data } = fixture();
+  const series = await open();
+  const { promise: started, resolve: start } = Promise.withResolvers();
+  const { promise: waiting, resolve: finish } = Promise.withResolvers();
+  let calls = 0;
+  reader.read = () => { calls++; start(); return waiting; };
+  const navigation = series.loadFrame(0);
+  await started;
+  const controller = new AbortController();
+  const probe = series.sampleSignal(point, { signal: controller.signal, maxSamples: 2 });
+  controller.abort();
+  await assert.rejects(probe, { name: "AbortError" });
+  finish(data.slice(352, 632));
+  await navigation;
+  assert.equal(series.sample(point), 321);
+  assert.equal(calls, 1);
+  series.dispose();
+});

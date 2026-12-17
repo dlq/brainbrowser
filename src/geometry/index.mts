@@ -27,8 +27,10 @@ export type { ResliceOptions, ReslicePlane, ResliceResult, ResliceVolume } from 
 export { checkerboard, differencePlane, segmentationBoundaries } from "./qc.mjs";
 export { loadProgressiveNifti, openNiftiSeries } from "./progressive.mjs";
 export type {
-  CancellationSignal, NiftiSeries, ProgressiveHeader, ProgressiveOptions, RangeReader, SeriesOptions
+  CancellationSignal, NiftiSeries, ProgressiveHeader, ProgressiveOptions, RangeReader, SeriesOptions, SignalOptions
 } from "./progressive.mjs";
+export { createSnapshotReader, loadGzipNifti } from "./stream.mjs";
+export type { SnapshotOptions, SnapshotResponse, GzipOptions } from "./stream.mjs";
 export { measureVoxel } from "./measurement.mjs";
 export type { MeasurementReport } from "./measurement.mjs";
 export { inspectFrame, temporalEnvelope } from "./temporal.mjs";

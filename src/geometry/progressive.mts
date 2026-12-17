@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createSampledNiftiGeometry, type NiftiGeometry } from "./nifti-volume.mjs";
-import { createNiftiSampler, niftiHeaderSize, parseNiftiHeader, type NiftiHeader } from "./nifti-codec.mjs";
+import { createNiftiSampler, niftiHeaderSize, parseNiftiHeader, parseNiftiPrefix, type NiftiHeader } from "./nifti-codec.mjs";
 import { selectNiftiAffine } from "./nifti-affine.mjs";
-import type { Point } from "./voxel-geometry.mjs";
+import type { Point, Position } from "./voxel-geometry.mjs";
+import type { MeasurementReport } from "./measurement.mjs";
 
 /** Structural subset of AbortSignal so this package remains DOM-independent. */
 export interface CancellationSignal {
@@ -41,7 +42,14 @@ export interface ProgressiveOptions<S extends CancellationSignal = CancellationS
   onPreview?(image: NiftiGeometry): void | Promise<void>;
 }
 
-export interface NiftiSeries extends NiftiGeometry {
+export interface SignalOptions<S extends CancellationSignal = CancellationSignal> {
+  /** Upper bound on sampled frames, including both endpoints when possible. */
+  readonly maxSamples: number;
+  /** Cancels just this probe. The series stays usable. */
+  readonly signal?: S;
+}
+
+export interface NiftiSeries<S extends CancellationSignal = CancellationSignal> extends NiftiGeometry {
   readonly header: NiftiHeader;
   /** Currently resident file bytes, excluding request staging and metadata. */
   readonly cachedBytes: number;
@@ -51,12 +59,15 @@ export interface NiftiSeries extends NiftiGeometry {
   loadSlice(frame: number, k: number): Promise<void>;
   /** Require the entire frame to fit at once. */
   loadFrame(frame: number): Promise<void>;
+  /** Sample one voxel through time, retaining the original frame indices. */
+  sampleSignal(position: Position, options: SignalOptions<S>): Promise<MeasurementReport["samples"]>;
   isResident(frame: number, k: number): boolean;
   /** Invalidate pending reads and release the cache. Abort the signal to stop host IO. */
   dispose(): void;
 }
 
-function abortReason(signal: CancellationSignal) {
+/** @internal Keep errors consistent for hosts that omit signal.reason. */
+export function abortReason(signal: CancellationSignal) {
   return signal.reason ?? Object.assign(new Error("NIfTI load cancelled"), { name: "AbortError" });
 }
 
@@ -81,16 +92,20 @@ function transport<S extends CancellationSignal>(reader: RangeReader<S>, options
     source = null;
     cancel?.();
   }
-  async function step<T>(task: () => T | Promise<T>): Promise<T> {
+  async function step<T>(task: () => T | Promise<T>, request: S = signal): Promise<T> {
     check();
+    if (request.aborted) throw abortReason(request);
     let rejectStep!: (reason: unknown) => void;
     const interrupted = new Promise<never>((_, reject) => { rejectStep = reject; });
-    const stop = () => rejectStep(signal.aborted ? abortReason(signal) : new Error("NIfTI reader disposed"));
+    const stop = () => rejectStep(request.aborted ? abortReason(request) :
+      signal.aborted ? abortReason(signal) : new Error("NIfTI reader disposed"));
     cancel = stop;
     signal.addEventListener("abort", stop);
+    if (request !== signal) request.addEventListener("abort", stop);
     try {
       const value = await Promise.race([interrupted, Promise.resolve().then(() => {
         check();
+        if (request.aborted) throw abortReason(request);
         return task();
       })]);
       check();
@@ -98,23 +113,24 @@ function transport<S extends CancellationSignal>(reader: RangeReader<S>, options
     } finally {
       cancel = undefined;
       signal.removeEventListener("abort", stop);
+      if (request !== signal) request.removeEventListener("abort", stop);
     }
   }
-  async function range(start: number, length: number) {
-    const part = await step(() => check().read(start, length, signal));
+  async function range(start: number, length: number, request: S = signal) {
+    const part = await step(() => check().read(start, length, request), request);
     if (!(part instanceof Uint8Array) || part.byteLength !== length) {
       throw new RangeError("Range reader returned an unexpected byte count or type");
     }
     return part;
   }
-  async function fill(target: Uint8Array, start: number, limit = chunkBytes) {
+  async function fill(target: Uint8Array, start: number, limit = chunkBytes, request: S = signal) {
     for (let n = 0; n < target.length;) {
       const length = Math.min(limit, target.length - n);
-      target.set(await range(start + n, length), n);
+      target.set(await range(start + n, length, request), n);
       n += length;
     }
   }
-  async function header() {
+  async function header(exactSize = true) {
     check();
     let prefix = new Uint8Array(352);
     await fill(prefix, 0);
@@ -128,7 +144,7 @@ function transport<S extends CancellationSignal>(reader: RangeReader<S>, options
       prefix = full;
       await fill(prefix.subarray(352), 352);
     }
-    const parsed = parseNiftiHeader(prefix, size);
+    const parsed = exactSize ? parseNiftiHeader(prefix, size) : parseNiftiPrefix(prefix, size);
     if (!selectNiftiAffine(parsed.nifti, preference).affineMM) {
       throw new RangeError("Expected a usable NIfTI transform with known spatial units");
     }
@@ -160,12 +176,19 @@ function seriesSampler(first: Sampler, tail: Sampler, frameVoxels: number): Samp
 export async function loadProgressiveNifti<S extends CancellationSignal>(
   reader: RangeReader<S>, options: ProgressiveOptions<S>
 ): Promise<NiftiGeometry> {
+  return loadSequentialNifti(reader, options);
+}
+
+/** @internal Streams with unknown size must verify EOF and decoder integrity. */
+export async function loadSequentialNifti<S extends CancellationSignal>(
+  reader: RangeReader<S>, options: ProgressiveOptions<S>, finish?: () => Promise<void>
+): Promise<NiftiGeometry> {
   const { maxPreviewBytes, chunkBytes, maxBytes, onPreview, preference } = options;
   if (!Number.isSafeInteger(maxPreviewBytes) || maxPreviewBytes < 0) {
     throw new RangeError("Invalid preview budget");
   }
   const io = transport(reader, options);
-  const header = await io.header();
+  const header = await io.header(!finish);
   const { nifti, info: { frameBytes, frames, offset, totalBytes }, bytesPerVoxel } = header;
   const payload = totalBytes - offset;
   const blockBytes = 8 * 1024 * 1024;
@@ -196,12 +219,16 @@ export async function loadProgressiveNifti<S extends CancellationSignal>(
   const first = await readBlocks(offset, frameBytes);
   io.check();
   const preview = createSampledNiftiGeometry(nifti, 1, first, preference);
-  if (frames === 1) return preview;
+  if (frames === 1) {
+    if (finish) await io.step(finish);
+    return preview;
+  }
   if (onPreview && offset + frameBytes <= maxPreviewBytes) {
     await io.step(() => onPreview(preview));
   }
   const tail = await readBlocks(offset + frameBytes, payload - frameBytes);
   io.check();
+  if (finish) await io.step(finish);
   const count = frameBytes / bytesPerVoxel;
   return createSampledNiftiGeometry(nifti, frames, seriesSampler(first, tail, count), preference);
 }
@@ -210,7 +237,7 @@ export async function loadProgressiveNifti<S extends CancellationSignal>(
  * requires repeatable random ranges from the same immutable source. */
 export async function openNiftiSeries<S extends CancellationSignal>(
   reader: RangeReader<S>, options: SeriesOptions<S>
-): Promise<NiftiSeries> {
+): Promise<NiftiSeries<S>> {
   const { signal, maxBytes, chunkBytes, preference } = options;
   const io = transport(reader, options);
   const header = await io.header();
@@ -252,7 +279,7 @@ export async function openNiftiSeries<S extends CancellationSignal>(
   }, preference);
   await io.announce(header);
 
-  async function ensure(page: number) {
+  async function ensure(page: number, request: S = signal) {
     io.check();
     if (touch(page)) return;
     if (cache.size === capacity) {
@@ -265,7 +292,7 @@ export async function openNiftiSeries<S extends CancellationSignal>(
       spare = { bytes, sample: createNiftiSampler(header, bytes) };
     }
     const slot = spare;
-    await io.fill(slot.bytes, offset + page * pageBytes, staging);
+    await io.fill(slot.bytes, offset + page * pageBytes, staging, request);
     io.check();
     cache.set(page, slot);
     spare = undefined;
@@ -276,8 +303,22 @@ export async function openNiftiSeries<S extends CancellationSignal>(
     return frame * perFrame + Math.floor(k / depth);
   }
   let queue = Promise.resolve();
+  async function enqueue<T>(task: () => Promise<T>, request = signal) {
+    const result = queue.then(task);
+    queue = result.then(() => {}, () => {});
+    // A superseded probe may still be waiting behind a blocked frame read.
+    if (request === signal) return result;
+    let stop!: () => void;
+    const cancelled = new Promise<never>((_, reject) => { stop = () => reject(abortReason(request)); });
+    request.addEventListener("abort", stop);
+    try {
+      return await Promise.race([result, cancelled]);
+    } finally {
+      request.removeEventListener("abort", stop);
+    }
+  }
   function schedule(frame: number, k?: number) {
-    const result = queue.then(async () => {
+    return enqueue(async () => {
       io.check();
       const page = pageFor(frame, k ?? 0);
       const count = k === undefined ? perFrame : 1;
@@ -285,8 +326,44 @@ export async function openNiftiSeries<S extends CancellationSignal>(
       for (let n = 0; n < count; n++) await ensure(page + n);
       io.check();
     });
-    queue = result.catch(() => {});
-    return result;
+  }
+  async function sampleSignal(position: Position, { maxSamples, signal: request = signal }: SignalOptions<S>) {
+    io.check();
+    if (!Number.isSafeInteger(maxSamples) || maxSamples < 1) throw new RangeError("Invalid signal sample limit");
+    const voxel = image.locate(position).nearestStoredVoxel;
+    if (!voxel) throw new RangeError("Signal point outside the image");
+    const [i, j, k] = voxel;
+    const [nx, ny] = image.dimensions;
+    const width = header.bytesPerVoxel;
+    const within = i + nx * (j + ny * k);
+    const count = Math.min(maxSamples, frames);
+    // NIfTI-2 allows enough frames for n * (frames - 1) to exceed integer
+    // precision. Round uniformly sampled indices with exact half ties up.
+    const span = BigInt(frames - 1), intervals = BigInt(Math.max(1, count - 1));
+    const samples = [];
+    for (let n = 0; n < count; n++) {
+      if (request.aborted) throw abortReason(request);
+      const frame = count === frames ? n : Number((BigInt(n) * span + intervals / 2n) / intervals);
+      // Yield the queue after each scalar so navigation can proceed. Read
+      // only the sought bytes on a miss, without evicting the displayed frame.
+      const value = await enqueue(async () => {
+        io.check();
+        if (request.aborted) throw abortReason(request);
+        const page = pageFor(frame, k);
+        if (!cache.has(page) && staging >= width) {
+          const bytes = await io.range(offset + frame * frameBytes + within * width, width, request);
+          return createNiftiSampler(header, bytes)(0);
+        }
+        // Even one scalar can span multiple ranges with very small staging.
+        if (!cache.has(page)) await ensure(page, request);
+        io.check();
+        return cache.get(page)!.sample(within % pageVoxels);
+      }, request);
+      io.check();
+      if (request.aborted) throw abortReason(request);
+      samples.push(Object.freeze({ frame, value: Number.isFinite(value) ? value : null }));
+    }
+    return Object.freeze(samples);
   }
   function dispose() {
     io.close();
@@ -303,6 +380,7 @@ export async function openNiftiSeries<S extends CancellationSignal>(
     loadSlice: (frame: number, k: number) => Number.isSafeInteger(k) ? schedule(frame, k) :
       Promise.reject(new RangeError("Invalid stored slice")),
     loadFrame: (frame: number) => schedule(frame),
+    sampleSignal,
     dispose
   });
 }

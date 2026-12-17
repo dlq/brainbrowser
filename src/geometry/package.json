@@ -1,6 +1,6 @@
 {
   "name": "@brainbrowser/geometry",
-  "version": "0.0.0-dev.3",
+  "version": "0.0.0-dev.4",
   "description": "Experimental BrainBrowser geometry, portable findings and linked comparison",
   "private": true,
   "packageManager": "npm@11.21.3",
@@ -23,12 +23,18 @@
     "./progressive": "./dist/progressive.mjs",
     "./qc": "./dist/qc.mjs",
     "./reslice": "./dist/reslice.mjs",
+    "./stream": "./dist/stream.mjs",
     "./surface-link": "./dist/surface-link.mjs",
     "./temporal": "./dist/temporal.mjs",
     "./viewer-state": "./dist/viewer-state.mjs",
     "./voxel-geometry": "./dist/voxel-geometry.mjs"
   },
-  "files": ["dist", "*.mts", "tsconfig.json", "LICENSE"],
+  "files": [
+    "dist",
+    "*.mts",
+    "tsconfig.json",
+    "LICENSE"
+  ],
   "scripts": {
     "build": "node scripts/prepare-dist.mjs && tsc -p . --outDir dist",
     "prepack": "npm run build",
@@ -36,6 +42,6 @@
     "test": "node scripts/check-package.mjs"
   },
   "devDependencies": {
-    "typescript": "6.0.3"
+    "typescript": "7.0.2"
   }
 }

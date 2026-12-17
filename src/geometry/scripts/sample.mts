@@ -108,6 +108,10 @@ const series: NiftiSeries = await openNiftiSeries({
 try {
   const last: Position = { space: "storedVoxel", xyz: [1, 1, 1] };
   if (series.sample(last, 1) !== null) throw new Error("Expected a nonresident frame");
+  const trace = await series.sampleSignal(last, { maxSamples: 2 });
+  if (trace[0].value !== 0 || trace[1].frame !== 1 || trace[1].value !== 47 || series.cachedBytes !== 0) {
+    throw new Error("Signal lost its original frame or displaced the cache");
+  }
   await series.loadSlice(1, 1);
   if (scalar(15) !== 47 || decoded.sample(last, 1) !== 47 || series.sample(last, 1) !== 47) {
     throw new Error("Header, complete file and cached slice samples disagree");

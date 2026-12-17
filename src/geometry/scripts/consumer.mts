@@ -3,6 +3,8 @@ import type { Point, Position } from "@brainbrowser/geometry";
 import { createVoxelGeometry } from "@brainbrowser/geometry/voxel-geometry";
 import { selectNiftiAffine } from "@brainbrowser/geometry/nifti-affine";
 import { loadProgressiveNifti, type CancellationSignal, type RangeReader } from "@brainbrowser/geometry/progressive";
+import { createSnapshotReader, loadGzipNifti } from "@brainbrowser/geometry/stream";
+import type { GzipOptions, SignalOptions, SnapshotResponse } from "@brainbrowser/geometry";
 import type { PairedFindingView } from "@brainbrowser/geometry/paired-finding";
 import {
   createDisplacementField, decodeNifti, openNiftiSeries, parseNiftiHeader,
@@ -36,6 +38,18 @@ const header = parseNiftiHeader(bytes, reader.size);
 const decoded = decodeNifti(bytes, "sform");
 const series: NiftiSeries = await openNiftiSeries(reader, { signal, maxBytes: 4096, chunkBytes: 64 });
 await series.loadFrame(0);
+const probe: SignalOptions = { signal, maxSamples: 8 };
+const samples = await series.sampleSignal(position, probe);
+const sampledFrame: number = samples[0].frame;
+// @ts-expect-error A sampled intensity can be unavailable.
+const sampledValue: number = samples[0].value;
+declare const response: SnapshotResponse;
+const snapshot: RangeReader = createSnapshotReader({
+  size: 4096, etag: '"scan-1"', async request() { return response; }
+});
+declare const compressed: AsyncIterable<Uint8Array>;
+declare const limits: GzipOptions;
+loadGzipNifti(compressed, limits);
 if (series.isResident(0, 0)) series.sample(position, header.info.frames - 1);
 series.dispose();
 // @ts-expect-error The decoder accepts a byte view with explicit bounds.

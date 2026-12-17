@@ -8,7 +8,7 @@ name reservation is assumed. The package has no runtime dependencies.
 ## Build and test from the BrainBrowser repository root
 
 Use Node 24 with npm 11. The package has its own lockfile and TypeScript
-6.0.3 compiler. No root dependency install or global CLI is required.
+7.0.2 compiler. No root dependency install or global CLI is required.
 
 ```sh
 npm ci --prefix src/geometry --ignore-scripts
@@ -19,14 +19,14 @@ npm run pack:local --prefix src/geometry
 The test runs npm pack, installs the tarball offline in a temporary consumer,
 checks the source, maps, declarations and license, then runs a JavaScript
 example and compiles a strict TypeScript client. The last command retains
-`build/geometry/brainbrowser-geometry-0.0.0-dev.3.tgz` for local use.
+`build/geometry/brainbrowser-geometry-0.0.0-dev.4.tgz` for local use.
 The package build writes to `src/geometry/dist`. The separate browser test
 build can continue to emit modules into `build/geometry`.
 
 ## Install in an ESM consumer
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/geometry/brainbrowser-geometry-0.0.0-dev.3.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/geometry/brainbrowser-geometry-0.0.0-dev.4.tgz
 ```
 
 ```js

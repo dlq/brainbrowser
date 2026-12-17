@@ -8,7 +8,9 @@ index-only data. The classic viewer has a separate NIfTI-1 loader.
 | What you need | Use | What stays in memory |
 | --- | --- | --- |
 | Jump to a frame or inspect slices in a large scan | `openNiftiSeries` | Requested raw pages up to a fixed limit |
+| Read a voxel trace through a long scan | `series.sampleSignal` | The page cache and a capped list of frame/value pairs |
 | Show a preview and finish a forward-only transfer | `loadProgressiveNifti` | All raw image bytes by completion |
+| Stream a gzip member without a known decoded size | `loadGzipNifti` | Sequential image blocks, transfer buffers and the host decoder |
 | Sample a file the host already has in memory | `decodeNifti` | A borrowed view of the original bytes |
 
 ## Read just the selected slice
@@ -57,8 +59,52 @@ Pages divide frames evenly. `cachedBytes` counts resident image bytes.
 in flight. Slots are reused. Disposing clears the cache and invalidates
 pending work. Abort the controller to also signal the host transport.
 The host owns authentication, stable revisions, retries and cleanup.
-For HTTP check 206, exact Content-Range and length, and pin the resource
-revision for every read. See the [local adapter](../../examples/review/remote.mjs).
+
+## Pin a remote scan and read its signal
+
+Get the exact size and strong ETag of one authorized, uncompressed file
+from the host. Preserve the quotes around the entity tag. The
+[HTTP adapter](../../src/geometry/stream.mts) supplies Range and If-Match
+to the host's request function. It checks the 206 response, exact
+Content-Range, ETag, content encoding and returned byte count. A mismatched
+response never enters the page cache. To switch revisions, dispose of the
+old series and open a new one with fresh metadata. Cross-origin servers
+must allow these request headers and expose the response metadata.
+
+```js
+import { createSnapshotReader, openNiftiSeries } from "@brainbrowser/geometry";
+
+const snapshot = createSnapshotReader({
+  size, etag,
+  request(headers, signal) { return fetch(url, { headers, signal }); }
+});
+const series = await openNiftiSeries(snapshot, {
+  signal: lifetime.signal, maxBytes: 16 * 1024 ** 2, chunkBytes: 256 * 1024
+});
+const probe = new AbortController();
+try {
+  const point = { space: "storedVoxel", xyz: [1, 2, 3] };
+  const samples = await series.sampleSignal(point, { maxSamples: 256, signal: probe.signal });
+  console.log(samples[0].frame, samples[0].value);
+} finally {
+  series.dispose();
+}
+```
+
+Here `lifetime` is the host's controller for the series. Call `probe.abort()`
+to cancel just the trace, including queued work, without closing the series.
+For a transport that must also stop on unmount, pass the union of the probe
+and lifetime signals using `AbortSignal.any`.
+
+The reader resolves one voxel centre before the first request. It returns
+all frames up to the cap. For longer scans it samples evenly across the
+original frame indices, rounding ties up. A cap of one selects frame zero.
+Nonfinite values become `null`. Uniform sampling can miss short spikes.
+Use all frames and the [temporal envelope](../guides/inspection.md) when
+extrema matter. A cache miss normally costs one scalar range per selected
+frame. If even one scalar exceeds the allowed transfer size, the reader
+loads the corresponding page in smaller ranges. Budget the returned list
+separately from the cache and allow for request latency.
 
 ## Preview a sequential transfer
 
@@ -84,10 +130,41 @@ The budget must fit both the header phase and the payload plus the largest
 payload read. Header reading starts with 352 bytes and a range of up to
 352 bytes. Expanding a NIfTI-2 header needs 544 + 352 bytes. Budgets exclude
 host allocations, larger backing buffers, garbage collection delays,
-JavaScript bookkeeping and rendering. A host can provide a sequential
-decompressor with an exact uncompressed size and its own limits, as in
-the [gzip test](../../test/progressive-stream.test.mjs). Random reads need a
-seekable uncompressed source or an indexed host adapter.
+JavaScript bookkeeping and rendering.
+
+## Stream gzip with separate size limits
+
+Pass an async iterable of compressed bytes and a strict streaming decoder.
+This Node 24 example uses the platform decoder with an existing input
+stream named `compressed`. The host controls the transport and decoder,
+including their buffering and cancellation.
+
+```js
+import { loadGzipNifti } from "@brainbrowser/geometry";
+
+const image = await loadGzipNifti(compressed, {
+  signal: controller.signal,
+  maxCompressedBytes: 64 * 1024 ** 2, maxDecodedBytes: 256 * 1024 ** 2,
+  maxBytes: 260 * 1024 ** 2, chunkBytes: 1024 ** 2, maxPreviewBytes: 8 * 1024 ** 2,
+  decompress(input, signal) {
+    return ReadableStream.from(input).pipeThrough(new DecompressionStream("gzip"), { signal });
+  }
+});
+```
+
+The host decoder must consume the input through EOF, validate the gzip
+trailer and emit nonempty byte chunks no larger than `chunkBytes`.
+The library limits compressed input, decoded output and the size declared
+by the NIfTI header. It reserves room in `maxBytes` for one decoder output
+chunk in addition to the sequential reader's budget. Host internals,
+including read-ahead, remain outside that limit.
+
+Preview data is provisional. Clear it if the operation rejects. Completion
+requires the exact payload, no extra decoded bytes and a clean decoder
+end. The [stream tests](../../test/progressive-stream.test.mjs) cover
+one-byte input, withheld tails, abort, changed revisions, overlong ranges
+and a bad checksum after preview. Random access still requires an
+uncompressed snapshot or an indexed host adapter.
 
 ## Reproduce the measurements
 
