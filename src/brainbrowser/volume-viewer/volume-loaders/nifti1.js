@@ -64,85 +64,6 @@
 
   };
 
-  VolumeViewer.utils.transformToMinc = function(transform, header) {
-    var x_dir_cosines = [];
-    var y_dir_cosines = [];
-    var z_dir_cosines = [];
-
-    // Each column is one voxel step in world space. Row lengths mix
-    // different spacings when the axes are oblique.
-    function columnMagnitude(axis) {
-      var x = transform[0][axis];
-      var y = transform[1][axis];
-      var z = transform[2][axis];
-      var dotprod = x * x + y * y + z * z;
-      if (dotprod <= 0) {
-        dotprod = 1.0;
-      }
-      return Math.sqrt(dotprod);
-    }
-
-    // Calculate the determinant of a 3x3 matrix, from:
-    // http://www.mathworks.com/help/aeroblks/determinantof3x3matrix.html
-    //
-    // det(A) = A_{11} (A_{22}A_{33} - A_{23}A_{32}) -
-    //          A_{12} (A_{21}A_{33} - A_{23}A_{31}) +
-    //          A_{13} (A_{21}A_{32} - A_{22}A_{31})
-    //
-    // Of course, I had to change the indices from 1-based to 0-based.
-    //
-    function determinant(c0, c1, c2) {
-      return (c0[0] * (c1[1] * c2[2] - c1[2] * c2[1]) -
-              c0[1] * (c1[0] * c2[2] - c1[2] * c2[0]) +
-              c0[2] * (c1[0] * c2[1] - c1[1] * c2[0]));
-    }
-
-
-    // Now that we have the transform, need to convert it to MINC-like
-    // steps and direction_cosines.
-
-    var xmag = columnMagnitude(0);
-    var ymag = columnMagnitude(1);
-    var zmag = columnMagnitude(2);
-
-    var xstep = (transform[0][0] < 0) ? -xmag : xmag;
-    var ystep = (transform[1][1] < 0) ? -ymag : ymag;
-    var zstep = (transform[2][2] < 0) ? -zmag : zmag;
-
-    for (var i = 0; i < 3; i++) {
-      x_dir_cosines[i] = transform[i][0] / xstep;
-      y_dir_cosines[i] = transform[i][1] / ystep;
-      z_dir_cosines[i] = transform[i][2] / zstep;
-    }
-
-    header.xspace.step = xstep;
-    header.yspace.step = ystep;
-    header.zspace.step = zstep;
-
-    // Calculate the corrected start values.
-    var starts = [transform[0][3],
-                  transform[1][3],
-                  transform[2][3]
-                 ];
-
-    // (bert): I believe that the determinant of the direction
-    // cosines should always work out to 1, so the calculation of
-    // this value should not be needed. But I have no idea if NIfTI
-    // enforces this when sform transforms are written.
-    var denom = determinant(x_dir_cosines, y_dir_cosines, z_dir_cosines);
-    var xstart = determinant(starts, y_dir_cosines, z_dir_cosines);
-    var ystart = determinant(x_dir_cosines, starts, z_dir_cosines);
-    var zstart = determinant(x_dir_cosines, y_dir_cosines, starts);
-
-    header.xspace.start = xstart / denom;
-    header.yspace.start = ystart / denom;
-    header.zspace.start = zstart / denom;
-
-    header.xspace.direction_cosines = x_dir_cosines;
-    header.yspace.direction_cosines = y_dir_cosines;
-    header.zspace.direction_cosines = z_dir_cosines;
-  };
-
   function parseNifti1Header(raw_data, callback) {
     var header = {
       order: [],
@@ -264,18 +185,23 @@
 
     // Keep sform precedence for the legacy panels. A display-only fallback
     // must never become a recorded NIfTI transform in the typed API.
-    if (setDisplayTransform(nifti.sform.matrix, header)) {
+    if (VolumeViewer.utils.setPanelAxes(nifti.sform.matrix, header)) {
       nifti.displayTransform = "sform";
-    } else if (setDisplayTransform(nifti.qform.matrix, header)) {
+    } else if (VolumeViewer.utils.setPanelAxes(nifti.qform.matrix, header)) {
       nifti.displayTransform = "qform";
     } else {
       nifti.displayTransform = "spacing";
       var spacing = [xstep, ystep, zstep].map(function(step) {
         return isFinite(step) && step !== 0 ? step : 1;
       });
-      setDisplayTransform([[spacing[0], 0, 0, 0], [0, spacing[1], 0, 0], [0, 0, spacing[2], 0]], header);
+      var fallback = [[spacing[0], 0, 0, 0], [0, spacing[1], 0, 0], [0, 0, spacing[2], 0]];
+      if (!VolumeViewer.utils.setPanelAxes(fallback, header)) {
+        throw new RangeError("Invalid NIfTI display spacing");
+      }
     }
 
+    // Classic NIfTI callers supply the slowest stored axis first.
+    header.order.reverse();
     header[header.order[2]].space_length = nifti.dimensions[0];
     header[header.order[1]].space_length = nifti.dimensions[1];
     header[header.order[0]].space_length = nifti.dimensions[2];
@@ -292,58 +218,6 @@
     if (BrainBrowser.utils.isFunction(callback)) {
       callback(header);
     }
-  }
-
-  function setDisplayTransform(nifti_xfm, header) {
-    if (!nifti_xfm) {
-      return false;
-    }
-
-    var i, j;
-    var axis_index_from_file = [0, 1, 2];
-    var transform = [[0, 0, 0, 0],
-                     [0, 0, 0, 0],
-                     [0, 0, 0, 0],
-                     [0, 0, 0, 1]];
-
-    for (i = 0; i < 3; i++) {
-      var c_x = Math.abs(nifti_xfm[0][i]);
-      var c_y = Math.abs(nifti_xfm[1][i]);
-      var c_z = Math.abs(nifti_xfm[2][i]);
-
-      if (c_x > c_y && c_x > c_z) {
-        header.order[2 - i] = "xspace";
-        axis_index_from_file[i] = 0;
-      }
-      else if (c_y > c_x && c_y > c_z) {
-        header.order[2 - i] = "yspace";
-        axis_index_from_file[i] = 1;
-      }
-      else {
-        header.order[2 - i] = "zspace";
-        axis_index_from_file[i] = 2;
-      }
-    }
-
-    // Duplicate dominant axes cannot be represented by the panel layout.
-    if (header.order[0] === header.order[1] || header.order[0] === header.order[2] ||
-        header.order[1] === header.order[2]) {
-      return false;
-    }
-
-    for (i = 0; i < 3; i++) {
-      for (j = 0; j < 4; j++) {
-        var volume_axis = j;
-        if (j < 3) {
-          volume_axis = axis_index_from_file[j];
-        }
-        transform[i][volume_axis] = nifti_xfm[i][j];
-      }
-    }
-
-    VolumeViewer.utils.transformToMinc(transform, header);
-    return isFinite(header.xspace.start) && isFinite(header.yspace.start) &&
-           isFinite(header.zspace.start);
   }
 
   /*! NIfTI-1 quaternion conversion

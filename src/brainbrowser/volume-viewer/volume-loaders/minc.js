@@ -198,42 +198,19 @@
       // Recover each axis as (C^-1 * world - start) / step. The transpose
       // only works for orthonormal columns, which excludes sheared grids.
       saveOriginAndTransform: function(header) {
-        function cross(a, b) {
-          return [a[1] * b[2] - a[2] * b[1],
-                  a[2] * b[0] - a[0] * b[2],
-                  a[0] * b[1] - a[1] * b[0]];
-        }
-
+        var rows = VolumeViewer.utils.inverseDirections(header);
+        if (!rows) throw new RangeError("Invalid or ill-conditioned volume transform");
         var x = header.xspace, y = header.yspace, z = header.zspace;
-        var cx = x.direction_cosines, cy = y.direction_cosines, cz = z.direction_cosines;
-        var rows = [cross(cy, cz), cross(cz, cx), cross(cx, cy)];
-        var det = cx[0] * rows[0][0] + cx[1] * rows[0][1] + cx[2] * rows[0][2];
-        if (!isFinite(det) || det === 0) {
-          throw new RangeError("Invalid or singular volume directions");
-        }
-
-        var origin = [];
-        var norm = 0, inverse_norm = 0;
-        [x, y, z].forEach(function(axis, i) {
-          var row = rows[i];
-          origin[i] = x.start * cx[i] + y.start * cy[i] + z.start * cz[i];
-          row[3] = -axis.start / axis.step;
-          if (!isFinite(origin[i]) || !isFinite(row[3])) {
+        var origin = [x, y, z].map(function(axis, i) {
+          var coordinate = x.start * x.direction_cosines[i] + y.start * y.direction_cosines[i] +
+            z.start * z.direction_cosines[i];
+          rows[i] = rows[i].map(function(component) { return component / axis.step; });
+          rows[i].push(-axis.start / axis.step);
+          if (!isFinite(coordinate) || !rows[i].every(isFinite)) {
             throw new RangeError("Invalid volume origin or step");
           }
-          for (var j = 0; j < 3; j++) {
-            row[j] = row[j] / det / axis.step;
-          }
-          norm = Math.max(norm, Math.abs(x.step * cx[i]) + Math.abs(y.step * cy[i]) + Math.abs(z.step * cz[i]));
-          inverse_norm = Math.max(inverse_norm, Math.abs(row[0]) + Math.abs(row[1]) + Math.abs(row[2]));
+          return coordinate;
         });
-
-        // Use the same unit-independent infinity-norm condition limit as the
-        // geometry API. Never cache an inverse that cannot resolve a voxel.
-        var condition = norm * inverse_norm;
-        if (!isFinite(condition) || condition > 1e12) {
-          throw new RangeError("Ill-conditioned volume transform");
-        }
         header.voxel_origin = { x: origin[0], y: origin[1], z: origin[2] };
         header.w2v = rows;
       },

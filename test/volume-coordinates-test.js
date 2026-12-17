@@ -345,6 +345,44 @@
     });
   });
 
+  QUnit.test("Oblique NIfTI and MGH preserve one landmark when two columns favour Z", function(assert) {
+    assert.expect(9);
+    // Orthonormal directions with denominator 31. The second and third
+    // both point mostly along Z. Ignoring spacing would swap Y and Z.
+    var directions = [-27, 14, 6, -6, -21, 22, 14, 18, 21].map(function(x) { return x / 31; });
+    var rows = [[-54, -30, 14, 452], [28, -105, 18, 807], [12, 110, 21, 492]].map(function(row) {
+      return row.map(function(x) { return x / 31; });
+    });
+    var nii = niftiFixture([4, 6, 8], [2, 5, 1], 2, rows, function(i, j, k, t) {
+      return t * 1000 + k * 100 + j * 10 + i;
+    });
+    var mgh = new DataView(new ArrayBuffer(284 + 2 * 4 * 6 * 8 * 2));
+    [1, 4, 6, 8, 2, 4].forEach(function(n, i) { mgh.setInt32(i * 4, n); });
+    mgh.setInt16(28, 1);
+    [2, 5, 1].concat(directions, [10, 20, 30]).forEach(function(n, i) {
+      mgh.setFloat32(30 + 4 * i, n);
+    });
+    mgh.setInt16(284 + 2 * (3 + 4 * (5 + 6 * (6 + 8))), 1653);
+
+    function verify(volume, ijk) {
+      // Stored (3,5,6) is (2,10,2) mm beyond the centre before rotation.
+      // Rotating adds (-86,-146,274)/31 to scanner RAS (10,20,30).
+      var world = volume.voxelToWorld.apply(volume, ijk);
+      assert.ok(Math.abs(world.x - 224/31) < 1e-5 && Math.abs(world.y - 474/31) < 1e-5 &&
+        Math.abs(world.z - 1204/31) < 1e-5, "known scanner coordinates");
+      assert.strictEqual(volume.header.yspace.space_length, 6, "normalized axes determine the panel");
+      volume.setWorldCoords(224/31, 474/31, 1204/31);
+      assert.deepEqual(volume.getVoxelCoords(), { i: ijk[0], j: ijk[1], k: ijk[2] }, "cursor order");
+      volume.current_time = 1;
+      assert.strictEqual(volume.getIntensityValue(), 1653, "second frame at scanner landmark");
+    }
+    loaders.nifti1({ nii_source: nii }, function(volume) {
+      assert.strictEqual(volume.header.nifti.displayTransform, "sform", "keep the scanner transform");
+      verify(volume, [6, 5, 3]);
+    });
+    loaders.mgh({ source: mgh.buffer }, function(volume) { verify(volume, [3, 5, 6]); });
+  });
+
   QUnit.test("PNG centred image with a single Z slice", function(assert) {
     assert.expect(5);
     var done = assert.async();

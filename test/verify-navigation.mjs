@@ -88,10 +88,13 @@ async function inspect(inputs) {
   const fallback = await forms("singular", true);
   const tied = await forms("tied", false);
   const oblique = createNiftiGeometry(tied);
+  const tiedWorld = tied.voxelToWorld(3, 2, 1);
+  tied.setWorldCoords(9, 23, 42);
   return {
     navigation, invalidFrames,
     display: [both, fallback, tied].map(volume => volume.header.nifti.displayTransform),
     tied: [oblique.locate(point).worldMM, oblique.rasDimensions, oblique.diagnostics, oblique.sample(point)],
+    tiedPanel: [tied.header.orientation_ambiguous, tied.getIntensityValue(), tiedWorld],
     outside: image.sample({ space: "storedVoxel", xyz: [5, 2, 3] }),
     conflict: image.transform.conflict,
     both: summary(both),
@@ -136,8 +139,12 @@ export async function verifyNavigation(page) {
     assert.equal(actual.cursor, value, name);
   });
   assert.deepEqual(result.invalidFrames, Array(4).fill("RangeError"));
-  assert.deepEqual(result.display, ["sform", "qform", "spacing"]);
+  assert.deepEqual(result.display, ["sform", "qform", "sform"]);
   assert.deepEqual(result.tied, [[9, 23, 42], null, ["ambiguous-orientation"], 321]);
+  const [ambiguous, value, world] = result.tiedPanel;
+  assert.equal(ambiguous, true);
+  assert.equal(value, 321);
+  assert.ok(Math.hypot(world.x - 9, world.y - 23, world.z - 42) < 1e-5);
   assert.equal(result.outside, null);
   assert.equal(result.conflict, true);
   assert.deepEqual(result.both, ["sform", [12, 26, 42], 321]);

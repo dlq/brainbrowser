@@ -44,7 +44,6 @@
 
   var VolumeViewer = BrainBrowser.VolumeViewer;
   var native_little_endian = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
-  var debug = false;
 
   VolumeViewer.volume_loaders.mgh = function(description, callback) {
     var error_message;
@@ -163,114 +162,20 @@
       }
     }
 
-    if (debug) {
-      // Prints out the transform in a format similar to the output
-      // of FreeSurfer's mri_info tool.
-      //
-      for (i = 0; i < 3; i++) {
-        var s1 = "";
-        for (j = 0; j < 4; j++) {
-          s1 += "xyzc"[j] + "_" + "ras"[i] + " " + dircos[j][i] + " ";
-        }
-        console.log(s1);
-      }
+    // Scanner RAS at the centre of the MGH grid is Mdc * diag(delta)
+    // applied to dimensions / 2, plus the translation. Keep file order.
+    var transform = [0, 1, 2].map(function(r) {
+      var row = [0, 1, 2].map(function(c) { return dircos[c][r] * spacing[c]; });
+      row.push(dircos[3][r] - (row[0] * sizes[0] + row[1] * sizes[1] + row[2] * sizes[2]) / 2);
+      return row;
+    });
+    if (!VolumeViewer.utils.setPanelAxes(transform, header)) {
+      throw new RangeError("Invalid MGH scanner transform");
     }
-
-    var axis_index_from_file = [0, 1, 2];
-
-    for ( var axis = 0; axis < 3; axis++) {
-      var spatial_axis = 0;
-      var c_x = Math.abs(dircos[axis][0]);
-      var c_y = Math.abs(dircos[axis][1]);
-      var c_z = Math.abs(dircos[axis][2]);
-
-      header.order[axis] = "xspace";
-      if (c_y > c_x && c_y > c_z) {
-        spatial_axis = 1;
-        header.order[axis] = "yspace";
-      }
-      if (c_z > c_x && c_z > c_y) {
-        spatial_axis = 2;
-        header.order[axis] = "zspace";
-      }
-      axis_index_from_file[axis] = spatial_axis;
-    }
-
-    /* If there are four dimensions, assume the last is the time
-     * dimension. I use default values for step and start because as
-     * far as I know MGH files do not carry any descriptive
-     * information about the 4th dimension.
-     */
     if (ndims === 4) {
-      if (debug) {
-        console.log("Creating time dimension: " + sizes[3]);
-      }
-      header.time = {
-        space_length: sizes[3],
-        step: 1,
-        start: 0,
-        name: "time"
-      };
+      header.time = { space_length: sizes[3], step: 1, start: 0, name: "time" };
       header.order.push("time");
     }
-
-    /** This is here because there are two different ways of interpreting
-      * the origin of an MGH file. One can ignore the offsets in the
-      * transform, using the centre of the voxel grid. Or you can correct
-      * these naive grid centres using the values stored in the transform.
-      * The first approach is what is used by surface files, so to get them
-      * to register nicely, we want ignore_offsets to be true. However,
-      * getting volumetric files to register correctly implies setting
-      * ignore_offsets to false.
-      */
-    var ignore_offsets = false;
-    var mgh_xform = [
-      [0, 0, 0, 0],
-      [0, 0, 0, 0],
-      [0, 0, 0, 0]
-    ];
-    for (i = 0; i < 3; i++) {
-      for (j = 0; j < 3; j++) {
-        // FreeSurfer's Mdc * diag(delta) scales each stored axis (column).
-        mgh_xform[i][j] = dircos[j][i] * spacing[j];
-      }
-    }
-
-    for (i = 0; i < 3; i++) {
-      var temp = 0.0;
-      for (j = 0; j < 3; j++) {
-        temp += mgh_xform[i][j] * (sizes[j] / 2.0);
-      }
-
-      if (ignore_offsets) {
-        mgh_xform[i][4 - 1] = -temp;
-      }
-      else {
-        mgh_xform[i][4 - 1] = dircos[4 - 1][i] - temp;
-      }
-    }
-
-    var transform = [
-      [0, 0, 0, 0],
-      [0, 0, 0, 0],
-      [0, 0, 0, 0],
-      [0, 0, 0, 0]
-    ];
-
-    for (i = 0; i < 3; i++) {
-      for (j = 0; j < 4; j++) {
-        var volume_axis = j;
-        if (j < 3) {
-          volume_axis = axis_index_from_file[j];
-        }
-        transform[i][volume_axis] = mgh_xform[i][j];
-      }
-    }
-
-    // Now that we have the transform, need to convert it to MINC-like
-    // steps and direction_cosines.
-
-    VolumeViewer.utils.transformToMinc(transform, header);
 
     if (error_message !== undefined) {
       BrainBrowser.events.triggerEvent("error", { message: error_message });

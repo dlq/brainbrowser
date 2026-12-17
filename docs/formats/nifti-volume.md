@@ -55,11 +55,15 @@ its data buffer. Older bundles that omit the metadata fail explicitly.
   up to eight bytes per sample in addition to the source bytes, or use
   the [typed reader](nifti-codec.md) to scale on demand.
 - `volume.header.nifti.displayTransform` reports the legacy display choice
-  (`"sform"`, `"qform"` or `"spacing"`). When a form produces
-  duplicate panel axes or a nonfinite origin, the loader tries the next
-  transform, then a spacing-only display. That last fallback never grants
-  the helper a physical coordinate system. The legacy MINC conversion can
-  lose obliquity or shear, so the helper always uses the original geometry.
+  (`"sform"`, `"qform"` or `"spacing"`). Classic NIfTI and MGH panels
+  score all six [axis assignments](nifti-affine.md) using normalized columns.
+  Oblique axes can point mostly along the same world direction. The panels
+  keep the whole affine, including shear, even when assignments tie.
+  `volume.header.orientation_ambiguous` flags a layout that cannot identify
+  unique RAS voxel axes. Use stored indices or physical coordinates in that
+  case. The typed helper returns no RAS indices for an ambiguous orientation.
+  An unusable affine falls through to the next form and then to a spacing-only
+  display. Spacing alone never grants the helper a physical coordinate system.
 
 ## One reflected and permuted voxel
 

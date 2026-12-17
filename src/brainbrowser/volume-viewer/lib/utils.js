@@ -28,7 +28,101 @@
 (function() {
   "use strict";
 
+  var spaces = ["xspace", "yspace", "zspace"];
+  var permutations = [
+    [0, 1, 2], [0, 2, 1], [1, 0, 2],
+    [1, 2, 0], [2, 0, 1], [2, 1, 0]
+  ];
+
+  function length(matrix, c) {
+    return Math.hypot(matrix[0][c], matrix[1][c], matrix[2][c]);
+  }
+
+  // Each column of C is a MINC direction cosine. Solve [C | I] with
+  // pivoting, including for nonorthogonal directions. Only invertible,
+  // well-conditioned physical grids can support a cursor.
+  function inverseDirections(header) {
+    var axes = spaces.map(function(name) { return header[name]; });
+    var rows = [0, 1, 2].map(function(i) {
+      return axes.map(function(axis) { return axis.direction_cosines[i]; })
+        .concat([+(i === 0), +(i === 1), +(i === 2)]);
+    });
+    var norm = 0;
+    var inverse_norm = 0;
+    var c, r, j;
+    for (r = 0; r < 3; r++) {
+      norm = Math.max(norm, Math.abs(rows[r][0] * axes[0].step) +
+        Math.abs(rows[r][1] * axes[1].step) + Math.abs(rows[r][2] * axes[2].step));
+    }
+    for (c = 0; c < 3; c++) {
+      var pivot = c;
+      for (r = c + 1; r < 3; r++) {
+        if (Math.abs(rows[r][c]) > Math.abs(rows[pivot][c])) pivot = r;
+      }
+      var row = rows[pivot];
+      rows[pivot] = rows[c];
+      rows[c] = row;
+      var divisor = row[c];
+      if (!isFinite(divisor) || divisor === 0) return null;
+      for (j = c; j < 6; j++) row[j] /= divisor;
+      for (r = 0; r < 3; r++) {
+        if (r === c) continue;
+        var factor = rows[r][c];
+        for (j = c; j < 6; j++) rows[r][j] -= factor * row[j];
+      }
+    }
+    // As in the typed reader, bound the condition of the full linear
+    // transform, including the spacing of each stored axis.
+    rows = rows.map(function(row, i) {
+      var sum = Math.abs(row[3]) + Math.abs(row[4]) + Math.abs(row[5]);
+      inverse_norm = Math.max(inverse_norm, sum / Math.abs(axes[i].step));
+      return row.slice(3);
+    });
+    return isFinite(norm * inverse_norm) && norm * inverse_norm <= 1e12 ? rows : null;
+  }
+
+  // The transform is already in panel order. World = C * (start + step * voxel).
+  function transformToMinc(transform, header) {
+    spaces.forEach(function(name, c) {
+      var axis = header[name];
+      axis.step = length(transform, c) * (transform[c][c] < 0 ? -1 : 1);
+      axis.direction_cosines = [0, 1, 2].map(function(r) { return transform[r][c] / axis.step; });
+    });
+    var inverse = inverseDirections(header);
+    return inverse && inverse.every(function(row, i) {
+      var start = row[0] * transform[0][3] + row[1] * transform[1][3] + row[2] * transform[2][3];
+      header[spaces[i]].start = start;
+      return isFinite(start) && isFinite(start / header[spaces[i]].step);
+    });
+  }
+
+  // Assign the three stored axes together. Selecting the largest component
+  // independently can overwrite a column of a valid oblique transform.
+  function setPanelAxes(matrix, header) {
+    if (!matrix) return false;
+    var lengths = [0, 1, 2].map(function(c) { return length(matrix, c); });
+    var candidates = permutations.map(function(columns) {
+      var values = columns.map(function(c, r) { return Math.abs(matrix[r][c]) / lengths[c]; });
+      return { columns: columns, score: values[0] + values[1] + values[2], min: Math.min.apply(null, values) };
+    });
+    candidates.sort(function(a, b) { return b.score - a.score; });
+    var best = candidates[0];
+    var ordered = matrix.slice(0, 3).map(function(row) {
+      return best.columns.map(function(c) { return row[c]; }).concat(row[3]);
+    });
+    if (!transformToMinc(ordered, header)) return false;
+    // Tied panels still need a layout. Keep their full physical transform,
+    // but do not treat the layout as a unique RAS voxel orientation.
+    header.orientation_ambiguous = best.score - candidates[1].score <= 1e-6 || best.min <= 1e-6;
+    best.columns.forEach(function(c, r) { header.order[c] = spaces[r]; });
+    return true;
+  }
+
   BrainBrowser.VolumeViewer.utils = {
+    inverseDirections: inverseDirections,
+    transformToMinc: transformToMinc,
+    setPanelAxes: setPanelAxes,
+
     // Choose the smallest lossless floating-point representation before
     // allocating, so promotion never needs two full scaled volumes at once.
     scaledData: function(count, read) {

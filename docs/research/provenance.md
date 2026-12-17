@@ -96,7 +96,7 @@ revision remains unknown.
 The C file's first 24 lines credit Robert W. Cox and revisions by Mark
 Jenkinson, Rick Reynolds and Kate Fissell. They include a public-domain
 statement and an NIH disclaimer. The archive also includes a project
-`LICENSE`. The [classic loader](../../src/brainbrowser/volume-viewer/volume-loaders/nifti1.js#L349)
+`LICENSE`. The [classic loader](../../src/brainbrowser/volume-viewer/volume-loaders/nifti1.js)
 and minified volume bundle carry a [checked attribution](../../scripts/classic-notices.mjs).
 This comparison covers the translated routine in the classic loader only.
 
@@ -131,5 +131,9 @@ path = "src/brainbrowser/volume-viewer/volume-loaders/nifti1.js"
 original = subprocess.check_output(["git", "show", "5b51d70b:" + path])
 reference = calculation(c, 1479, 1508)
 assert digest(reference) == "304d5fa5df2150dd6ba8315119ec98715c33d5f281112981d1451b42dc125045"
-assert reference == calculation(original, 254, 288) == calculation(Path(path).read_bytes(), 372, 406)
+current = Path(path).read_bytes()
+lines = [line.strip() for line in current.splitlines()]
+first = lines.index(b"a = 1.0 - (b * b + c * c + d * d);") + 1
+last = lines.index(b"m[2][3] = qz;") + 1
+assert reference == calculation(original, 254, 288) == calculation(current, first, last)
 ```
