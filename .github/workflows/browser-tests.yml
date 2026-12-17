@@ -31,3 +31,27 @@ jobs:
       - run: npm test
         env:
           BROWSER_ENGINE: ${{ matrix.engine }}
+
+  safari:
+    runs-on: macos-15
+    timeout-minutes: 6
+    defaults:
+      run:
+        working-directory: test
+    steps:
+      # Only the disposable hosted VM opts in. Local developers and
+      # self-hosted runners keep their existing browser preferences.
+      - name: Prepare Safari on GitHub-hosted macOS
+        if: runner.environment == 'github-hosted'
+        run: sudo -n /usr/bin/safaridriver --enable
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: test/.nvmrc
+          cache: npm
+          cache-dependency-path: test/package-lock.json
+      - run: npm install --global npm@11.21.3
+      - run: npm ci --ignore-scripts
+      - run: npm run test:safari

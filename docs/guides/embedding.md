@@ -141,6 +141,11 @@ checkout root.
 node test/safari.mjs
 ```
 
+The [browser workflow](../../.github/workflows/browser-tests.yml) uses
+[Apple's WebDriver setup](https://developer.apple.com/documentation/safari-developer-tools/macos-enabling-webdriver)
+only inside its disposable GitHub-hosted macOS VM. The local command
+requires an existing opt-in.
+
 The Safari command starts its own local driver and serves only a synthetic
 case on a temporary loopback port. It checks the mounted package, known
 voxel values, PNG export and disposal. It leaves automation preferences
