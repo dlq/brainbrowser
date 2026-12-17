@@ -9,6 +9,14 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Viewer dev.13 exposes [read-only image sampling](src/viewer/README.md#measure-the-loaded-image).
+  Preview promotion, replacement and disposal revoke earlier views.
+  A retained unsubscribe function releases the listener and its data.
+  Indexed meshes and lines compute depth and transparency from referenced
+  vertices, preserving original vertex IDs.
+- Geometry dev.14 fixes disagreements between paired findings and nearest
+  overlays on half-voxel boundaries when registered grids have different
+  origins. This includes points at both limits of the sampled field.
 - Viewer dev.12 adds [RAS centering](src/viewer/README.md#choose-a-centre-on-load-and-reset)
   for hosts with oriented voxel controls. Storage order remains the default.
   The [Explorer sidebar replay](test/explorer/README.md#native-imaging-sidebar)

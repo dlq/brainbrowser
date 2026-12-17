@@ -37,11 +37,18 @@ Hosts resolve source IDs and revisions, authorize access, read archives, interpr
 
 The [Explorer replay](../../test/explorer/README.md) tests the host’s real controls, coordinate entry, signal plot and delayed readers with a synthetic scan. Its [native sidebar](../../test/explorer/README.md#native-imaging-sidebar)
 uses a message bridge to check reset centres, Lightbox, saved cut directions,
-playback and screenshot delivery in isolation. The [milestone table](../../PLANS.md#milestone-status) tracks these gates.
+playback and screenshot delivery in isolation. The [installed editor trial](../../test/explorer/README.md#installed-editor-trial)
+also runs the pinned manager, file reader and sidebar in VS Code.
+Require plain and reflected gzip landmarks, the JSON-derived time axis,
+PNG output and preview withdrawal on cancellation and truncation.
+The [milestone table](../../PLANS.md#milestone-status) tracks these gates.
 For P0, compare the [historical QUnit replay](../research/test-runner.md)
 with [NiBabel landmarks](../../test/nifti-reference/README.md) and
 [NiBabel GIFTI output](../../test/gifti-reference/README.md). For P1,
-use the [installed browser package](../guides/embedding.md) and
+hold [sampling and unsubscribe handles](../../test/benchmark-retention.mjs)
+across collection. Require release of callback memory and detached
+documents. Revoke preview samples when the complete series loads.
+Use the [installed browser package](../guides/embedding.md) and
 [VS Code extension fixture](../guides/webview.md). The remote Code OSS
 check separates the UI and workspace processes over loopback. The
 extension streams a pinned HTTPS acquisition, cancels at preview and
@@ -50,7 +57,9 @@ acceptance requires the intended portal and remote deployment. The
 [CBRAIN replay](../guides/portal.md) checks both synthetic fragments and the pinned
 QC action and templates with simulated file records. Repeat 100 replacements,
 open the same file in both panels and require independent navigation with
-panel-specific IDs.
+panel-specific IDs. The [Rails trial](../guides/portal.md#exercise-rails-and-jquery-ujs)
+checks scoped access, provider revocation, CSRF and 100 UJS submissions
+using synthetic identities. Keep the original template failure visible.
 
 For P2–P3 use the [paired baseline](../guides/benchmark-baseline.md),
 [remote](../guides/benchmark-remote.md) and
@@ -60,7 +69,7 @@ WebGL2. Keep disposed handles and detach callbacks alive in the
 [collection test](../../test/surface-retention.test.mjs) and verify that
 they release geometry, markers and texture data. For R1 check the [private inventory](../guides/candidate-inventory.md)
 and [rollback procedure](../guides/migration.md). The [upgrade check](../../test/verify-upgrade.mjs)
-rebuilds four pinned previous archives and compares rendered slices and saved
+rebuilds five pinned previous archives and compares rendered slices and saved
 sessions in each browser. Compare installed outputs and archive bytes with
 a clean compilation of the matching sources. The
 [decision records](decisions.md) document the preview's constraints.

@@ -45,7 +45,7 @@ The [external browser checks](../.github/workflows/reference-browsers.yml)
 run on pushes that change those checks or the viewer manifest, and by manual
 dispatch. They [rehearse an upgrade](../docs/guides/migration.md#rehearse-an-upgrade-and-rollback), replay
 [pinned CBRAIN scripts](../docs/guides/portal.md) with synthetic responses
-and controller-rendered QC templates, run [Explorer controls](explorer/README.md)
+and Rails QC form submissions, run [Explorer controls](explorer/README.md)
 and compare licensed [physical phantoms](dicom/scanner/README.md)
 with SimpleITK. They also [test live HTTPS](../docs/guides/benchmark-remote.md#live-https-transfer)
 on one pinned public diffusion series. The [indexed range trial](registration/ranges.md)
@@ -56,7 +56,8 @@ FreeSurfer reconstruction. None of these downloads run in `npm test`.
 Use the [BIDS Explorer replay](explorer/README.md) with a read-only local
 checkout to test the prototype's real controls, original coordinate
 discrepancies and extension stream reader. An optional NiiVue control uses
-the host's existing pinned bundle. No host is needed for the default suite.
+the host's existing pinned bundle. The [editor trial](explorer/README.md#installed-editor-trial)
+uses the preview manager and sidebar in a temporary extension. No host is needed for the default suite.
 The [3D tint tests](verify-tint.mjs) verify registered cutaway pixels,
 picking, cache invalidation and fallback. See the [GPU protocol](../docs/guides/benchmark-viewer.md#verify-a-registered-3d-tint)
 for hardware verification and texture timings.
@@ -71,7 +72,8 @@ test origin. The tests cover frame bounds, mixed or absent forms, a negative
 qfac, conflicting transforms, tied oblique axes and unavailable spatial units.
 An isolated [retention test](benchmark-retention.mjs) runs with explicit
 garbage collection to catch retained readers and host callbacks after
-disposal and cancellation. [Surface retention](surface-retention.test.mjs)
+disposal and cancellation. It keeps revoked image views, detached samplers
+and unsubscribe functions alive while testing collection. [Surface retention](surface-retention.test.mjs)
 keeps disposed handles and stale annotation callbacks alive across collection.
 The [webview bridge](vscode-transfer.test.mjs) uses mocked responses here.
 See the [optional live trial](../docs/guides/webview.md#stream-a-public-scan-through-the-extension)
