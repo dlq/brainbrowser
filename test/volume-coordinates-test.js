@@ -238,6 +238,24 @@
     }
   }
 
+  QUnit.test("Overlay applies each weight once and rounds after blending", function(assert) {
+    assert.expect(2);
+    minc(["zspace", "xspace", "yspace"], 41, function(first) {
+      minc(["yspace", "zspace", "xspace"], 81, function(second) {
+        first.color_map = second.color_map = { mapColors: mapRed };
+        loaders.overlay({ volumes: [first, second] }, function(overlay) {
+          overlay.size = 64;
+          overlay.setWorldCoords(8, 26, 42);
+          var slice = overlay.slice("zspace");
+          var pixel = 4 * (6 * 64 + 40); // Landmark at (8, 26) mm.
+          assert.strictEqual(overlay.getSliceImage(slice).data[pixel], 61, "20.5 + 40.5");
+          overlay.blend_ratios = [0.25, 0.75];
+          assert.strictEqual(overlay.getSliceImage(slice).data[pixel], 71, "10.25 + 60.75");
+        });
+      });
+    });
+  });
+
   QUnit.test("Overlay pixels use the sampled frame and nearest voxel bounds", function(assert) {
     assert.expect(6);
     var done = assert.async();

@@ -187,67 +187,29 @@
     }
   };
 
-  // Blend the pixels of several images using the alpha value of each
+  // Every layer has been sampled onto the same pixel grid. Accumulate in
+  // floating point so the clamped image buffer rounds each channel only once.
   function blendImages(images, blend_ratios, target) {
-    var num_images = images.length;
-
-    if (num_images === 1) {
-      return images[0];
+    if (images.length < 2) {
+      return images[0] || target;
     }
 
-    var target_data = target.data;
-    var width = target.width;
-    var height = target.height;
-    var y, x;
-    var i;
-    var image, image_data, pixel, alpha, current;
-    var row_offset;
-
-    //This will be used to keep the position in each image of its next pixel
-    var image_iter = new Uint32Array(images.length);
-    var alphas = new Float32Array(blend_ratios);
-
-    for (y = 0; y < height; y += 1) {
-      row_offset = y * width;
-
-      for (x = 0; x < width; x += 1) {
-        pixel = (row_offset + x) * 4;
-        alpha = 0;
-
-        for (i = 0; i < num_images; i += 1) {
-          image = images[i];
-
-          if(y < image.height &&  x < image.width) {
-
-            image_data = image.data;
-
-            current = image_iter[i];
-
-            //Red
-            target_data[pixel] = target_data[pixel] * alpha +
-                                  image_data[current] * alphas[i];
-
-            //Green
-            target_data[pixel + 1] = target_data[pixel + 1] * alpha +
-                                      image_data[current + 1] * alphas[i];
-
-            //Blue
-            target_data[pixel + 2] = target_data[pixel + 2] * alpha +
-                                      image_data[current + 2] * alphas[i];
-
-            target_data[pixel + 3] = 255;
-            alpha += alphas[i];
-
-            image_iter[i] += 4;
-          }
-
-        }
-
+    var output = target.data;
+    for (var pixel = 0; pixel < output.length; pixel += 4) {
+      var red = 0, green = 0, blue = 0;
+      for (var i = 0; i < images.length; i++) {
+        var data = images[i].data;
+        var weight = blend_ratios[i];
+        red += data[pixel] * weight;
+        green += data[pixel + 1] * weight;
+        blue += data[pixel + 2] * weight;
       }
+      output[pixel] = red;
+      output[pixel + 1] = green;
+      output[pixel + 2] = blue;
+      output[pixel + 3] = 255;
     }
-
     return target;
-
   }
 
 }());
