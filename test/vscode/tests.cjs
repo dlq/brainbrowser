@@ -70,6 +70,9 @@ exports.run = async function() {
     // Axial radiological order puts j=2 and j=4 at x=96 and 160 in
     // the 256px tile. Window [3000,3400] maps 3321 and 3341 to 205 and 217.
     assert.deepEqual(result.png, ["image/png", 768, 256, 205,205,205,255, 217,217,217,255]);
+    // One 34 px caption row under a square quad or the three fallback slices.
+    assert.deepEqual(result.size, result.gpu ? [734,768] : [768,290]);
+    assert.equal(result.colorMap, "hot");
     assert.equal(result.replayed, 3321);
     assert.equal(result.violations, 0);
     assert.equal(result.panels, result.gpu ? 4 : 3);

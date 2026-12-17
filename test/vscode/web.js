@@ -60,15 +60,23 @@ window.addEventListener("message", async event => {
       ...ctx.getImageData(96, 149, 1, 1).data, ...ctx.getImageData(160, 149, 1, 1).data];
     const gpu = await viewer.setVolume("alongside", { cutaway: [1,-1,1] });
     const panels = target.querySelectorAll("canvas").length;
+    stage = "visible export";
+    viewer.setDisplay({ colorMap: "hot" });
+    const visible = await createImageBitmap(await viewer.exportPNG({
+      panels: "visible", maxSize: 768, caption: ["Frame 4"]
+    }));
+    const size = [visible.width, visible.height];
+    visible.close();
     const record = JSON.parse(JSON.stringify(viewer.capture(ref)));
     viewer.dispose();
     stage = "remount";
     const second = createViewer(target);
     await second.load(source, { chunkBytes: 280 });
     const replayed = (await second.restore(ref, record)).value;
+    const colorMap = second.display.colorMap;
     second.dispose();
     await new Promise(resolve => setTimeout(resolve, 0));
-    host.postMessage({ type: "done", values, png, replayed, gpu, panels, index: selection.storedVoxel,
+    host.postMessage({ type: "done", values, png, size, colorMap, replayed, gpu, panels, index: selection.storedVoxel,
       ras: selection.rasVoxel, remaining: target.children.length, violations });
   } catch (error) { host.postMessage({ type: "error", name: error.name, stage }); }
 });

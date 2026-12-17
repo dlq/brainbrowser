@@ -84,5 +84,7 @@ transferred, including the 352-byte header region. The extension checks
 world `[4,22,42]` mm, stored `[1,2,3]`, RAS `[4,1,3]`, all four time
 samples, three slice panels and an optional GPU panel. Two axial PNG
 pixels must decode to grey levels 205 and 217 in radiological order.
+With a 768 px bound, a captioned view must measure 734 × 768 with
+3D or 768 × 290 with slice fallback. Remounting restores the hot map.
 The restored value must be 3321, the disposed container empty and the CSP
 violation count zero. Large payloads still need host-specific measurements.
