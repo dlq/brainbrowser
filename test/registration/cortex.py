@@ -48,6 +48,47 @@ def inputs(folder, download):
     return sources
 
 
+def surface_rays(mid, faces, thickness, brain, data, tissue, side):
+    # Orthographic superior view on a 512 px square covering 256 mm. Cast
+    # through pixel centres. Use the actual float32 upload coordinates.
+    xyz = mid.astype(np.float32).astype(float)
+    corners = xyz[faces]
+    a, b, c = corners.transpose(1, 0, 2)
+    ab, ac = b - a, c - a
+    area = ab[:, 0] * ac[:, 1] - ab[:, 1] * ac[:, 0]
+    # Positive projected area selects front faces. Ignore zero area.
+    det = np.where(area > 0, area, np.nan)
+    inverse = np.linalg.inv(brain.header.get_vox2ras_tkr())
+    ras = apply_affine(brain.affine, apply_affine(inverse, xyz))
+    nearest = cKDTree(ras)
+    canonical = np.linalg.inv(nib.as_closest_canonical(brain).affine)
+    rays = []
+    for px, py in [(60, 234), (48, 312), (80, 348)]:
+        x = 256 + (-px if side == "lh" else px)
+        uv = [(x + .5) / 2 - 128, 128 - (py + .5) / 2]
+        delta = uv - a[:, :2]
+        u = (delta[:, 0] * ac[:, 1] - delta[:, 1] * ac[:, 0]) / det
+        v = (ab[:, 0] * delta[:, 1] - ab[:, 1] * delta[:, 0]) / det
+        hits = np.flatnonzero((u >= 0) & (v >= 0) & (u + v <= 1))
+        depth = a[hits, 2] + u[hits] * ab[hits, 2] + v[hits] * ac[hits, 2]
+        face = hits[np.argmax(depth)]
+        weights = np.array([1 - u[face] - v[face], u[face], v[face]])
+        point = weights @ corners[face]
+        vertex = faces[face, np.linalg.norm(corners[face] - point, axis=1).argmin()]
+        centre = np.floor(apply_affine(inverse, xyz[vertex]) + .5).astype(int)
+        cursor = apply_affine(brain.affine, centre)
+        distance, reverse = nearest.query(cursor)
+        rays.append({
+            "side": side, "x": x, "y": py, "face": int(face), "depth": float(point[2]),
+            "vertex": int(vertex), "xyz": xyz[vertex], "scalar": float(thickness[vertex]),
+            "red": int(np.rint(255 * weights @ np.clip(thickness[faces[face]] / 8, 0, 1))),
+            "world": ras[vertex], "centre": centre, "value": int(data[tuple(centre)]),
+            "rasVoxel": np.rint(apply_affine(canonical, cursor)).astype(int),
+            "label": int(tissue[tuple(centre)]), "reverse": int(reverse), "distance": float(distance)
+        })
+    return rays
+
+
 def hemisphere(folder, side, brain, ribbon, label):
     white, faces, meta = nib.freesurfer.read_geometry(folder / (side + ".white"), read_metadata=True)
     pial, outer = nib.freesurfer.read_geometry(folder / (side + ".pial.T2"))
@@ -71,7 +112,8 @@ def hemisphere(folder, side, brain, ribbon, label):
     inside = np.all((control >= 0) & (control < brain.shape), axis=1)
     tissue = np.asanyarray(ribbon.dataobj)
     labels = tissue[tuple(centres.T)]
-    values = np.asanyarray(brain.dataobj)[tuple(centres.T)]
+    data = np.asanyarray(brain.dataobj)
+    values = data[tuple(centres.T)]
     cursor = ras[np.linspace(0, len(mid) - 1, 256, dtype=int)] + [0.37, -0.28, 0.41]
     distances, ids = cKDTree(ras).query(cursor, k=2)
     # Resolve exact coincidences by lowest original index as in the public API.
@@ -79,6 +121,7 @@ def hemisphere(folder, side, brain, ribbon, label):
         ids[i, 0] = np.argmin(np.sum((ras - cursor[i]) ** 2, axis=1))
     return {
         "vertices": len(white), "faces": len(faces), "label": label,
+        "rays": surface_rays(mid, faces, thickness, brain, data, tissue, side),
         "white": digest(white.astype("<f4")), "pial": digest(pial.astype("<f4")),
         "triangles": digest(faces.astype("<u4")), "thickness": digest(thickness.astype("<f4")),
         "centres": digest(centres.astype("u1")), "values": digest(values), "labels": digest(labels),

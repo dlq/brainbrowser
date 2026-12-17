@@ -58,3 +58,4 @@ jobs:
         run: |
           npm run browsers --prefix test -- --with-deps chromium firefox webkit
           node test/registration/check-mgz-viewer.mjs "$RUNNER_TEMP/cortex" chromium firefox webkit
+          node test/registration/check-cortical-viewer.mjs "$RUNNER_TEMP/cortex" chromium firefox webkit

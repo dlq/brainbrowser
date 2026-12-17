@@ -55,6 +55,40 @@ The ribbon comes from the same reconstruction. Nearest-voxel sampling, thin
 cortex and medial wall vertices affect these counts. This tests coordinate
 handling and file interpretation. Expert review of the anatomy remains open.
 
+### Pick the cortical surfaces in a browser
+
+After generating the same files with `cortex.py`, run the [dense surface
+check](check-cortical-viewer.mjs) with the installed Playwright engines.
+
+```sh
+npm run build:viewer --prefix test
+node test/registration/check-cortical-viewer.mjs "$scratch/cortex" chromium firefox webkit
+```
+
+Browser workers parse the white, pial and thickness files. The host passes
+both indexed midpoint meshes to `createSurfaceModel` and uses the MGZ
+`surfaceToWorld` registration for each `createSurfaceLink`. The scene
+contains 295,519 original vertices and 591,030 triangles. The browser
+receives local files through an input and can request only loopback assets.
+
+- NumPy casts six superior rays through pixel centres on a 512 px canvas
+  covering 256 mm. It finds the frontmost triangle by projected barycentric
+  coordinates and computes the nearest corner, depth and interpolated
+  thickness colour from the float32 positions used for drawing.
+- Playwright clicks each ray before and after separating the hemispheres
+  by 8 mm each and changing the thickness palette. The 12 picks must give
+  the same original face and vertex IDs, thickness, registered scanner
+  coordinates, MGZ intensity, label and visible axial ribbon pixel. The
+  test also attaches, picks and removes a marker at each vertex.
+- SciPy checks the reverse lookup from each selected voxel centre. Left
+  vertex 97607 snaps to a centre whose nearest vertex is 96895. Keeping
+  the previous ID without searching would fail this control.
+
+With WebGL2, the test checks triangle counts, thickness and marker pixels
+(within two channel levels) and release of all renderer geometries. Without
+WebGL2 it reports CPU raycasts only for the surface and still checks the
+registered slice pixels. Set `BB_REQUIRE_WEBGL2=1` to require rendering.
+
 ### Open the same MGZ in the browser
 
 After generating the cortical references, run this optional
