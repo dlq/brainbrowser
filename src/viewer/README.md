@@ -30,7 +30,7 @@ This example limits local maps to 64 MiB and 256³ voxels.
 `npm run pack:local` produces two tarballs. Install the viewer alone in a host.
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.15.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.16.tgz
 ```
 
 ## Mount and unmount
@@ -227,7 +227,7 @@ Quantitative readouts use the CPU sampler. The GPU view is experimental.
 
 ### Portable findings
 
-A [version 1 finding](../../docs/guides/review.md#version-1-contract) can travel
+A [version 1 finding](https://github.com/dlq/brainbrowser/blob/bf16f1b5b5ad79597aa200d6b70195a6d39333cd/docs/guides/review.md#version-1-contract) can travel
 between viewers and headless consumers. Use a trusted, independently authorized
 revision for the loaded image. Never take that revision from the imported file.
 
@@ -249,7 +249,7 @@ The viewer neither displays the note nor includes it in selection events.
 A finding preserves the selected plane (including the plane used in Lightbox),
 convention, zoom and window. It reopens with a crosshair and grayscale slices.
 Use `capture` and `restore` for full sessions including overlays, colour maps
-and 3D. Use a [paired record](../../docs/guides/review.md#save-and-verify-the-pair)
+and 3D. Use a [paired record](https://github.com/dlq/brainbrowser/blob/bf16f1b5b5ad79597aa200d6b70195a6d39333cd/docs/guides/review.md#save-and-verify-the-pair)
 to preserve a comparison. Verification checks the measurement. The host remains
 responsible for authenticating the author and protecting the record.
 

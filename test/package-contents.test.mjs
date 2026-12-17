@@ -26,7 +26,8 @@ test("installed bytes, source files and an independent TypeScript build must agr
       "export const value = 321;\n" : 'export { value } from "../geometry/index.mjs";\n');
   }
   writeFileSync(join(root, "LICENSE"), "Test licence");
-  writeFileSync(join(project, "README.md"), "Test readme");
+  const readme = "# Test\n[terms](LICENSE) [here](#test)";
+  writeFileSync(join(project, "README.md"), readme);
   writeFileSync(join(project, "package.json"), JSON.stringify(manifest));
   execFileSync(process.execPath, [join(import.meta.dirname, "node_modules/typescript/bin/tsc"),
     "-p", ".", "--outDir", "dist", "--sourceRoot", "../source"], { cwd: project });
@@ -37,6 +38,10 @@ test("installed bytes, source files and an independent TypeScript build must agr
   }
   verifyInstalled(root, installed, files);
   verifyBuild(root, "viewer", files);
+  // Matching source and installed bytes can still link outside the package.
+  for (const dir of [project, installed]) writeFileSync(join(dir, "README.md"), "[terms](../../LICENSE)");
+  assert.throws(() => verifyInstalled(root, installed, files), /outside documentation root/);
+  for (const dir of [project, installed]) writeFileSync(join(dir, "README.md"), readme);
   for (const file of ["LICENSE", "README.md", "package.json", "dist/source/geometry/index.mts",
     "dist/viewer/index.mjs", "dist/viewer/index.mjs.map", "dist/geometry/index.d.mts", "dist/geometry/index.d.mts.map"]) {
     const target = join(installed, file);

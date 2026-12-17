@@ -43,4 +43,6 @@ export function verifyInstalled(root, installed, expected) {
   for (const [target, source] of expected) {
     assert.equal(hash(join(installed, target)), hash(join(root, source)), "Changed installed file " + target);
   }
+  // A repository-relative link can work in the checkout but break after npm install.
+  execFileSync(process.execPath, [join(import.meta.dirname, "check-docs.mjs"), installed], { stdio: "pipe" });
 }

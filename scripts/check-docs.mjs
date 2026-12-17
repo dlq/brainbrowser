@@ -4,7 +4,8 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 
-const root = resolve(import.meta.dirname, "..");
+// An offline consumer can also check links from inside an installed package.
+const root = process.argv[2] ? resolve(process.argv[2]) : resolve(import.meta.dirname, "..");
 const skip = new Set([
   ".git", "node_modules", "bower_components", "vendor", "build", "dist",
   "release", "docular", "coverage", "tmp", ".cache"
@@ -85,7 +86,7 @@ function problem({ file, href }) {
   }
   const target = name.startsWith("/") ? resolve(root, "." + name) :
     name ? resolve(dirname(file), name) : file;
-  if (target !== root && !target.startsWith(root + sep)) return "outside repository";
+  if (target !== root && !target.startsWith(root + sep)) return "outside documentation root";
   const entry = statSync(target, { throwIfNoEntry: false });
   if (!entry) return "missing target";
   if (!anchor) return;

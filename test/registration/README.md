@@ -67,7 +67,7 @@ node test/registration/check-cortical-viewer.mjs "$scratch/cortex" chromium fire
 
 Browser workers parse the white, pial and thickness files. The host passes
 both indexed midpoint meshes to `createSurfaceModel` and uses the MGZ
-`surfaceToWorld` registration for each `createSurfaceLink`. The scene
+`surfaceToWorld` registration for each `createSurfaceReview`. The scene
 contains 295,519 original vertices and 591,030 triangles. The browser
 receives local files through an input and can request only loopback assets.
 
@@ -80,6 +80,10 @@ receives local files through an input and can request only loopback assets.
   the same original face and vertex IDs, thickness, registered scanner
   coordinates, MGZ intensity, label and visible axial ribbon pixel. The
   test also attaches, picks and removes a marker at each vertex.
+- The browser serializes a surface finding for each pick. A separate Node
+  review rebuilds the mesh and volume from the original files and checks
+  the vertex, thickness, registration and sample. It rejects the opposite
+  hemisphere. Both directions are checked against the saved voxel.
 - SciPy checks the reverse lookup from each selected voxel centre. Left
   vertex 97607 snaps to a centre whose nearest vertex is 96895. Keeping
   the previous ID without searching would fail this control.
@@ -138,7 +142,7 @@ the archives with `tar` through a local browser route. No scan is served.
 ```sh
 BB_REQUIRE_METAL=1 node test/registration/benchmark-mgz.mjs "$scratch/cortex" \
   build/viewer/brainbrowser-viewer-0.0.0-dev.9.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.15.tgz > comparison.json 2> device.log
+  build/viewer/brainbrowser-viewer-0.0.0-dev.16.tgz > comparison.json 2> device.log
 ```
 
 Omit `BB_REQUIRE_METAL` to use Playwright's default device. Both viewers
