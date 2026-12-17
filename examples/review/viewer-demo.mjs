@@ -44,6 +44,11 @@ function controls() {
   el("snapshot").disabled = !ready || viewer.selection.provisional;
   el("tiles").hidden = el("layout").value !== "lightbox";
   for (const id of ["time", "play", "speed", "trace"]) el(id).disabled = !(viewer.selection?.frames > 1);
+  if (!ready) {
+    el("time").max = 1;
+    el("time").removeAttribute("aria-valuetext");
+    el("time").style.setProperty("--progress", "0%");
+  }
   playbackButton();
 }
 
@@ -98,13 +103,13 @@ function seek(frame) {
 }
 el("signal").onclick = event => {
   const box = el("signal").getBoundingClientRect();
-  seek(Math.round((event.clientX - box.left) / box.width * Number(el("time").max)));
+  seek(1 + Math.round((event.clientX - box.left) / box.width * (Number(el("time").max) - 1)));
 };
 el("signal").onkeydown = event => {
   const current = el("time").valueAsNumber;
   const next = {
     ArrowLeft: current - 1, ArrowDown: current - 1, ArrowRight: current + 1, ArrowUp: current + 1,
-    Home: 0, End: Number(el("time").max)
+    Home: 1, End: Number(el("time").max)
   }[event.key];
   if (next === undefined) return;
   event.preventDefault();
@@ -137,8 +142,10 @@ viewer.on("selection", selection => {
   if (origin !== "frame") showCoordinates(selection);
   el("scalar").textContent = "Value " + (value === null ? "—" : Number(value.toPrecision(6)));
   el("frame-number").textContent = (frame + 1) + " / " + frames;
-  el("time").max = frames - 1;
-  el("time").value = frame;
+  // Keep the native range and signal slider in the same units even when
+  // the platform exposes numeric values without the custom value text.
+  el("time").max = frames;
+  el("time").value = frame + 1;
   const time = timeSeconds === null ? "" : ", " + Number(timeSeconds.toPrecision(6)) + (timeSeconds === 1 ? " second" : " seconds");
   const label = "Frame " + (frame + 1) + " of " + frames + time;
   el("time").setAttribute("aria-valuetext", label);
@@ -307,8 +314,13 @@ el("snapshot").onclick = async () => {
   } catch { if (ticket === generation) status("Cannot save the current view. Wait for the frame to load and try again."); }
 };
 el("time").oninput = async () => {
-  try { await viewer.setFrame(el("time").valueAsNumber); }
-  catch (error) { if (error.name !== "AbortError") status("Could not load this frame."); }
+  try { await viewer.setFrame(el("time").valueAsNumber - 1); }
+  catch (error) {
+    if (error.name !== "AbortError") {
+      if (viewer.selection) el("time").value = viewer.selection.frame + 1;
+      status("Could not load this frame.");
+    }
+  }
   playbackButton();
 };
 function play() { viewer.play(parseInt(el("speed").value, 10)); }

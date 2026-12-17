@@ -10,7 +10,29 @@ async function mount(id, colorMap, convention) {
   const output = host.querySelector("output");
   const viewer = createViewer(host, { display: { layout: "axial", colorMap, convention, window: [0, 255] } });
   const lifetime = new AbortController();
-  const off = viewer.on("selection", point => { output.value = String(point.value); });
+  // The host owns the timeline. Use the native slider's keyboard handling
+  // and reflect committed frames, including automatic playback, on focus.
+  const label = host.appendChild(document.createElement("label"));
+  label.textContent = convention === "neurological" ? "Neurological frame" : "Radiological frame";
+  const frame = label.appendChild(document.createElement("input"));
+  frame.type = "range";
+  frame.min = "1";
+  // Include the range in WebKit's default keyboard navigation.
+  frame.tabIndex = 0;
+  frame.setAttribute("aria-description", "Arrow keys change frames. Home and End go to the first and last.");
+  frame.disabled = true;
+  const off = viewer.on("selection", point => {
+    output.value = String(point.value);
+    frame.max = String(point.frames);
+    frame.value = String(point.frame + 1);
+    frame.setAttribute("aria-valuetext", "Frame " + frame.value + " of " + point.frames);
+    frame.disabled = point.frames < 2;
+  });
+  frame.addEventListener("input", async () => {
+    try { await viewer.setFrame(frame.valueAsNumber - 1); }
+    catch (error) { if (error.name !== "AbortError") errors.push("seek"); }
+  }, { signal: lifetime.signal });
+  lifetime.signal.addEventListener("abort", () => label.remove(), { once: true });
   viewer.on("error", event => errors.push(event.stage));
   const source = {
     size: bytes.length,

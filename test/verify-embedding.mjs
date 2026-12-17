@@ -4,6 +4,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { installViewer } from "./embedding/install.mjs";
+import { browserTree } from "./verify-accessibility.mjs";
 import niftiFixture from "./nifti1-fixture.js";
 
 const base = "https://embed.test/portal/tools/scan/";
@@ -17,7 +18,8 @@ export function embeddingAssets(dist, origin) {
   });
   // Firefox probes the origin root for a default icon, even under a nested mount.
   add("icon.svg", "image/svg+xml", '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>');
-  add("", "text/html", `<!doctype html><meta charset="utf-8">
+  add("", "text/html", `<!doctype html><html lang="en"><meta charset="utf-8">
+    <title>Two scan viewers</title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <link rel="icon" href="./icon.svg"><link rel="stylesheet" href="./host.css"><script type="module" src="./host.mjs"></script>
     <input id="before" aria-label="Before">
@@ -37,36 +39,34 @@ export function embeddingAssets(dist, origin) {
   return responses;
 }
 
-// Inspect the browser's own accessibility tree, including computed live
-// regions. A plain output element would also announce every playback frame.
-async function accessibility(page) {
-  const message = "Stored voxel 3, 2, 1. Frame 0. Value 123.";
+async function accessibility(page, seeking = false) {
+  const message = seeking ? "Stored voxel 3, 2, 1. Frame 1. Value 1123." : "Stored voxel 3, 2, 1. Frame 0. Value 123.";
   const names = ["axial slice 1. Left L, right R, top A, bottom P.", "axial slice 1. Left R, right L, top A, bottom P."];
   for (const [index, name] of ["First", "Second"].entries()) {
-    const mount = page.getByRole("region", { name }).getByRole("group", { name: "Volume slices" });
+    const region = page.getByRole("region", { name });
+    const mount = region.getByRole("group", { name: "Volume slices" });
     assert.equal(await mount.getByRole("application", { name: names[index], exact: true }).count(), 1);
-    assert.equal(await mount.getByRole("status").textContent(), index ? "" : message);
+    assert.equal(await mount.getByRole("status").textContent(), index || seeking ? "" : message);
+    const slider = region.getByRole("slider", { name: index ? "Radiological frame" : "Neurological frame" });
+    assert.equal(await slider.inputValue(), !index && seeking ? "2" : "1");
   }
-  if (page.context().browser().browserType().name() !== "chromium") return;
-  const session = await page.context().newCDPSession(page);
-  try {
-    const { nodes } = await session.send("Accessibility.getFullAXTree");
-    const property = (node, name) => node.properties.find(p => p.name === name)?.value.value;
-    const byRole = role => nodes.filter(node => !node.ignored && node.role.value === role);
-    const panels = byRole("application");
-    assert.deepEqual(panels.map(n => n.name.value), names);
-    assert.deepEqual(panels.map(n => !!property(n, "focused")), [true, false]);
-    assert.ok(panels[0].description.value.startsWith(message));
-    assert.match(property(panels[0], "keyshortcuts"), /ArrowRight/);
-    const live = byRole("status").filter(n => property(n, "live"));
-    assert.deepEqual(live.map(n => [property(n, "live"), property(n, "atomic")]),
-      [["polite", true], ["polite", true]]);
-    const text = live.map(n => byRole("StaticText").filter(t => n.childIds.includes(t.nodeId))
-      .map(t => t.name.value).join(""));
-    assert.deepEqual(text, [message, ""]);
-  } finally {
-    await session.detach();
-  }
+  const tree = await browserTree(page);
+  if (!tree) return;
+  const { role, property, text, slider } = tree;
+  assert.deepEqual(role("region").map(n => n.name.value), ["First", "Second"]);
+  const panels = role("application");
+  assert.deepEqual(panels.map(n => n.name.value), names);
+  assert.deepEqual(panels.map(n => !!property(n, "focused")), [!seeking, false]);
+  assert.ok(panels[0].description.value.startsWith(message));
+  assert.match(property(panels[0], "keyshortcuts"), /ArrowRight/);
+  const frame = slider("Neurological frame", seeking ? 2 : 1, 4, seeking);
+  assert.match(frame.description.value, /Arrow keys change frames/);
+  slider("Radiological frame", 1, 4, false);
+  // Plain host outputs would also announce every playback frame.
+  const live = role("status").filter(n => property(n, "live"));
+  assert.deepEqual(live.map(n => [property(n, "live"), property(n, "atomic")]),
+    [["polite", true], ["polite", true]]);
+  assert.deepEqual(live.map(text), [seeking ? "" : message, ""]);
 }
 
 async function controls(page, touch) {
@@ -89,6 +89,12 @@ async function controls(page, touch) {
   await page.keyboard.press("ArrowRight");
   assert.deepEqual(await values(), ["123", "122"]);
   await accessibility(page);
+  await tab("#a input[type=range]");
+  await page.keyboard.press("ArrowRight");
+  assert.deepEqual(await values(), ["1123", "122"]);
+  await accessibility(page, true);
+  await page.keyboard.press("Home");
+  assert.deepEqual(await values(), ["123", "122"]);
   await tab("#note");
   const note = page.locator("#note");
   await note.evaluate(input => input.setSelectionRange(2, 2));
@@ -98,12 +104,43 @@ async function controls(page, touch) {
   await tab("#b canvas");
   await page.keyboard.press("ArrowRight");
   assert.deepEqual(await values(), ["123", "121"]);
+  await tab("#b input[type=range]");
   await tab("#after");
+  await tab("#b input[type=range]", "Shift+Tab");
   await tab("#b canvas", "Shift+Tab");
   if (touch) {
     for (const canvas of [a, b]) await canvas.tap({ position: { x: 36, y: 36 } });
     assert.deepEqual(await values(), ["140", "144"]);
   }
+}
+
+async function remountedLightbox(page) {
+  await page.evaluate(() => embedding.a.viewer.setDisplay({
+    layout: "lightbox", lightbox: { plane: "axial", first: 0, step: 1, count: 3 }
+  }));
+  const group = page.getByRole("region", { name: "First" }).getByRole("group", { name: "Lightbox" });
+  assert.equal(await group.getByRole("application").count(), 3);
+  await page.locator("#before").focus();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("PageDown");
+  assert.equal(await group.locator("canvas:focus").getAttribute("data-slice"), "2");
+  assert.equal(await page.locator("#a output").textContent(), "222");
+  const tree = await browserTree(page);
+  if (tree) {
+    const { role, property, text, slider } = tree;
+    assert.deepEqual(role("group").map(n => n.name.value), ["Lightbox", "Volume slices"]);
+    assert.equal(role("application").length, 4);
+    const focused = role("application").find(n => property(n, "focused"));
+    assert.match(focused.name.value, /^Lightbox 3 of 3\. axial slice 2/);
+    assert.match(focused.description.value, /^Stored voxel 2, 2, 2\. Frame 0\. Value 222\./);
+    assert.match(property(focused, "keyshortcuts"), /Enter Space/);
+    assert.deepEqual(role("status").filter(n => property(n, "live")).map(text), ["", ""]);
+    slider("Neurological frame", 1, 4, false);
+    slider("Radiological frame", 4, 4, false);
+  }
+  await page.keyboard.press("PageUp");
+  await page.keyboard.press("Tab");
+  assert.equal(await page.locator("#a input:focus").count(), 1, "one Tab stop in the lightbox");
 }
 
 async function concurrent(page) {
@@ -133,15 +170,24 @@ async function concurrent(page) {
     document.querySelectorAll("canvas").length, embedding.errors]), [122, 3, 2, []]);
   assert.equal(await page.locator("#b output").textContent(), String(initial + 3000));
   assert.deepEqual(await page.getByRole("group").getByRole("status").allTextContents(), ["", ""]);
+  await remountedLightbox(page);
   await page.evaluate(() => {
     const { a, b } = embedding;
     a.off();
     a.viewer.setPosition({ space: "storedVoxel", xyz: [0, 0, 0] });
+    a.lifetime.abort();
+    b.lifetime.abort();
     b.viewer.dispose();
     a.viewer.dispose();
   });
   assert.equal(await page.locator("#a output").textContent(), "122");
   assert.equal(await page.locator(".brainbrowser-viewer").count(), 0);
+  assert.equal(await page.getByRole("slider").count(), 0);
+  const tree = await browserTree(page);
+  if (tree) {
+    for (const role of ["application", "group", "slider"]) assert.equal(tree.role(role).length, 0);
+    assert.ok(tree.role("status").every(n => !tree.property(n, "live")));
+  }
 }
 
 async function check(browser, files, touch) {
@@ -186,7 +232,7 @@ export async function verifyEmbedding(browser) {
     const files = embeddingAssets(installViewer(temp), base);
     await check(browser, files, false);
     await check(browser, files, true);
-    console.log("Packed viewer passed offline CSP, two mounts, playback cancellation, accessible names, focus and touch");
+    console.log("Packed viewer passed offline CSP, two mounts, playback cancellation, keyboard sliders, Lightbox and touch");
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }

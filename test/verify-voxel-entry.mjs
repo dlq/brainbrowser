@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from "node:assert/strict";
 import niftiFixture from "./nifti1-fixture.js";
+import { browserTree } from "./verify-accessibility.mjs";
 
 export async function verifyVoxelEntry(page, url) {
   await page.goto(url + "viewer/");
@@ -8,20 +9,39 @@ export async function verifyVoxelEntry(page, url) {
   await page.selectOption("#volume", "off");
   await page.click("#trace");
   const signal = page.getByRole("slider", { name: "Signal frame" });
+  const timeline = page.getByRole("slider", { name: "Frame", exact: true });
+  await page.locator("#play").focus();
+  await page.keyboard.press("Tab");
+  assert(await timeline.evaluate(node => document.activeElement === node));
+  await page.keyboard.press("ArrowRight");
+  assert.equal(await timeline.inputValue(), "2");
+  assert.equal(await page.textContent("#scalar"), "Value 137");
+  const afterTab = await browserTree(page);
+  if (afterTab) {
+    afterTab.slider("Frame", 2, 12, true);
+    afterTab.slider("Signal frame", 2, 12, false);
+  }
+  await page.keyboard.press("Home");
   await signal.focus();
   assert(await signal.evaluate(node => document.activeElement === node));
   assert.equal(await signal.getAttribute("aria-valuemin"), "1");
   assert.equal(await signal.getAttribute("aria-valuemax"), "12");
   await page.fill("#point", "56, 36, ");
   await page.click("#play");
-  await page.waitForFunction(() => document.getElementById("time").valueAsNumber > 0);
+  await page.waitForFunction(() => document.getElementById("time").valueAsNumber > 1);
   for (const [key, frame] of [["Home", 1], ["ArrowLeft", 1], ["ArrowRight", 2], ["End", 12], ["ArrowLeft", 11]]) {
     await signal.press(key);
     assert.equal(await signal.getAttribute("aria-valuenow"), String(frame));
-    assert.equal(await page.inputValue("#time"), String(frame - 1));
+    assert.equal(await timeline.inputValue(), String(frame));
     assert.equal(await page.textContent("#scalar"), "Value " + (135 + frame));
   }
   assert.equal(await signal.getAttribute("aria-valuetext"), "Frame 11 of 12, 10 seconds, Value 146");
+  const afterSeek = await browserTree(page);
+  if (afterSeek) {
+    afterSeek.slider("Frame", 11, 12, false);
+    const chart = afterSeek.slider("Signal frame", 11, 12, true);
+    assert.match(chart.description.value, /Voxel 40, 48, 36 .* 12 frames/);
+  }
   assert.equal(await page.inputValue("#point"), "56, 36, ");
 
   // Stored [i, j, k] maps to RAS indices [6-j, i, k] and mm [10-2j, 3i-15, 20+4k].
