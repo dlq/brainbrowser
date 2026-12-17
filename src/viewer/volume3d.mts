@@ -68,7 +68,12 @@ void main() {
   // At most half a stored voxel per step. Integrate in physical mm, not
   // texture units, to keep opacity stable through changes in orientation.
   vec3 speed = abs(stepDir);
-  float count = clamp(ceil((far - near) * 2.0 * max(speed.x, max(speed.y, speed.z))), 1.0, 4096.0);
+  float steps = (far - near) * 2.0 * max(speed.x, max(speed.y, speed.z));
+  // A complete n-voxel chord takes 2n samples. Float32 division and
+  // multiplication can round it just above 2n. An extra midpoint would
+  // overweight the centre voxel and move every sample on the ray.
+  const float epsilon = 1.1920929e-7;
+  float count = clamp(ceil(steps - 4.0 * epsilon * steps), 1.0, 4096.0);
   float dt = (far - near) / count;
   float remaining = 1.0, brightness = 0.0, strongest = 0.0;
   uint hit = 0u;
@@ -196,8 +201,14 @@ function renderer(gl: GL) {
     const [i, j, k] = image.locate(position).storedVoxel;
     const [x, y, z] = [i - (nx - 1) / 2, j - (ny - 1) / 2, k - (nz - 1) / 2];
     const axes = affineMM.slice(0, 3);
-    const centre = axes.map(([a, b, c]) => a*x + b*y + c*z);
     const size = axes.map(([a, b, c]) => Math.abs(a*nx) + Math.abs(b*ny) + Math.abs(c*nz));
+    const centre = axes.map(([a, b, c], r) => {
+      // An oblique inverse followed by this dot product can leave a few
+      // double-precision ulps on a central RAS plane. Preserve exact zero
+      // for the shader's strict sign test, relative to this axis's extent.
+      const offset = a*x + b*y + c*z;
+      return Math.abs(offset) <= 8 * Number.EPSILON * size[r] ? 0 : offset;
+    });
     const width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
     const mm = Math.hypot(...size) / (zoom * Math.min(width, height));
     const toStored = [0, 1, 2].flatMap(c => [inverseMM[0][c], inverseMM[1][c], inverseMM[2][c]]);

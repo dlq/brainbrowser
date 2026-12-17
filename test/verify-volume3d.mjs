@@ -89,9 +89,9 @@ export async function verifyVolume3d(page) {
 
     const pixel = new Uint8Array(4);
     let rays = 0;
-    function compare(x, z, expected) {
-      const i = Math.floor((0.5 + x / 5) * canvas.width);
-      const j = Math.floor((0.5 + z / 5) * canvas.height);
+    function compare(x, z, expected, span = 5) {
+      const i = Math.floor((0.5 + x / span) * canvas.width);
+      const j = Math.floor((0.5 + z / span) * canvas.height);
       gl.readPixels(i, j, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
       check(Math.abs(pixel[0] - expected) <= 1 && pixel[3] === 255,
         "Volume ray " + rays + " expected " + expected + ", found " + pixel[0]);
@@ -115,6 +115,81 @@ export async function verifyVolume3d(page) {
     compare(1, 1, oracle(1, 1, 0, cutaway, false, 1.5));
     view.draw(image, position, 0, { ...display, cutaway });
     if (canvas.width % 2) compare(0, 1, oracle(0, 1, 0, cutaway, false));
+
+    // An oblique basis with two shears. In camera coordinates one stored
+    // step along i, j, k is respectively (2,0,0.5), (0,0,1.25), (0,1.5,-0.25)
+    // mm. A ray through a marker therefore traverses exactly 1.25 mm of it.
+    const across = [4/5, 3/5, 0], up = [-3/13, 4/13, 12/13], depth = [-36/65, 48/65, -5/13];
+    const middle = [14, -20, 30];
+    const matrix = middle.map((m, r) => {
+      const a = 2 * across[r] + depth[r] / 2, b = 1.25 * depth[r], c = 1.5 * up[r] - depth[r] / 4;
+      return [a, b, c, m - (6*a + 6*b + 6*c)];
+    });
+    const field = new Float32Array(13 ** 3);
+    const put = (i, j, k, value) => { field[6 + i + 13 * (6 + j + 13 * (6 + k))] = value; };
+    const markers = [];
+    for (const x of signs) for (const y of signs) for (const z of signs) {
+      // Same-sign R and A use the central j plane. Opposite signs require
+      // the ±5 planes. All eight points are at least 2 mm from the cuts.
+      const i = x === y ? 3*x : x, j = x === y ? 0 : 5*y, k = 3*z;
+      const level = (5 + markers.length) / 12;
+      put(i, j, k, level);
+      markers.push({ i, k, level, corner: [x, y, z] });
+    }
+    put(0, 0, 0, 0.75);
+    const oblique = createNiftiGeometry({
+      type: "nifti", data: field, header: { time: { space_length: 1 }, nifti: {
+        dimensions: [13, 13, 13], xyztUnits: 2, qform: { code: 0, qfac: 1 }, sform: { code: 1, matrix }
+      } }
+    });
+    const span = 25.25;
+    const zoom = Math.hypot(...matrix.map(([a,b,c]) => 13 * (Math.abs(a) + Math.abs(b) + Math.abs(c)))) / span;
+    const yaw = 180 * Math.atan2(3, 4) / Math.PI, pitch = 180 * Math.atan2(5, 12) / Math.PI;
+    const rotated = { yaw: yaw + 180, pitch: -pitch, zoom };
+    const at = xyz => ({ space: "worldMM", xyz });
+    const emit = (level, mm) => Math.round(255 * level * (1 - Math.exp(-level * level * mm)));
+    for (const reversed of [false, true]) {
+      const camera = reversed ? rotated : { yaw, pitch, zoom };
+      for (const cutaway of [null, ...octants]) {
+        view.draw(oblique, at(middle), 0, { ...display, camera, cutaway });
+        for (const { i, k, level, corner } of markers) {
+          const removed = cutaway && corner.join() === cutaway.join();
+          compare((reversed ? -2 : 2) * i, 1.5 * k, removed ? 0 : emit(level, 1.25), span);
+        }
+      }
+    }
+    // Move the A plane from -20 to -23 mm. The point at (4.16,-2.22,6.65)
+    // relative to the centre now survives, its opposite-Z neighbour does not.
+    const shifted = at([14, -23, 30]);
+    for (const { i, k, level, corner } of markers.filter(m => m.i === 1)) {
+      view.draw(oblique, shifted, 0, { ...display, camera: rotated, cutaway: corner });
+      compare(-2 * i, 1.5 * k, k > 0 ? emit(level, 1.25) : 0, span);
+    }
+    // Solve the triangular system above for each cardinal ray direction.
+    // At these small lateral offsets the ray enters and leaves the centre
+    // voxel via the same pair of faces. Its chord is 1/max |stored velocity|.
+    // Use exactly 1/8 mm per pixel, even when two pixels straddle the centre.
+    const extent = canvas.width / 8;
+    for (const [axis, ray, yaw, pitch] of [[0,1,0,0], [1,2,0,90], [2,0,90,0]]) {
+      const di = across[ray] / 2, dk = up[ray] / 1.5;
+      const dj = (depth[ray] - 0.5 * di + 0.25 * dk) / 1.25;
+      const chord = 1 / Math.max(Math.abs(di), Math.abs(dj), Math.abs(dk));
+      const camera = { yaw, pitch, zoom: zoom * span / extent };
+      for (const column of [0, 1]) {
+        const offset = (column + (canvas.width % 2 ? 0 : 0.5)) / 8;
+        for (const side of signs) for (const delta of [0, -0.000001, 0.000001]) {
+          const crosshair = at(middle.map((m, r) => m + (r === axis ? offset + delta : -3)));
+          const cutaway = middle.map((_, r) => r === axis ? side : 1);
+          view.draw(oblique, crosshair, 0, { ...display, camera, cutaway });
+          compare(axis === 0 ? offset : 0, axis === 0 ? 0 : offset,
+            delta * side < 0 ? 0 : emit(0.75, chord), extent);
+        }
+      }
+    }
+    host.addEventListener("oblique-test", () => {
+      delete host.dataset.pick;
+      view.draw(oblique, at(middle), 0, { ...display, camera: rotated, cutaway: [1, -1, 1] });
+    }, { once: true });
 
     let samples = 0;
     function reject(dimensions, message) {
@@ -174,6 +249,11 @@ export async function verifyVolume3d(page) {
   assert.deepEqual(JSON.parse(await host.getAttribute("data-pick")), { space: "storedVoxel", xyz: [1, 1, 3] });
   await canvas.press("ArrowRight");
   assert.equal(JSON.parse(await host.getAttribute("data-camera")).yaw, 5);
+  await host.dispatchEvent("oblique-test");
+  await canvas.click({ position: { x: 42, y: 32 } });
+  assert.equal(await host.getAttribute("data-pick"), null, "Clipped landmark is unpickable");
+  await canvas.click({ position: { x: 58, y: 32 } });
+  assert.deepEqual(JSON.parse(await host.getAttribute("data-pick")), { space: "storedVoxel", xyz: [5, 11, 9] });
   await host.dispatchEvent("end-test");
   assert.equal(await canvas.count(), 0);
   assert.equal(await host.getAttribute("data-camera"), null);
