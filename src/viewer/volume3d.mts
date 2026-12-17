@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { NiftiGeometry } from "../geometry/nifti-volume.mjs";
 import type { Position } from "../geometry/voxel-geometry.mjs";
+import { createStatus, describeVoxel } from "./readout.mjs";
 
 export interface VolumeCamera {
   /** Degrees around superior, from posterior towards right. */
@@ -267,16 +268,21 @@ function renderer(gl: GL) {
   };
 }
 
-/** Orthographic RAS volume projection. A click selects the sample with the
- * largest contribution to the displayed ray. Drag or use arrow keys to turn. */
+/** Orthographic RAS volume projection. Pointer and keyboard picks select the
+ * sample contributing most to a ray. Press Enter to aim or select. */
 export function createVolumeView(
   element: HTMLElement, select: (position: Position) => void,
   onCamera?: (camera: VolumeCamera) => void, onError?: (error: Error) => void
 ) {
-  const canvas = element.ownerDocument.createElement("canvas");
+  const doc = element.ownerDocument;
+  const panel = doc.createElement("div");
+  Object.assign(panel.style, { position: "relative", width: "100%", height: "100%", overflow: "clip" });
+  const canvas = panel.appendChild(doc.createElement("canvas"));
   canvas.tabIndex = 0;
-  canvas.setAttribute("aria-label", "3D volume. Drag or use arrows to rotate, scroll or press + and − to zoom.");
+  canvas.setAttribute("role", "application");
+  canvas.setAttribute("aria-label", "3D volume");
   canvas.style.display = "block";
+  canvas.style.outlineOffset = "-3px";
   canvas.style.width = canvas.style.height = "100%";
   canvas.style.touchAction = "none";
   const context = canvas.getContext("webgl2", { alpha: true, premultipliedAlpha: false,
@@ -294,6 +300,50 @@ export function createVolumeView(
   let disposed = false;
   const lifetime = new AbortController();
   const listener = { signal: lifetime.signal };
+  const status = createStatus(panel);
+  const marker = panel.appendChild(doc.createElement("span"));
+  marker.setAttribute("aria-hidden", "true");
+  Object.assign(marker.style, { position: "absolute", pointerEvents: "none", width: "9px", height: "9px",
+    border: "2px solid #60e9db", boxShadow: "0 0 0 1px black, inset 0 0 0 1px black",
+    borderRadius: "50%", transform: "translate(-50%, -50%)" });
+
+  // Keep the keyboard target in raster coordinates, independent of CSS size
+  // and device scale. Its ring never changes the sampled WebGL image.
+  let aim: { x: number; y: number } | undefined;
+  const arrows = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"];
+  const baseKeys = arrows.join(" ") + " Enter Space ";
+  const aimKeys = "Home Escape " + arrows.map(key => "Shift+" + key).join(" ");
+  const controls = "Arrow keys rotate. Plus and minus zoom. Enter or Space starts aiming.";
+  const aiming = "Arrow keys move one pixel. Hold Shift for larger steps. Home centres the target. " +
+    "Enter or Space selects. Escape cancels.";
+  function cameraInfo(camera: VolumeCamera) {
+    return "Yaw " + Math.round(camera.yaw) + " degrees, pitch " + Math.round(camera.pitch) +
+      " degrees, zoom " + Math.round(100 * camera.zoom) + " percent.";
+  }
+  function describe() {
+    if (!scene) return "";
+    const { image, position, frame, display: { camera, cutaway } } = scene;
+    const corner = cutaway ? "Cutaway " + (cutaway[0] > 0 ? "right" : "left") +
+      (cutaway[1] > 0 ? " anterior" : " posterior") + (cutaway[2] > 0 ? " superior." : " inferior.") : "No cutaway.";
+    const location = aim ? "Column " + (aim.x + 1) + " of " + canvas.width +
+      ", row " + (aim.y + 1) + " of " + canvas.height + "." : cameraInfo(camera);
+    const info = [describeVoxel(image, position, frame), corner, location, aim ? aiming : controls].join(" ");
+    if (canvas.getAttribute("aria-description") !== info) canvas.setAttribute("aria-description", info);
+    return location;
+  }
+  function setTarget(next?: typeof aim) {
+    if (!next || !aim) {
+      marker.hidden = !next;
+      canvas.setAttribute("aria-keyshortcuts", baseKeys + (next ? aimKeys : "= -"));
+    }
+    aim = next;
+    if (aim) {
+      marker.style.left = (aim.x + 0.5) * 100 / canvas.width + "%";
+      marker.style.top = (aim.y + 0.5) * 100 / canvas.height + "%";
+    }
+    return describe();
+  }
+  setTarget();
 
   function paint(next: Scene) {
     if (!gpu || disposed || gl.isContextLost()) return;
@@ -301,19 +351,25 @@ export function createVolumeView(
     const width = element.clientWidth || 320, height = element.clientHeight || 320;
     const scale = Math.min(window.devicePixelRatio || 1, 1024 / Math.max(width, height));
     const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
+    if (aim && (canvas.width !== w || canvas.height !== h)) stopAiming();
     if (canvas.width !== w) canvas.width = w;
     if (canvas.height !== h) canvas.height = h;
     try {
       gpu.draw(next);
       scene = next;
+      describe();
     } catch (error) {
       // Never leave stale anatomy visible after a refused frame.
+      scene = undefined;
+      stopAiming();
+      canvas.removeAttribute("aria-description");
       gl.clear(gl.COLOR_BUFFER_BIT);
       throw error;
     }
   }
   function draw(image: NiftiGeometry, position: Position, frame: number, display: VolumeDisplay) {
     if (disposed) return;
+    if (status.textContent) status.textContent = "";
     if (!gpu || gl.isContextLost()) {
       scene = { image, position, frame, display };
       throw new Error("WebGL2 context lost. Use slices until it recovers.");
@@ -329,10 +385,57 @@ export function createVolumeView(
     paint({ ...scene, display: { ...display, camera } });
     onCamera?.(camera);
   }
+  function pick(x: number, y: number, keyboard: boolean) {
+    if (!scene || !gpu || gl.isContextLost() || !Number.isFinite(x) || !Number.isFinite(y) ||
+        x < 0 || y < 0 || x >= canvas.width || y >= canvas.height) return;
+    const point = gpu.pick(x, canvas.height - 1 - y);
+    const picked = scene;
+    if (point) select(point);
+    if (keyboard && scene?.image === picked.image && scene.frame === picked.frame) {
+      status.textContent = point ? describeVoxel(scene.image, point, scene.frame) : "No visible sample.";
+    }
+  }
+  function stopAiming() {
+    if (aim) setTarget();
+    if (status.textContent) status.textContent = "";
+  }
+  canvas.addEventListener("blur", stopAiming, listener);
   canvas.addEventListener("keydown", event => {
-    if (!scene) return;
+    const key = event.key;
+    if (!scene || !gpu || event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey ||
+        event.altKey || (event.shiftKey && key !== "+" && !(aim && arrows.includes(key)))) return;
+    if (key === "Enter" || key === " ") {
+      event.preventDefault();
+      if (event.repeat) return;
+      if (aim) {
+        const { x, y } = aim;
+        setTarget();
+        pick(x, y, true);
+      } else {
+        status.textContent = setTarget({ x: Math.floor(canvas.width / 2), y: Math.floor(canvas.height / 2) }) + " " + aiming;
+      }
+      return;
+    }
+    if (aim) {
+      if (key === "Escape") {
+        setTarget();
+        status.textContent = controls;
+      } else if (key === "Home" || arrows.includes(key)) {
+        const move = (n: number, size: number, delta: number) => {
+          if (key === "Home") return Math.floor(size / 2);
+          const step = event.shiftKey ? Math.max(1, Math.round(size / 10)) : 1;
+          return Math.max(0, Math.min(size - 1, n + delta * step));
+        };
+        status.textContent = setTarget({
+          x: move(aim.x, canvas.width, Number(key === "ArrowRight") - Number(key === "ArrowLeft")),
+          y: move(aim.y, canvas.height, Number(key === "ArrowDown") - Number(key === "ArrowUp"))
+        });
+      } else return;
+      event.preventDefault();
+      return;
+    }
     const { yaw, pitch } = scene.display.camera;
-    switch (event.key) {
+    switch (key) {
       case "ArrowRight": change(yaw + 5, pitch); break;
       case "ArrowLeft": change(yaw - 5, pitch); break;
       case "ArrowUp": change(yaw, pitch + 5); break;
@@ -341,17 +444,20 @@ export function createVolumeView(
       case "-": change(yaw, pitch, 1 / 1.1); break;
       default: return;
     }
+    if (scene) status.textContent = cameraInfo(scene.display.camera);
     event.preventDefault();
   }, listener);
   canvas.addEventListener("wheel", event => {
-    if (!scene) return;
+    if (!scene || event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
+    stopAiming();
     const { yaw, pitch } = scene.display.camera;
     change(yaw, pitch, Math.exp(-0.001 * event.deltaY));
   }, { ...listener, passive: false });
   let drag: { id: number; x: number; y: number; camera: VolumeCamera; moved: boolean } | undefined;
   canvas.addEventListener("pointerdown", event => {
     if (!scene || !event.isPrimary || event.button !== 0) return;
+    stopAiming();
     canvas.setPointerCapture(event.pointerId);
     drag = { id: event.pointerId, x: event.clientX, y: event.clientY, camera: scene.display.camera, moved: false };
   }, listener);
@@ -368,14 +474,14 @@ export function createVolumeView(
     if (!gpu || !scene || moved) return;
     const rect = canvas.getBoundingClientRect();
     const x = Math.floor((event.clientX - rect.left) / rect.width * canvas.width);
-    const y = canvas.height - 1 - Math.floor((event.clientY - rect.top) / rect.height * canvas.height);
-    if (x < 0 || y < 0 || x >= canvas.width || y >= canvas.height) return;
-    const point = gpu.pick(x, y);
-    if (point) select(point);
+    const y = Math.floor((event.clientY - rect.top) / rect.height * canvas.height);
+    pick(x, y, false);
   }, listener);
   canvas.addEventListener("lostpointercapture", () => { drag = undefined; }, listener);
   canvas.addEventListener("webglcontextlost", event => {
     event.preventDefault();
+    stopAiming();
+    canvas.removeAttribute("aria-description");
     gpu = undefined;
     onError?.(new Error("WebGL2 context lost. Slice viewing remains available."));
   }, listener);
@@ -388,7 +494,7 @@ export function createVolumeView(
     }
   }, listener);
   const resize = new ResizeObserver(() => { if (scene) paint(scene); });
-  element.appendChild(canvas);
+  element.appendChild(panel);
   resize.observe(element);
   return {
     draw,
@@ -401,7 +507,7 @@ export function createVolumeView(
       gpu?.dispose();
       gpu = undefined;
       gl.getExtension("WEBGL_lose_context")?.loseContext();
-      canvas.remove();
+      panel.remove();
     }
   };
 }

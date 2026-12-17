@@ -66,7 +66,7 @@
     </section>
     <section class="controls" aria-label="Playback">
       <button id="play">Play</button>
-      <label>Frame <output id="frame-number"></output></label>
+      <label>Frame <output id="frame-number" aria-live="off"></output></label>
       <input id="time" type="range" min="0" max="0" value="0" aria-label="Frame">
       <select id="speed" aria-label="Playback speed"><option>1 fps</option><option>2 fps</option><option selected>5 fps</option><option>10 fps</option></select>
       <button id="trace" aria-expanded="false" aria-controls="signal-panel">Voxel signal</button>
@@ -78,7 +78,7 @@
         <line id="mark" y1="0" y2="100" vector-effect="non-scaling-stroke"/>
       </svg>
     </section>
-    <p id="hint" role="status">Select a slice or use arrow keys. Drag the 3D view to rotate. Files stay in this tab.</p>
+    <p id="hint" role="status">Arrow keys move the slice cursor or rotate the 3D view. In 3D press Enter, aim with arrows, then press Enter to select. Files stay in this tab.</p>
   </main>
   <script src="../nifti1-fixture.js"></script>
   <script type="module" src="../viewer-demo.mjs"></script>

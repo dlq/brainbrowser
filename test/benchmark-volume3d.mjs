@@ -67,7 +67,7 @@ async function prepare(large) {
       throw error;
     }
     const mountMS = now() - start;
-    const gl = host.firstChild.getContext("webgl2");
+    const gl = host.querySelector("canvas").getContext("webgl2");
     const debug = gl.getExtension("WEBGL_debug_renderer_info");
     const timer = gl.getExtension("EXT_disjoint_timer_query_webgl2");
     const device = {

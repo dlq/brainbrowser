@@ -74,6 +74,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   let volume: ReturnType<typeof createVolumeView> | undefined;
   let volumeDisplay: VolumeDisplay | undefined;
   let mode: VolumeMode = "off";
+  let priorSlice: HTMLCanvasElement | null = null;
 
   function assertLive() {
     if (lifetime.signal.aborted) throw new Error("Viewer disposed");
@@ -106,12 +107,19 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
 
   function releaseVolume() {
     graphics++;
+    const returnFocus = current && scene.querySelector("canvas:focus");
     volume?.dispose();
     volume = undefined;
     volumeDisplay = undefined;
     mode = "off";
     scene.hidden = true;
     planes.hidden = false;
+    if (returnFocus) {
+      const panel = priorSlice?.tabIndex === 0 && planes.contains(priorSlice)
+        ? priorSlice : planes.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]');
+      panel?.focus({ preventScroll: true });
+    }
+    priorSlice = null;
   }
   function fallback(cause: unknown) {
     releaseVolume();
@@ -246,9 +254,17 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       volume ??= createVolumeView(scene, setPosition, camera => {
         if (volumeDisplay) volumeDisplay = { ...volumeDisplay, camera };
       }, fallback);
+      // Keep keyboard focus in this mount only if its focused plane is
+      // disappearing. A host toolbar or another viewer keeps its own focus.
+      const focused = next === "only" && planes.querySelector<HTMLCanvasElement>("canvas:focus");
+      if (focused) priorSlice = focused;
       mode = next;
       planes.hidden = next === "only";
       draw();
+      if (focused) {
+        if (volume) scene.querySelector("canvas")?.focus({ preventScroll: true });
+        else focused.focus({ preventScroll: true });
+      }
       return !!volume;
     } catch (cause) {
       if (token === graphics) fallback(cause);

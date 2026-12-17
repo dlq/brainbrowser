@@ -21,9 +21,9 @@ export function embeddingAssets(dist, origin) {
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <link rel="icon" href="./icon.svg"><link rel="stylesheet" href="./host.css"><script type="module" src="./host.mjs"></script>
     <input id="before" aria-label="Before">
-    <section id="a" aria-label="First"><output></output></section>
+    <section id="a" aria-label="First"><output aria-live="off"></output></section>
     <input id="note" aria-label="Note" value="abc">
-    <section id="b" aria-label="Second"><output></output></section>
+    <section id="b" aria-label="Second"><output aria-live="off"></output></section>
     <input id="after" aria-label="After">`);
   add("host.css", "text/css", "section { max-width: 280px } canvas:focus { outline: 2px solid navy }");
   add("host.mjs", "text/javascript", readFileSync(new URL("./embedding/host.mjs", import.meta.url)));
@@ -35,6 +35,38 @@ export function embeddingAssets(dist, origin) {
     }
   }
   return responses;
+}
+
+// Inspect the browser's own accessibility tree, including computed live
+// regions. A plain output element would also announce every playback frame.
+async function accessibility(page) {
+  const message = "Stored voxel 3, 2, 1. Frame 0. Value 123.";
+  const names = ["axial slice 1. Left L, right R, top A, bottom P.", "axial slice 1. Left R, right L, top A, bottom P."];
+  for (const [index, name] of ["First", "Second"].entries()) {
+    const mount = page.getByRole("region", { name }).getByRole("group", { name: "Volume slices" });
+    assert.equal(await mount.getByRole("application", { name: names[index], exact: true }).count(), 1);
+    assert.equal(await mount.getByRole("status").textContent(), index ? "" : message);
+  }
+  if (page.context().browser().browserType().name() !== "chromium") return;
+  const session = await page.context().newCDPSession(page);
+  try {
+    const { nodes } = await session.send("Accessibility.getFullAXTree");
+    const property = (node, name) => node.properties.find(p => p.name === name)?.value.value;
+    const byRole = role => nodes.filter(node => !node.ignored && node.role.value === role);
+    const panels = byRole("application");
+    assert.deepEqual(panels.map(n => n.name.value), names);
+    assert.deepEqual(panels.map(n => !!property(n, "focused")), [true, false]);
+    assert.ok(panels[0].description.value.startsWith(message));
+    assert.match(property(panels[0], "keyshortcuts"), /ArrowRight/);
+    const live = byRole("status").filter(n => property(n, "live"));
+    assert.deepEqual(live.map(n => [property(n, "live"), property(n, "atomic")]),
+      [["polite", true], ["polite", true]]);
+    const text = live.map(n => byRole("StaticText").filter(t => n.childIds.includes(t.nodeId))
+      .map(t => t.name.value).join(""));
+    assert.deepEqual(text, [message, ""]);
+  } finally {
+    await session.detach();
+  }
 }
 
 async function controls(page, touch) {
@@ -56,6 +88,7 @@ async function controls(page, touch) {
   await tab("#a canvas");
   await page.keyboard.press("ArrowRight");
   assert.deepEqual(await values(), ["123", "122"]);
+  await accessibility(page);
   await tab("#note");
   const note = page.locator("#note");
   await note.evaluate(input => input.setSelectionRange(2, 2));
@@ -99,6 +132,7 @@ async function concurrent(page) {
   assert.deepEqual(await page.evaluate(() => [embedding.a.viewer.selection.value, embedding.b.viewer.selection.frame,
     document.querySelectorAll("canvas").length, embedding.errors]), [122, 3, 2, []]);
   assert.equal(await page.locator("#b output").textContent(), String(initial + 3000));
+  assert.deepEqual(await page.getByRole("group").getByRole("status").allTextContents(), ["", ""]);
   await page.evaluate(() => {
     const { a, b } = embedding;
     a.off();
@@ -152,7 +186,7 @@ export async function verifyEmbedding(browser) {
     const files = embeddingAssets(installViewer(temp), base);
     await check(browser, files, false);
     await check(browser, files, true);
-    console.log("Packed viewer passed offline CSP, two simultaneous mounts, playback cancellation, focus and touch");
+    console.log("Packed viewer passed offline CSP, two mounts, playback cancellation, accessible names, focus and touch");
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { NiftiGeometry } from "../geometry/nifti-volume.mjs";
 import type { Position } from "../geometry/voxel-geometry.mjs";
+import { createStatus, describeVoxel } from "./readout.mjs";
 import { layoutSlices, normalizeSliceDisplay, pageIndex, type SliceDisplay, type SliceTile } from "./slice-layout.mjs";
 export { defaultSliceDisplay, normalizeSliceDisplay, type SliceDisplay, type SlicePlane } from "./slice-layout.mjs";
 
@@ -136,9 +137,7 @@ function describe(canvas: HTMLCanvasElement, tile: SliceTile, image: NiftiGeomet
   const panel = tile.name === tile.plane ? tile.name + " slice " : tile.name + " ";
   const name = (lightbox ? "Lightbox " + (index + 1) + " of " + count + ". " : "") +
     panel + tile.slice + ". Left " + left + ", right " + right + ", top " + top + ", bottom " + bottom + ".";
-  const value = image.sample(tile.anchor, frame);
-  const readout = "Stored voxel " + tile.anchor.xyz.join(", ") + ". Frame " + frame +
-    ". Value " + (Number.isFinite(value) ? value : "unavailable") + ".";
+  const readout = describeVoxel(image, tile.anchor, frame);
   const instructions = " Arrow keys move within the plane. Page Up and Page Down change slices. " +
     "Home and End go to the first and last." + (lightbox ? " Enter or Space selects this slice." : "");
   attribute(canvas, "aria-label", name);
@@ -155,11 +154,7 @@ export function createSliceView(element: HTMLElement, select: (position: Positio
   grid.setAttribute("role", "group");
   grid.style.display = "grid";
   grid.style.gap = "2px";
-  const status = grid.appendChild(doc.createElement("span"));
-  status.setAttribute("role", "status");
-  status.setAttribute("aria-atomic", "true");
-  Object.assign(status.style, { position: "absolute", width: "1px", height: "1px",
-    overflow: "hidden", clipPath: "inset(50%)", whiteSpace: "nowrap" });
+  const status = createStatus(grid);
   element.appendChild(grid);
   const canvases: HTMLCanvasElement[] = [];
   let tiles: SliceTile[] = [];

@@ -1,6 +1,68 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from "node:assert/strict";
 
+async function verifyFocus(page) {
+  await page.evaluate(async () => {
+    const { createViewer } = await import("/viewer/index.mjs");
+    const { createNiftiGeometry } = await import("/geometry/index.mjs");
+    const host = document.body.appendChild(document.createElement("div"));
+    host.id = "volume-focus";
+    host.style.width = "151px";
+    const viewer = createViewer(host);
+    const exit = host.appendChild(document.createElement("input"));
+    await viewer.load(createNiftiGeometry({
+      type: "nifti", data: new Uint8Array(27).fill(1),
+      header: { nifti: { dimensions: [3, 3, 3], xyztUnits: 2, qform: { code: 0, qfac: 1 },
+        sform: { code: 1, matrix: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]] }
+      } }
+    }));
+    host.querySelector(".brainbrowser-volume").style.height = "151px";
+    exit.focus();
+    window.focusTest = { host, viewer };
+  });
+  const host = page.locator("#volume-focus");
+  const volume = host.getByRole("application", { name: "3D volume" });
+  const mode = next => page.evaluate(next => window.focusTest.viewer.setVolume(next, {
+    camera: { yaw: 0, pitch: 0, zoom: 1 }
+  }), next);
+  try {
+    assert.equal(await mode("alongside"), true);
+    assert.equal(await host.locator("input:focus").count(), 1, "never take host focus");
+    const plane = host.locator('[data-plane="coronal"]');
+    await plane.focus();
+    await mode("only");
+    assert.equal(await host.getByRole("application").count(), 1);
+    assert.equal(await volume.evaluate(c => c.matches(":focus")), true);
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Enter");
+    assert.deepEqual(await page.evaluate(() => focusTest.viewer.selection.storedVoxel), [1, 0, 1]);
+    assert.match(await volume.getAttribute("aria-description"), /Stored voxel 1, 0, 1/);
+    await page.keyboard.press("Space");
+    await page.keyboard.press("Tab");
+    assert.equal(await host.locator("input:focus").count(), 1);
+    await page.keyboard.press("Shift+Tab");
+    assert.equal(await volume.evaluate(c => c.matches(":focus")), true);
+    assert.match(await volume.getAttribute("aria-description"), /Arrow keys rotate/);
+    await mode("off");
+    assert.equal(await plane.evaluate(c => c.matches(":focus")), true);
+    await mode("only");
+    if (await volume.evaluate(c => {
+      const loss = c.getContext("webgl2").getExtension("WEBGL_lose_context");
+      loss?.loseContext();
+      return !!loss;
+    })) {
+      await volume.waitFor({ state: "detached", timeout: 5000 });
+      assert.equal(await plane.evaluate(c => c.matches(":focus")), true, "focus survives GPU fallback");
+    }
+  } finally {
+    await page.evaluate(() => {
+      window.focusTest.viewer.dispose();
+      window.focusTest.host.remove();
+      delete window.focusTest;
+    });
+  }
+}
+
 // Run on a blank page served under the same origin as the compiled modules.
 // If a machine has no WebGL2 context, require the explicit slice fallback.
 export async function verifyVolume3d(page) {
@@ -200,6 +262,7 @@ export async function verifyVolume3d(page) {
         reason = error.message;
       }
       check(message.test(reason), "Expected refusal, got " + reason);
+      check(!canvas.hasAttribute("aria-description"), "Refusal cleared stale measurements");
     }
     reject([gl.getParameter(gl.MAX_3D_TEXTURE_SIZE) + 1, 1, 1], /texture/i);
     reject([512, 512, 512], /texture/i);
@@ -244,20 +307,63 @@ export async function verifyVolume3d(page) {
     return;
   }
   const host = page.locator("#volume-test");
-  const canvas = host.locator("canvas");
+  const canvas = host.getByRole("application", { name: "3D volume" });
+  const status = host.getByRole("status");
+  await canvas.focus();
+  assert.match(await canvas.getAttribute("aria-description"), /Cutaway right anterior superior/);
+  // An embedding's browser and editor shortcuts must still work.
+  assert.equal(await canvas.evaluate(c => [
+    new KeyboardEvent("keydown", { key: "ArrowRight", altKey: true, cancelable: true }),
+    new KeyboardEvent("keydown", { key: "+", ctrlKey: true, cancelable: true }),
+    new WheelEvent("wheel", { deltaY: 40, ctrlKey: true, cancelable: true })
+  ].every(event => c.dispatchEvent(event))), true);
+  assert.equal(await host.getAttribute("data-camera"), null);
+  await page.keyboard.press("Space");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Escape");
+  assert.equal(await host.getAttribute("data-pick"), null);
+  assert.match(await status.textContent(), /Arrow keys rotate/);
+  await page.keyboard.press("Enter");
+  assert.match(await status.textContent(), /Arrow keys move one pixel/);
+  for (const key of ["Shift+ArrowRight", "Shift+ArrowRight", "Shift+ArrowUp", "Shift+ArrowUp"]) {
+    await page.keyboard.press(key);
+  }
+  const ring = await host.locator('[aria-hidden="true"]').boundingBox();
+  const box = await canvas.boundingBox();
+  assert.ok(Math.abs(ring.x + ring.width / 2 - box.x - 71) < 1);
+  assert.ok(Math.abs(ring.y + ring.height / 2 - box.y - 30) < 1);
+  await page.keyboard.press("Space");
+  assert.deepEqual(JSON.parse(await host.getAttribute("data-pick")), { space: "storedVoxel", xyz: [1, 1, 3] });
+  assert.equal(await status.textContent(), "Stored voxel 1, 1, 3. Frame 0. Value 0.75.");
+  await host.evaluate(h => { delete h.dataset.pick; });
   await canvas.click({ position: { x: 71, y: 30 } });
   assert.deepEqual(JSON.parse(await host.getAttribute("data-pick")), { space: "storedVoxel", xyz: [1, 1, 3] });
   await canvas.press("ArrowRight");
   assert.equal(JSON.parse(await host.getAttribute("data-camera")).yaw, 5);
+  assert.match(await status.textContent(), /Yaw 5 degrees/);
   await host.dispatchEvent("oblique-test");
+  // The clipped oblique landmark lies 8 CSS pixels left and 18 up.
+  await canvas.press("Enter");
+  for (const key of ["Shift+ArrowLeft", "Shift+ArrowUp", "Shift+ArrowUp"]) await page.keyboard.press(key);
+  const pixels = await canvas.evaluate(c => Math.round(2 * c.width / c.clientWidth));
+  for (let n = 0; n < pixels; n++) {
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowDown");
+  }
+  await page.keyboard.press("Enter");
+  assert.equal(await host.getAttribute("data-pick"), null);
+  assert.equal(await status.textContent(), "No visible sample.");
   await canvas.click({ position: { x: 42, y: 32 } });
   assert.equal(await host.getAttribute("data-pick"), null, "Clipped landmark is unpickable");
   await canvas.click({ position: { x: 58, y: 32 } });
   assert.deepEqual(JSON.parse(await host.getAttribute("data-pick")), { space: "storedVoxel", xyz: [5, 11, 9] });
   await host.dispatchEvent("end-test");
   assert.equal(await canvas.count(), 0);
+  assert.equal(await host.evaluate(h => h.childElementCount), 0);
   assert.equal(await host.getAttribute("data-camera"), null);
   await host.evaluate(element => element.remove());
-  console.log("WebGL2 volume passed " + stats.rays + " analytical rays, picking, limits and teardown." +
+  await verifyFocus(page);
+  console.log("WebGL2 volume passed " + stats.rays + " analytical rays, pointer and keyboard picks, focus, limits and teardown." +
     (stats.restored ? " Context restored." : " Context loss extension unavailable."));
 }
