@@ -119,6 +119,15 @@ a known translation moves the right cortex probe to background. Removing
 the layer and replaying the original JSON session must reproduce the
 expected values and colours. The two files stay in the test browser.
 
+Where WebGL2 is available, [NiBabel and NumPy](cortex.py) also supply
+256 posterior rays through the canonical RAS arrays. The independent
+reference integrates each whole 1 mm voxel from posterior to anterior
+and colours nonzero ribbon labels red. A second pass removes the right
+posterior superior octant at RAS voxel (128, 128, 128), including half
+the voxel depth at the cut. Check all 512 RGB results within one byte
+per channel. This tolerance covers rounding and the shader's 0.001
+transmission stop. The reported first application time is one observation.
+
 ## Reproduce
 
 Use a scratch directory with about 1 GiB available for tools, inputs and

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import playwright from "playwright";
+import { launchGraphicsBrowser } from "../graphics-browser.mjs";
 import { serveReview } from "../review-server.mjs";
 import { checkMgzOverlay } from "./check-mgz-overlay.mjs";
 
@@ -23,7 +23,7 @@ assert.equal(new Set(ref.viewer.map(p => p.value)).size, 10);
 assert.ok(ref.viewer.every(p => p.value > 0));
 
 async function verify(engine, url) {
-  const browser = await playwright[engine].launch();
+  const browser = await launchGraphicsBrowser(engine);
   try {
     const page = await browser.newPage({ serviceWorkers: "block", viewport: { width: 1280, height: 900 } });
     const errors = [];
@@ -41,6 +41,9 @@ async function verify(engine, url) {
       !document.getElementById("volume").disabled);
     assert.equal(await page.textContent("#dataset"), "Local MGH");
     const mode = await page.inputValue("#volume");
+    if (process.env.BB_REQUIRE_WEBGL2 === "1" || process.env.BB_REQUIRE_METAL === "1") {
+      assert.equal(mode, "alongside", "Required GPU missing for the MGZ reference");
+    }
     if (mode === "alongside") {
       assert.ok(await page.locator("#mount .brainbrowser-volume canvas").isVisible());
       await page.selectOption("#volume", "off");
@@ -72,7 +75,11 @@ async function verify(engine, url) {
     assert.deepEqual(errors, []);
     console.log(engine, browser.version(), "verified local MGZ, 10 NiBabel values and RAS positions, 30 slice pixels, 3D", mode);
     await page.goto(url + "test-host/");
-    await checkMgzOverlay(page, buffer, ribbon, ref);
+    const tinted = await checkMgzOverlay(page, buffer, ribbon, ref, mode !== "off");
+    if (mode !== "off") {
+      assert.equal(tinted.tintedRays, 512);
+      console.log(engine, "verified MGZ volume and cutaway", JSON.stringify(tinted));
+    }
     assert.deepEqual(errors, []);
     console.log(engine, "verified 5 NiBabel ribbon labels, translated and restored overlays, 24 slice pixels");
   } finally {

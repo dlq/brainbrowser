@@ -4,11 +4,12 @@ import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { cpus, release } from "node:os";
 import { parseArgs } from "node:util";
-import playwright from "playwright";
+import { launchGraphicsBrowser, validateMetal } from "./graphics-browser.mjs";
 import { serveReview } from "./review-server.mjs";
 
-const { values: { browser: engine, large } } = parseArgs({ options: {
+const { values: { browser: engine, large, tint } } = parseArgs({ options: {
   large: { type: "boolean", default: false },
+  tint: { type: "boolean", default: false },
   browser: { type: "string", default: process.env.BROWSER_ENGINE ?? "chromium" }
 } });
 if (!["chromium", "firefox", "webkit"].includes(engine)) throw new Error("Unknown browser engine");
@@ -19,8 +20,8 @@ const report = {
   viewport: { width: 800, height: 600 }, warmup: [], samples: [], failures: []
 };
 
-async function prepare(large) {
-  const { createNiftiGeometry } = await import("/geometry/index.mjs");
+async function prepare({ large, tint }) {
+  const { createNiftiGeometry, createScalarImage } = await import("/geometry/index.mjs");
   const { createVolumeView } = await import("/viewer/volume3d.mjs");
   const host = document.body.appendChild(document.createElement("div"));
   host.style.width = host.style.height = "256px";
@@ -46,13 +47,30 @@ async function prepare(large) {
     time: { space_length: frames }, nifti: { dimensions, xyztUnits: 2, qform: { code: 0, qfac: 1 },
       sform: { code: 1, matrix } }
   } });
+  let layer, labels;
+  if (tint) {
+    const { prepareOverlay } = await import("/viewer/overlay.mjs");
+    labels = new Uint8Array(data.length);
+    for (let f = 0; f < frames; f++) for (let z = 0; z < nz; z++) {
+      const offset = nx * (planes[f] + ny * (z + nz * f));
+      labels.fill(42, offset, offset + nx);
+    }
+    layer = prepareOverlay(image, {
+      image: createScalarImage({ dimensions, frames, affineMM: matrix, read: i => labels[i] }),
+      source: { id: "slab", revision: "1" }, registration: "same-world", volume: "tint",
+      frame: "linked", opacity: 1, style: { kind: "labels", color: [255,0,0] }
+    });
+  }
   function expected(pattern, reverse) {
     // Integrate the two homogeneous layers exactly, independent of shader step size.
     return [0, 1].map(side => {
       const pair = slabs[pattern][reverse ? 1 - side : side];
       const a = pair[Number(reverse)] / 8, b = pair[Number(!reverse)] / 8;
       const transmittance = Math.exp(-a * a);
-      return Math.round(255 * ((1 - transmittance) * a + transmittance * (1 - Math.exp(-b * b)) * b));
+      const first = 1 - transmittance, last = transmittance * (1 - Math.exp(-b * b));
+      const front = tint && (large ? 0 : pattern) === Number(reverse);
+      return [0,1,2].map(c => Math.round(255 *
+        (first * (front ? Number(!c) : a) + last * (tint && !front ? Number(!c) : b))));
     });
   }
   const now = () => performance.now();
@@ -84,7 +102,7 @@ async function prepare(large) {
       if (query) gl.beginQuery(timer.TIME_ELAPSED_EXT, query);
       try {
         const t = now();
-        view.draw(image, position, frame, settings);
+        view.draw(image, position, frame, settings, "gray", layer?.tint(frame));
         const submitMS = now() - t;
         if (query) gl.endQuery(timer.TIME_ELAPSED_EXT);
         for (const { y, pixels } of rows) gl.readPixels(x0, y, width, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
@@ -96,10 +114,10 @@ async function prepare(large) {
           const reference = expected(large ? row : frame, reverse);
           return [0, pixels.length - 4].map((index, side) => {
             const rgba = pixels.slice(index, index + 4);
-            if (rgba[3] !== 255 || rgba.slice(0, 3).some(c => Math.abs(c - reference[side]) > 1)) {
+            if (rgba[3] !== 255 || rgba.slice(0, 3).some((c,i) => Math.abs(c - reference[side][i]) > 1)) {
               throw new Error("Incorrect ray " + rgba + " expected " + reference[side]);
             }
-            return rgba[0];
+            return tint ? Array.from(rgba.slice(0,3)) : rgba[0];
           });
         });
         // Never substitute wall time for a missing, disjoint or invalid GPU query.
@@ -124,6 +142,10 @@ async function prepare(large) {
       const upload = large ? undefined : await draw(1, false);
       const rotate = await draw(frames - 1, true);
       const texture = gl.getParameter(gl.TEXTURE_BINDING_3D);
+      gl.activeTexture(gl.TEXTURE1);
+      const mask = gl.getParameter(gl.TEXTURE_BINDING_3D);
+      gl.activeTexture(gl.TEXTURE0);
+      if (tint !== !!mask || (mask && !gl.isTexture(mask))) throw new Error("Unexpected mask allocation");
       const program = gl.getParameter(gl.CURRENT_PROGRAM);
       if (!gl.isTexture(texture) || !gl.isProgram(program)) throw new Error("Missing live GPU resources");
       if (window.recordMemory) await window.recordMemory();
@@ -132,16 +154,22 @@ async function prepare(large) {
       const disposeMS = now() - before;
       const released = { canvas: !host.firstChild, texture: !gl.isTexture(texture),
         program: !gl.isProgram(program), contextLost: gl.isContextLost() };
-      if (!released.canvas || !released.texture || !released.program) throw new Error("Incomplete WebGL teardown");
+      if (mask) released.mask = !gl.isTexture(mask);
+      if (!released.canvas || !released.texture || !released.program || released.mask === false) {
+        throw new Error("Incomplete WebGL teardown");
+      }
       return { device, mountMS, first, upload, rotate, disposeMS, released };
     } finally {
       view.dispose();
     }
   };
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
+  const sha = async bytes => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
+    x => x.toString(16).padStart(2, "0")).join("");
   const textureBytes = nx * ny * nz * Float32Array.BYTES_PER_ELEMENT;
   return { dimensions, matrix, frames, inputBytes: data.byteLength, textureBytes, stagingBytes: textureBytes,
-    inputSHA256: Array.from(digest, x => x.toString(16).padStart(2, "0")).join(""),
+    inputSHA256: await sha(data),
+    ...(tint && { mask: { bytes: labels.byteLength, textureBytes: nx * ny * nz,
+      stagingBytes: nx * ny * nz, inputSHA256: await sha(labels) } }),
     display, raster: [256, 256], deviceScale: devicePixelRatio, slabs, planes };
 }
 
@@ -163,7 +191,7 @@ async function run(browser, url) {
       [new URL(response.url()).pathname, createHash("sha256").update(bytes).digest("hex")]));
   });
   await page.goto(url + "test-host/");
-  report.fixture = await page.evaluate(prepare, large);
+  report.fixture = await page.evaluate(prepare, { large, tint });
   report.buildSHA256 = createHash("sha256").update(JSON.stringify((await Promise.all(scripts)).sort())).digest("hex");
   const cdp = large && engine === "chromium" && await page.context().newCDPSession(page);
   async function memory(collect) {
@@ -180,12 +208,14 @@ async function run(browser, url) {
     const { device, unsupported, ...sample } = await page.evaluate(() => window.measure());
     if (report.failures.length) throw new Error("Page error");
     if (unsupported) {
-      if (i !== -3) throw new Error("WebGL2 became unavailable during repeated mounts");
+      if (i !== -3 || process.env.BB_REQUIRE_METAL === "1") throw new Error("WebGL2 became unavailable");
       report.status = "unsupported";
       report.reason = unsupported;
       return;
     }
+    validateMetal(device.renderer);
     if (i === -3) report.environment.device = device;
+    else if (device.renderer !== report.environment.device.renderer) throw new Error("WebGL renderer changed");
     if (cdp) sample.memory = { mounted, disposed: await memory(true) };
     (i < 0 ? report.warmup : report.samples).push(sample);
   }
@@ -210,7 +240,7 @@ async function run(browser, url) {
 const { server, url } = await serveReview();
 let browser;
 try {
-  browser = await playwright[engine].launch();
+  browser = await launchGraphicsBrowser(engine);
   await run(browser, url);
 } catch (error) {
   report.failures.push(error.message);

@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import playwright from "playwright";
+import { launchGraphicsBrowser } from "../graphics-browser.mjs";
 import { serveReview } from "../review-server.mjs";
 
 const [directory, ...engines] = process.argv.slice(2);
@@ -174,7 +174,7 @@ async function mount({ lh, rh, requireWebGL }) {
 }
 
 async function verify(engine, url) {
-  const browser = await playwright[engine].launch();
+  const browser = await launchGraphicsBrowser(engine);
   try {
     const page = await browser.newPage({ serviceWorkers: "block", viewport: { width: 900, height: 900 } });
     const errors = [];

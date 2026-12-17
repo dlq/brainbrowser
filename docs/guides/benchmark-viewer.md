@@ -161,3 +161,30 @@ disjoint result, timeout or invalid query yields a null `gpuMS` with a reason
 in `timer`. Summaries require at least 20 valid observations for each metric.
 Keep software renderer results separate from physical GPU measurements and
 compare reports with matching `environment.device` and fixture settings.
+
+### Verify a registered 3D tint
+
+Repeat the command with `--tint` for an additional registered label map.
+The posterior slab is red on frame zero. On frame one the anterior slab
+is red. In the single-frame large case the posterior slab stays red on
+both halves. The expected RGB integral uses the same transmittance as the
+plain run and replaces the labelled slab's emitted colour by pure red.
+The benchmark checks all three channels through camera reversal and
+verifies that disposal releases the additional mask texture. That R8
+texture and its temporary staging buffer each cost one byte per base voxel.
+
+On macOS, request Chromium's Metal backend explicitly to measure an
+available device. The [launcher](../../test/graphics-browser.mjs) checks
+the WebGL2 renderer and Chromium device information, writes the driver
+description to stderr and fails on software substitution. Run from the
+repository root after compiling the viewer.
+
+```sh
+BB_REQUIRE_METAL=1 BB_REQUIRE_WEBGL2=1 node test/run-qunit.cjs
+BB_REQUIRE_METAL=1 node test/benchmark-volume3d.mjs --large --tint > metal.json 2> metal.log
+```
+
+The same flag works with the Chromium [MGZ and cortical checks](../../test/registration/README.md)
+and [Explorer replay](../../test/explorer/README.md). The default
+Playwright launch may select SwiftShader on the same computer. Keep the
+driver record with the corresponding results.

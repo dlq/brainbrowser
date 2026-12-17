@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 
 // Exercise the public viewer on a blank page. Neither scan is served over HTTP.
-export async function checkMgzOverlay(page, brain, ribbon, ref) {
+export async function checkMgzOverlay(page, brain, ribbon, ref, volume) {
   assert.deepEqual(ref.overlay.map(p => p.label), [0, 2, 3, 41, 42]);
   assert.ok(ref.overlay.every(p => p.value > 0));
   await page.evaluate(() => {
@@ -14,7 +14,7 @@ export async function checkMgzOverlay(page, brain, ribbon, ref) {
     { name: "brain.mgz", mimeType: "application/octet-stream", buffer: brain },
     { name: "ribbon.mgz", mimeType: "application/octet-stream", buffer: ribbon }
   ]);
-  await page.evaluate(async ({ points, revisions }) => {
+  return page.evaluate(async ({ points, revisions, rays }) => {
     const { createViewer, readScalarImage } = await import("/viewer/index.mjs");
     const [anatomy, labels] = document.querySelector("input").files;
     const image = await readScalarImage(labels, { format: "mgh", maxBytes: 32 * 1024 ** 2 });
@@ -66,10 +66,40 @@ export async function checkMgzOverlay(page, brain, ribbon, ref) {
       viewer.setPosition({ space: "worldMM", xyz: background.ras });
       await viewer.restore(source, saved, binding);
       verify(cortex, cortex.label);
+      if (!rays) return null;
+      const panel = host.querySelector(".brainbrowser-volume");
+      panel.style.width = panel.style.height = "256px";
+      viewer.setPosition({ space: "rasVoxel", xyz: [128, 128, 128] });
+      const camera = { yaw: 0, pitch: 0, zoom: Math.sqrt(3) };
+      if (!await viewer.setVolume("only", { camera })) throw Error("Lost MGZ volume support");
+      const canvas = panel.querySelector("canvas");
+      const gl = canvas.getContext("webgl2");
+      const pixels = new Uint8Array(256 * 256 * 4);
+      let maximum = 0;
+      function checkRays(index) {
+        if (canvas.width !== 256 || canvas.height !== 256 || gl.isContextLost()) throw Error("MGZ raster");
+        gl.readPixels(0, 0, 256, 256, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        for (const ray of rays) {
+          const [x, y] = ray;
+          const offset = 4 * (x + y * 256);
+          const error = Math.max(...ray[index].map((v, c) => Math.abs(v - pixels[offset + c])));
+          // The renderer may skip up to 0.001 of the residual transmission.
+          if (pixels[offset + 3] !== 255 || error > 1) throw Error("MGZ ray " + [x, y, index, error]);
+          maximum = Math.max(maximum, error);
+        }
+      }
+      const start = performance.now();
+      viewer.setOverlay({ ...layer, volume: "tint" });
+      checkRays(2);
+      const attachedMS = performance.now() - start;
+      if (!await viewer.setVolume("only", { cutaway: [1,-1,1] })) throw Error("Lost MGZ cutaway");
+      checkRays(3);
+      return { tintedRays: 2 * rays.length, maximum, attachedMS };
     } finally {
       viewer.dispose();
       host.remove();
       document.querySelector("input").remove();
     }
-  }, { points: ref.overlay, revisions: [ref.sources["brain.mgz"], ref.sources["ribbon.mgz"]] });
+  }, { points: ref.overlay, revisions: [ref.sources["brain.mgz"], ref.sources["ribbon.mgz"]],
+    rays: volume ? ref.volumeRays : null });
 }

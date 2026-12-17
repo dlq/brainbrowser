@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-const playwright = require("playwright");
+const { launchGraphicsBrowser } = require("./graphics-browser.mjs");
 const { readdirSync, readFileSync } = require("node:fs");
 const { join } = require("node:path");
 
@@ -86,7 +86,7 @@ async function main() {
   if (!["chromium", "firefox", "webkit"].includes(engine)) {
     throw new Error("Unknown browser engine: " + engine);
   }
-  const browser = await playwright[engine].launch({ headless: process.env.BB_HEADED !== "1" });
+  const browser = await launchGraphicsBrowser(engine, { headless: process.env.BB_HEADED !== "1" });
   console.log(engine, browser.version());
   try {
     for (const file of files) await run(browser, file);

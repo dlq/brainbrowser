@@ -161,6 +161,36 @@ def viewer_points(brain, ribbon):
     return landmarks(brain, data, nonzero[ids]), overlay
 
 
+def volume_rays(brain, ribbon):
+    # In a posterior view of this isotropic reconstruction each pixel
+    # traverses unit slabs along A. Integrate the full slabs analytically.
+    # At the A=128 cut plane exactly half the centre voxel remains.
+    anatomy, mask = (nib.as_closest_canonical(image) for image in (brain, ribbon))
+    np.testing.assert_array_equal(anatomy.affine[:3, :3], np.eye(3))
+    data = np.asanyarray(anatomy.dataobj)
+    labels = np.asanyarray(mask.dataobj)
+    results = []
+    for r in range(8, 256, 16):
+        for s in range(8, 256, 16):
+            level = data[r, :, s].astype(float) / 255
+            tissue = labels[r, :, s] != 0
+            row = [r, s]
+            for cut in (False, True):
+                depth = level**2
+                if cut and r > 128 and s > 128:
+                    depth[:128] = 0
+                    depth[128] *= .5
+                transmission = np.exp(-np.concatenate(([0.], np.cumsum(depth))))
+                weight = -np.diff(transmission)
+                red = weight @ np.where(tissue, 1, level)
+                green = weight @ np.where(tissue, 0, level)
+                row.append(np.rint(255 * np.array([red, green, green])).astype(int))
+            results.append(row)
+    assert sum(front[0] > front[1] + 10 for _, _, front, _ in results) > 25
+    assert sum(np.max(abs(front - cut)) > 10 for _, _, front, cut in results) > 5
+    return results
+
+
 def generate(folder, download):
     sources = inputs(folder, download)
     brain, ribbon = (nib.load(folder / (name + ".mgz")) for name in ("brain", "ribbon"))
@@ -171,6 +201,7 @@ def generate(folder, download):
     viewer, overlay = viewer_points(brain, ribbon)
     return {
         "sources": sources, "affine": brain.affine, "viewer": viewer, "overlay": overlay,
+        "volumeRays": volume_rays(brain, ribbon),
         "registration": brain.affine @ np.linalg.inv(brain.header.get_vox2ras_tkr()),
         "lh": hemisphere(folder, "lh", brain, ribbon, 3),
         "rh": hemisphere(folder, "rh", brain, ribbon, 42)
