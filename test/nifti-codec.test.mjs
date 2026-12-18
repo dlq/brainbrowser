@@ -312,6 +312,53 @@ for (const version of [1, 2]) {
   });
 }
 
+test("the NIfTI-2 prefix must fit before either reader fetches the extended header", async t => {
+  const { bytes } = fixture({ version: 2, little: false });
+  for (const open of [loadProgressiveNifti, openNiftiSeries]) {
+    // Promotion holds the initial 352 bytes and the 544-byte header together.
+    for (const [size, maxBytes] of [[543, 896], [bytes.length, 895]]) {
+      const source = trackedSource(bytes.subarray(0, size));
+      await assert.rejects(open(source, {
+        signal: t.signal, maxBytes, chunkBytes: 17, maxPreviewBytes: 0,
+        onHeader() { assert.fail("announced an unreadable header"); }
+      }), /Truncated NIfTI-2 header or insufficient/);
+      assert.deepEqual(source.visited, interval(0, 352));
+    }
+    const source = trackedSource(bytes);
+    const image = await open(source, { signal: t.signal, maxBytes: 896, chunkBytes: 17, maxPreviewBytes: 0 });
+    assert.equal(image.frames, 2);
+    assert.deepEqual(source.visited, interval(0, open === openNiftiSeries ? 544 : bytes.length));
+    image.dispose?.();
+  }
+});
+
+test("a sparse two-byte signal cannot evict a displayed slice to make room for staging", async t => {
+  const { bytes, view, offset } = fixture({ shape: [16, 16, 2, 2] });
+  // Voxel (2,3,0) starts at byte 100 of each 1024-byte frame.
+  view.setInt16(offset + 100, -27, true);
+  view.setInt16(offset + 1124, 32001, true);
+  const source = trackedSource(bytes);
+  const open = maxBytes => openNiftiSeries(source, { signal: t.signal, chunkBytes: 1, maxBytes });
+  await assert.rejects(open(512), /One stored slice/);
+  assert.deepEqual(source.visited, interval(0, 352));
+  for (const budget of [514, 515]) {
+    const series = await open(budget);
+    await series.loadSlice(0, 0);
+    source.visited.length = 0;
+    const signal = series.sampleSignal(stored(2, 3, 0), { maxSamples: 2 });
+    if (budget === 514) {
+      await assert.rejects(signal, /Insufficient staging/);
+      assert.deepEqual(source.visited, []);
+    } else {
+      assert.deepEqual(await signal, [{ frame: 0, value: -27 }, { frame: 1, value: 32001 }]);
+      assert.deepEqual(source.visited, [offset + 1124, offset + 1125]);
+    }
+    assert.equal(series.cachedBytes, 512);
+    assert.equal(series.sample(stored(2, 3, 0)), -27);
+    series.dispose();
+  }
+});
+
 test("both bounded readers reject bad NIfTI-2 magic without requesting extensions or samples", async () => {
   const { bytes, prefix } = fixture({ version: 2, little: false, extra: 32 });
   bytes[11] = 0;
