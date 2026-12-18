@@ -9,6 +9,9 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Classic wireframes use the current opacity and colours even if an
+  overlay changes while edges are being computed. Invalid edge data
+  and incomplete scalar arrays leave the working surface intact.
 - The classic MINC 2 reader rejects inconsistent chunk index links,
   duplicate dataset names and missing or invalid dataspaces. These
   errors could change a voxel or calibration without a warning.

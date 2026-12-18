@@ -399,6 +399,15 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
     loads.controller.abort();
   }
 
+  function validScalars(values, count) {
+    if (!numericArray(values) || values.length !== count) return false;
+    // Array.every skips holes. Scalar values can retain Float64 precision.
+    for (var i = 0; i < count; i++) {
+      if (!Number.isFinite(values[i])) return false;
+    }
+    return true;
+  }
+
   function loadIntensityData(text, filename, options) {
     var name           = options.name   || filename;
     var type           = options.format || "text";
@@ -411,8 +420,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
     SurfaceViewer.parseIntensityData(text, type, function(intensity_data) {
       if (options.order < loads.applied || viewer.model_data.get(model_name) !== model_data) return;
       var values = intensity_data && intensity_data.values;
-      if (!(Array.isArray(values) || ArrayBuffer.isView(values)) || !model_data.vertices ||
-          values.length !== model_data.vertices.length / 3 || !values.every(Number.isFinite) ||
+      if (!model_data.vertices || !validScalars(values, model_data.vertices.length / 3) ||
           !Number.isFinite(intensity_data.min) || !Number.isFinite(intensity_data.max)) {
         viewer.triggerEvent("error", { message: "Expected one finite intensity value per surface vertex." });
         return;

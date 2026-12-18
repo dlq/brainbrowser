@@ -1247,17 +1247,68 @@
     var groups = loadSharedGroups(v);
     v.setWireframe(true);
     v.color_map = BrainBrowser.createColorMap("1 0 0\n0 0 1");
+    var wires = groups.map(function(group, i) {
+      var positions = workers[i + 2].message.positions;
+      return {
+        positions: new Float32Array([0,1,1,2,2,0].flatMap(function(vertex) {
+          return Array.from(positions.subarray(vertex * 3, vertex * 3 + 3));
+        })),
+        colors: new Float32Array(24)
+      };
+    });
+    workers[2].onmessage({ data: wires[0] });
     groups.forEach(function(group, i) {
-      workers[i + 2].onmessage({ data: { positions: new Float32Array(18), colors: new Float32Array(24) } });
       intensity(v, { shape_name: group.name, blend: i === 1 })(i);
     });
     await nextTurn();
+    // The second worker still has the old colours when its overlay lands.
+    v.setTransparency(0.2, { shape_name: "b" });
+    workers[3].onmessage({ data: wires[1] });
     v.model.children.forEach(function(shape, i) {
       var rgba = i ? [0,0,1,1] : [1,0,0,1];
       var triangle = [rgba,rgba,rgba].flat();
       assert.deepEqual(Array.from(shape.geometry.attributes.color.array), triangle);
       assert.deepEqual(Array.from(shape.children[0].geometry.attributes.color.array), triangle.concat(triangle));
+      assert.strictEqual(shape.children[0].material.opacity, i ? 0.2 : 1);
+      assert.strictEqual(shape.children[0].material.transparent, i === 1);
     });
+  });
+
+  QUnit.test("malformed wireframes leave the surface visible and can be retried", function(assert) {
+    var v = mount(), errors = 0;
+    v.addEventListener("error", function() { errors++; });
+    function reply(shape, data) {
+      v.setWireframe(true, { shape_name: shape.name });
+      workers[workers.length - 1].onmessage({ data: data });
+      assert.strictEqual(shape.children.length, 0);
+      assert.ok(shape.material.visible);
+      assert.notOk(shape.userData.creating_wireframe);
+    }
+    loadSurface(v, "split", 0, true);
+    var left = v.model.children[0];
+    reply(left, {});
+    reply(left, { indices: Uint32Array.of(0,1) });
+    reply(left, { indices: Uint32Array.of(0,1,1,2,2,3) });
+    v.setTransparency(0.4, { shape_name: "left" });
+    v.setWireframe(true, { shape_name: "left" });
+    workers[workers.length - 1].onmessage({ data: { indices: Uint32Array.of(0,1,1,2,2,0) } });
+    assert.strictEqual(left.children[0].material.opacity, 0.4);
+    assert.ok(left.children[0].material.transparent);
+    assert.strictEqual(left.children[0].geometry.attributes.color, left.geometry.attributes.color);
+
+    var expanded = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial());
+    expanded.name = "expanded";
+    expanded.userData.has_wireframe = true;
+    expanded.geometry.addAttribute("position", new THREE.BufferAttribute(new Float32Array(9), 3));
+    expanded.geometry.addAttribute("color", new THREE.BufferAttribute(new Float32Array(12), 4));
+    v.model.add(expanded);
+    reply(expanded, { indices: Uint32Array.of(0,1,1,2,2,0) });
+    reply(expanded, { positions: new Float32Array(18).fill(1), colors: new Float32Array(24) });
+    reply(expanded, { positions: new Float32Array(18), colors: new Float32Array(4) });
+    reply(expanded, { positions: new Float32Array(18), colors: new Float32Array(24).fill(NaN) });
+    var shared = new Float32Array(41);
+    reply(expanded, { positions: shared.subarray(0, 18), colors: shared.subarray(17) });
+    assert.strictEqual(errors, 8);
   });
 
   QUnit.test("invalid scalar payloads cannot replace a working palette or intensity", async function(assert) {
@@ -1269,19 +1320,24 @@
     await nextTurn();
     var original = v.model_data.getDefaultIntensityData();
     v.addEventListener("error", function(event) { errors.push(event.message); });
-    function send(values, colors) {
+    function send(values, colors, max = 1) {
       v.loadIntensityDataFromURL("private.txt");
       respond(requests[requests.length - 1]);
-      workers[workers.length - 1].onmessage({ data: { values: values, min: 0, max: 1, colors: colors } });
+      workers[workers.length - 1].onmessage({ data: { values: values, min: 0, max: max, colors: colors } });
     }
     send("abcdef", "1 1 1");
+    send([0, 1, , 0, 1, 0], "1 1 1");
     send(new Float32Array([0, 1, NaN, 0, 1, 0]), "1 1 1");
     send(new Float32Array(6), "1 private 0");
     await nextTurn();
-    assert.strictEqual(errors.length, 3);
+    assert.strictEqual(errors.length, 4);
     assert.ok(errors.every(function(message) { return !message.includes("private"); }));
     assert.strictEqual(v.color_map, map);
     assert.strictEqual(v.model_data.getDefaultIntensityData(), original);
+    send(Float64Array.of(0, 1e100, 0, 1, 0, 1), undefined, 1e100);
+    await nextTurn();
+    assert.strictEqual(v.model_data.getDefaultIntensityData().values[1], 1e100);
+    assert.deepEqual(Array.from(v.model.children[0].geometry.attributes.color.array.slice(4, 8)), [0,1,0,1]);
   });
 
   QUnit.test("a shape colour update changes only its original vertex IDs", async function(assert) {
@@ -1478,7 +1534,7 @@
     assert.strictEqual(workers.length, 21, "next shape starts without polling");
     assert.strictEqual(v.model.children[0].userData.creating_wireframe, false);
     v.setWireframe(false);
-    workers[1].onmessage({ data: { positions: new Float32Array(6), colors: new Float32Array(8) } });
+    workers[1].onmessage({ data: { positions: new Float32Array(18), colors: new Float32Array(24) } });
     assert.strictEqual(v.model.children[1].children[0].material.visible, false, "honors the latest toggle");
     v.setWireframe(true, { shape_name: "shape0" });
     assert.ok(v.model.children[0].userData.creating_wireframe, "retry queued");

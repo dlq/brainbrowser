@@ -233,6 +233,37 @@ BrainBrowser.SurfaceViewer.modules.views = function(viewer) {
     if (viewer.annotations) viewer.annotations.reposition(model_data.name);
   }
 
+  // Each triangle A,B,C must come back as the edges AB, BC, CA.
+  // Check both occurrences of every vertex before hiding the surface.
+  function prepareWireframe(data, geometry, index) {
+    var source = index ? index.array : geometry.position.array;
+    var edges = index ? data.indices : data.positions;
+    var width = index ? 1 : 3;
+    if (index) {
+      if (!(edges instanceof Uint32Array) || data.positions || data.colors) return false;
+    } else if (data.indices || !(edges instanceof Float32Array) || !(data.colors instanceof Float32Array) ||
+        data.colors.buffer === edges.buffer || data.colors.length !== geometry.color.array.length * 2 ||
+        !data.colors.every(Number.isFinite)) {
+      return false;
+    }
+    if (edges.length !== source.length * 2) return false;
+    for (var i = 0; i < source.length / width; i++) {
+      var first = 2 * i;
+      var second = i % 3 === 0 ? first + 5 : first - 1;
+      for (var j = 0; j < width; j++) {
+        var value = source[i * width + j];
+        if (edges[first * width + j] !== value || edges[second * width + j] !== value) return false;
+      }
+      // An overlay may have changed since the worker copied the colours.
+      if (!index) {
+        for (var c = 0; c < 4; c++) {
+          data.colors[first * 4 + c] = data.colors[second * 4 + c] = geometry.color.array[i * 4 + c];
+        }
+      }
+    }
+    return true;
+  }
+
   function createWireframe(shape) {
     var geometry = shape.geometry.attributes;
     var index = shape.geometry.index || geometry.index;
@@ -246,33 +277,27 @@ BrainBrowser.SurfaceViewer.modules.views = function(viewer) {
     shape.userData.creating_wireframe = true;
     viewer.runWorker("wireframe", message, function(data) {
       if (shape.parent !== viewer.model) return;
+      if (!prepareWireframe(data, geometry, index)) {
+        viewer.triggerEvent("error", { message: "Invalid surface wireframe." });
+        return;
+      }
       var wire_geometry = new THREE.BufferGeometry();
-      var material, wireframe;
-      var position_buffer, color_buffer;
-
-      if (data.positions) {
-        position_buffer = new THREE.BufferAttribute(data.positions, 3);
-      } else {
-        position_buffer = geometry.position;
-      }
-
-      if (data.colors) {
-        color_buffer = new THREE.BufferAttribute(data.colors, 4);
-      } else {
-        color_buffer = geometry.color;
-      }
-
-      wire_geometry.addAttribute("position", position_buffer);
-      wire_geometry.addAttribute("color", color_buffer);
-
-      if (data.indices) {
+      if (index) {
+        wire_geometry.addAttribute("position", geometry.position);
+        wire_geometry.addAttribute("color", geometry.color);
         wire_geometry.addAttribute("index", new THREE.BufferAttribute(data.indices, 1));
+      } else {
+        wire_geometry.addAttribute("position", new THREE.BufferAttribute(data.positions, 3));
+        wire_geometry.addAttribute("color", new THREE.BufferAttribute(data.colors, 4));
       }
-
       wire_geometry.attributes.color.needsUpdate = true;
 
-      material = new THREE.LineBasicMaterial({ vertexColors: THREE.VertexColors });
-      wireframe = new THREE.Line(wire_geometry, material, THREE.LinePieces);
+      var material = new THREE.LineBasicMaterial({
+        vertexColors: THREE.VertexColors,
+        opacity: shape.material.opacity,
+        transparent: shape.material.transparent
+      });
+      var wireframe = new THREE.Line(wire_geometry, material, THREE.LinePieces);
 
       wireframe.name = "__WIREFRAME__";
       wireframe.material.visible = false;
