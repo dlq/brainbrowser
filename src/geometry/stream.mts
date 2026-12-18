@@ -35,29 +35,16 @@ export function createSnapshotReader<S extends CancellationSignal = Cancellation
     if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(length) ||
         offset < 0 || length < 1 || offset > size - length) throw new RangeError("Invalid snapshot range");
     if (signal.aborted) throw abortReason(signal);
-    // A host may ignore abort while obtaining the response headers. Reject
-    // immediately and let the transfer close any body that arrives later.
-    let stop!: () => void;
-    try {
-      return await new Promise<Uint8Array>((resolve, reject) => {
-        stop = () => reject(abortReason(signal));
-        signal.addEventListener("abort", stop);
-        transfer(offset, length, signal).then(resolve, reject);
-      });
-    } finally {
-      signal.removeEventListener("abort", stop);
-    }
-  }
-  async function transfer(offset: number, length: number, signal: S) {
     const span = offset + "-" + (offset + length - 1);
-    const response = await request({ Range: "bytes=" + span, "If-Match": etag }, signal);
+    const pending = request({ Range: "bytes=" + span, "If-Match": etag }, signal);
+    const response = await waitForHeaders(Promise.resolve(pending), signal);
     if (!response.body) throw new Error("Missing snapshot response body");
-    const reader = readerChunks(response.body.getReader());
+    const reader = openChunks(response.body);
     const turns = hostTurns();
     const close = () => {
       signal.removeEventListener("abort", close);
       turns.cancel();
-      void reader.return().catch(() => {});
+      reader.close();
     };
     signal.addEventListener("abort", close);
     try {
@@ -97,6 +84,30 @@ export function createSnapshotReader<S extends CancellationSignal = Cancellation
   return Object.freeze({ size, read });
 }
 
+// A stalled header request must not hold the reader and its host callback
+// after abort. If a response arrives late it still owns a body to cancel.
+async function waitForHeaders(pending: Promise<SnapshotResponse>, signal: CancellationSignal) {
+  let stop!: () => void;
+  try {
+    return await new Promise<SnapshotResponse>((resolve, reject) => {
+      stop = () => reject();
+      if (signal.aborted) stop();
+      else signal.addEventListener("abort", stop);
+      pending.then(resolve, reject);
+    });
+  } catch (error) {
+    if (!signal.aborted) throw error;
+    void pending.then(closeLateResponse).catch(ignoreCleanup);
+    throw abortReason(signal);
+  } finally {
+    signal.removeEventListener("abort", stop);
+  }
+}
+
+function closeLateResponse(response: SnapshotResponse) {
+  if (response.body) openChunks(response.body).close();
+}
+
 export interface StreamOptions<S extends CancellationSignal = CancellationSignal> extends ProgressiveOptions<S> {
   readonly maxDecodedBytes: number;
 }
@@ -110,26 +121,44 @@ export interface GzipOptions<S extends CancellationSignal = CancellationSignal> 
 // A native stream's async iterator queues return() behind a pending next().
 // Use the reader directly so abort can cancel that read and release the lock.
 type ByteStream = NonNullable<SnapshotResponse["body"]>;
-function openChunks(source: AsyncIterable<Uint8Array> & Partial<ByteStream>) {
-  return typeof source.getReader === "function" ? readerChunks(source.getReader()) : source[Symbol.asyncIterator]();
-}
+type Chunk = { done?: boolean; value?: Uint8Array };
+// A pending cleanup promise must not retain the reader through a closure.
+function ignoreCleanup() {}
 
-function readerChunks(reader: ReturnType<ByteStream["getReader"]>) {
-  let ended = false, released = false;
+function openChunks(source: ByteStream | AsyncIterable<Uint8Array>) {
+  const chunks = "getReader" in source && typeof source.getReader === "function"
+    ? { reader: source.getReader() }
+    : { iterator: (source as AsyncIterable<Uint8Array>)[Symbol.asyncIterator]() };
+  let ended = false, closed = false;
+  let endRead: (() => void) | undefined;
+  async function release() {
+    if (chunks.iterator) return chunks.iterator.return?.();
+    try {
+      if (!ended) void chunks.reader.cancel().catch(ignoreCleanup);
+    } finally {
+      chunks.reader.releaseLock();
+    }
+  }
   return {
     async next() {
-      const result = await reader.read();
-      ended = result.done;
-      return result;
-    },
-    async return() {
-      if (released) return;
-      released = true;
+      // Finishing our wait releases the caller's staging bytes even if the
+      // provider retains its promise and ignores cancellation forever.
       try {
-        if (!ended) return reader.cancel();
+        const result = await new Promise<Chunk>((resolve, reject) => {
+          endRead = () => resolve({ done: true });
+          Promise.resolve(chunks.reader ? chunks.reader.read() : chunks.iterator.next()).then(resolve, reject);
+        });
+        ended = !!result.done;
+        return result;
       } finally {
-        reader.releaseLock();
+        endRead = undefined;
       }
+    },
+    close() {
+      if (closed) return;
+      closed = true;
+      endRead?.();
+      void release().catch(ignoreCleanup);
     }
   };
 }
@@ -175,7 +204,7 @@ export async function loadGzipNifti<S extends CancellationSignal>(
   } finally {
     closed = true;
     turns.cancel();
-    void input.return?.().catch(() => {});
+    input.close();
   }
 }
 
@@ -232,6 +261,6 @@ export async function loadNiftiStream<S extends CancellationSignal>(
     turns.cancel();
     // An uncooperative host may still have a pending next(). Never block
     // cancellation waiting for it to acknowledge iterator cleanup.
-    void output.return?.().catch(() => {});
+    output.close();
   }
 }

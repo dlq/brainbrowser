@@ -90,36 +90,44 @@ function transferSignal<S extends CancellationSignal>(lifetime: S, request: S = 
   return request;
 }
 
+// A stalled host promise keeps the race result alive. Only attach the
+// caller's (potentially large) abort reason after leaving that race.
+const stopped = Symbol("stopped");
+
 // One read at a time, with prompt rejection even when a host ignores abort.
 // Scope the live cancel function to the pending operation only.
 function transport<S extends CancellationSignal>(reader: RangeReader<S>, options: SeriesOptions<S>) {
   // Do not capture options in the returned closures. The header callback
   // can hold the host's entire source, even after close() drops the reader.
-  const { signal, maxBytes, chunkBytes, preference, allowIndexOnly } = options;
+  const { maxBytes, chunkBytes, preference, allowIndexOnly } = options;
   let { onHeader } = options;
   const { size } = reader;
   if (![size, maxBytes, chunkBytes].every(Number.isSafeInteger) || size < 352 || chunkBytes <= 0 ||
       352 + Math.min(352, chunkBytes) > maxBytes) {
     throw new RangeError("Invalid source size, chunk size or memory budget");
   }
-  let source: RangeReader<S> | null = reader;
+  // Release both host references. A signal can own large abort reasons
+  // or listeners even after the underlying byte source is gone.
+  let source: { reader: RangeReader<S>; signal: S } | undefined = { reader, signal: options.signal };
   let cancel: (() => void) | undefined;
   function check() {
-    if (signal.aborted) throw abortReason(signal);
     if (!source) throw new Error("NIfTI reader disposed");
+    if (source.signal.aborted) throw abortReason(source.signal);
     return source;
   }
   function close() {
-    source = null;
+    const signal = source?.signal;
+    source = undefined;
     cancel?.();
+    return signal;
   }
-  async function step<T>(task: () => T | Promise<T>, request: S = signal): Promise<T> {
-    check();
+  async function step<T>(task: () => T | Promise<T>, child?: S): Promise<T> {
+    const { signal } = check();
+    const request = child ?? signal;
     if (request.aborted) throw abortReason(request);
     let rejectStep!: (reason: unknown) => void;
     const interrupted = new Promise<never>((_, reject) => { rejectStep = reject; });
-    const stop = () => rejectStep(request.aborted ? abortReason(request) :
-      signal.aborted ? abortReason(signal) : new Error("NIfTI reader disposed"));
+    const stop = () => rejectStep(stopped);
     cancel = stop;
     signal.addEventListener("abort", stop);
     if (request !== signal) request.addEventListener("abort", stop);
@@ -130,7 +138,13 @@ function transport<S extends CancellationSignal>(reader: RangeReader<S>, options
         return task();
       })]);
       check();
+      if (request.aborted) throw abortReason(request);
       return value;
+    } catch (error) {
+      if (error !== stopped) throw error;
+      if (request.aborted) throw abortReason(request);
+      if (signal.aborted) throw abortReason(signal);
+      throw new Error("NIfTI reader disposed");
     } finally {
       cancel = undefined;
       signal.removeEventListener("abort", stop);
@@ -142,16 +156,16 @@ function transport<S extends CancellationSignal>(reader: RangeReader<S>, options
     const pause = turns.check();
     if (pause) return step(() => pause, request).finally(turns.cancel);
   }
-  async function range(start: number, length: number, request: S = signal) {
+  async function range(start: number, length: number, request: S = check().signal) {
     const pause = checkpoint(request);
     if (pause) await pause;
-    const part = await step(() => check().read(start, length, request), request);
+    const part = await step(() => check().reader.read(start, length, request), request);
     if (!(part instanceof Uint8Array) || part.byteLength !== length) {
       throw new RangeError("Range reader returned an unexpected byte count or type");
     }
     return part;
   }
-  async function fill(target: Uint8Array, start: number, limit = chunkBytes, request: S = signal) {
+  async function fill(target: Uint8Array, start: number, limit = chunkBytes, request: S = check().signal) {
     for (let n = 0; n < target.length;) {
       const length = Math.min(limit, target.length - n);
       target.set(await range(start + n, length, request), n);
@@ -266,7 +280,7 @@ export async function loadSequentialNifti<S extends CancellationSignal>(
 export async function openNiftiSeries<S extends CancellationSignal>(
   reader: RangeReader<S>, options: SeriesOptions<S>
 ): Promise<NiftiSeries<S>> {
-  const { signal, maxBytes, chunkBytes, preference } = options;
+  const { maxBytes, chunkBytes, preference } = options;
   const io = transport(reader, options);
   const header = await io.header();
   const { dimensions: [, , nz], frames, frameBytes, offset, totalBytes } = header.info;
@@ -306,7 +320,7 @@ export async function openNiftiSeries<S extends CancellationSignal>(
   }, preference);
   await io.announce(header);
 
-  async function ensure(page: number, request: S = signal) {
+  async function ensure(page: number, request: S) {
     io.check();
     if (touch(page)) return io.checkpoint(request);
     const start = offset + page;
@@ -351,7 +365,7 @@ export async function openNiftiSeries<S extends CancellationSignal>(
   // every superseded task and its signal until a stalled transfer settles.
   const waiting = new Set<() => void>();
   let busy = false;
-  function waitForTurn(request: S) {
+  function waitForTurn(request: S, signal: S) {
     if (!busy) {
       busy = true;
       return;
@@ -370,9 +384,10 @@ export async function openNiftiSeries<S extends CancellationSignal>(
       if (request !== signal) request.addEventListener("abort", stop);
     });
   }
-  async function enqueue<T>(task: () => Promise<T>, request = signal) {
+  async function enqueue<T>(task: () => Promise<T>, request: S) {
+    const { signal } = io.check();
     if (request.aborted) throw abortReason(request);
-    await waitForTurn(request);
+    await waitForTurn(request, signal);
     try {
       io.check();
       if (request.aborted) throw abortReason(request);
@@ -380,6 +395,10 @@ export async function openNiftiSeries<S extends CancellationSignal>(
       io.check();
       if (request.aborted) throw abortReason(request);
       return result;
+    } catch (error) {
+      // In-flight and queued calls keep their own signal until settlement.
+      if (signal.aborted) throw abortReason(signal);
+      throw error;
     } finally {
       const next = waiting.values().next().value;
       if (next) {
@@ -388,8 +407,8 @@ export async function openNiftiSeries<S extends CancellationSignal>(
       } else busy = false;
     }
   }
-  function schedule(frame: number, k?: number, child?: S) {
-    const request = transferSignal(signal, child);
+  async function schedule(frame: number, k?: number, child?: S) {
+    const request = transferSignal(io.check().signal, child);
     return enqueue(async () => {
       const page = pageFor(frame, k ?? 0);
       const count = k === undefined ? perFrame : 1;
@@ -408,7 +427,7 @@ export async function openNiftiSeries<S extends CancellationSignal>(
     }, request);
   }
   async function sampleSignal(position: Position, { maxSamples, signal: child }: SignalOptions<S>) {
-    io.check();
+    const { signal } = io.check();
     if (!Number.isSafeInteger(maxSamples) || maxSamples < 1) throw new RangeError("Invalid signal sample limit");
     const voxel = image.locate(position).nearestStoredVoxel;
     if (!voxel) throw new RangeError("Signal point outside the image");
@@ -442,6 +461,7 @@ export async function openNiftiSeries<S extends CancellationSignal>(
         await io.fill(bytes, start, staging, request);
         return createNiftiSampler(header, bytes)(0);
       }, request);
+      if (signal.aborted) throw abortReason(signal);
       io.check();
       if (request.aborted) throw abortReason(request);
       samples.push(Object.freeze({ frame, value: Number.isFinite(value) ? value : null }));
@@ -449,14 +469,12 @@ export async function openNiftiSeries<S extends CancellationSignal>(
     return Object.freeze(samples);
   }
   function dispose() {
-    io.close();
-    signal.removeEventListener("abort", dispose);
+    io.close()?.removeEventListener("abort", dispose);
     cache.clear();
     cachedBytes = 0;
     spare = undefined;
   }
-  io.check();
-  signal.addEventListener("abort", dispose);
+  io.check().signal.addEventListener("abort", dispose);
   return Object.freeze({
     ...image, header, pageBytes, capacityBytes,
     get cachedBytes() { return cachedBytes; },

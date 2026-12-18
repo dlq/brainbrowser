@@ -113,6 +113,10 @@ keep their original order. A snapshot read rejects even if the provider
 has yet to return headers. If a response arrives later the reader cancels
 its body. Even a stalled read releases its lock on cancellation.
 
+Aborting the series rejects pending and queued work with the lifetime
+signal's reason. The closed handle releases the host reader and signal.
+Calls made after the abort fail as disposed. To retry, open a new series.
+
 Forward the signal supplied to `read` to the underlying transport. With
 plain native signals in the same realm and `AbortSignal.any` available,
 each seek or trace gets one signal combining the operation and series
@@ -300,6 +304,12 @@ requires that source to be collectible even while the disposed or aborted
 handle remains reachable. Cache size alone would miss this leak. On Node 24,
 the preview retained 256 KiB, the complete image retained 32 MiB, and both
 disposed and aborted handles retained zero image bytes.
+
+The check also keeps four provider promises pending while the host
+aborts with the scan itself as the reason. Range reads, snapshot headers,
+snapshot bodies and forward streams must all release the source before
+the provider responds. A weak reference verifies collection independently
+of the byte count.
 
 The same test stalls a transfer, cancels 32 queued frame and signal requests
 and checks collection of their 1 MiB abort payloads before the transfer

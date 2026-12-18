@@ -19,14 +19,14 @@ npm run pack:local --prefix src/geometry
 The test runs npm pack, installs the tarball offline in a temporary consumer,
 checks the source, maps, declarations and license, then runs a JavaScript
 example and compiles a strict TypeScript client. The last command retains
-`build/geometry/brainbrowser-geometry-0.0.0-dev.22.tgz` for local use.
+`build/geometry/brainbrowser-geometry-0.0.0-dev.23.tgz` for local use.
 The package build writes to `src/geometry/dist`. The separate browser test
 build can continue to emit modules into `build/geometry`.
 
 ## Install in an ESM consumer
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/geometry/brainbrowser-geometry-0.0.0-dev.22.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/geometry/brainbrowser-geometry-0.0.0-dev.23.tgz
 ```
 
 ```js
@@ -153,3 +153,6 @@ remains provisional until exact EOF. For a native readable stream, the
 loader releases the reader lock on completion and cancels an unfinished
 read on failure or abort. Use `openNiftiSeries` with an immutable
 range reader for a bounded resident frame or slice cache.
+Aborting the series rejects pending and queued reads with the abort reason.
+The closed handle releases the reader and signal. New reads through that
+handle fail as disposed. Open a new series to resume.

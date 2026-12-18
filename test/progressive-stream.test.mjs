@@ -145,6 +145,30 @@ test("snapshot abort releases a custom reader even when read and cancel never se
   assert.deepEqual(calls, ["cancel", "release"]);
 });
 
+test("reentrant snapshot abort wins over failures in both cleanup callbacks", async () => {
+  const controller = new AbortController();
+  const reason = new Error("superseded read");
+  let releases = 0;
+  const snapshot = createSnapshotReader({
+    size: 1, etag, async request() {
+      const headers = new Headers({ ETag: etag, "Content-Range": "bytes 0-0/1" });
+      const body = { getReader: () => ({
+        async read() {
+          controller.abort(reason);
+          throw new Error("late read failure");
+        },
+        async cancel() { throw new Error("cancel failed"); },
+        releaseLock() { releases++; throw new Error("lock failed"); }
+      }) };
+      return { status: 206, headers, body };
+    }
+  });
+  await assert.rejects(snapshot.read(0, 1, controller.signal), error => error === reason);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(releases, 1);
+  assert.equal(getEventListeners(controller.signal, "abort").length, 0);
+});
+
 function options(signal) {
   return {
     signal, maxBytes: 8192, chunkBytes: 2048, maxPreviewBytes: 632,

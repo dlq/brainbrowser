@@ -215,6 +215,57 @@ test("seek cancellation skips blocked and queued frames without poisoning the se
   series.dispose();
 });
 
+test("a late split-page read cannot overwrite a reused slot after seek cancellation", { timeout: 3000 }, async () => {
+  const { open, reader } = fixture();
+  const series = await open({ maxBytes: 420, chunkBytes: 35 });
+  await series.loadFrame(0);
+  const read = reader.read;
+  const started = Promise.withResolvers(), late = Promise.withResolvers();
+  const seek = new AbortController();
+  reader.read = (offset, length) => {
+    if (offset === 352 + 280 + 3 * 70 + 35) {
+      started.resolve();
+      return late.promise;
+    }
+    return read(offset, length);
+  };
+  const interrupted = series.loadSlice(1, 3, seek.signal);
+  await started.promise;
+  assert.equal(series.sample(point, 1), null);
+  const replacement = series.loadSlice(3, 3);
+  seek.abort();
+  await assert.rejects(interrupted, { name: "AbortError" });
+  await replacement;
+  late.resolve(new Uint8Array(35));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(series.cachedBytes, 280 + 70);
+  assert.equal(series.isResident(1, 3), false);
+  assert.equal(series.sample(point, 0), 321);
+  assert.equal(series.sample(point, 3), 3321);
+  assert.equal(series.sample({ space: "storedVoxel", xyz: [4, 6, 3] }, 3), 3364);
+  series.dispose();
+});
+
+test("reentrant lifetime abort rejects active and queued loads with the host reason", async () => {
+  const { open, reader, controller } = fixture();
+  const series = await open();
+  const reason = new Error("closed during read");
+  let reads = 0;
+  reader.read = async (_offset, length) => {
+    reads++;
+    controller.abort(reason);
+    return new Uint8Array(length);
+  };
+  const child = new AbortController();
+  await Promise.all([
+    series.sampleSignal(point, { maxSamples: 4 }), series.loadSlice(1, 2, child.signal), series.loadFrame(0)
+  ].map(task => assert.rejects(task, error => error === reason)));
+  assert.equal(reads, 1);
+  assert.equal(series.cachedBytes, 0);
+  assert.equal(child.signal.aborted, false);
+  await assert.rejects(series.loadFrame(0), /disposed/);
+});
+
 test("recovering a partially evicted frame only reads its missing pages", async () => {
   const { open, requests, reader } = fixture();
   const series = await open({ maxBytes: 422, chunkBytes: 70 });

@@ -2,6 +2,7 @@
 // Run with node --expose-gc after building the viewer. Keep this process isolated.
 import assert from "node:assert/strict";
 import { loadProgressiveNifti, openNiftiSeries } from "../build/geometry/progressive.mjs";
+import { createSnapshotReader, loadNiftiStream } from "../build/geometry/stream.mjs";
 import { imageAccess } from "../build/viewer/image-access.mjs";
 import { createViewer } from "../build/viewer/index.mjs";
 import { createScalarImage } from "../build/geometry/scalar-image.mjs";
@@ -14,13 +15,18 @@ const payload = frameBytes * frames;
 
 // An in-memory host deliberately owns a separate 32 MiB source. A reader or
 // callback retained by a completed/disposed image would also retain this array.
-async function load(mode) {
+function newSource() {
   const bytes = new Uint8Array(352 + payload);
   bytes.set(reportFixture().subarray(0, 352));
   const view = new DataView(bytes.buffer);
   [128, 128, 8, frames].forEach((n, i) => view.setInt16(42 + 2 * i, n, true));
   view.setInt16(352, 47, true);
   view.setInt16(bytes.length - 2, -73, true);
+  return bytes;
+}
+
+async function load(mode) {
+  const bytes = newSource();
   const source = new WeakRef(bytes);
   const controller = new AbortController();
   const reader = {
@@ -35,8 +41,12 @@ async function load(mode) {
     const series = await openNiftiSeries(reader, options);
     await series.loadFrame(0);
     assert.equal(series.cachedBytes, frameBytes);
-    if (mode === "aborted") controller.abort();
-    else series.dispose();
+    // The lifetime signal can also own the host's data.
+    if (mode === "aborted") controller.abort(bytes);
+    else {
+      controller.signal.addEventListener("abort", () => bytes[0]++);
+      series.dispose();
+    }
     assert.equal(series.cachedBytes, 0);
     return { source, image: series };
   }
@@ -99,6 +109,70 @@ await measure("preview", frameBytes);
 await measure("complete", payload);
 await measure("disposed", 0);
 await measure("aborted", 0);
+
+// Hold provider promises open through GC. Reader cancellation must release
+// both the host callback and the partially assembled range or stream block.
+async function stalled(mode, pending) {
+  const bytes = newSource();
+  const started = Promise.withResolvers(), controller = new AbortController();
+  const { signal } = controller;
+  function block() {
+    started.resolve();
+    return pending;
+  }
+  let task;
+  if (mode === "range") {
+    const series = await openNiftiSeries({
+      size: bytes.length,
+      read(start, length) {
+        return start < 352 ? Promise.resolve(bytes.slice(start, start + length)) : block();
+      }
+    }, { signal, maxBytes: 2 * frameBytes, chunkBytes: frameBytes });
+    task = series.loadFrame(1);
+  } else if (mode === "stream") {
+    let first = true;
+    const stream = {
+      [Symbol.asyncIterator]() { return this; },
+      next() {
+        if (!first) return block();
+        first = false;
+        return Promise.resolve({ done: false, value: bytes.slice(0, 352) });
+      },
+      return() { return pending; }
+    };
+    task = loadNiftiStream(stream, {
+      signal, maxBytes: 4 * payload, chunkBytes: payload, maxPreviewBytes: 0, maxDecodedBytes: bytes.length
+    });
+  } else {
+    const size = bytes.length, etag = '"scan"';
+    const reader = createSnapshotReader({
+      size, etag, request() {
+        if (mode === "headers") return block();
+        const headers = new Headers({ ETag: etag, "Content-Range": "bytes 0-" + (size - 1) + "/" + size });
+        const body = { getReader: () => ({
+          read: block, cancel: () => pending, releaseLock() { bytes[0]++; }
+        }) };
+        return Promise.resolve({ status: 206, headers, body });
+      }
+    });
+    task = reader.read(0, size, signal);
+  }
+  await started.promise;
+  controller.abort(bytes);
+  await assert.rejects(task, reason => reason === bytes);
+  return new WeakRef(bytes);
+}
+
+for (const mode of ["range", "headers", "snapshot", "stream"]) {
+  const baseline = await collectedBytes();
+  const held = Promise.withResolvers();
+  const source = await stalled(mode, held.promise);
+  const retainedBytes = await collectedBytes() - baseline;
+  const sourceReleased = source.deref() === undefined;
+  console.log(JSON.stringify({ mode, retainedBytes, sourceReleased }));
+  held.resolve({ done: true });
+  if (!sourceReleased || retainedBytes > 1024 * 1024) process.exitCode = 1;
+}
 
 // A blocked transfer can outlive many superseded slider and probe requests.
 // Their abort reasons can hold arbitrary host state. Check collection while
