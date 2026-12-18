@@ -101,16 +101,14 @@ A clean checkout differed by one line and one branch during 3D startup.
 [Linux CI](https://github.com/dlq/brainbrowser/actions/runs/50349626307/job/155323199228)
 matched the clean checkout totals.
 
-**Next reporting work**
+CI keeps reports for 30 days. [Source links and comparisons](test/coverage/report.mjs)
+connect missed locations to the original source, verify totals against LCOV
+and show file and component changes when the exact base report exists.
 
-1. Attach reports to CI runs, keyed by commit and tool versions. Link each
-   missed location to the original TypeScript or classic source. Show
-   changes against the base commit by file and component, including new
-   files with zero hits. Check the totals against LCOV.
-2. Track trends on the default branch. Flag lost coverage on changed code,
-   check timing-sensitive paths with controlled delays and raise component
-   minimums as repeatable tests land. Keep browser, hardware, accessibility
-   and independent image checks visible alongside the coverage report.
+**Next reporting work** includes tracking default branch trends, flagging
+untested lines in a patch and raising component minimums as repeatable tests
+land. Keep browser, hardware, accessibility and independent image checks
+visible alongside the coverage report.
 
 **Test priorities** start with incorrect measurements, stale results and
 resource leaks. The table accounts for all 876 missed lines, 923 missed branch

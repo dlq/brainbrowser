@@ -9,12 +9,14 @@ import coverage from "istanbul-lib-coverage";
 import instrument from "istanbul-lib-instrument";
 import report from "istanbul-lib-report";
 import reports from "istanbul-reports";
+import { report as summarizeCoverage, uncovered, verifyLcov } from "./report.mjs";
 
 const root = resolve(import.meta.dirname, "../..");
 const output = join(root, "build/coverage");
 const temp = mkdtempSync(join(tmpdir(), "brainbrowser-coverage-"));
 const hits = join(temp, "hits");
 const sources = new Map();
+const sourceMaps = new Map();
 const map = coverage.createCoverageMap({});
 
 function run(directory, ...args) {
@@ -62,6 +64,7 @@ function instrumentRuntime() {
       });
       const measured = tool.instrumentSync(code, file);
       sources.set(file, code);
+      if (esm) sourceMaps.set(file, JSON.parse(readFileSync(path + ".map", "utf8")));
       // Include files with zero hits. Rebuild both bundles from exactly
       // these scripts so source and bundle hits share a denominator.
       map.addFileCoverage(tool.lastFileCoverage());
@@ -74,35 +77,35 @@ function instrumentRuntime() {
 function summarize() {
   const files = readdirSync(hits);
   for (const file of files) map.merge(JSON.parse(readFileSync(join(hits, file))));
-  const groups = [
-    ["Geometry", "build/geometry/", 95, 93],
-    ["Viewer", "build/viewer/", 92, 89],
-    ["Classic", "src/brainbrowser/", 80, 70],
-    ["Plugins", "src/plugins/", 93, 84]
-  ];
-  const rows = ["| Runtime | Lines | Branches | Functions |", "| --- | ---: | ---: | ---: |"];
-  const failures = ["node", "page", "worker"]
-    .filter(source => !files.some(file => file.startsWith(source + "-")))
-    .map(source => "Missing " + source + " coverage");
-  function row(name, group) {
-    rows.push("| " + name + " | " + [group.lines, group.branches, group.functions].map(m => m.pct + "%").join(" | ") + " |");
-  }
-  for (const [name, prefix, lines, branches] of groups) {
-    const group = coverage.createCoverageSummary();
-    for (const file of map.files().filter(file => file.startsWith(prefix))) {
-      group.merge(map.fileCoverageFor(file).toSummary());
-    }
-    for (const [metric, floor] of Object.entries({ lines, branches })) {
-      if (!(group[metric].total && group[metric].pct >= floor)) failures.push(name + " " + metric + " below " + floor + "%");
-    }
-    row(name, group);
-  }
-  row("Total", map.getCoverageSummary());
-  const summary = rows.join("\n") + "\n";
-  console.log(summary);
-  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
   const context = report.createContext({ dir: output, coverageMap: map, sourceFinder: file => sources.get(file) });
   for (const format of ["html", "json-summary", "lcovonly", "text-summary"]) reports.create(format).execute(context);
+  const read = file => readFileSync(file, "utf8");
+  const counts = JSON.parse(read(join(output, "coverage-summary.json")));
+  verifyLcov(read(join(output, "lcov.info")), counts);
+  const base = process.env.BB_COVERAGE_BASE;
+  const { failures, markdown } = summarizeCoverage(counts, base && JSON.parse(read(base)));
+  for (const channel of ["node", "page", "worker"]) {
+    if (!files.some(file => file.startsWith(channel + "-"))) failures.push("Missing " + channel + " coverage");
+  }
+  const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+  const revision = git("rev-parse", "HEAD");
+  const dirty = git("status", "--porcelain", "--", "src", "test", "scripts", "package*.json");
+  const repo = process.env.GITHUB_REPOSITORY;
+  const links = repo && !dirty ? "https://github.com/" + repo + "/blob/" + revision + "/" : "../../";
+  const versions = JSON.parse(read(join(temp, "test/package.json"))).devDependencies;
+  const summary = [
+    "## Runtime coverage at " + revision + (dirty ? " (local edits)" : ""),
+    "Node " + process.version + ", Chromium " + read(join(temp, "chromium-version")) +
+      ", Playwright " + versions.playwright + ", TypeScript " + versions.typescript +
+      ", istanbul-lib-instrument " + versions["istanbul-lib-instrument"],
+    base ? "Compared with " + (process.env.BB_COVERAGE_REVISION || "local baseline") + "." :
+      "No base report available.",
+    markdown
+  ].join("\n\n");
+  writeFileSync(join(output, "uncovered.md"), uncovered(map, sourceMaps, links));
+  writeFileSync(join(output, "report.md"), summary);
+  console.log(summary);
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
   console.log("Report written to", join(output, "index.html"));
   assert.equal(failures.length, 0, failures.join(", "));
 }

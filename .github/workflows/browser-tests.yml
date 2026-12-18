@@ -13,6 +13,9 @@ permissions:
 jobs:
   qunit:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
     timeout-minutes: 22
     strategy:
       fail-fast: false
@@ -41,6 +44,21 @@ jobs:
         env:
           BROWSER_ENGINE: ${{ matrix.engine }}
           BB_REQUIRE_WEBGL2: ${{ matrix.engine != 'firefox' && '1' || '0' }}
+      - name: Look up the exact base coverage report
+        if: matrix.engine == 'chromium' && (github.event_name == 'push' || github.event_name == 'pull_request')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          id=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts" -f name="coverage-$BASE" |
+            jq -r --arg base "$BASE" '[.artifacts[] | select(.expired == false and .workflow_run.head_sha == $base)] | max_by(.created_at) | .id // empty')
+          if [ -n "$id" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/base.zip"
+            unzip -p "$RUNNER_TEMP/base.zip" coverage-summary.json > "$RUNNER_TEMP/base.json"
+            echo "BB_COVERAGE_BASE=$RUNNER_TEMP/base.json" >> "$GITHUB_ENV"
+            echo "BB_COVERAGE_REVISION=$BASE" >> "$GITHUB_ENV"
+          fi
       - name: Measure Node and Chromium runtime coverage
         if: matrix.engine == 'chromium'
         working-directory: .
@@ -48,6 +66,13 @@ jobs:
         run: |
           npm ci --ignore-scripts
           npm run test:coverage
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && matrix.engine == 'chromium' && hashFiles('build/coverage/report.md') != '' }}
+        with:
+          name: coverage-${{ github.sha }}
+          path: build/coverage/
+          if-no-files-found: error
+          retention-days: 30
       # Headless Firefox exercises the slice fallback on hosted Linux.
       # Repeat with a virtual display so missing shader coverage fails CI.
       - name: Verify Firefox WebGL2 with software rendering

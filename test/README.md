@@ -138,10 +138,20 @@ run uses the recorded references.
 From the repository root, run `npm run setup`, `npm run browsers -- chromium`
 and `npm run test:coverage`. Chromium needs WebGL2. Open
 `build/coverage/index.html` to inspect uncovered lines and branches.
-`coverage-summary.json` and `lcov.info` are in the same directory.
-The Chromium CI job also writes a component table to its summary.
+`uncovered.md` links missed lines, branches and functions to the original
+TypeScript or classic source. `report.md` records the revision, tool
+versions and component totals. The runner checks file totals in
+`coverage-summary.json` against individual `lcov.info` records.
 If compilation or a test fails before the runner prints the report path,
 the local report still describes the previous run.
+
+The Chromium CI job keeps the report as `coverage-<commit>` for 30 days.
+On a push it looks for the previous tip. On a pull request it looks for
+the base commit. If that exact report exists, the summary includes changes
+by component and file in percentage points, including added and removed
+files. Otherwise the job reports current totals alone. To compare locally,
+save the earlier JSON outside the output directory, then run
+`BB_COVERAGE_BASE=/path/to/coverage-summary.json npm run test:coverage`.
 
 The [runner](coverage/run.mjs) copies the working files to a temporary
 tree, compiles the TypeScript modules and instruments the emitted JavaScript,

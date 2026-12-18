@@ -15,6 +15,7 @@ process.on("exit", () => save("node", globalThis.__coverage__));
 // The test runner owns every page. Collect the old document before each
 // navigation, including reloads inside a test, and before its final close.
 exports.capturePages = browser => {
+  writeFileSync(join(process.env.BB_COVERAGE_DIR, "..", "chromium-version"), browser.version());
   const open = browser.newPage.bind(browser);
   browser.newPage = async options => {
     const page = await open(options);
