@@ -86,7 +86,25 @@ export async function verifyVolumeCamera(page) {
       const b = await probes();
       let maximum = 0;
       for (let i = 0; i < first.length; i++) maximum = Math.max(maximum, Math.abs(first[i] - second[i]));
-      return { before, after, session, restored, a, b, edges, errors, wheel, maximum };
+
+      const { createScalarImage } = await import("/geometry/index.mjs");
+      await viewer.load(createScalarImage({ dimensions: [5,5,5], read: i => i,
+        affineMM: [[0.6,-1.6,0.2,13],[0.8,1.2,0,-7],[0,0,-3,23]] }));
+      const chords = [];
+      for (const zoom of [2.062499, 2.0625]) {
+        const camera = { yaw: -169.8, pitch: 44, zoom };
+        await viewer.setVolume("only", { camera, cutaway: null });
+        const read = () => {
+          const frame = pixels();
+          return [frame[(69 * 320 + 214) * 4], frame[(90 * 320 + 105) * 4]];
+        };
+        const checkpoint = viewer.capture(source);
+        const original = read();
+        await viewer.reset();
+        await viewer.restore(source, checkpoint);
+        chords.push([original, read()]);
+      }
+      return { before, after, session, restored, a, b, edges, chords, errors, wheel, maximum };
     });
     const { before, after, session, restored, a, b, errors, wheel, maximum } = results;
     assert.deepEqual(errors, []);
@@ -105,6 +123,13 @@ export async function verifyVolumeCamera(page) {
       }
     }
     assert.deepEqual(results.edges, [[false, false], [true, false], [true, true]]);
+    // Symmetric rays span 4.99999715 and 5.00000228 half-voxel steps at
+    // these zooms. Integrating the ramp at 5 vs 6 midpoints gives distinct
+    // intensities even though the strongest samples have the same indices.
+    for (const [i, pair] of results.chords.entries()) for (const [x,y] of pair) {
+      const [u,v] = i === 0 ? [87,98] : [92,93];
+      assert.ok(Math.abs(x-u) <= 1 && Math.abs(y-v) <= 1, "Oblique chord " + i + " returned " + [x,y]);
+    }
     assert.ok(maximum <= 1, "Camera replay changed a channel by " + maximum);
   } finally {
     await page.evaluate(() => {

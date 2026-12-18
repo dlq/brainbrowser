@@ -9,6 +9,9 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Viewer dev.30 stabilizes the number of samples along oblique rays.
+  This prevents a change in brightness when replaying the same view
+  near a half-voxel sampling threshold.
 - Viewer dev.29 keeps 3D picks and pixels on the same side of a voxel
   face when replaying a camera. Exact ties select the higher stored
   index. Geometry outside the renderer's numeric range fails before upload.

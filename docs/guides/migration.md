@@ -188,9 +188,13 @@ you restore a volume camera, picks near voxel faces are more stable,
 including along oblique rays. Earlier builds could select a neighbouring
 voxel at the same pixel.
 
+Viewer dev.30 preserves existing sessions and keeps geometry dev.24.
+In oblique views the ray sample count stays stable when the path through
+the volume is close to a multiple of half a voxel.
+
 After setup in a full checkout of the fork, compare the candidate with
-all twenty-one previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
-through [dev.28](https://github.com/dlq/brainbrowser/commit/515f4f719401973f0322bbd52ff34293fa243b79).
+all twenty-two previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
+through [dev.29](https://github.com/dlq/brainbrowser/commit/e4da338834085f854e486d24ce4c47b3b32501f0).
 The [upgrade script](../../test/verify-upgrade.mjs) rebuilds each revision
 from local Git objects in a temporary directory, verifies its archive
 SHA-256 and packs the current viewer. This requires `tar` and the installed
@@ -205,8 +209,8 @@ inventory before running the [rollback test](../../test/verify-rollback.mjs).
 
 ```sh
 node test/verify-rollback.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.28.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.29.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.29.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.30.tgz
 ```
 
 The check installs each archive offline, runs three isolated pages in
@@ -227,8 +231,8 @@ read individual modules from each archive.
 
 ```sh
 node test/verify-raster.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.28.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.29.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.29.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.30.tgz
 ```
 
 Both versions draw in the same browser with identical fonts, inputs

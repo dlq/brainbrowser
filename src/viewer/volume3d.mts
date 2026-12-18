@@ -112,21 +112,21 @@ void main() {
     }
   }
   float near = (entry.x + entry.y) / rayScale;
-  float lengthMM = dot(exitPoint - entry, vec2(1.0)) / rayScale;
+  vec2 chord = exitPoint - entry;
+  float lengthMM = (chord.x + chord.y) / rayScale;
   if (lengthMM <= 0.0) return;
-  // At most half a stored voxel per step. Integrate in physical mm, not
-  // texture units, to keep opacity stable through changes in orientation.
+  // faceProjection scales t by 1024 * max(speed) / max(size).
+  // Convert the split chord directly to half-voxel steps. Going via mm
+  // can round the count across an integer and move every midpoint.
+  float factor = float(max(size.x, max(size.y, size.z))) / 512.0;
+  float steps = (chord.x + chord.y) * factor;
+  float count = clamp(ceil(steps - 2.0 * epsilon * steps), 1.0, 4096.0);
+  float dt = lengthMM / count;
   vec3 speed = abs(stepDir);
-  float steps = lengthMM * 2.0 * max(speed.x, max(speed.y, speed.z));
-  // A complete n-voxel chord takes 2n samples. Float32 division and
-  // multiplication can round it just above 2n. An extra midpoint would
-  // overweight the centre voxel and move every sample on the ray.
   // A parallel ray can lose its entire chord to a rounded screen offset.
   // Bound only that projection's rounding error. Crossing rays stay strict.
   vec3 error = epsilon * (abs(cutX) + abs(cutY) + abs(crosshair));
   vec3 boundary = mix(vec3(0.0), error, equal(cutStep, vec3(0.0)));
-  float count = clamp(ceil(steps - 4.0 * epsilon * steps), 1.0, 4096.0);
-  float dt = lengthMM / count;
   float remaining = 1.0, strongest = 0.0;
   vec3 brightness = vec3(0.0);
   uint hit = 0u;

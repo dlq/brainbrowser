@@ -105,6 +105,9 @@ keyboard picks must return the exact sample before and after replay,
 including two exact voxel-face ties. Parallel rays just inside and
 outside the box check that the lower edge is included and the upper
 edge excluded. The same screen rays run at both display scales.
+On a reflected, sheared ramp, two adjacent zoom settings require five
+and six samples per ray. The test checks the resulting brightness on
+opposite sides of the volume before and after restoring each view.
 The [review example](verify-surface.mjs) exports an exact dense vertex,
 reopens it from JSON and rejects a stale surface before applying UI changes.
 The [headless checks](surface-finding.test.mjs) cover both anchor directions,
