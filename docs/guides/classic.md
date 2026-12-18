@@ -46,7 +46,9 @@ or after removing the container. Dispose is idempotent. `clearVolumes()`
 and `clearScreen()` keep their respective viewers reusable. Store the
 unsubscribe function returned from `viewer.addEventListener` if a host
 callback should end sooner. The host owns any intervals, external UI
-handlers and data caches it creates.
+handlers and data caches it creates. A listener or propagation target
+installed during a draw starts with the next draw. This includes a target
+that the host disconnects and reconnects to the same viewer.
 
 For classic NIfTI, MGH, MINC and PNG file or URL loads, supply
 `onError(error)` in the volume description to retry a failed read or decode.
@@ -67,8 +69,8 @@ selected world points in the source units. This accounts for shear and
 unequal voxel spacing. Zoom and pan keep the first point fixed.
 Use `panel.updateSlice(done, onError)` to handle a failed redraw. Without
 an error callback, the panel emits an `error` event. It clears the canvas
-and ignores picks until a successful redraw so the previous slice cannot
-appear under a new measurement.
+and ignores picks and arrow keys until a successful redraw. Moving a
+linked cursor on the same plane can retry a failed panel.
 
 Classic colour maps accept RGB or RGBA rows, or an integer label followed
 by RGBA. Labels are nonnegative array indices. Blank lines and `#` comments
@@ -78,6 +80,11 @@ uses the middle palette entry. Missing samples and gaps in sparse label
 tables are transparent unless the caller supplies `default_colors`, such
 as the original vertex colours of a surface. Single-value lookups use
 the same flip and clamp settings as the image.
+
+Use `viewer.createOverlay()` to blend the loaded source scans. Cancelled
+slots and previous overlays do not count as layers. When calling the
+low-level overlay loader directly, pass a dense array of source volumes.
+Picks during a pending zoom use the scale of the image still on screen.
 
 Classic overlays sample the requested plane in world coordinates. They
 choose the nearest source voxel for each pixel and apply each layer's
@@ -98,7 +105,9 @@ responses as private. The loader reports HTTP status without the request
 URL, server text or body. If the callback throws, the `error` event and
 the document's `failedToLoad` event carry a generic processing message.
 The loader passes the sanitized error to `onError` or throws it if no
-handler is present. Browser network diagnostics remain outside the viewer.
+handler is present. If a page-wide listener aborts the request, it
+suppresses subsequent notifications and callbacks for that request.
+Browser network diagnostics remain outside the viewer.
 
 The classic viewers retain shared script configuration. Set
 `BrainBrowser.config.set("worker_dir", "/assets/brainbrowser/workers/")`
@@ -122,12 +131,29 @@ wireframes and annotations together. Save notes in the host before
 replacing a model. Pass `model_name` to target a particular model when
 separating hemispheres, picking vertices or adding annotations.
 
+An annotation belongs to one model and vertex. Adding a second note there
+replaces the first and releases its marker. The marker follows a separated
+or rotated hemisphere. The note's `position` stays in source coordinates.
+Use `activate: false` to read or edit without highlighting the vertex.
+
+```js
+const options = { model_name: "left", activate: false };
+viewer.annotations.add(42, { text: "Check boundary" }, options);
+const note = viewer.annotations.get(42, options);
+viewer.annotations.activate(42, options);
+```
+
 `modelCentric()` uses the bounds of the loaded shapes, including split
 hemispheres. Grids, dots and axes stay out of the calculation. Call
 `drawAxes(size)` for a fixed length. Before a model loads the default
 is 100 units. Register each effect by name with `addEffect()`.
 Repeating a name reuses the effect. `canvasDataURL()` draws pending
 edits before exporting, even between animation frames.
+
+JSON meshes accept flat arrays and nested rows of complete records. Keep
+all three vertex coordinates together, and group triangle indices in
+threes or line indices in pairs. Set `one_indexed` to a boolean or numeric
+`0` or `1`. Strings such as `"false"` are rejected.
 
 Global mesh colours and normals follow the original vertex IDs. A JSON
 shape can also supply one RGBA tuple per face corner, in index order.
@@ -214,6 +240,9 @@ tables raise an error.
 
 For multi-resolution MINC 2 scans, the reader uses the full-resolution
 image and calibration from `/minc-2.0/image/0` regardless of group order.
+For legacy contiguous layouts it derives the calibration table size from
+the dataset dimensions and scalar width. Numeric reads stop at the declared
+end of the HDF5 file even if the input buffer contains trailing bytes.
 
 MINC 2 attributes such as dimension order and axis spacing can occupy
 several HDF5 index nodes. The loader follows nested symbol tables and the

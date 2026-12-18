@@ -9,6 +9,18 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- The [DICOM plugin](docs/formats/dicom.md) separates full echo lists and
+  rejects malformed echo and time identifiers before series selection.
+- Classic readers release completed requests before a retry. Cancellation
+  from an error listener suppresses subsequent callbacks. Reconnecting an
+  event target during a draw takes effect on the next draw.
+- [Classic annotations](docs/guides/classic.md#surface-input-limits) follow
+  split hemispheres. The demo edits the picked model even when meshes overlap.
+  JSON meshes reject incomplete rows and ambiguous index flags.
+- Classic overlays exclude empty slots and earlier blends. Picking during
+  a zoom uses the visible image scale. Failed panels release arrow keys.
+  `BrainBrowser.utils.isNumeric` now rejects nonfinite values and partial
+  numbers such as `"1mm"`.
 - Viewer dev.26 and geometry dev.24 keep the caller's abort reason when
   a snapshot provider aborts and then throws before returning a promise.
 - Viewer dev.25 uses one immutable measurement per published selection.
@@ -18,7 +30,8 @@ when comparing builds. Keep related scripts and workers together.
   when a provider stalls. Pending reads keep the abort reason. Later calls
   on the same series fail as disposed.
 - MINC 2 now reads the full-resolution image and its calibration even when
-  a thumbnail appears first. Older chunk layouts use the correct byte count.
+  a thumbnail appears first. Older chunked and contiguous layouts use
+  the correct byte count, including double-precision calibration tables.
 - Classic surface overlays follow request order and stay with the intended
   model and hemisphere. Loading labels before the palette is supported.
   Retired overlays can no longer repaint a replacement.
