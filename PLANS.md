@@ -95,9 +95,9 @@ native accessibility tree. Human speech and focus trials remain open.
 Run [`npm run test:coverage`](test/README.md#runtime-coverage) for the
 annotated HTML, JSON and LCOV reports. The [Chromium job](.github/workflows/browser-tests.yml)
 checks minimum line and branch coverage per component and summarizes the
-results. At [`111c7b2`](https://github.com/dlq/brainbrowser/actions/runs/50354372884/job/155339689913)
-Node and Chromium on macOS and Linux exercised **92.63% of lines, 87.92% of
-branches and 96.01% of functions** across 82 runtime files. The earlier `9b89f97`
+results. At [`11f76cc`](https://github.com/dlq/brainbrowser/tree/11f76cc3dd0bc63e2de4577f779462337d8dacaa)
+Node and Chromium on macOS exercised **93.57% of lines, 89.31% of
+branches and 96.46% of functions** across 82 runtime files. The earlier `9b89f97`
 baseline measured 90.6%, 86.5% and 94.2%. Both the tests and runtime changed.
 
 CI keeps reports for 30 days. [Source links and comparisons](test/coverage/report.mjs)
@@ -107,25 +107,27 @@ The [first automated comparison](https://github.com/dlq/brainbrowser/actions/run
 matched the clean local checkout. The [GPU checks](test/verify-volume-failures.mjs)
 now control when 3D startup resumes after cancellation or frame eviction.
 
-**Next reporting work** includes tracking default branch trends, flagging
-untested lines in a patch and raising component minimums as repeatable tests
-land. Keep browser, hardware, accessibility and independent image checks
-visible alongside the coverage report.
+The [branch history](https://github.com/dlq/brainbrowser/actions/runs/50356893765/job/155348487822)
+keeps up to ten revisions when the previous report is available. The
+[patch check](test/coverage/changes.mjs) flags untested source changes
+even without an earlier report. Default branch trends begin when this
+workflow reaches that branch. Raise component minimums as repeatable tests
+land. Keep hardware, accessibility and independent image checks visible.
 
 **Test priorities** start with incorrect measurements, stale results and
-resource leaks. The table accounts for all 682 missed lines, 833 missed branch
-outcomes and 56 uncalled functions at `111c7b2`. Use `build/coverage/uncovered.md`
+resource leaks. The table accounts for all 596 missed lines, 751 missed branch
+outcomes and 50 uncalled functions at `11f76cc`. Use `build/coverage/uncovered.md`
 for the individual source locations.
 
 | Area | Lines missed | Branches missed | Functions missed | Next checks |
 | --- | ---: | ---: | ---: | --- |
-| [MINC 2 and HDF5](test/minc-loader.test.mjs) | 218 | 201 | 7 | Make deeper index checks repeatable. Vary offset sizes, numeric types and malformed metadata. Separate diagnostic code from supported reader paths. |
-| [Other classic volume code](test/volume-lifecycle-test.js) | 118 | 160 | 17 | Check measurement labels near panel edges, local colour-map failures, replacement during loading and fractional picks on oblique layers. |
+| [MINC 2 and HDF5](test/minc-loader.test.mjs) | 195 | 177 | 7 | Extend the mixed-width, nested tree and reversed-frame tests to further numeric representations. Separate diagnostic code from supported reader paths. |
+| [Other classic volume code](test/volume-lifecycle-test.js) | 78 | 144 | 11 | Test linked panel failures, replacement during error handling and fractional picks on oblique layers. |
 | [Geometry and progressive access](test/nifti-codec.test.mjs) | 45 | 61 | 2 | Interrupt cache fills and probes at each asynchronous boundary. Check invalid transforms, reslicing, temporal data and finding replay against known values. |
-| [DICOM](test/dicom/README.md) | 7 | 32 | 0 | Test conflicting per-slice presets, invalid dimensions, unsupported display modes and malformed file inputs. Require precise errors and unchanged samples. |
+| [DICOM](test/dicom/README.md) | 0 | 5 | 0 | Extend input and cancellation checks to borrowed image objects, sampler misuse and cancellation just before success. Keep the regular-stack limits explicit. |
 | [Typed viewer](src/viewer/README.md) | 103 | 128 | 4 | Interrupt playback and restore. Check invalid camera and surface inputs, empty frames, focus and export after recovery. |
 | [Classic surfaces and workers](test/surface-lifecycle-test.js) | 141 | 181 | 20 | Check local files, colour edits on shared vertices, multi-model intensity selection, annotations and malformed worker replies. |
-| [Shared classic utilities](src/brainbrowser/lib) | 50 | 70 | 6 | Check failed file reads, colour interpolation and limits, numeric arrays and event cleanup. Assert fallback and successful retry. |
+| [Shared classic utilities](src/brainbrowser/lib) | 34 | 55 | 6 | Check failed file reads, numeric arrays and event cleanup. Assert fallback and successful retry. |
 
 For each group, review the remaining uncovered functions and branches after
 the first regression. Add a failing case for each defect before fixing it.
