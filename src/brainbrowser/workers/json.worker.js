@@ -38,7 +38,24 @@
     self.postMessage(parsed.result, parsed.transfer);
   });
 
+  // A flat array or a group of complete tuples is valid. Never let a
+  // short row borrow a coordinate or a vertex ID from its neighbour.
+  function checkRows(data, width) {
+    if (!Array.isArray(data)) throw new Error("Expected a mesh array.");
+    var count = 0;
+    for (var i = 0; i < data.length; i++) {
+      if (Array.isArray(data[i])) {
+        if (count % width) throw new Error("Incomplete mesh row.");
+        checkRows(data[i], width);
+      } else {
+        count++;
+      }
+    }
+    if (count % width) throw new Error("Incomplete mesh row.");
+  }
+
   function vectors(data, normals) {
+    checkRows(data, 3);
     var values = data.flat(Infinity);
     var i, result;
     // The legacy DBS mesh encodes missing normals as three "_NaN_" strings.
@@ -49,7 +66,7 @@
         }
       }
     }
-    if (!values.length || values.length % 3 || !values.every(Number.isFinite)) {
+    if (!values.length || !values.every(Number.isFinite)) {
       throw new Error("Invalid mesh coordinates.");
     }
     result = new Float32Array(values);
@@ -61,8 +78,10 @@
     var values = data.flat(Infinity);
     var result;
     if (values.length === 3 || (!corners && values.length === 3 * vertices)) {
+      checkRows(data, 3);
       result = insertColorAlpha(values);
     } else if (values.length === 4 || values.length === 4 * vertices || values.length === 4 * corners) {
+      checkRows(data, 4);
       result = new Float32Array(values);
     } else {
       throw new Error("Invalid colour count.");
@@ -100,12 +119,14 @@
     }
 
     data.shapes.forEach(function(shape) {
+      if (![undefined, false, true, 0, 1].includes(shape.one_indexed)) {
+        throw new Error("Invalid mesh index base.");
+      }
+      checkRows(shape.indices, data.type === "line" ? 2 : 3);
       var values = shape.indices.flat(Infinity);
       var base = shape.one_indexed ? 1 : 0;
-      var size = data.type === "line" ? 2 : 3;
       var i, indices;
 
-      if (values.length % size) throw new Error("Incomplete mesh element.");
       for (i = 0; i < values.length; i++) {
         // Validate before Uint32 conversion can wrap or truncate the index.
         if (!Number.isSafeInteger(values[i]) || values[i] < base || values[i] >= result.vertices.length / 3 + base) {

@@ -45,6 +45,43 @@ test("JSON validates indices before unsigned conversion for lines and one-based 
   await invalid("json", "private");
 });
 
+test("JSON preserves tuple boundaries in grouped coordinates, colours and faces", async () => {
+  const vertices = [[0,0,0], [1,0,0], [0,2,0], [0,0,3]];
+  const indices = [[2,0,1], [3,0,2]];
+  const json = fields => JSON.stringify({ vertices, indices, ...fields });
+  const colors = [[1,0,0], [0,1,0], [0,0,1], [1,1,1]];
+  const model = await parse("json", json({
+    vertices: [vertices.slice(0,2), vertices.slice(2)], indices: [indices], colors
+  }));
+  assert.deepEqual([...model.vertices], vertices.flat());
+  assert.deepEqual([...model.shapes[0].indices], indices.flat());
+  assert.deepEqual([...model.colors], colors.flatMap(rgb => [...rgb, 1]));
+
+  // The total lengths fit. Flattening first would silently move a
+  // coordinate, attribute or vertex ID to the previous record.
+  const broken = [[0,0], [0,1,0,0], [0,2,0], [0,0,3]];
+  for (const fields of [
+    { vertices: broken }, { normals: broken }, { colors: broken },
+    { vertices: [0,0,[0,1,0],0, [0,2,0], [0,0,3]] },
+    { indices: [[2,0], [1,3,0,2]] }, { type: "line", indices: [[2], [0,1,3]] },
+    { shapes: [{ indices: [[2,0,1]], color: [[1,0,0], [1,0,1,0,1,0], [0,1,1]] }] }
+  ]) await invalid("json", json(fields));
+  await invalid("json", json({ indices: { length: 3 } }));
+});
+
+test("JSON rejects ambiguous index bases before shifting vertex IDs", async () => {
+  const vertices = [[0,0,0], [1,0,0], [0,2,0], [0,0,3]];
+  const indices = [1,2,3];
+  for (const one_indexed of [0, 1, false, true]) {
+    const model = await parse("json", JSON.stringify({ vertices, indices, one_indexed }));
+    assert.deepEqual([...model.shapes[0].indices], one_indexed ? [0,1,2] : indices);
+  }
+  for (const one_indexed of ["false", "0", 2, []]) {
+    await invalid("json", JSON.stringify({ vertices, indices, one_indexed }));
+    await invalid("json", JSON.stringify({ vertices, shapes: [{ indices, one_indexed }] }));
+  }
+});
+
 test("Deindex preserves zero extrema, shared vertex normals and vertex or corner RGBA", async () => {
   const vertices = [[4,-2,3], [6,-8,2], [0,0,0], [3,-1,7]];
   const normals = [[1,0,0], [0,-1,0], [0,0,1], [-1,0,0]];
