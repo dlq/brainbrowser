@@ -272,8 +272,8 @@
 
         var xstep = slice.width_space.step;
         var ystep = slice.height_space.step;
-        var target_width = Math.max(1, Math.floor(slice.width * Math.abs(xstep * zoom)));
-        var target_height = Math.max(1, Math.floor(slice.height * Math.abs(ystep * zoom)));
+        var target_width = VolumeViewer.utils.sliceExtent(slice.width, xstep, zoom);
+        var target_height = VolumeViewer.utils.sliceExtent(slice.height, ystep, zoom);
         var source_image = image_creation_context.createImageData(slice.width, slice.height);
         var target_image = image_creation_context.createImageData(target_width, target_height);
 

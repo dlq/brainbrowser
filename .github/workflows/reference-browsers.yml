@@ -11,6 +11,7 @@ on:
       - test/explorer/**
       - test/vscode/**
       - test/dicom/scanner/**
+      - src/plugins/dicom.js
       - test/registration/check-https.mjs
       - test/registration/check-ranges.mjs
       - test/verify-upgrade.mjs

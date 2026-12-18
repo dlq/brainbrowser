@@ -117,13 +117,19 @@ Keep source selection, file reads and de-identification policy in the host.
 
 The first common [LINEAR window](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.11.2.html)
 sets `volume.intensity_min` and `volume.intensity_max`. A width of one
-acts as a threshold. When the first window is absent or differs across
+acts as a threshold at the centre minus 0.5, including fractional centres.
+When the first window is absent or differs across
 slices, the display uses the full non-padding range. The initial preset
 and polarity are available as `volume.dicom.window` and
 `volume.dicom.photometric`. `volume.displayValue(modalityValue)` returns a
 normalized level from 0 to 1 or `null` for padding. MONOCHROME1 reverses
 these levels before colour mapping. The sampler always returns the
 quantitative value regardless of window or polarity.
+
+The classic viewer uses the absolute pixel spacing for raster dimensions.
+Reflected and positive axes with the same spacing produce equally sized
+images. At native zoom even a fractional spacing such as 0.72 mm preserves
+the last sample. Load the plugin with the matching classic viewer build.
 
 ## Scope and limits
 

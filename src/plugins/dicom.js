@@ -274,6 +274,18 @@
     return choices[index].map(i => images[i]);
   }
 
+  function windowBounds(center, width) {
+    // A width of one has one threshold. Evaluating its upper bound
+    // independently can round it below the lower bound for a decimal centre.
+    const low = center - width / 2;
+    const high = width === 1 ? low : center + width / 2 - 1;
+    if (!Number.isFinite(center) || !Number.isFinite(width) || width < 1 ||
+        !Number.isFinite(low) || !Number.isFinite(high) || (width > 1 && high <= low)) {
+      fail("DICOM_PIXELS", "Invalid DICOM display window");
+    }
+    return [low, high];
+  }
+
   function presentation(images) {
     const mode = images[0].getPhotometricInterpretation();
     const inverse = mode === "MONOCHROME1";
@@ -299,10 +311,10 @@
       const width = tag(image, 0x0028, 0x1051);
       if (center === undefined && width === undefined) {
         preset = null;
-      } else if (!Number.isFinite(center) || !Number.isFinite(width) || width < 1 ||
-          !Number.isFinite(center - width / 2) || !Number.isFinite(center + width / 2)) {
-        fail("DICOM_PIXELS", "Invalid DICOM display window");
-      } else if (preset === undefined) {
+        continue;
+      }
+      windowBounds(center, width);
+      if (preset === undefined) {
         preset = Object.freeze({ center, width });
       } else if (preset?.center !== center || preset?.width !== width) {
         preset = null;
@@ -397,8 +409,8 @@
     const preset = display.window;
     const inverse = display.photometric === "MONOCHROME1";
     volume.dicom = display;
-    volume.intensity_min = preset ? preset.center - preset.width / 2 : volume.header.voxel_min;
-    volume.intensity_max = preset ? preset.center + preset.width / 2 - 1 : volume.header.voxel_max;
+    [volume.intensity_min, volume.intensity_max] = preset ? windowBounds(preset.center, preset.width) :
+      [volume.header.voxel_min, volume.header.voxel_max];
 
     // PS3.3 C.11.2 LINEAR uses a half-unit offset and width minus one.
     // The viewer's normal intensity controls can still change both bounds.
@@ -411,9 +423,9 @@
 
     volume.getSliceImage = function(slice, zoom = 1, contrast, brightness) {
       if (!volume.color_map) fail("DICOM_DISPLAY", "No colour map for DICOM image");
-      const width = Math.abs(Math.floor(slice.width * slice.width_space.step * zoom));
-      const height = Math.abs(Math.floor(slice.height * slice.height_space.step * zoom));
-      if (!width || !height || width * height > limit / 4 || slice.data.length > limit / 4) {
+      const width = VolumeViewer.utils.sliceExtent(slice.width, slice.width_space.step, zoom);
+      const height = VolumeViewer.utils.sliceExtent(slice.height, slice.height_space.step, zoom);
+      if (!Number.isFinite(zoom) || zoom <= 0 || width * height > limit / 4 || slice.data.length > limit / 4) {
         fail("DICOM_LIMIT", "DICOM display exceeds the byte budget");
       }
       const gray = Float32Array.from(slice.data, value => volume.displayValue(value) ?? 0);
@@ -531,7 +543,7 @@
     return result.then(volume => {
       if (!description.signal?.aborted) return callback(volume);
     }, error => {
-      if (error.code !== "DICOM_ABORTED") {
+      if (!description?.signal?.aborted && error.code !== "DICOM_ABORTED") {
         BrainBrowser.events.triggerEvent("error", { code: error.code, message: error.message });
       }
     });

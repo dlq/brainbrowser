@@ -236,6 +236,13 @@
       return scaled;
     },
 
+    // Reflections preserve size. Allow for roundoff at whole pixels,
+    // e.g. 0.72 * (1 / 0.72) is just below one at native resolution.
+    sliceExtent: function(size, step, zoom) {
+      var pixels = size * Math.abs(step * zoom);
+      return Math.max(1, Math.floor(pixels + Number.EPSILON * pixels));
+    },
+
     /**
     * @doc function
     * @name VolumeViewer.utils.nearestNeighbor

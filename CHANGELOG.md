@@ -9,6 +9,10 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Classic slices preserve the last pixel at native zoom with fractional
+  spacing. The DICOM plugin keeps reflected axes at the same size, handles
+  decimal thresholds and suppresses stale errors after cancellation.
+  Update the plugin and classic volume bundle together.
 - The classic surface worker preserves zero-valued bounds when centering
   a mesh. Indexed and expanded shapes now use the same vertex and corner
   order for [colour palettes](docs/guides/classic.md#surface-input-limits).

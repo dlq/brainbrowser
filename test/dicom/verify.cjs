@@ -45,6 +45,8 @@ const invalid = {
   tilted: { position: [11, 20, 34] },
   rowSpacing: { spacing: [4, 2] },
   columnSpacing: { spacing: [3, 5] },
+  zeroSpacing: { spacing: [0, 2] },
+  nonunit: { orientation: [1.1, 0, 0, 0, 1, 0] },
   inconsistent: { orientation: [-1, 0, 0, 0, 1, 0] },
   degenerate: { orientation: [1, 0, 0, 1, 0, 0] },
   missing: { position: [] },

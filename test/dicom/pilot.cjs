@@ -3,7 +3,7 @@ const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const phantom = require("./phantom.cjs");
 
-async function pilot({ generated, padding, invalidPadding, threshold, invalidWindow, compressed, enhanced, stack, gap }) {
+async function pilot({ generated, padding, invalidPixels, threshold, fractional, compressed, enhanced, stack, gap }) {
   const { createVoxelGeometry } = await import("https://geometry.test/geometry/voxel-geometry.mjs");
   const { createClassicImage } = await import("https://geometry.test/geometry/classic.mjs");
   const { captureViewerState } = await import("https://geometry.test/geometry/viewer-state.mjs");
@@ -183,7 +183,7 @@ async function pilot({ generated, padding, invalidPadding, threshold, invalidWin
       check(image.sample({ space: "storedVoxel", xyz: [i, 0, 0] }) === value, "typed padding or scaling");
     }
   }
-  for (const bytes of invalidPadding) await reject({ dicom_source: buffer(bytes) }, "DICOM_PIXELS");
+  for (const bytes of invalidPixels) await reject({ dicom_source: buffer(bytes) }, "DICOM_PIXELS");
   const scaled = await loader({ dicom_source: stack.map(buffer) });
   check(createClassicImage(scaled, { units: "mm" }).presentation.window.join() === "1000,2321",
     "no preset should use the whole series range");
@@ -192,7 +192,30 @@ async function pilot({ generated, padding, invalidPadding, threshold, invalidWin
   const binary = await loader({ dicom_source: buffer(threshold) });
   await checkPixels(createClassicImage(binary, { units: "mm" }), [1000, 1001], false, true);
   check(binary.displayValue(1000) === 0 && binary.displayValue(1001) === 1, "width-one threshold");
-  await reject({ dicom_source: buffer(invalidWindow) }, "DICOM_PIXELS");
+  // A decimal width-one threshold must be identical in the classic and
+  // typed views. Reverse both in-plane axes without changing raster size.
+  for (const { sign, bytes } of fractional) {
+    const volume = await loader({ dicom_source: buffer(bytes) });
+    const scalar = createClassicImage(volume, { units: "mm" });
+    const point = [-10 - sign * 2.88, -20 - sign * 4.5, 30];
+    volume.setWorldCoords(...point);
+    check(volume.getIntensityValue() === -32 && scalar.sample({ space: "worldMM", xyz: point }) === -32,
+      "fractional spacing or negative slope");
+    check(volume.displayValue(-0.3) === 0 && volume.displayValue(0) === 1 &&
+      scalar.presentation.window.every(value => value === -0.3), "decimal threshold");
+    const slice = volume.slice("zspace", 0);
+    volume.color_map = BrainBrowser.createColorMap(gray, { scale: 255 });
+    for (const [zoom, width, height] of [[1, 3, 5], [0.01, 1, 1], [1 / 0.72, 5, 7], [4, 14, 21]]) {
+      const image = volume.getSliceImage(slice, zoom);
+      check(image.width === width && image.height === height, "reflected raster extent");
+      if (zoom === 4) {
+        // The first two stored samples are 0 and -0.5 after rescaling.
+        const row = sign === 1 ? 0 : 20;
+        const pixel = x => image.data[4 * (row * width + x)];
+        check(pixel(sign === 1 ? 13 : 0) === 255 && pixel(sign === 1 ? 9 : 3) === 0, "threshold pixels");
+      }
+    }
+  }
   await reject({ dicom_source: buffer(enhanced) }, "DICOM_UNSUPPORTED");
   await reject({ dicom_source: gap.map(buffer) }, "DICOM_GEOMETRY");
 
@@ -216,8 +239,24 @@ async function pilot({ generated, padding, invalidPadding, threshold, invalidWin
   reading.abort();
   await readingResult;
 
-  // Simulate an already parsed large plane. The CPU loop must yield to abort.
+  // The 35-sample plane needs 70 decoded bytes and 140 bytes for source RGBA.
   const plane = daikon.Series.parseImage(new DataView(buffer(stack[1])));
+  const request = { dicom_source: { images: [plane] }, maxBytes: 70 };
+  const limited = await loader(request);
+  await reject({ ...request, maxBytes: 69 }, "DICOM_LIMIT");
+  const slice = limited.slice("zspace", 0);
+  function rejectDisplay(zoom, code) {
+    try { limited.getSliceImage(slice, zoom); }
+    catch (error) { check(error.code === code, "expected display error " + code); return; }
+    throw new Error("Expected " + code);
+  }
+  rejectDisplay(1, "DICOM_DISPLAY");
+  limited.color_map = BrainBrowser.createColorMap(gray, { scale: 255 });
+  rejectDisplay(0, "DICOM_LIMIT");
+  rejectDisplay(1, "DICOM_LIMIT");
+  rejectDisplay(0.01, "DICOM_LIMIT"); // Even a 1×1 raster needs the source colour buffer.
+
+  // Simulate an already parsed large plane. The CPU loop must yield to abort.
   plane.getRows = plane.getCols = () => 1024;
   plane.getPixelData = () => ({ value: new DataView(new ArrayBuffer(2 * 1024 * 1024)) });
   const decoding = new AbortController();
@@ -237,6 +276,10 @@ async function pilot({ generated, padding, invalidPadding, threshold, invalidWin
       queueMicrotask(() => waiting.abort("TESTONLY-cancel"));
       return new Promise(() => {});
     } }, () => completed++);
+    const superseded = new AbortController();
+    const pending = loader({ dicom_source: [], signal: superseded.signal }, () => completed++);
+    superseded.abort();
+    await pending;
     check(!completed && events.length === 1, "callback or error after cancellation");
   } finally {
     release();
@@ -267,12 +310,17 @@ module.exports = async function verifyPilot(page) {
       generated: [1, 2].map(n => Array.from(readFileSync(join(__dirname, "mono" + n + ".dcm")))),
       padding: [{ ...high, ...implicit }, high, { ...implicit, base: -3, padding: [-2, -1], scaled: true }]
         .map(options => ({ bytes: Array.from(phantom(0, options)), first: options.unsigned ? 131059 : -13 })),
-      invalidPadding: [{ ...high, ...implicit, bits: 12 }, { ...high, ...implicit, padding: [65535, 65534] },
-        { ...high, paddingVR: "SS", padding: [-2, -1] }].map(options => Array.from(phantom(0, options))),
+      invalidPixels: [{ ...high, ...implicit, bits: 12 }, { ...high, ...implicit, padding: [65535, 65534] },
+        { ...high, paddingVR: "SS", padding: [-2, -1] }, { padding: [1000, 1064] },
+        { window: [10, 0] }, { window: [1e20, 2] }, { slope: 0 }, { slope: 1e308 }, { pixelBytes: 68 }]
+        .map(options => Array.from(phantom(0, options))),
       stack: [Array.from(phantom(1, { scaled: true })), Array.from(phantom(0))],
       gap: [Array.from(phantom(0)), Array.from(phantom(2))],
       threshold: Array.from(phantom(0, { window: [1000.5, 1] })),
-      invalidWindow: Array.from(phantom(0, { window: [10, 0] })),
+      fractional: [1, -1].map(sign => ({ sign, bytes: Array.from(phantom(0, {
+        spacing: [0.75, 0.72], orientation: [sign, 0, 0, 0, sign, 0],
+        base: 2, slope: -0.5, intercept: 1, window: [0.2, 1]
+      })) })),
       enhanced: Array.from(phantom(0, { sopClass: "1.2.840.10008.5.1.4.1.1.2.1" })),
       compressed: ["1.2.840.10008.1.2.1.99", "1.2.840.10008.1.2.4.50"].map(transferSyntax =>
         Array.from(phantom(0, { transferSyntax })))

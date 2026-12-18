@@ -98,6 +98,22 @@
     });
   });
 
+  QUnit.test("native zoom preserves the last pixel at fractional MINC spacing", function(assert) {
+    var header = {
+      order: ["zspace", "yspace", "xspace"],
+      xspace: { space_length: 5, start: 0, step: -0.72 },
+      yspace: { space_length: 1, start: 0, step: 0.72 },
+      zspace: { space_length: 1, start: 0, step: 1 }
+    };
+    var row = new Uint8Array([91, 53, 17, 4, 1]);
+    loaders.minc({ header_source: JSON.stringify(header), raw_data_source: row.buffer }, function(volume) {
+      volume.color_map = { mapColors: mapRed };
+      var image = volume.getSliceImage(volume.slice("zspace", 0), 1 / 0.72);
+      assert.strictEqual(image.width, 5);
+      assert.strictEqual(image.data[4 * 4], 91, "last column preserves the reflected edge");
+    });
+  });
+
   QUnit.test("MINC rejects unusable physical coordinates before reporting a loaded volume", function(assert) {
     assert.expect(5);
     function load(yspace) {
