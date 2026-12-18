@@ -194,6 +194,11 @@
     start();
     loadSurface(v, "scan", 25, false);
     assert.ok(move(1), "replacement ends the old mesh drag");
+    canvas.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 1, buttons: 4, clientX: 10 }));
+    assert.notOk(move(4), "middle-button panning consumes the drag");
+    assert.ok(v.getCameraPosition().x < 0);
+    assert.ok(move(1), "holding only the primary button ends the pan");
+    assert.ok(move(4), "a missed release cannot resume the pan");
     assert.strictEqual(v.model.rotation.y, 0);
     start();
     assert.notOk(move(1), "a fresh drag still works outside the canvas");
@@ -202,10 +207,31 @@
 
   function sendTouch(canvas, type, xs, other) {
     var event = new Event(type, { bubbles: true, cancelable: true });
-    event.targetTouches = xs.map(function(x) { return { pageX: x, pageY: 10 }; });
-    event.touches = other ? [other].concat(event.targetTouches) : event.targetTouches;
+    // Exercise older hosts that provide only touches for a single canvas.
+    event.touches = xs.map(function(x) { return { pageX: x, pageY: 10 }; });
+    if (other) {
+      event.targetTouches = event.touches;
+      event.touches = [other].concat(event.targetTouches);
+    }
     return canvas.dispatchEvent(event);
   }
+
+  QUnit.test("a collapsed pinch recovers and a late release after blur cannot restart rotation", function(assert) {
+    var v = mount();
+    v.render();
+    var touch = sendTouch.bind(null, v.dom_element.firstChild);
+    touch("touchstart", [10, 30]);
+    touch("touchmove", [20, 20]);
+    assert.strictEqual(v.zoom, 1, "coincident contacts cannot zero the zoom");
+    touch("touchmove", [20, 30]);
+    assert.strictEqual(v.zoom, 1, "the first measurable distance becomes the new baseline");
+    touch("touchmove", [20, 40]);
+    assert.strictEqual(v.zoom, 2);
+    window.dispatchEvent(new Event("blur"));
+    touch("touchend", [40]);
+    assert.ok(touch("touchmove", [60]), "the remaining contact leaves scrolling to the page");
+    assert.strictEqual(v.model.rotation.y, 0);
+  });
 
   QUnit.test("one, two and three fingers rotate, zoom and pan until cancellation or disposal", function(assert) {
     var v = mount();

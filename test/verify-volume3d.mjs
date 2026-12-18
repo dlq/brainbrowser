@@ -402,6 +402,12 @@ export async function verifyVolume3d(page) {
         affineMM: [[d,0,0,0],[0,d,0,0],[0,0,d,0]], read() { samples++; return 1; } });
       rejectDraw(/float32 display/, extreme, position, 0, display);
     }
+    // Almost parallel to X and looking down the shortest dimension.
+    // The X crossing overflows even though the camera basis and scale fit.
+    const thin = createScalarImage({ dimensions: [5,5,5],
+      affineMM: [[1e-15,0,0,0],[0,1e-15,0,0],[0,0,1e-26,0]], read() { samples++; return 1; } });
+    rejectDraw(/float32 display/, thin, position, 0, { ...display,
+      camera: { yaw: 6e-12, pitch: 90 - 6e-12, zoom: 1 } });
     check(samples === 0, "Projection checked before reading the volume");
     rejectDraw(/finite float32/, { ...image, sample: () => NaN }, position, 0, display);
     function reject(dimensions, message) {

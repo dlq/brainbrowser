@@ -35,12 +35,26 @@ QUnit.test("tree_store.remove()", function(assert) {
   var ts = BrainBrowser.createTreeStore();
 
   ts.set(1, 2, 3, "item");
+  assert.strictEqual(ts.remove(), null, "an empty path does not clear the store");
   assert.strictEqual(ts.remove(1, 2, 3), "item");
   assert.strictEqual(ts.get(1, 2, 3), null);
   assert.strictEqual(ts.remove(1, 2, 3), null);
   assert.strictEqual(ts.remove("missing", 2), null);
   assert.deepEqual(Object.keys(ts.get(1, 2)), []);
   ts.forEach(3, function() { assert.ok(false, "removed item visited"); });
+});
+
+QUnit.test("Iteration skips siblings removed by an earlier callback", function(assert) {
+  var ts = BrainBrowser.createTreeStore();
+  ts.reset({ first: 1, second: 2, pending: undefined });
+  assert.strictEqual(ts.get("pending"), null);
+  assert.strictEqual(ts.remove("pending"), null);
+  var visited = [];
+  ts.forEach(1, function(value) {
+    visited.push(value);
+    ts.remove("second");
+  });
+  assert.deepEqual(visited, [1]);
 });
 
 QUnit.test("Nested configuration cannot replace a scalar with a namespace", function(assert) {

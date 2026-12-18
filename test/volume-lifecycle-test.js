@@ -156,12 +156,13 @@
 
   QUnit.test("a pinch survives focus moving to another panel and ends on cancel or blur", function(assert) {
     var viewer = mount();
-    function touch(panel, type, xs) {
+    function touch(panel, type, xs, touchesOnly) {
       var box = panel.canvas.getBoundingClientRect();
       var event = new Event(type, { bubbles: true, cancelable: true });
-      event.targetTouches = xs.map(function(x) {
+      event.touches = xs.map(function(x) {
         return { clientX: box.left + x, clientY: box.top + 10 };
       });
+      if (!touchesOnly) event.targetTouches = event.touches;
       panel.canvas.dispatchEvent(event);
       return event.defaultPrevented;
     }
@@ -184,6 +185,16 @@
       touch(first, "touchstart", [5, 15]);
       first.canvas.blur();
       assert.notOk(touch(first, "touchmove", [5, 20]), "leaving the panels ends the pinch");
+      first.canvas.addEventListener("focus", function() { second.canvas.focus(); }, { once: true });
+      touch(first, "touchstart", [5]);
+      assert.strictEqual(viewer.active_panel, second);
+      assert.notOk(touch(first, "touchmove", [8]), "a host redirecting focus prevents a new drag");
+      touch(first, "touchend", []);
+      var x = first.image_center.x;
+      touch(first, "touchstart", [5, 10, 15], true);
+      assert.ok(touch(first, "touchmove", [8, 13, 18], true));
+      assert.strictEqual(first.image_center.x, x + 3, "three fingers pan even without targetTouches");
+      touch(first, "touchend", [], true);
       touch(first, "touchstart", [5, 15]);
       viewer.dispose();
       assert.notOk(touch(first, "touchmove", [5, 20]), "detached panels release the gesture");
@@ -213,7 +224,12 @@
         return { clientX: box.left + x, clientY: box.top + y };
       }
       function mouse(type, x, y, shift) {
-        canvas.dispatchEvent(new MouseEvent(type, Object.assign(point(x, y), { bubbles: true, shiftKey: shift })));
+        // Firefox can round a fractional canvas top to the preceding
+        // row in MouseEvent. Send the first integer inside this CSS pixel.
+        var p = point(x, y);
+        canvas.dispatchEvent(new MouseEvent(type, {
+          clientX: Math.ceil(p.clientX), clientY: Math.ceil(p.clientY), bubbles: true, shiftKey: shift
+        }));
       }
       function touch(type, points, other) {
         var event = new Event(type, { bubbles: true, cancelable: true });
@@ -728,6 +744,7 @@
       invalid(function(h) { h.yspace.space_length = size; });
     });
     invalid(function(h) { h.time = { space_length: "2?" }; });
+    invalid(function(h) { h.time = { space_length: 1, step: "2s" }; });
     invalid(function(h) { h.xspace.step = "2mm"; });
     invalid(function(h) { h.zspace.direction_cosines = [0, 0, "1?"]; });
     invalid(function(h) { h.zspace.direction_cosines = [0, 1]; });
@@ -813,8 +830,9 @@
       };
       viewer.loadVolume({ type: "png", file: file, signal: controller.signal, onError: unexpected }, unexpected);
       window.Image = Image;
-      var url = pending.src, lateError = pending.onerror;
+      var url = pending.src, lateError = pending.onerror, lateLoad = pending.onload;
       controller.abort();
+      lateLoad();
       lateError();
       assert.deepEqual(revoked, [url], "cancelled decode releases immediately");
       assert.deepEqual([pending.src, pending.onload, pending.onerror], [undefined, null, null]);
@@ -835,6 +853,7 @@
 
   QUnit.test("PNG never substitutes layout dimensions for undecoded pixels", async function(assert) {
     var viewer = mount(), image = new Image(12, 15);
+    assert.throws(function() { loaders.png({ source: image }); }, /not ready/);
     var canvas = document.createElement("canvas");
     canvas.width = 2;
     canvas.height = 1;
@@ -857,6 +876,33 @@
     } finally {
       URL.revokeObjectURL(url);
       viewer.dispose();
+    }
+  });
+
+  QUnit.test("cancelling while reading PNG metadata suppresses both success and failure", function(assert) {
+    var source = document.createElement("canvas");
+    source.width = source.height = 1;
+    var calls = 0;
+    function unexpected() { calls++; }
+    var off = BrainBrowser.events.addEventListener("error", unexpected);
+    try {
+      [false, true].forEach(function(fail) {
+        var controller = new AbortController();
+        loaders.png({
+          source: source,
+          signal: controller.signal,
+          get step() {
+            controller.abort();
+            if (fail) throw new Error("metadata unavailable");
+            return { x: 2 };
+          },
+          onError: unexpected
+        }, unexpected);
+        assert.ok(controller.signal.aborted);
+      });
+      assert.strictEqual(calls, 0);
+    } finally {
+      off();
     }
   });
 
