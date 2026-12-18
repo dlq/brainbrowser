@@ -45,26 +45,42 @@ export async function verifyFindings(page) {
         if (frame === 3 && --remaining === 0) interrupt();
         return image.sample(position, frame);
       } });
-      for (const action of ["verify", "draw", "edit"]) {
+      for (const [action, read, expected] of [
+        ["verify", 1], ["draw", 2], ["edit during verification", 1, 0], ["edit during draw", 2, 3000]
+      ]) {
         await viewer.reset();
         const pixels = () => Array.from(node.querySelectorAll("canvas"), c =>
           c.toDataURL() + c.getAttribute("aria-description")).join();
         const before = pixels(), seen = [], stop = new AbortController();
         const unsubscribe = viewer.on("selection", s => seen.push(s.value));
-        remaining = action === "draw" ? 2 : 1;
-        interrupt = () => action === "edit"
-          ? viewer.setPosition({ space: "storedVoxel", xyz: [0, 0, 0] })
-          : stop.abort();
+        remaining = read;
+        let edited;
+        interrupt = () => {
+          if (expected === undefined) return stop.abort();
+          viewer.setPosition({ space: "storedVoxel", xyz: [0, 0, 0] });
+          edited = pixels();
+        };
         await rejects(viewer.restoreFinding(ref, finding, { signal: stop.signal }), "AbortError");
         unsubscribe();
-        check(remaining <= 0 && viewer.selection.frame === 0, "Interrupted " + action + " published a frame");
-        if (action === "edit") {
-          check(seen.join() === "0" && viewer.selection.value === 0, "Overwrote a newer cursor");
+        check(remaining <= 0, "Missed " + action + " callback");
+        if (expected !== undefined) {
+          check(seen.join() === String(expected) && viewer.selection.value === expected &&
+            pixels() === edited, "Overwrote a newer cursor on " + action);
         } else {
-          check(!seen.length && viewer.selection.value === 232 && before === pixels(),
+          check(!seen.length && viewer.selection.frame === 0 && viewer.selection.value === 232 && before === pixels(),
             "Interrupted " + action + " changed the visible measurement");
         }
       }
+
+      // Replacing the image inside a decoder releases the previous grid.
+      // The interrupted draw must not recreate canvases on that detached grid.
+      const grid = node.querySelector(".brainbrowser-slices");
+      let replacement;
+      remaining = 2;
+      interrupt = () => { replacement = viewer.load(image); };
+      await rejects(viewer.restoreFinding(ref, finding), "AbortError");
+      await replacement;
+      check(!grid.isConnected && !grid.querySelector("canvas"), "Repainted a disposed slice view");
 
       // A one-frame reader must recover the previous frame on rejection,
       // including when a transfer has already displaced some visible pages.

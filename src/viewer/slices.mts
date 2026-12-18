@@ -34,7 +34,7 @@ function sample(image: ScalarImage, frame: number, tile: SliceTile, range: numbe
 }
 
 function paint(canvas: HTMLCanvasElement, tile: SliceTile, values: Float64Array,
-               [low, high]: readonly number[], colors: number[][], presentation: ScalarImage["presentation"],
+               [low, high]: readonly number[], colors: number[][], inverted: boolean | undefined,
                layer?: OverlayFrame["tiles"][number]) {
   const { size, inset, labels, cursor, rows } = tile;
   const span = size - 2 * inset;
@@ -57,7 +57,7 @@ function paint(canvas: HTMLCanvasElement, tile: SliceTile, values: Float64Array,
       if (Number.isNaN(v)) rgb = background;
       else if (!Number.isFinite(v)) rgb = missing;
       else {
-        rgb = colors[colorIndex(v, low, high, presentation?.inverted)];
+        rgb = colors[colorIndex(v, low, high, inverted)];
         if (overlay && layer) overlay[offset / 4] = layer.values[index - 1];
       }
       data[offset] = rgb[0];
@@ -196,6 +196,7 @@ export function createSliceView(element: HTMLElement, select: (position: Positio
 
   function draw(image: ScalarImage, position: Position, frame: number, display: SliceDisplay, layer?: OverlayFrame) {
     if (disposed) throw new Error("Slice view disposed");
+    const previous = tiles;
     if (!Number.isSafeInteger(frame) || frame < 0 || frame >= image.frames) {
       throw new RangeError("Frame outside the image");
     }
@@ -206,6 +207,12 @@ export function createSliceView(element: HTMLElement, select: (position: Positio
     // Finish all decoder calls before changing the grid or any canvas.
     const readouts = next.map((tile, index) => describeVoxel(image, tile.anchor, frame) +
       (layer ? describeOverlay(layer.index, layer.tiles[index].anchor) : ""));
+    const presentation = image.presentation;
+    const window = settings.window ?? presentation?.window ?? range;
+    const inverted = presentation?.inverted;
+    // A borrowed decoder can synchronously draw a newer selection or
+    // replace the image. Only the still-current draw may touch the grid.
+    if (disposed || tiles !== previous) return;
     const colors = lookup(settings.colorMap);
     tiles = next;
     const active = activeCanvas(grid);
@@ -235,7 +242,7 @@ export function createSliceView(element: HTMLElement, select: (position: Positio
       canvas.tabIndex = !lightbox || index === entry ? 0 : -1;
       describe(canvas, tile, readouts[index], lightbox, index, tiles.length);
       if (report && tile.selected) message = readouts[index];
-      paint(canvas, tile, values[index], settings.window ?? image.presentation?.window ?? range, colors, image.presentation, layer?.tiles[index]);
+      paint(canvas, tile, values[index], window, colors, inverted, layer?.tiles[index]);
     });
     if (status.textContent !== message) status.textContent = message;
     if (focused >= tiles.length) canvases[entry].focus({ preventScroll: true });
