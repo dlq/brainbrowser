@@ -9,10 +9,15 @@ async function volume(page) {
     .filter(field => !field.labels.length && !field.getAttribute("aria-label")).map(field => field.id)), []);
   assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("[id]")]
     .filter(node => document.getElementById(node.id) !== node).map(node => node.id)), []);
-  const sync = page.locator('label[for="sync-volumes"]');
-  for (const enabled of [true, false]) {
-    await sync.click();
-    assert.equal(await page.evaluate(() => viewer.synced), enabled);
+  const sync = page.getByRole("checkbox", { name: "Synchronize", exact: true });
+  const label = page.locator('label[for="sync-volumes"]');
+  // Check both directions with each input method. Separate the two label
+  // activations so they cannot be interpreted as one double-click.
+  for (const [method, enabled] of [["label", true], ["keyboard", false], ["keyboard", true], ["label", false]]) {
+    if (method === "label") await label.click();
+    else await sync.press("Space");
+    const state = await sync.evaluate(box => ({ checked: box.checked, synced: viewer.synced }));
+    assert.deepEqual(state, { checked: enabled, synced: enabled }, method + " sync " + enabled);
   }
   await page.locator("#screenshot").click();
   const dialog = page.getByRole("dialog", { name: "Slices" });
