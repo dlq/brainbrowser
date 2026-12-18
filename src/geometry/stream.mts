@@ -110,6 +110,29 @@ export interface GzipOptions<S extends CancellationSignal = CancellationSignal> 
   decompress(input: AsyncIterable<Uint8Array>, signal: S): AsyncIterable<Uint8Array>;
 }
 
+// A native stream's async iterator queues return() behind a pending next().
+// Use the reader directly so abort can cancel that read and release the lock.
+type ByteStream = NonNullable<SnapshotResponse["body"]>;
+function openChunks(source: AsyncIterable<Uint8Array> & Partial<ByteStream>) {
+  if (typeof source.getReader !== "function") return source[Symbol.asyncIterator]();
+  const reader = source.getReader();
+  let ended = false;
+  return {
+    async next() {
+      const result = await reader.read();
+      ended = result.done;
+      return result;
+    },
+    async return() {
+      try {
+        if (!ended) return reader.cancel();
+      } finally {
+        reader.releaseLock();
+      }
+    }
+  };
+}
+
 /** Read a single .nii.gz forward, even when its decoded size is unknown.
  * Do not publish a completed image until the decoder confirms clean EOF. */
 export async function loadGzipNifti<S extends CancellationSignal>(
@@ -122,7 +145,7 @@ export async function loadGzipNifti<S extends CancellationSignal>(
   }
   if (signal.aborted) throw abortReason(signal);
   let inputEnded = false, closed = false;
-  const input = source[Symbol.asyncIterator]();
+  const input = openChunks(source);
   const turns = hostTurns();
   async function* boundedInput() {
     let remaining = maxCompressedBytes;
@@ -166,7 +189,7 @@ export async function loadNiftiStream<S extends CancellationSignal>(
     throw new RangeError("Invalid stream output or memory limit");
   }
   if (signal.aborted) throw abortReason(signal);
-  const output = source[Symbol.asyncIterator]();
+  const output = openChunks(source);
   const turns = hostTurns();
   let closed = false;
   let pending: Uint8Array | undefined;

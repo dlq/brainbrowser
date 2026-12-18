@@ -30,7 +30,7 @@ This example limits local maps to 64 MiB and 256³ voxels.
 `npm run pack:local` produces two tarballs. Install the viewer alone in a host.
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.22.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.23.tgz
 ```
 
 ## Mount and unmount
@@ -204,7 +204,7 @@ speed has no effect on these measurements.
 | `setDisplay({ colorMap: "hot", cursor: true, window: [0, 500] })` | Gray, hot and a piecewise Viridis approximation apply to slices and 3D. With no explicit or source window, slices use the visible range and 3D uses the full frame range. |
 | `setDisplay({ layout: "lightbox", lightbox: { plane: "axial", first: 0, step: 2, count: 12 } })` | Up to 24 tiles in display order. Use `sliceCounts` for dimensions. A tile click selects its voxel. |
 | `await setFrame(3)`, `play(5)`, `pause()` | Frames start at zero. The clock skips missed frames and stops at the end. Playing again requests frame zero on the first clock tick. Hidden documents pause. |
-| `await sampleSeries({ maxSamples: 512, signal })` | Returns original frame indices and values. The default cap is 4096. A new probe or selection cancels the previous probe. |
+| `await sampleSeries({ maxSamples: 512, signal })` | Returns original frame indices and values. The default cap is 4096. A new probe, cursor change, image replacement or disposal cancels the pending trace, including any scheduled sampling timer. |
 | `await setVolume("only", { camera: { yaw: 35, pitch: 25, zoom: 1 } })` | Modes are off, only and alongside. Returns whether 3D is active. Unsupported images and graphics failures revert to slices. |
 | `await exportPNG(1024)` | Returns a PNG Blob of slice tiles with labels and visible crosshairs. The maximum edge is 2048 pixels. Requires visible slices. Pixels can contain identifying content. |
 | `await exportPNG({ panels: "visible", caption: ["Frame 4"] })` | Capture all displayed panels together, including a linked or standalone volume. The caption is optional. |

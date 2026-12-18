@@ -2,6 +2,7 @@
 import type { Location, Position } from "../geometry/voxel-geometry.mjs";
 import { copyLocation, copyPoint } from "../geometry/sampling.mjs";
 import { signalFrames } from "../geometry/signal-frames.mjs";
+import { hostTurns } from "../geometry/host-turn.mjs";
 import type { MeasurementReport } from "../geometry/measurement.mjs";
 import type { ProgressiveHeader } from "../geometry/progressive.mjs";
 import { createSliceView, defaultSliceDisplay, normalizeSliceDisplay,
@@ -492,13 +493,24 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     stop.throwIfAborted();
     if (owned) return owned.sampleSignal(point, { maxSamples, signal: stop });
     const values = [];
-    for (const frame of signalFrames(image.frames, maxSamples)) {
-      if (values.length && values.length % 1024 === 0) await new Promise(resolve => setTimeout(resolve, 0));
-      stop.throwIfAborted();
-      const value = image.sample(point, frame);
-      values.push(Object.freeze({ frame, value: Number.isFinite(value) ? value : null }));
+    const turns = hostTurns();
+    stop.addEventListener("abort", turns.cancel);
+    try {
+      for (const frame of signalFrames(image.frames, maxSamples)) {
+        const pause = turns.check();
+        if (pause) {
+          await pause;
+          stop.throwIfAborted();
+        }
+        const value = image.sample(point, frame);
+        // A host sampler can cancel or replace this probe even on its last read.
+        stop.throwIfAborted();
+        values.push(Object.freeze({ frame, value: Number.isFinite(value) ? value : null }));
+      }
+      return Object.freeze(values);
+    } finally {
+      stop.removeEventListener("abort", turns.cancel);
     }
-    return Object.freeze(values);
   }
 
   function settledImage() {

@@ -220,6 +220,51 @@ async function* chunks(data, size = 64) {
   for (let i = 0; i < data.length; i += size) yield data.subarray(i, i + size);
 }
 
+for (const [stage, load] of [
+  ["plain input", loadNiftiStream],
+  ["gzip input", loadGzipNifti],
+  ["decoder output", (body, settings) =>
+    loadGzipNifti(chunks(gzipSync(bytes)), { ...settings, decompress: () => body })]
+]) {
+  test("abort releases stalled " + stage + " without waiting for cancellation", { timeout: 3000 }, async () => {
+    const controller = new AbortController();
+    const started = Promise.withResolvers();
+    let cancelled = 0;
+    const body = new ReadableStream({
+      pull() { started.resolve(); return new Promise(() => {}); },
+      cancel() { cancelled++; return new Promise(() => {}); }
+    }, { highWaterMark: 0 });
+    const task = load(body, options(controller.signal));
+    await started.promise;
+    assert.equal(body.locked, true);
+    controller.abort();
+    await assert.rejects(task, { name: "AbortError" });
+    assert.equal(cancelled, 1);
+    assert.equal(body.locked, false);
+  });
+}
+
+test("native streams unlock on clean EOF and cancel on a rejected header", async t => {
+  let cancelled = 0;
+  function source(data, end) {
+    return new ReadableStream({
+      start(stream) { stream.enqueue(data); if (end) stream.close(); },
+      cancel() { cancelled++; throw new Error("cleanup failed"); }
+    });
+  }
+  for (const [load, data] of [[loadNiftiStream, bytes], [loadGzipNifti, gzipSync(bytes)]]) {
+    const body = source(data, true);
+    const image = await load(body, options(t.signal));
+    assert.equal(image.sample(point, 3), 3321);
+    assert.equal(body.locked, false);
+    assert.equal(cancelled, 0);
+  }
+  const invalid = source(new Uint8Array(352), false);
+  await assert.rejects(loadNiftiStream(invalid, options(t.signal)), /header/);
+  assert.equal(invalid.locked, false);
+  assert.equal(cancelled, 1);
+});
+
 test("a gzip preview is usable while the producer withholds the tail", { timeout: 5000 }, async t => {
   const compressor = createGzip();
   t.after(() => compressor.destroy());

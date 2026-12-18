@@ -187,6 +187,13 @@ by the NIfTI header. It reserves room in `maxBytes` for one decoder output
 chunk in addition to the sequential reader's budget. Host internals,
 including read-ahead, remain outside that limit.
 
+For a native `ReadableStream`, the geometry loaders release the reader
+on success and cancel an unfinished read on failure or abort. This covers
+both compressed input and decoder output, even if the next chunk never
+arrives. For a custom async iterable, pass the same signal to its transport.
+The loader calls the iterator's `return()`, which may have to wait for
+the underlying producer.
+
 Preview data is provisional. Clear it if the operation rejects. Completion
 requires the exact payload, no extra decoded bytes and a clean decoder
 end. The [stream tests](../../test/progressive-stream.test.mjs) cover

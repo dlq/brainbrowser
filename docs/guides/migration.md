@@ -148,9 +148,17 @@ Viewer dev.21 preserves the displayed measurement during 3D camera
 changes and resolves hits inside grouped surface annotations to the
 original vertex. The saved session and finding formats are unchanged.
 
+Viewer dev.22 keeps a 3D canvas sized to its panel under page-wide
+canvas limits. Apply size constraints to the panel itself.
+
+Viewer dev.23 includes geometry dev.21. Aborting a native stream releases
+its reader even during a stalled read. A cancelled voxel trace rejects
+without waiting for background timers. Keep handling `AbortError` when
+the user moves the cursor or closes the viewer.
+
 After setup in a full checkout of the fork, compare the candidate with
-all fourteen previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
-through [dev.21](https://github.com/dlq/brainbrowser/commit/d51f52c00bf89e126efc9b4c1459ff112dc9ca35).
+all fifteen previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
+through [dev.22](https://github.com/dlq/brainbrowser/commit/7c5a2a83c5057aae6dfe9c3c50e1559f9344d317).
 The [upgrade script](../../test/verify-upgrade.mjs) rebuilds each revision
 from local Git objects in a temporary directory, verifies its archive
 SHA-256 and packs the current viewer. This requires `tar` and the installed
@@ -165,8 +173,8 @@ inventory before running the [rollback test](../../test/verify-rollback.mjs).
 
 ```sh
 node test/verify-rollback.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.21.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.22.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.22.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.23.tgz
 ```
 
 The check installs each archive offline, runs three isolated pages in
@@ -187,8 +195,8 @@ read individual modules from each archive.
 
 ```sh
 node test/verify-raster.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.21.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.22.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.22.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.23.tgz
 ```
 
 Both versions draw in the same browser with identical fonts, inputs

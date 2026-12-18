@@ -87,13 +87,21 @@ async function sessions(page) {
     const trace = await viewer.sampleSeries({ maxSamples: 3 });
     check(trace.map(p => p.value).join() === "321,2321,3321", "signal");
     // A lazy, one-voxel image exercises large frame indices without buffering any frames.
+    let cancelOnRead;
     await sibling.load(createScalarImage({ dimensions: [1, 1, 1], frames: 9_007_199_254_740_987,
-      affineMM: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]], read: i => i }));
+      affineMM: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]], read(i) {
+        if (i > 0) cancelOnRead?.abort();
+        return i;
+      } }));
     const expected = [0, 3_002_399_751_580_329, 6_004_799_503_160_657, 9_007_199_254_740_986];
     const sparse = await sibling.sampleSeries({ maxSamples: 4 });
     check(sparse.length === expected.length && sparse.every(({ frame, value }, i) =>
       frame === expected[i] && value === frame), "large signal uses exact frame indices including both endpoints");
     check((await sibling.sampleSeries({ maxSamples: 1 }))[0].frame === 0, "single sample uses first frame");
+    cancelOnRead = new AbortController();
+    const last = sibling.sampleSeries({ maxSamples: 2, signal: cancelOnRead.signal });
+    check(await last.catch(e => e.name) === "AbortError", "cancellation during the final host sample");
+    cancelOnRead = undefined;
     await viewer.load(new Blob([Uint8Array.from(gzip)]), { chunkBytes: 64 });
     check(expired(complete), "replacement revokes old sampler");
     check(viewer.selection.value === 321 && calls === 1, "gzip selection and unsubscribe");
@@ -183,7 +191,12 @@ async function sessions(page) {
     viewer.dispose();
     check(await abandoned === "AbortError", "dispose during load");
     check(node.querySelectorAll("canvas").length === 3 && viewer.disposed, "only owned canvas removed");
+    // Background tabs can defer timers indefinitely. Disposal must settle
+    // an interrupted trace without waiting for the next timer to run.
+    const nextTurn = new Promise(resolve => setTimeout(() => resolve("pending"), 0));
+    const interrupted = sibling.sampleSeries().catch(e => e.name);
     sibling.dispose();
+    check(await Promise.race([nextTurn, interrupted]) === "AbortError", "disposed signal timer");
     const fresh = createViewer(node);
     await fresh.load(bytes);
     const unknown = bytes.slice();
