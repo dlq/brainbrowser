@@ -99,6 +99,42 @@ for (const [name, files] of Object.entries({ source, bundle })) {
     assert.throws(() => decode(file), /Incomplete HDF5 compact data/);
   });
 
+  test(name + " requires an intact direct heap for the primary MINC 2 attributes", () => {
+    const { decode } = load(files);
+    const file = read("./formats/pyramid2.mnc");
+    const root = file.indexOf("FHDB");
+    assert.ok(root > 0 && !file.includes("FHIB"));
+    assert.ok(file.lastIndexOf("dimorder") > root && file.lastIndexOf("valid_range") > root);
+    assert.deepEqual(decode(file).raw_data, decode("limits2").raw_data);
+    file[root] = 0;
+    assert.throws(() => decode(file), /Invalid HDF5 direct block/);
+  });
+
+  test(name + " rejects unsupported MINC 2 filters, layouts and truncated blocks before inflation", () => {
+    const { context, decode } = load(files);
+    const original = read("./formats/chunks2.mnc");
+    // The v1 filter descriptor has four 16-bit fields before its name.
+    const filter = original.indexOf("deflate") - 8;
+    assert.equal(original.readUInt16LE(filter), 1);
+    const layout = original.indexOf(Buffer.from([3, 2, 4]), filter);
+    const tree = Number(original.readBigUInt64LE(layout + 3));
+    assert.equal(original.toString("ascii", tree, tree + 6), "TREE\x01\x00");
+    context.BrainBrowser.loader.inflate = () => assert.fail("inflated malformed data");
+    for (const [offset, value, reason] of [
+      [filter, 2, /Unsupported HDF5 filter pipeline/], // shuffle
+      [layout, 4, /Unsupported HDF5 layout version/],
+      [layout + 1, 3, /Unsupported HDF5 storage layout/]
+    ]) {
+      const file = Buffer.from(original);
+      file[offset] = value;
+      assert.throws(() => decode(file), reason);
+    }
+    // The first raw chunk follows the tree prefix and two sibling pointers.
+    const size = tree + 8 + 2 * original[13];
+    original.writeUInt32LE(original.length, size);
+    assert.throws(() => decode(original), /Invalid HDF5 chunk length/);
+  });
+
   test(name + " reads older MINC 2 chunk layouts with a trailing element width", () => {
     const { decode } = load(files);
     const original = read("./formats/chunks2.mnc");

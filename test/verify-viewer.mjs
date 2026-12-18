@@ -102,6 +102,13 @@ async function sessions(page) {
     const last = sibling.sampleSeries({ maxSamples: 2, signal: cancelOnRead.signal });
     check(await last.catch(e => e.name) === "AbortError", "cancellation during the final host sample");
     cancelOnRead = undefined;
+    const gaps = [0, null, NaN, Infinity, -4];
+    await sibling.load(createScalarImage({ dimensions: [1, 1, 1], frames: gaps.length,
+      affineMM: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]], read: index => gaps[index] }));
+    const signal = await sibling.sampleSeries();
+    check(signal.length === gaps.length && signal.every(({ frame, value }, i) =>
+      frame === i && value === (Number.isFinite(gaps[i]) ? gaps[i] : null)),
+      "retain missing frame indices and distinguish zero from a signal gap");
     await viewer.load(new Blob([Uint8Array.from(gzip)]), { chunkBytes: 64 });
     check(expired(complete), "replacement revokes old sampler");
     check(viewer.selection.value === 321 && calls === 1, "gzip selection and unsubscribe");

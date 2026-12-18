@@ -246,6 +246,10 @@ def pyramid_minc2(path):
         image[...] = CODES
         image.attrs["dimorder"] = np.bytes_(",".join(AXES))
         image.attrs["valid_range"] = np.array([-4, 12], dtype=np.int16)
+        # Nine attributes move dimorder and valid_range into a dense
+        # heap whose root still fits in a single direct block.
+        for i in range(7):
+            image.attrs[f"entry{i}"] = np.int16(i)
         for key, data in scale_tables(True):
             var = group.create_dataset(key, data=data)
             var.attrs["dimorder"] = np.bytes_("zspace")
