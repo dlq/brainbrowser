@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createVoxelGeometry } from "../build/geometry/voxel-geometry.mjs";
-import { selectNiftiAffine } from "../build/geometry/nifti-affine.mjs";
+import {
+  captureFinding, captureViewerState, createComparison, createScalarImage,
+  createVoxelGeometry, measureVoxel, selectNiftiAffine, verifyFinding
+} from "../build/geometry/index.mjs";
 
 const size = [4, 5, 6];
 const base = [[2, 0, 0, -32], [0, 2.5, 0, -50], [0, 0, 3, -36]];
@@ -12,7 +14,7 @@ function near(actual, expected) {
     `expected ${expected}, got ${actual}`));
 }
 
-test("every centre in all 48 signed permutations keeps the same sample", () => {
+test("all 48 signed permutations preserve voxel centres and half-voxel boundaries", () => {
   const steps = [1.3, 2.73, 3.12];
   const origin = [-12, 55, 9.4];
   // For each stored axis, specify the world axis it contributes to.
@@ -49,8 +51,47 @@ test("every centre in all 48 signed permutations keeps the same sample", () => {
         }
       }
       assert.equal(visited.size, 120);
+      // The RAS input lies just above, exactly on and just below a half
+      // voxel on the three axes. Ties go up in stored order on every grid.
+      const xyz = [.5 + 2 ** -53, .5, .5 - 2 ** -54];
+      const location = geometry.locate({ space: "rasVoxel", xyz });
+      assert.deepEqual(location.rasVoxel, xyz);
+      assert.deepEqual(location.nearestStoredVoxel, target.map((r, c) =>
+        rows[r][c] < 0 ? size[c] - 1 - Number(xyz[r] > .5) : Number(xyz[r] >= .5)));
     }
   }
+});
+
+test("reflected RAS half ties preserve support, linked samples and exported measurements", () => {
+  // World millimetres equal RAS indices. Subtracting the X input from 3
+  // rounds both neighbours to the same stored half as the tie itself.
+  const image = createScalarImage({
+    dimensions: [4, 1, 1], frames: 2, read: index => 10 + index,
+    affineMM: [[-1, 0, 0, 3], [0, 1, 0, 0], [0, 0, 1, 0]]
+  });
+  const pair = createComparison(image, image, { registration: "same-world" });
+  for (const [x, value] of [
+    [-.5 - 2 ** -53, null], [-.5, null], [-.5 + 2 ** -54, 13],
+    [.5 - 2 ** -54, 13], [.5, 13], [.5 + 2 ** -53, 12],
+    [3.5, 10], [3.5 + 2 ** -51, null]
+  ]) {
+    const position = { space: "rasVoxel", xyz: [x, 0, 0] };
+    assert.equal(image.sample(position), value);
+    assert.deepEqual(image.locate(position).worldMM, position.xyz);
+    const result = pair.probe({ from: "a", position, frameA: 0, frameB: 0 });
+    assert.equal(result.b.value, value);
+  }
+  const source = { id: "reflected", revision: "1" };
+  const position = { space: "rasVoxel", xyz: [.5 + 2 ** -53, 0, 0] };
+  const report = measureVoxel(image, position, [0, 1]);
+  assert.deepEqual(report.storedVoxel, [2, 0, 0]);
+  assert.deepEqual(report.worldMM, [1, 0, 0]);
+  assert.deepEqual(report.samples, [{ frame: 0, value: 12 }, { frame: 1, value: 16 }]);
+  const state = captureViewerState(image, { source, position, frame: 1 });
+  const record = captureFinding(image, source, state);
+  const saved = verifyFinding(image, source, JSON.parse(JSON.stringify(record)));
+  assert.deepEqual(saved.state.storedVoxel, [2, 0, 0]);
+  assert.equal(saved.value, 16);
 });
 
 test("reflected and permuted inputs select the intended physical sample", () => {

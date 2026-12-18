@@ -90,14 +90,27 @@ export function createVoxelGeometry(
   function locate({ space, xyz, [registrationContext]: context }: RegisteredPosition): Location {
     const input = triplet(xyz);
     let stored: Point;
+    let nearest: number[];
+    let residual: number[] | undefined;
     switch (space) {
       case "storedVoxel":
         stored = input;
+        nearest = stored.map(value => Math.round(value) + 0);
         break;
       case "rasVoxel": {
         if (!mapping) throw new RangeError("RAS voxel orientation unavailable");
         const point: number[] = [];
-        mapping.forEach((entry, r) => { point[entry.axis] = orient(input[r], entry); });
+        const delta = [0, 0, 0];
+        nearest = [];
+        mapping.forEach((entry, r) => {
+          const { axis, reversed } = entry;
+          point[axis] = orient(input[r], entry);
+          // Round in the stored direction before adding the integer offset.
+          // Otherwise reflection can turn an adjacent value into a half tie.
+          nearest[axis] = reversed ? size[axis] - 1 + Math.round(-input[r]) : Math.round(input[r]) + 0;
+          if (reversed) delta[axis] = orient(point[axis], entry) - input[r];
+        });
+        if (delta.some(Boolean)) residual = delta;
         stored = triplet(point);
         break;
       }
@@ -105,20 +118,29 @@ export function createVoxelGeometry(
         if (!world?.valid) throw new RangeError("World coordinates unavailable");
         // Subtract the origin first to avoid cancellation at sampling boundaries.
         stored = triplet(project(world.inverse, input.map((v, i) => v - world.matrix[i][3]), false));
+        nearest = recoverHalfTies(stored, input, world.matrix, world.inverse, context).map(nearestTransformed);
         break;
       default:
         throw new RangeError("Expected storedVoxel, rasVoxel or worldMM");
     }
 
-    // Only sampling rounds. Half ties go toward the higher stored index.
-    const nearest = space === "worldMM" && world?.valid ?
-      recoverHalfTies(stored, input, world.matrix, world.inverse, context).map(nearestTransformed) :
-      stored.map(value => Math.round(value) + 0);
+    let worldMM: Point | null = null;
+    if (space === "worldMM") worldMM = input;
+    else if (world?.valid) {
+      const mm = project(world.matrix, stored);
+      // A linked scan receives the continuous cursor. Restore the fraction
+      // lost during reflection after projecting the stored coordinates.
+      if (residual) {
+        const shift = project(world.matrix, residual, false);
+        worldMM = triplet(mm.map((value, i) => value + shift[i]));
+      } else worldMM = triplet(mm);
+    }
     const inside = nearest.every((value, i) => value >= 0 && value < size[i]);
     return Object.freeze({
       storedVoxel: stored,
-      rasVoxel: mapping ? triplet(mapping.map(entry => orient(stored[entry.axis], entry))) : null,
-      worldMM: space === "worldMM" ? input : world?.valid ? triplet(project(world.matrix, stored)) : null,
+      rasVoxel: space === "rasVoxel" ? input :
+        mapping ? triplet(mapping.map(entry => orient(stored[entry.axis], entry))) : null,
+      worldMM,
       nearestStoredVoxel: inside ? triplet(nearest) : null
     });
   }

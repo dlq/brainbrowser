@@ -41,6 +41,11 @@ const point = geometry.locate({ space: "rasVoxel", xyz: [9, 17, 8] });
 // point.storedVoxel is [17, 30, 8]. point.worldMM is [-107, -16, -12].
 ```
 
+Use `point.nearestStoredVoxel` to select a sample. Exact half ties go
+toward the higher stored index, even for a reversed RAS axis. Rounding
+`point.storedVoxel` yourself can lose the distinction between a tie and
+its immediate neighbour when a reflection subtracts a fractional index.
+
 With a NIfTI-1 volume from this fork's loader, inspect the location and
 read the same voxel throughout a scan without moving the viewer cursor.
 
