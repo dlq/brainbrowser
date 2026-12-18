@@ -64,6 +64,8 @@ export interface NiftiSeries<S extends CancellationSignal = CancellationSignal> 
   loadSlice(frame: number, k: number, signal?: S): Promise<void>;
   /** Require the entire frame to fit at once. */
   loadFrame(frame: number, signal?: S): Promise<void>;
+  /** Read one scalar at a valid location and frame without changing the page cache. */
+  readVoxel(position: Position, frame: number, signal?: S): Promise<number | null>;
   /** Sample one voxel through time, retaining the original frame indices. */
   sampleSignal(position: Position, options: SignalOptions<S>): Promise<MeasurementReport["samples"]>;
   isResident(frame: number, k: number): boolean;
@@ -426,45 +428,58 @@ export async function openNiftiSeries<S extends CancellationSignal>(
       }
     }, request);
   }
-  async function sampleSignal(position: Position, { maxSamples, signal: child }: SignalOptions<S>) {
-    const { signal } = io.check();
-    if (!Number.isSafeInteger(maxSamples) || maxSamples < 1) throw new RangeError("Invalid signal sample limit");
+  function probeVoxel(position: Position) {
     const voxel = image.locate(position).nearestStoredVoxel;
     if (!voxel) throw new RangeError("Signal point outside the image");
-    const request = transferSignal(signal, child);
-    const [i, j, k] = voxel;
+    return voxel;
+  }
+  // Use the same bytes, scaling and queue for a single lookup and a trace.
+  // A probe never evicts a displayed page or changes its recency.
+  function readSample([i, j, k]: Point, frame: number, request: S) {
+    const page = pageFor(frame, k);
     const [nx, ny] = image.dimensions;
     const width = header.bytesPerVoxel;
     const within = i + nx * (j + ny * k);
+    return enqueue(async () => {
+      const resident = cache.get(page);
+      if (resident) {
+        const pause = io.checkpoint(request);
+        if (pause) await pause;
+        return resident.sample(within % pageVoxels);
+      }
+      const start = offset + frame * frameBytes + within * width;
+      if (staging >= width) return createNiftiSampler(header, await io.range(start, width, request))(0);
+      // Assemble one scalar from short transfers.
+      spare = undefined;
+      if (cachedBytes + width + staging > maxBytes) {
+        throw new RangeError("Insufficient staging space for a nonresident scalar");
+      }
+      const bytes = new Uint8Array(width);
+      await io.fill(bytes, start, staging, request);
+      return createNiftiSampler(header, bytes)(0);
+    }, request);
+  }
+  function checkedSample(value: number, signal: S, request: S) {
+    if (signal.aborted) throw abortReason(signal);
+    io.check();
+    if (request.aborted) throw abortReason(request);
+    return Number.isFinite(value) ? value : null;
+  }
+  async function readVoxel(position: Position, frame: number, child?: S) {
+    const { signal } = io.check();
+    const request = transferSignal(signal, child);
+    return checkedSample(await readSample(probeVoxel(position), frame, request), signal, request);
+  }
+  async function sampleSignal(position: Position, { maxSamples, signal: child }: SignalOptions<S>) {
+    const { signal } = io.check();
+    if (!Number.isSafeInteger(maxSamples) || maxSamples < 1) throw new RangeError("Invalid signal sample limit");
+    const voxel = probeVoxel(position);
+    const request = transferSignal(signal, child);
     const samples = [];
     for (const frame of signalFrames(frames, maxSamples)) {
       if (request.aborted) throw abortReason(request);
-      // Yield the queue after each scalar so navigation can proceed. Read
-      // only the sought bytes on a miss, without evicting the displayed frame.
-      const value = await enqueue(async () => {
-        const page = pageFor(frame, k);
-        const resident = cache.get(page);
-        if (resident) {
-          const pause = io.checkpoint(request);
-          if (pause) await pause;
-          return resident.sample(within % pageVoxels);
-        }
-        const start = offset + frame * frameBytes + within * width;
-        if (staging >= width) return createNiftiSampler(header, await io.range(start, width, request))(0);
-        // Assemble one scalar from short transfers. Never evict the current
-        // image to satisfy an optional signal request.
-        spare = undefined;
-        if (cachedBytes + width + staging > maxBytes) {
-          throw new RangeError("Insufficient staging space for a nonresident scalar");
-        }
-        const bytes = new Uint8Array(width);
-        await io.fill(bytes, start, staging, request);
-        return createNiftiSampler(header, bytes)(0);
-      }, request);
-      if (signal.aborted) throw abortReason(signal);
-      io.check();
-      if (request.aborted) throw abortReason(request);
-      samples.push(Object.freeze({ frame, value: Number.isFinite(value) ? value : null }));
+      const value = await readSample(voxel, frame, request);
+      samples.push(Object.freeze({ frame, value: checkedSample(value, signal, request) }));
     }
     return Object.freeze(samples);
   }
@@ -482,7 +497,7 @@ export async function openNiftiSeries<S extends CancellationSignal>(
     loadSlice: (frame: number, k: number, request?: S) => Number.isSafeInteger(k) ? schedule(frame, k, request) :
       Promise.reject(new RangeError("Invalid stored slice")),
     loadFrame: (frame: number, request?: S) => schedule(frame, undefined, request),
-    sampleSignal,
+    readVoxel, sampleSignal,
     dispose
   });
 }

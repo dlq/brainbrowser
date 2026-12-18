@@ -338,6 +338,52 @@ test("a capped signal reads missing scalars only and retains the displayed frame
   series.dispose();
 });
 
+test("readVoxel samples one stored value without evicting, promoting or caching a page", async () => {
+  const { open, requests } = fixture();
+  const series = await open({ maxBytes: 840 });
+  await series.loadFrame(0);
+  await series.loadFrame(1);
+  requests.length = 0;
+  assert.equal(await series.readVoxel(point, 0), 321);
+  assert.equal(await series.readVoxel({ space: "worldMM", xyz: [12, 26, 42] }, 3), 3321);
+  assert.equal(series.sample(point, 3), null);
+  assert.equal(series.cachedBytes, 560);
+  for (const frame of [-1, 1.5, 4]) await assert.rejects(series.readVoxel(point, frame), RangeError);
+  await assert.rejects(series.readVoxel({ ...point, xyz: [-1, 2, 3] }, 1), /outside/);
+  assert.deepEqual(requests, [[1424, 2]]);
+  await series.loadFrame(2);
+  assert.equal(series.isResident(0, 3), false, "frame zero is still the least recently loaded");
+  assert.equal(series.sample(point, 1), 1321);
+  series.dispose();
+  await assert.rejects(series.readVoxel(point, 1), /disposed/);
+});
+
+test("cancelling a nonresident scalar releases the queue before the provider responds", { timeout: 3000 }, async () => {
+  const { open, reader, data } = fixture();
+  const series = await open();
+  const stalled = Promise.withResolvers(), release = Promise.withResolvers();
+  const stop = new AbortController();
+  const reason = Error("moved to another frame");
+  reader.read = async (offset, length, signal) => {
+    if (length === 2) {
+      stalled.resolve(signal);
+      await release.promise;
+      throw Error("late provider failure");
+    }
+    return data.slice(offset, offset + length);
+  };
+  const read = series.readVoxel(point, 1, stop.signal);
+  const transfer = await stalled.promise;
+  const pending = series.loadFrame(3);
+  stop.abort(reason);
+  assert.equal(transfer.reason, reason);
+  await assert.rejects(read, error => error === reason);
+  await pending;
+  assert.equal(series.sample(point, 3), 3321);
+  release.resolve();
+  series.dispose();
+});
+
 test("one-byte transfers preserve frame indices and zero in a complete signal", async () => {
   const { open, requests } = fixture();
   const series = await open({ chunkBytes: 1, maxBytes: 353 });

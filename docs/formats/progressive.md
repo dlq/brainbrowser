@@ -60,6 +60,15 @@ I/O. A missing page or an outside point returns `null`. Use
 Await each load and consume its samples before requesting more pages.
 An oblique plane or a time series may span many pages.
 
+Use `await series.readVoxel(point, frame, signal)` for a single measurement
+without loading a whole page. It uses the nearest stored voxel, reads only
+the scalar bytes on a cache miss and leaves the page order unchanged.
+The frame is required and the signal is optional. Out-of-bounds locations
+or frames reject. A nonfinite measurement returns `null`. For example,
+on a 5 × 7 × 4 int16 series with a 352-byte header, stored voxel (1, 2, 3)
+in frame 3 is at byte 1424. With a two-byte or larger staging range,
+this lookup needs one two-byte request when that page is absent.
+
 Pages contain whole stored slices and never cross a frame boundary.
 `pageBytes` is the maximum page size. A frame's last page can be shorter.
 For example, a 65,537-slice image with one byte per slice and 32 KiB

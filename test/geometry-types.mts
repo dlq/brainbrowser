@@ -103,6 +103,9 @@ await series.loadSlice(1, 2);
 reslice(series, plane, { registration, frame: 1, interpolation: "nearest" });
 // @ts-expect-error Nonresident samples can be unavailable.
 const resident: number = series.sample(probe.position, 1);
+const remote: number | null = await series.readVoxel(probe.position, 1, budget.signal);
+// @ts-expect-error An asynchronous read must specify a frame.
+series.readVoxel(probe.position);
 const samples = await series.sampleSignal(probe.position, { maxSamples: 100, signal: budget.signal });
 const signalValue: number | null = samples[0].value;
 // @ts-expect-error A signal probe requires an explicit frame cap.

@@ -1,6 +1,6 @@
 {
   "name": "@brainbrowser/geometry",
-  "version": "0.0.0-dev.24",
+  "version": "0.0.0-dev.25",
   "description": "Experimental BrainBrowser geometry, portable findings and linked comparison",
   "private": true,
   "packageManager": "npm@11.21.3",
