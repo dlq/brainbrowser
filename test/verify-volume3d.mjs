@@ -9,6 +9,9 @@ async function verifyEmbeddedFocus(page) {
     const { createScalarImage } = await import("/geometry/index.mjs");
     const shell = document.body.appendChild(document.createElement("div"));
     const root = shell.attachShadow({ mode: "closed" });
+    const styles = new CSSStyleSheet();
+    styles.replaceSync("canvas { max-width: 96px; margin: auto; }");
+    root.adoptedStyleSheets = [styles];
     const host = root.appendChild(document.createElement("div"));
     host.style.width = "120px";
     const viewer = createViewer(host);
@@ -23,7 +26,17 @@ async function verifyEmbeddedFocus(page) {
       const slice = host.querySelector('[data-plane="coronal"]');
       slice.focus();
       await viewer.setVolume("only");
-      active(host.querySelector(".brainbrowser-volume canvas"));
+      const canvas = host.querySelector(".brainbrowser-volume canvas");
+      // A host-wide canvas cap used to shrink the auto-height panel on
+      // every observer callback until the volume was only one pixel high.
+      for (const width of [120, 81, 241]) {
+        host.style.width = width + "px";
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        active(canvas);
+        if (canvas.clientWidth !== width || Math.abs(canvas.clientHeight - width / 2) > 0.5) {
+          throw Error("3D canvas does not fill the panel at width " + width);
+        }
+      }
       const before = viewer.display;
       try {
         viewer.setDisplay({ layout: "lightbox", lightbox: { ...before.lightbox, first: 3 } });

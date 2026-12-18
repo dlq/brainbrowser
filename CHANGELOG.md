@@ -9,6 +9,8 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Viewer dev.22 keeps the 3D canvas aligned with its panel when the page
+  limits canvas widths. Apply size limits to `.brainbrowser-volume`.
 - Viewer dev.21 preserves the displayed value during 3D camera changes
   while a new frame loads. Picking a grouped surface marker selects its
   anchor vertex. A failed attachment releases the marker.

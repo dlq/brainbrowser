@@ -497,6 +497,11 @@ export function createVolumeView(
   canvas.style.display = "block";
   canvas.style.outlineOffset = "-3px";
   canvas.style.width = canvas.style.height = "100%";
+  // Size from the panel even when the host caps other canvases. Keep
+  // the default 300:150 ratio for an auto height so changing the WebGL
+  // buffer cannot feed a new intrinsic height back into ResizeObserver.
+  canvas.style.maxWidth = canvas.style.maxHeight = "100%";
+  canvas.style.aspectRatio = "2 / 1";
   canvas.style.touchAction = "none";
   const context = canvas.getContext("webgl2", { alpha: true, premultipliedAlpha: false,
     antialias: false, depth: false, preserveDrawingBuffer: true });

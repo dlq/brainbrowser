@@ -30,7 +30,7 @@ This example limits local maps to 64 MiB and 256³ voxels.
 `npm run pack:local` produces two tarballs. Install the viewer alone in a host.
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.21.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.22.tgz
 ```
 
 ## Mount and unmount
@@ -61,7 +61,9 @@ export async function mount(element: HTMLElement, file: File, signal: AbortSigna
 ```
 
 The viewer owns a child `.brainbrowser-viewer` with `.brainbrowser-planes`
-and `.brainbrowser-volume` containers. Size them with host CSS. The example
+and `.brainbrowser-volume` containers. Size them with host CSS. Apply a
+width limit to `.brainbrowser-volume` itself. Its canvas fills the panel,
+which defaults to a 2:1 ratio when only the width is specified. The example
 uses a 3:1 flex layout on wide screens and stacks on phones. For plain HTML,
 serve the complete `dist` directory with JavaScript MIME types and import
 `./dist/viewer/index.mjs` from an external module. Keep sibling `geometry`

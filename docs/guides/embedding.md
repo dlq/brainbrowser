@@ -22,7 +22,7 @@ In a separate host project, install the resulting archive. Adjust the
 checkout path and package version for the build you want to test.
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.21.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.22.tgz
 ```
 
 Bundlers can import `createViewer` from `@brainbrowser/viewer`. For plain
@@ -140,6 +140,24 @@ return the thumb to `viewer.selection.frame` in the host's numbering and
 clear the warning on a successful retry. Ignore superseded requests
 (`AbortError`). If recovery fails, the viewer emits a load error and
 clears the image. Disable the slider and clear the host readouts too.
+
+## Size the 3D panel
+
+When enabling a 3D view, constrain the panel in the host stylesheet.
+The viewer fits its canvas to the panel and uses the same area for
+pointer picks and the keyboard target. For example, this rule gives
+one mount a square panel up to 36 rem wide.
+
+```css
+#left .brainbrowser-volume {
+  width: min(100%, 36rem);
+  aspect-ratio: 1;
+  margin-inline: auto;
+}
+```
+
+With only a width, the panel defaults to a 2:1 ratio. Avoid forcing a
+different size on the canvas inside it with `!important`.
 
 ## Verify the package in a browser
 

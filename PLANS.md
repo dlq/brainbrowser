@@ -34,23 +34,24 @@ This is the active plan for the fork. See the [changelog](CHANGELOG.md),
 The [acceptance checks](docs/design/acceptance.md) cover 32 core items
 and six DICOM items. Each has implementation or evaluation evidence.
 The release gates still require independent review and deployment checks.
-Viewer and geometry dev.20 preserve nearest samples across affine
-registrations. The [viewer checks](test/verify-playback.mjs) also cover
-interrupted redraws. Both host pilots still pin viewer dev.16.
+Viewer dev.22 and geometry dev.20 preserve registered measurements.
+[3D controls](test/verify-playback.mjs) keep the displayed value during
+paged reads. [Grouped markers](test/surface-retention.test.mjs) select
+their anchor vertex. Both host pilots still pin viewer dev.16.
 Review their adapters and repeat the checks below before changing pins.
 
 | Workstream | Implemented and checked | Remaining validation or work |
 | --- | --- | --- |
 | P0 · Correctness | All 48 signed permutations, [mirrored slice ties](test/slice-layout.test.mjs), [oblique ties and adjacent samples](test/nifti1-test.js), shear and [loader inverses](test/README.md#inverse-transforms-and-loader-compatibility). [NIfTI-1/2 tests](test/nifti-codec.test.mjs) reject dependent sforms, and the classic [NIfTI](docs/formats/nifti-volume.md) and [MINC](docs/guides/classic.md#read-minc-values) readers preserve scaled sample precision. [Paired findings](test/paired-finding.test.mjs) and nearest overlays agree at half-voxel ties, including [different origins and both support edges](test/reslice.test.mjs). [NiBabel](test/nifti-reference/README.md), MINC and SciPy references. [Historical tests](docs/research/test-runner.md) pass on both pinned trees. Traced [all 39 historical example assets](docs/research/provenance.md) in Git. | Confirm redistribution rights and obtain independent anatomical review beyond the phantom checks. |
 | P1 · Lifecycle | [Classic teardown](docs/guides/classic.md) covers workers, parser queues, URLs, events and draw loops. [Volume tests](test/volume-lifecycle-test.js) cover failed reads, immediate retry and replacement during panel creation. [Two installed mounts](docs/guides/embedding.md) cover playback, cancellation, [reentrant loads](test/verify-playback.mjs), stale reads, disposal and remount under CSP. [Failed draws](test/verify-playback.mjs) restore the prior measurement or clear an unreadable scan. Lightbox recovers on shorter stacks. The [retention test](test/benchmark-retention.mjs) checks collection of callback-owned bytes and detached documents even with retained cleanup handles or revoked image views, plus 32 cancelled requests queued behind a stalled transfer. The [CBRAIN replay](docs/guides/portal.md) exercises the pinned controller action and templates during 100 AJAX replacements. Opening the same file twice exposes a duplicate ID. The [Rails trial](docs/guides/portal.md#exercise-rails-and-jquery-ujs) reproduces a relative template path failure and lost panel targets. A fixture-only partial lookup allows 100 UJS submissions with access checks. | Verify template lookup, persistent panel IDs, file plugins and access controls in a deployment. |
-| P1 · Toolchain and embedding | Locked classic builds, QUnit 3, Playwright, strict TypeScript 7 and two private packages. [Desktop VS Code and remote Code OSS](docs/guides/webview.md) validate range messages and PNG pixels. The [HTTPS extension test](docs/guides/webview.md#stream-a-public-scan-through-the-extension) cancels a preview, restores a 72-frame trace and checks 24 seeks. An [Explorer replay](test/explorer/README.md) uses the host’s own controls to recover the native, reflected and permuted probes across eight frames. The [native sidebar](test/explorer/README.md#native-imaging-sidebar) checks the RAS centre, all eight cuts, Lightbox and image export through the host controls. The [installed trial](test/explorer/README.md#installed-editor-trial) exercises the pinned preview manager, plain and gzip transport, inherited and irregular timing, missing and ambiguous sidecars, cancellation and truncation. An [editor finding in Rails](docs/guides/portal.md#reopen-an-editor-finding-in-rails) reproduces value 128 and rejects altered records and revoked access. [Browser](test/verify-accessibility.mjs) and [macOS accessibility checks](test/accessibility/README.md) cover slider numbering, focus and registered readouts across mounts. Desktop 1.96.0 and stable run on [three platforms](https://github.com/dlq/brainbrowser/actions/runs/50130798767). [Safari 27.2](https://github.com/dlq/brainbrowser/actions/runs/50133609166/job/154587175327) runs on Intel macOS. | Check the deployed remote editor over a real network. Verify physical assistive technology and host-specific policies. Repeat Safari checks on target hardware. |
+| P1 · Toolchain and embedding | Locked classic builds, QUnit 3, Playwright, strict TypeScript 7 and two private packages. [Desktop VS Code and remote Code OSS](docs/guides/webview.md) validate range messages and PNG pixels. The [HTTPS extension test](docs/guides/webview.md#stream-a-public-scan-through-the-extension) cancels a preview, restores a 72-frame trace and checks 24 seeks. An [Explorer replay](test/explorer/README.md) uses the host’s own controls to recover the native, reflected and permuted probes across eight frames. The [native sidebar](test/explorer/README.md#native-imaging-sidebar) checks the RAS centre, all eight cuts, Lightbox and image export through the host controls. The [installed trial](test/explorer/README.md#installed-editor-trial) exercises the pinned preview manager, plain and gzip transport, inherited and irregular timing, missing and ambiguous sidecars, cancellation and truncation. An [editor finding in Rails](docs/guides/portal.md#reopen-an-editor-finding-in-rails) reproduces value 128 and rejects altered records and revoked access. [Browser](test/verify-accessibility.mjs) and [macOS accessibility checks](test/accessibility/README.md) cover slider numbering, focus and registered readouts across mounts. Desktop 1.96.0 and stable run on [three platforms](https://github.com/dlq/brainbrowser/actions/runs/50130798767). [Safari 27.2](https://github.com/dlq/brainbrowser/actions/runs/50195059166/job/154801826825) verified slice fallback on Intel macOS. | Check the deployed remote editor over a real network. Verify physical assistive technology and host-specific policies. Repeat Safari checks on target hardware. |
 | P2.1–5 · Large scans | [NIfTI-1/2](docs/formats/progressive.md), single-response preview, strong ETag ranges, bounded paging with short final pages, timer cancellation during immediate NIfTI, MGH and MGZ reads, sparse probes and indexed gzip members. Corrupt tails invalidate previews. A [live HTTPS check](docs/guides/benchmark-remote.md#live-https-transfer) cancels one request and checks a complete 72-frame acquisition against NiBabel. A separate [indexed trial](test/registration/ranges.md) repacks the scan on a host and verifies three frames, interrupted reads and revision changes across browser origins. | Measure deployment-specific transport and decoder budgets. Ordinary gzip remains sequential. |
 | S1 and D1–6 · Formats | MINC 1/2, MGH, PNG, overlays, [NiBabel GIFTI](test/gifti-reference/README.md) and regular [DICOM](docs/formats/dicom.md). Group selection, oblique positions, MONOCHROME polarity, windowing, unsigned implicit VR padding, size limits and cancellation. [Four physical phantom series](test/dicom/scanner/README.md) cover axial, sagittal and oblique planes, 16,842,752 samples and display pixels, all 83 origins and 676 RAS probes. | Seek independent anatomical review. Compressed and enhanced DICOM stay outside the pilot. |
 | Review | [Two MNI templates](test/registration/README.md) cover 256 paired T1/T2 findings, a million-node warp, 32 human-rater landmark pairs and a 354,450-vertex tissue surface. [Frame-specific gradient rotations](docs/guides/inspection.md#preserve-diffusion-frame-identity) match SciPy after reordering. [Scanner and QSIPrep checks](test/registration/diffusion.md) cover three signed scanner directions, 2,016 gradient pairs and 41,664 signed triples. Two [image-only fits](test/registration/absolute.md) predict all 64 signed ACPC directions to within 0.051° on this acquisition. [Individual cortical surfaces](test/registration/README.md#individual-cortical-surfaces) match NiBabel at 295,519 midpoints. [Surface findings](docs/guides/surface-link.md#save-a-surface-finding) replay twelve browser picks headlessly and preserve distinct vertices that share a voxel. | Confirm the exact DWI registration if the original transform becomes available. Have experts review alignment and motion estimates. |
 | P2.6–11 · Slices and time | [Linked slices and Lightbox](test/verify-slices.mjs), [three coordinate spaces and keyboard signal inspection](test/verify-voxel-entry.mjs), [header timing](docs/formats/nifti-codec.md#frame-times), [paged playback, pause and restore](test/verify-playback.mjs) and [captioned panel exports](test/verify-png.mjs). [Registered slice overlays](src/viewer/README.md#registered-slice-overlays) support fixed or linked frames, scalar maps, filled labels and boundaries. [Cortical labels](test/registration/check-mgz-overlay.mjs) check alignment, replay and canvas pixels. [Throttled HTTP](docs/guides/benchmark-remote.md) with withheld tails and measured cadence. [Paired classic and modern benchmarks](docs/guides/benchmark-baseline.md) verify visible picks. | Verify end-to-end latency and retained memory on host hardware and real networks. |
 | P3 · Volume rendering | WebGL2 scalar raycasting with shared slice colour maps, [keyboard and pointer picking](docs/guides/embedding.md), camera, linked cutaways and [analytical rays](test/verify-volume3d.mjs) on oblique, reflected and sheared grids. [Registered 3D tint](src/viewer/README.md#tinting-a-volume) with independent whole-volume and cutaway rays on a 256³ FreeSurfer reconstruction. [256³ benchmark](docs/guides/benchmark-viewer.md#measure-the-webgl2-volume-renderer), [paired MGZ measurements](test/registration/README.md#compare-two-viewer-archives), 4 MiB upload staging, context recovery and [slice fallback during cache eviction](test/verify-playback.mjs). [Native and world cuts](docs/guides/cutaway.md) with a comparison of 9,216 off-plane classifications against NiiVue. | Repeat the [Apple M3 Metal checks](docs/guides/benchmark-viewer.md#verify-a-registered-3d-tint) on target devices, including a discrete GPU. Check physical display latency and final controls in each application. |
-| S2–3 · Surfaces | [Worker disposal and stale overlays](test/surface-lifecycle-test.js), [vertex and face checks](docs/guides/classic.md#surface-input-limits) and locked SAX for GIFTI. [Three r187](test/verify-modern-surface.mjs) covers six polygon worker formats, four scalar loaders, disconnected lines, colours, normals, picks, transparency and depth on shared buffers, wireframe, annotations, stereo and all [six classic view presets](src/viewer/README.md#whole-and-split-surface-views) on whole and split meshes. [Dense cortical picks](test/registration/README.md#pick-the-cortical-surfaces-in-a-browser) check original face and vertex IDs, thickness, annotations and linked MGZ samples across 591,030 triangles. [OrbitControls](test/verify-surface-controls.mjs) checks drag, wheel zoom, pan, reset, reprojection and remount. [Retention checks](test/surface-retention.test.mjs) verify that disposed handles and stale callbacks release mesh and annotation data. | Preserve r69 while applications migrate their own scene controls, UI and renderer integrations. |
-| R1 · Distribution | [Clean private build and rollback](docs/guides/migration.md) covering plain, layered and tinted sessions across dev.8 through dev.19. Independent TypeScript rebuilds verify installed modules, types and maps. Package checks validate installed README links. [Lockfile checks](scripts/locked-dependencies.mjs) cover all three dependency trees. The [advisory job](.github/workflows/geometry-package.yml) also checks development packages. [Full vendor notices](scripts/classic-notices.mjs) and a standalone license in the classic directory. Matching archive and [inventory hashes](docs/guides/candidate-inventory.md), notices and offline consumers. | Resolve example permissions, ownership, support windows, signing, registry control and deployment-specific licensing. No public release. |
+| S2–3 · Surfaces | [Worker disposal, independent model colours and stale overlays](test/surface-lifecycle-test.js), [vertex and face checks](docs/guides/classic.md#surface-input-limits) and locked SAX for GIFTI. [Three r187](test/verify-modern-surface.mjs) covers six polygon worker formats, four scalar loaders, disconnected lines, colours, normals, picks, transparency and depth on shared buffers, wireframe, annotations, stereo and all [six classic view presets](src/viewer/README.md#whole-and-split-surface-views) on whole and split meshes. [Dense cortical picks](test/registration/README.md#pick-the-cortical-surfaces-in-a-browser) check original face and vertex IDs, thickness, annotations and linked MGZ samples across 591,030 triangles. [OrbitControls](test/verify-surface-controls.mjs) checks drag, wheel zoom, pan, reset, reprojection and remount. [Retention checks](test/surface-retention.test.mjs) verify that disposed handles and stale callbacks release mesh and annotation data. | Preserve r69 while applications migrate their own scene controls, UI and renderer integrations. |
+| R1 · Distribution | [Clean private build and rollback](docs/guides/migration.md) covering plain, layered and tinted sessions across dev.8 through dev.21. Independent TypeScript rebuilds verify installed modules, types and maps. Package checks validate installed README links. [Lockfile checks](scripts/locked-dependencies.mjs) cover all three dependency trees. The [advisory job](.github/workflows/geometry-package.yml) also checks development packages. [Full vendor notices](scripts/classic-notices.mjs) and a standalone license in the classic directory. Matching archive and [inventory hashes](docs/guides/candidate-inventory.md), notices and offline consumers. | Resolve example permissions, ownership, support windows, signing, registry control and deployment-specific licensing. No public release. |
 
 ## Host pilots and adoption
 
@@ -70,22 +71,26 @@ default. Verify each opt-in path in the running application.
 
 ### Library candidate checks
 
-On 17 December 2026 a clean build of `d301e58` reproduced both dev.20
-archives byte for byte. The [upgrade checks](test/verify-upgrade.mjs)
-compare plain, layered and tinted sessions with twelve earlier archives.
-The 81 reference tiles matched dev.19 in Chromium 160 and WebKit 27.2 on
-macOS. Check [corrected boundary samples](test/verify-slices.mjs) separately
-and reverify prior [paired findings](docs/guides/review.md#save-and-verify-the-pair).
-The [MGZ and surface checks](test/registration/README.md) passed on Apple
-M3 Metal, including 512 whole-volume and cutaway rays and 12 cortical picks.
-The [macOS accessibility probe](docs/guides/embedding.md) checks the native
-accessibility tree. Human speech and focus trials remain open.
+At [`d51f52c`](https://github.com/dlq/brainbrowser/tree/d51f52c00bf89e126efc9b4c1459ff112dc9ca35),
+[Windows and Ubuntu](https://github.com/dlq/brainbrowser/actions/runs/50195059187)
+and a clean macOS build produced identical archive and inventory hashes.
+The [upgrade checks](test/verify-upgrade.mjs) compare sessions and 81
+reference tiles with fourteen earlier builds. Check [boundary samples](test/verify-slices.mjs)
+separately and reverify prior [paired findings](docs/guides/review.md#save-and-verify-the-pair).
+
+On an Apple M3, Safari 27.3 passed the five-voxel WebGL2 ray, registered
+picks, PNG and finding checks on a local synthetic page. Chromium on Metal
+passed the [MGZ and surface checks](test/registration/README.md), including
+512 volume and cutaway rays and 12 cortical picks. Grouped annotations
+failed on dev.20 and passed on dev.21 at the same landmarks.
+The [macOS accessibility probe](docs/guides/embedding.md) covers the
+native accessibility tree. Human speech and focus trials remain open.
 
 ### Production-mode checks and open issues
 
-On 17 December 2026, disposable host copies staged viewer dev.20 with
-synthetic scans. All host patches below are proposals for review. Neither
-host changed its default.
+The dev.20 and dev.21 checks used synthetic scans in disposable host
+copies. All host patches below are proposals for review. Neither host
+changed its default.
 
 - **BIDS Explorer `00360cf`.** The ordinary and staged extensions passed
   68 cases in VS Code 1.96 and 1.151 with background throttling suppressed.
@@ -94,15 +99,23 @@ host changed its default.
   tie, the higher stored index gave 125 in BrainBrowser and the higher
   RAS index gave 124 in the NiiVue adapter. Record the convention when
   comparing measurements. All 934 ordinary samples agreed in each session.
+  Two additional dev.21 profiles checked all eight cut directions.
+  Across 84 exported images, 23,149 rays matched the reference exactly.
+  The comparison excluded 1,127 samples near boundaries.
 - **CBRAIN `d0699037d`.** Eight Chromium and WebKit sessions covered
   enabled and disabled pilots at the root and under `/portal` with SQLite.
   After an interrupted draw, the viewer restored all three panels and
   frame 1 but the host slider showed 2. A separate host patch restored
   the thumb and cleared the warning on retry in both browsers. Keep it
   with the mount path and keyboard fixes for host review.
+- **3D panel sizing.** The portal's canvas width cap and an automatic
+  height made the volume shrink to one pixel. Viewer dev.22 keeps the
+  canvas sized to its panel. [Resize tests](test/verify-volume3d.mjs)
+  check a capped page and odd widths. Apply host size limits to the
+  [panel](docs/guides/embedding.md#size-the-3d-panel).
 
 The earlier dev.17 trials used public scans in disposable host copies.
-Keep these results separate from the dev.20 synthetic checks.
+Keep these results separate from the synthetic checks.
 
 - **Repeat the measurement.** On the reflected 72-frame diffusion image,
   stored IJK (47, 63, 34) corresponds to RAS voxel (64, 63, 34) at

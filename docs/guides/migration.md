@@ -149,8 +149,8 @@ changes and resolves hits inside grouped surface annotations to the
 original vertex. The saved session and finding formats are unchanged.
 
 After setup in a full checkout of the fork, compare the candidate with
-all thirteen previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
-through [dev.20](https://github.com/dlq/brainbrowser/commit/5d043deb6edf6f24d62fe5b8d000632e29a0e001).
+all fourteen previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
+through [dev.21](https://github.com/dlq/brainbrowser/commit/d51f52c00bf89e126efc9b4c1459ff112dc9ca35).
 The [upgrade script](../../test/verify-upgrade.mjs) rebuilds each revision
 from local Git objects in a temporary directory, verifies its archive
 SHA-256 and packs the current viewer. This requires `tar` and the installed
@@ -165,8 +165,8 @@ inventory before running the [rollback test](../../test/verify-rollback.mjs).
 
 ```sh
 node test/verify-rollback.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.20.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.21.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.21.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.22.tgz
 ```
 
 The check installs each archive offline, runs three isolated pages in
@@ -187,8 +187,8 @@ read individual modules from each archive.
 
 ```sh
 node test/verify-raster.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.20.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.21.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.21.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.22.tgz
 ```
 
 Both versions draw in the same browser with identical fonts, inputs
