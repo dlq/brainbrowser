@@ -31,6 +31,101 @@ function load(files) {
 }
 
 for (const [name, files] of Object.entries({ source, bundle })) {
+  test(name + " reads a sole MINC 1 record variable without inter-frame padding", () => {
+    const { utils } = load(files);
+    // libnetcdf 4.10.1, CDF-1, short image(time = UNLIMITED, xspace = 3).
+    // The header reserves eight bytes per record but each frame occupies six.
+    const file = Buffer.from(
+      "Q0RGAQAAAAIAAAAKAAAAAgAAAAR0aW1lAAAAAAAAAAZ4c3BhY2UAAAAAAAMAAAAAAAAAAAAAAAsAAAAB" +
+      "AAAABWltYWdlAAAAAAAAAgAAAAAAAAABAAAAAAAAAAAAAAADAAAACAAAAGgACwAMAA0AFQAWABc=", "base64");
+    assert.equal(file.readUInt32BE(96), 8);
+    for (const size of [8, 6]) { // SciPy writes the unpadded size.
+      file.writeUInt32BE(size, 96);
+      const image = utils.netcdfReader(Uint8Array.from(file).buffer).children[0];
+      assert.deepEqual([...image.dims], [2, 3]);
+      assert.deepEqual([...image.array], [11, 12, 13, 21, 22, 23]);
+    }
+  });
+
+  test(name + " validates MINC 1 record strides before reading later frames", () => {
+    const { decode } = load(files);
+    const original = read("./formats/records.mnc");
+    const values = new Float32Array(decode(original).raw_data);
+    assert.deepEqual([values[0], values[24], values[47]], [-5, 95, 140]);
+    const size = original.indexOf("unsigned") + 12;
+    assert.equal(original.readUInt32BE(size), 48);
+    const file = Buffer.from(original);
+    file.writeUInt32BE(40, size);
+    assert.throws(() => decode(file), /NetCDF variable size/);
+    file.writeUInt32BE(48, size);
+    file.writeUInt32BE(original.readUInt32BE(size + 4) - 4, size + 4);
+    assert.throws(() => decode(file), /NetCDF record offset/);
+    assert.throws(() => decode(original.subarray(0, -1)), /Incomplete NetCDF records/);
+  });
+
+  test(name + " rejects MINC 1 samples inside the header and aliased calibration tables", () => {
+    const { decode } = load(files);
+    const file = read("./formats/limits1.mnc");
+    const maximum = file.indexOf("image-max") + 36;
+    const minimum = file.indexOf("image-min") + 36;
+    assert.equal(file.readUInt32BE(maximum), file.readUInt32BE(minimum) + 16);
+    file.writeUInt32BE(file.readUInt32BE(minimum), maximum);
+    assert.throws(() => decode(file), /NetCDF variable offset/);
+    const original = read("./formats/limits1.mnc");
+    assert.throws(() => decode(original.subarray(0, -1)), /Incomplete NetCDF data/);
+    // First variable is a 32-byte coordinate array at the end of the header.
+    assert.equal(original.readUInt32BE(0xc8), 0x2a8);
+    original.writeUInt32BE(0, 0xc8);
+    assert.throws(() => decode(original), /NetCDF variable offset/);
+  });
+
+  test(name + " rejects malformed MINC 1 field lengths, types and tags", () => {
+    const { utils, decode } = load(files);
+    const original = read("./formats/limits1.mnc");
+    const attr = original.indexOf("valid_min");
+    for (const [offset, value, reason] of [
+      [attr - 4, 0xffffffff, /NetCDF name length/],
+      [attr - 4, 10, /NetCDF name/], // declared name would include a null byte
+      [original.indexOf("xspace") - 4, 5, /NetCDF name padding/],
+      [attr + 12, 7, /NetCDF type/],
+      [attr + 16, 65535, /Incomplete NetCDF data/],
+      [8, 11, /NetCDF list/],
+      [0xc4, 16, /NetCDF variable size/]
+    ]) {
+      const file = Buffer.from(original);
+      file.writeUInt32BE(value, offset);
+      assert.throws(() => decode(file), reason);
+    }
+    const oversized = Buffer.from(original);
+    for (const axis of ["xspace", "yspace"]) oversized.writeUInt32BE(0x7fffffff, oversized.indexOf(axis) + 8);
+    assert.throws(() => decode(oversized), /NetCDF variable size/);
+    for (const header of ["CDF\x02", "bad!"]) {
+      assert.throws(() => utils.netcdfReader(new TextEncoder().encode(header).buffer), /NetCDF file/);
+    }
+  });
+
+  test(name + " rejects duplicate MINC 1 attributes, variables and dimensions", () => {
+    const { decode } = load(files);
+    for (const [from, to] of [["valid_min", "valid_max"], ["image-min", "image-max"], ["xspace", "yspace"]]) {
+      const file = read("./formats/limits1.mnc");
+      file.write(to, file.indexOf(from));
+      assert.throws(() => decode(file), /Duplicate NetCDF/, from);
+    }
+  });
+
+  test(name + " requires a single leading record dimension in MINC 1 variables", () => {
+    const { decode } = load(files);
+    const file = read("./formats/records.mnc");
+    const axis = file.indexOf("image") + 16;
+    assert.equal(file.readUInt32BE(axis), 1);
+    file.writeUInt32BE(99, axis);
+    assert.throws(() => decode(file), /dimension id/);
+    file.writeUInt32BE(0, axis);
+    assert.throws(() => decode(file), /NetCDF record dimension/);
+    file.writeUInt32BE(0, file.indexOf("zspace") + 8);
+    assert.throws(() => decode(file), /Multiple NetCDF record dimensions/);
+  });
+
   test(name + " reads past dense MINC 2 link padding and rejects damaged metadata", () => {
     const { decode } = load(files);
     const file = read("./formats/dense2.mnc");
@@ -108,6 +203,49 @@ for (const [name, files] of Object.entries({ source, bundle })) {
     assert.deepEqual(decode(file).raw_data, decode("limits2").raw_data);
     file[root] = 0;
     assert.throws(() => decode(file), /Invalid HDF5 direct block/);
+  });
+
+  test(name + " keeps MINC 2 metadata inside the declared HDF5 file", () => {
+    const { decode } = load(files);
+    const file = read("./formats/pyramid2.mnc");
+    const header = file.indexOf("BTHD");
+    const root = Number(file.readBigUInt64LE(header + 16));
+    const size = file.readUInt32LE(header + 6);
+    assert.equal(file.readBigUInt64LE(28), BigInt(file.length));
+    assert.equal(file.toString("ascii", root, root + 4), "BTLF");
+    // Extra bytes in a host buffer are harmless until the index asks
+    // the reader to use them as part of the image's calibration.
+    const padded = Buffer.concat([file, file.subarray(root, root + size)]);
+    const expected = decode("limits2").raw_data;
+    assert.deepEqual(decode(padded).raw_data, expected);
+    padded.writeBigUInt64LE(BigInt(file.length), header + 16);
+    assert.throws(() => decode(padded), /Invalid HDF5 attribute index node/);
+    assert.deepEqual(decode(file).raw_data, expected, "a valid retry retains the calibration");
+  });
+
+  test(name + " checks that each MINC 2 attribute block belongs to its heap and slot", () => {
+    const { decode } = load(files);
+    const file = read("./formats/attributes2.mnc");
+    const root = file.indexOf("FHIB");
+    const owner = file.readBigUInt64LE(root + 5);
+    // The eight-byte owner address and five-byte logical offset follow
+    // the signature and version of both kinds of heap block.
+    const first = root + 18;
+    const direct = Number(file.readBigUInt64LE(first));
+    assert.equal(file.toString("ascii", direct, direct + 4), "FHDB");
+    assert.equal(file.readBigUInt64LE(direct + 5), owner);
+    for (const block of [root, direct]) {
+      const other = Buffer.from(file);
+      other.writeBigUInt64LE(owner + 1n, block + 5);
+      assert.throws(() => decode(other), /Invalid HDF5 heap owner/);
+      const shifted = Buffer.from(file);
+      shifted[block + 13]++;
+      assert.throws(() => decode(shifted), /Invalid HDF5 block offset/);
+    }
+    const reversed = Buffer.from(file);
+    file.copy(reversed, first, first + 8, first + 16);
+    file.copy(reversed, first + 8, first, first + 8);
+    assert.throws(() => decode(reversed), /Invalid HDF5 block offset/);
   });
 
   test(name + " rejects a nested MINC 2 attribute heap before interpreting its child as data", () => {

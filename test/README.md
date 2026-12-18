@@ -218,6 +218,10 @@ through HDF5 and NetCDF. It repeats the direct read to check input reuse,
 then loads each scan through a browser file input. NiBabel verifies sixteen files' affines and values,
 including adjacent doubles separated by 2⁻⁴⁰, a finite value above the
 Float32 range and clipped integer codes with distinct per-slice offsets.
+The [MINC 1 cases](minc-loader.test.mjs) also read two frames of three
+short integers from a libnetcdf fixture with an unpadded record stride.
+They reject ambiguous dimensions, duplicate names, overlapping variable
+storage and inconsistent offsets before loading an image.
 A multi-resolution MINC 2 file places a compressed thumbnail before the
 full-resolution image. Its dimension order and calibration range are stored
 in a direct HDF5 heap block. Both readers must use level zero and its calibration.
@@ -233,8 +237,9 @@ stores 72 compressed chunks in reverse frame order across three leaf nodes.
 Its time step, coordinates and signal must match the acquisition order. The
 [loader tests](minc-loader.test.mjs) corrupt child addresses, record
 counts, five-byte heap offsets and a large external dimension-order attribute.
-Both builds must reject damaged data, including numeric reads beyond the
-declared end of the file and unsupported nested heaps. Four legacy
+Both builds must reject damaged data, including numeric reads and metadata
+indexes beyond the declared end of the file, misplaced attribute blocks
+and unsupported nested heaps. Four legacy
 contiguous calibration layouts must match all 24 values from MINC 1.
 The RGB image splits colour
 triplets across compressed chunks. All 72 pixels across its three planes

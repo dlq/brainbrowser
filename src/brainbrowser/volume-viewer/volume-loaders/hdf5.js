@@ -213,7 +213,7 @@
         getLength(sb.lensz); // root link name offset
       }
       sb.root_addr = getOffset(sb.offsz);
-      if (sb.eof_addr > dv.byteLength || sb.root_addr >= sb.eof_addr) {
+      if (sb.eof_addr < tell() || sb.eof_addr > dv.byteLength || sb.root_addr >= sb.eof_addr) {
         throw new RangeError("Invalid HDF5 file extent");
       }
       return sb;
@@ -221,7 +221,7 @@
 
     /* read the v2 fractal heap header */
     function hdf5FractalHeapHeader() {
-      var fh = {};
+      var fh = { address: tell() };
       if (!checkSignature("FRHP")) {
         throw new Error('Bad or missing FRHP signature');
       }
@@ -740,14 +740,21 @@
     // rows share a size and succeeding rows double it.
     function hdf5HeapBlocks(fh) {
       var blocks = [];
-      function direct(address, row) {
+      function checkPosition(expected) {
+        if (getOffset() !== fh.address) throw new Error("Invalid HDF5 heap owner");
+        if (getUXX(fh.offset_bytes) !== expected) throw new Error("Invalid HDF5 block offset");
+      }
+      function direct(address, slot) {
+        var row = Math.floor(slot / fh.table_width);
         var size = fh.start_blksz * Math.pow(2, Math.max(0, row - 1));
         if (size > fh.max_blksz) throw new Error("Unsupported nested HDF5 heap");
         if (size > superblk.eof_addr - address) throw new Error("Invalid HDF5 heap block");
         seek(address);
         if (!checkSignature("FHDB") || getU8() !== 0) throw new Error("Invalid HDF5 direct block");
-        skip(superblk.offsz); // heap header address
-        var offset = getUXX(fh.offset_bytes);
+        // From row one onward, the preceding rows together occupy the
+        // size of this row, including any unallocated slots.
+        var offset = size * ((row ? fh.table_width : 0) + slot % fh.table_width);
+        checkPosition(offset);
         if (fh.flags & 2) skip(4); // checksum
         if (tell() > address + size) throw new Error("Invalid HDF5 heap block");
         blocks.push({ address: address, offset: offset, start: tell(), end: address + size });
@@ -759,14 +766,14 @@
       }
       seek(fh.root_addr);
       if (!checkSignature("FHIB") || getU8() !== 0) throw new Error("Invalid HDF5 indirect block");
-      skip(superblk.offsz + fh.offset_bytes); // header address and root offset
+      checkPosition(0);
       var slots = fh.rows * fh.table_width;
       if (slots * superblk.offsz > superblk.eof_addr - tell()) throw new Error("Incomplete HDF5 heap table");
       for (var i = 0; i < slots; i++) {
         var address = getOffset();
         if (address === Infinity) continue;
         var next = tell();
-        direct(address, Math.floor(i / fh.table_width));
+        direct(address, i);
         seek(next);
       }
       return blocks;
@@ -828,7 +835,7 @@
         }
       }
       var size = getU32();
-      if (size > end - tell()) throw new RangeError("Incomplete HDF5 fill value");
+      if (size > Math.min(end, dv.byteLength) - tell()) throw new RangeError("Incomplete HDF5 fill value");
       if (size) link.fill = new Uint8Array(abuf, tell(), size);
     }
 
@@ -994,6 +1001,9 @@
 
     var root = createLink();
     superblk = hdf5Superblock();
+    // Buffer capacity can include bytes outside the declared file. Keep
+    // metadata reads and index bounds inside the same extent as the samples.
+    dv = new DataView(abuf, 0, superblk.eof_addr);
     root.hdr_offset = superblk.root_addr;
     readObject(root);
     var minc = childNamed(root, "minc-2.0");

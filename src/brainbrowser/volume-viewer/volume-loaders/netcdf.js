@@ -53,7 +53,7 @@
     if (typ >= type_enum.BYTE && typ < array_types.length) {
       return array_types[typ].BYTES_PER_ELEMENT;
     }
-    throw 'Unknown type ' + typ;
+    throw new Error("Unknown NetCDF type " + typ);
   }
 
   // NetCDF classic encodes signedness separately in MINC. Interpret the
@@ -72,7 +72,7 @@
     return new Type(data.buffer, data.byteOffset, data.length);
   }
 
-  function mincify(link, dimids, file_dimensions, numrec) {
+  function mincify(link, dimensions, lengths) {
     var data = link.array;
     var sign = link.attributes.signtype;
     if (link.name === "image" && data) {
@@ -85,25 +85,11 @@
       });
     }
 
-    var i;
-    for (i = 0; i < file_dimensions.length; i++) {
-      if (file_dimensions[i].name === link.name) {
-        link.attributes.length = Int32Array.of(file_dimensions[i].length || numrec);
-        break;
-      }
+    if (lengths.has(link.name)) {
+      link.attributes.length = Int32Array.of(lengths.get(link.name));
     }
-
-    var dimorder = "";
-    var dimid;
-    for (i = 0; i < dimids.length; i++) {
-      dimid = dimids[i];
-      if (dimorder.length > 0) {
-        dimorder += ",";
-      }
-      dimorder += file_dimensions[dimid].name;
-    }
-    if (dimorder.length > 0) {
-      link.attributes.dimorder = dimorder;
+    if (link.dimids.length) {
+      link.attributes.dimorder = link.dimids.map(function(id) { return dimensions[id].name; }).join(",");
     }
   }
 
@@ -123,9 +109,11 @@
   VolumeViewer.utils.netcdfReader = function (abuf, debug) {
     /* 'global' variables. */
     var dv_offset = 0;
-    var little_endian = false;
     var dv = new DataView(abuf);
     var file_dimensions = [];
+    var lengths = new Map();
+    var variableNames = new Set();
+    var hasRecordDimension = false;
 
     debug = debug || false;
 
@@ -139,7 +127,7 @@
         vsize: 0,
         // permanent/global
         name: "",
-        attributes: {},
+        attributes: Object.create(null),
         children: [],
         array: undefined,
         type: -1,
@@ -156,24 +144,26 @@
     }
 
     function getU32() {
-      var v = dv.getUint32(dv_offset, little_endian);
+      var v = dv.getUint32(dv_offset);
       dv_offset += 4;
       return v;
     }
 
-    function getString(length) {
-      var r = "";
-      var i;
-      var c;
-      for (i = 0; i < length; i += 1) {
-        c = getU8();
-        if (c === 0) {
-          dv_offset += (length - i - 1);
-          break;
+    function getName() {
+      var length = getU32();
+      var size = pad(length);
+      if (!length || size > dv.byteLength - dv_offset) throw new Error("Invalid NetCDF name length");
+      var name = "";
+      for (var i = 0; i < size; i++) {
+        var byte = getU8();
+        if (i < length) {
+          if (!byte) throw new Error("Invalid NetCDF name");
+          name += String.fromCharCode(byte);
+        } else if (byte) {
+          throw new Error("Invalid NetCDF name padding");
         }
-        r += String.fromCharCode(c);
       }
-      return r;
+      return name;
     }
 
     // pad to nearest 4 byte boundary.
@@ -203,20 +193,6 @@
       return new ArrayType(bytes);
     }
 
-    /* Read and verify the magic number in a NetCDF file.
-     * We support only version 1 files, so the first 4 bytes
-     * should be "CDF\001".
-     */
-    function magic() {
-      var s = getString(3);
-      if (s !== 'CDF')
-        return false;
-      var v = getU8();
-      if (v !== 1)
-        return false;
-      return true;
-    }
-
     /* Generic function for reading "tagged lists", which
      * correspond to dimensions, attributes, and/or variables
      * in NetCDF classic.
@@ -231,7 +207,7 @@
           item_func(func_arg);
         }
       } else if (tag !== 0 || n_elements !== 0) {
-        throw new Error("Protocol error.");
+        throw new Error("Unexpected NetCDF list tag or count");
       }
     }
 
@@ -239,16 +215,15 @@
      * The dimension will be saved in the array file_dimensions.
      */
     function dimension() {
-      var namelen = getU32();
-      var dimname = getString(pad(namelen));
+      var dimname = getName();
       var dimlen = getU32();
+      if (lengths.has(dimname)) throw new Error("Duplicate NetCDF dimension");
+      lengths.set(dimname, dimlen || numrec);
+      if (dimlen === 0) {
+        if (hasRecordDimension) throw new Error("Multiple NetCDF record dimensions");
+        hasRecordDimension = true;
+      }
       file_dimensions.push({ name: dimname, length: dimlen });
-    }
-
-    /* Read a tagged list consisting of NetCDF dimensions.
-     */
-    function dimensions() {
-      taggedList(10, dimension);
     }
 
     /* Read a NetCDF attribute from the buffer.
@@ -256,8 +231,8 @@
      * the link.
      */
     function attribute(link) {
-      var namelen = getU32();
-      var name = getString(pad(namelen));
+      var name = getName();
+      if (name in link.attributes) throw new Error("Duplicate NetCDF attribute");
       var nc_type = getU32();
       var nelems = getU32();
       var value = getArray(nc_type, typeSize(nc_type) * nelems);
@@ -294,120 +269,97 @@
      */
     function variable(parent) {
       var i;
-      var namelen = getU32();
-      var name = getString(pad(namelen));
+      var name = getName();
       var ndims = getU32();
       var dims = [];
       var dimids = [];
       var dimid;
       var child = createLink();
-      var is_record = false;
+      if (variableNames.has(name)) throw new Error("Duplicate NetCDF variable");
+      variableNames.add(name);
 
       /* Get the dimension id's associated with this variable. */
       for (i = 0; i < ndims; i++) {
         dimid = getU32();
-        if (dimid < 0 || dimid >= file_dimensions.length) {
+        if (dimid >= file_dimensions.length) {
           throw new Error("Illegal dimension id: " + dimid);
         }
         dimids.push(dimid);
         dims.push(file_dimensions[dimid].length);
-        if (dims[i] === 0) {
-          is_record = true;
-        }
+        if (i && dims[i] === 0) throw new Error("NetCDF record dimension must come first");
       }
 
       attributes(child);
-      var nc_type = getU32();    // data type
-      var vsize = getU32();      // size in bytes
-      var begin = getU32();      // offset in file
-
       child.name = name;
-      child.type = nc_type;
+      child.type = getU32();
       child.dims = dims;
       child.dimids = dimids;
-      child.vsize = vsize;
-      child.begin = begin;
-      child.nelem = 1;
-      for (i = 0; i < dims.length; i++) {
-        if (dims[i] !== 0) {
-          child.nelem *= dims[i];
-        }
-      }
-      child.nelem *= typeSize(nc_type);
+      child.vsize = getU32();
+      child.begin = getU32();
+      child.nelem = dims.reduce(function(bytes, length) {
+        return bytes * (length || 1);
+      }, typeSize(child.type));
+      if (!Number.isSafeInteger(child.nelem)) throw new RangeError("Invalid NetCDF variable size");
       parent.children.push(child);
+      if (dims[0] === 0) recvar.push(child);
+      else fixed.push(child);
+    }
 
-      if (is_record) {
-        var record_bytes = child.nelem * numrec;
-        if (record_bytes > dv.byteLength - begin) {
+    // Check all offsets against the complete header before interpreting
+    // samples. Fixed variables precede the interleaved record section.
+    function readData() {
+      var end = dv_offset;
+      fixed.forEach(function(link) {
+        if (link.begin < end || link.begin % 4) throw new Error("Invalid NetCDF variable offset");
+        if (link.vsize !== pad(link.nelem)) throw new Error("Invalid NetCDF variable size");
+        end = link.begin + link.nelem;
+      });
+      var stride = 0;
+      recvar.forEach(function(link, index) {
+        if (link.begin < end || link.begin % 4 || (index && link.begin !== end)) {
+          throw new Error("Invalid NetCDF record offset");
+        }
+        // Classic NetCDF packs a sole record variable without padding.
+        // libnetcdf reports a padded vsize even then, while SciPy omits it.
+        var size = recvar.length === 1 ? link.nelem : pad(link.nelem);
+        if (numrec && link.vsize !== size && link.vsize !== pad(link.nelem)) {
+          throw new Error("Invalid NetCDF variable size");
+        }
+        stride += size;
+        end = link.begin + size;
+      });
+      fixed.forEach(function(link) {
+        link.array = getArray(link.type, link.nelem, link.begin);
+      });
+      recvar.forEach(function(link) {
+        if (numrec && (numrec - 1) * stride + link.nelem > dv.byteLength - link.begin) {
           throw new RangeError("Incomplete NetCDF records.");
         }
-        child.dims[0] = numrec;
-        child.array = new array_types[nc_type](record_bytes / typeSize(nc_type));
-        recvar.push(child);
-      } else if (begin + child.nelem <= dv.byteLength) {
-        /* It is possible for the beginning to be after the end of the file.
-         */
-        child.array = getArray(nc_type, child.nelem, begin);
-      }
-
-      mincify(child, dimids, file_dimensions, numrec); // <-- MINC specific stuff
-    }
-
-    /* Read a tagged list consisting of NetCDF attributes.
-     */
-    function variables(root) {
-      taggedList(11, variable, root);
-    }
-
-    /* Read the record variable data.
-     */
-    function records() {
-      var i;
-      var j;
-      var recsz = 0;
-      var file_offset;
-      var array_offset;
-      var link;
-
-      for (i = 0; i < recvar.length; i++) {
-        link = recvar[i];
-        recsz += link.vsize;
-      }
-
-      for (i = 0; i < recvar.length; i++) {
-        link = recvar[i];
-        if (debug) {
-          console.log(link.name + " " + link.nelem + " " + link.vsize + " " + numrec);
+        if (debug) console.log(link.name + " " + link.nelem + " " + link.vsize + " " + numrec);
+        link.dims[0] = numrec;
+        var count = link.nelem / typeSize(link.type);
+        link.array = new array_types[link.type](count * numrec);
+        for (var j = 0; j < numrec; j++) {
+          link.array.set(getArray(link.type, link.nelem, link.begin + stride * j), count * j);
         }
-        file_offset = link.begin;
-        array_offset = 0;
-        var tmp;
-        for (j = 0; j < numrec; j++) {
-          tmp = getArray(link.type, link.nelem, file_offset);
-          link.array.set(tmp, array_offset);
-          file_offset += recsz;
-          array_offset += tmp.length;
-        }
-      }
+      });
     }
 
-    /* The core of the NetCDF reader:
-     * 1. Check the magic number.
-     * 2. Read the numrec value.
-     * 3. Read the list of dimensions.
-     * 4. Read the list of global attributes.
-     * 5. Read the list of variables.
-     */
-    if (!magic()) {
-      throw new Error("Sorry, this does not look like a NetCDF file.");
+    // CDF-1 uses 32-bit big-endian offsets.
+    if (dv.byteLength < 4 || getU32() !== 0x43444601) {
+      throw new Error("Expected a classic NetCDF file");
     }
     var root = createLink();
     var numrec = getU32();      // number of records.
+    var fixed = [];
     var recvar = [];            // record variable list.
-    dimensions();
+    taggedList(10, dimension);
     attributes(root);
-    variables(root);
-    records();
+    taggedList(11, variable, root);
+    readData();
+    root.children.forEach(function(link) {
+      mincify(link, file_dimensions, lengths);
+    });
     root.dimensions = file_dimensions;
     root.numrec = numrec;
     return root;
