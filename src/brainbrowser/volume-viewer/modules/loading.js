@@ -728,7 +728,7 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
     }
 
     function moveCursor(pointer) {
-      panel.updateVolumePosition(pointer.x, pointer.y);
+      if (panel.updateVolumePosition(pointer.x, pointer.y) === false) return;
       volume.display.forEach(function(other_panel) {
         if (panel !== other_panel) other_panel.updateSlice();
       });

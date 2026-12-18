@@ -788,14 +788,25 @@
     }
   });
 
-  QUnit.test("a failed slice update retains the prior slice and can be retried", async function(assert) {
-    var viewer = mount();
+  QUnit.test("a failed slice update hides stale pixels and can be retried", async function(assert) {
+    var viewer = mount(null, function(data, options) {
+      data.forEach(function(value, i) {
+        options.destination[i * 4] = value;
+        options.destination[i * 4 + 3] = 255;
+      });
+    });
     try {
       var volume = await new Promise(function(resolve) { viewer.loadVolume(scan(false), resolve); });
       var panel = volume.display.getPanel("zspace");
       var previous = panel.slice, image = panel.slice_image;
       var good = volume.color_map;
       var failure = new Error("render interrupted");
+      function pixel() {
+        panel.updated = true;
+        panel.draw();
+        return Array.from(panel.context.getImageData(2, 12, 1, 1).data);
+      }
+      assert.deepEqual(pixel(), [120, 0, 0, 255], "visible sample on the initial z=2 plane");
       viewer.setVolumeColorMap(0, { mapColors: function() { throw failure; } });
       volume.position.zspace = 1;
       var errors = [];
@@ -807,10 +818,24 @@
       assert.ok(errors.every(function(error) { return error === failure; }));
       assert.strictEqual(panel.slice, previous);
       assert.strictEqual(panel.slice_image, image);
+      assert.deepEqual(pixel(), [0, 0, 0, 0], "the z=2 sample cannot appear under a z=1 readout");
+      var point = volume.getWorldCoords();
+      panel.updateVolumePosition(2, 12);
+      assert.deepEqual(volume.getWorldCoords(), point, "no selection through a failed panel");
+      panel.startMeasurement();
+      assert.strictEqual(panel.anchor, null, "no measurement starts on the blank panel");
+      var message = await new Promise(function(resolve) {
+        viewer.addEventListener("error", function(event) { resolve(event.message); });
+        panel.updateSlice();
+      });
+      assert.strictEqual(message, "Unable to update volume slice.", "implicit redraw reports a safe error");
       viewer.setVolumeColorMap(0, good);
       await new Promise(function(resolve) { panel.updateSlice(resolve); });
       assert.strictEqual(panel.slice.data[0], 70, "z=1, y=2, x=0");
       assert.notStrictEqual(panel.slice_image, image);
+      assert.deepEqual(pixel(), [70, 0, 0, 255], "only the recovered z=1 plane is visible");
+      panel.updateVolumePosition(2, 12);
+      assert.strictEqual(volume.getIntensityValue(), 70, "picks work after recovery");
     } finally {
       viewer.dispose();
     }

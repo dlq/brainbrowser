@@ -65,8 +65,10 @@ selects the sample that the nearest-neighbor scaler drew at that pixel.
 Hold Ctrl while dragging to measure the straight-line distance between
 selected world points in the source units. This accounts for shear and
 unequal voxel spacing. Zoom and pan keep the first point fixed.
-Use `panel.updateSlice(done, onError)` to handle a failed redraw. The panel
-retains the last successfully drawn slice and image for a retry.
+Use `panel.updateSlice(done, onError)` to handle a failed redraw. Without
+an error callback, the panel emits an `error` event. It clears the canvas
+and ignores picks until a successful redraw so the previous slice cannot
+appear under a new measurement.
 
 Classic colour maps accept RGB or RGBA rows, or an integer label followed
 by RGBA. Labels are nonnegative array indices. Blank lines and `#` comments

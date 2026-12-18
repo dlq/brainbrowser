@@ -9,6 +9,8 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- A failed classic slice redraw clears stale pixels and disables picking
+  until a successful retry. An unhandled redraw failure emits an error event.
 - Constant intensity windows use the middle colour. Missing samples and
   sparse labels use a supplied model colour or a transparent pixel.
   Single-value colour lookups now honour flip, clamp and format options.

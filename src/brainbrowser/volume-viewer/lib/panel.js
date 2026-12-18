@@ -182,6 +182,7 @@
 
     var update_timeout = null;
     var disposed = false;
+    var failed = false;
 
     // Because slice updates can be interrupted, keep
     // callbacks in an array to be executed at the end.
@@ -332,6 +333,7 @@
       // Anchor at the picked sample even when the pointer is off centre.
       // Its world point measures distance and its grid position follows zoom.
       startMeasurement: function() {
+        if (disposed || failed) return;
         panel.anchor = {
           world: panel.volume.getWorldCoords(),
           position: Object.assign({}, panel.volume.position)
@@ -352,6 +354,7 @@
       * ```
       */
       updateVolumePosition: function(x, y) {
+        if (disposed || failed) return false;
         panel.updated = true;
         // Changing zoom alone must preserve the selected voxel, even when
         // the image has fewer display pixels than samples.
@@ -420,10 +423,19 @@
             slice = volume.slice(panel.axis);
             setSlice(panel, slice);
           } catch (error) {
-            if (!notify("failed", error) && !disposed) throw error;
+            if (disposed) return;
+            // The volume may already point to a different plane or frame.
+            // Never show or pick the old raster under the new readout.
+            failed = true;
+            panel.anchor = null;
+            panel.context.clearRect(0, 0, panel.canvas.width, panel.canvas.height);
+            if (!notify("failed", error)) {
+              panel.triggerEvent("error", { message: "Unable to update volume slice." });
+            }
             return;
           }
 
+          failed = false;
           panel.triggerEvent("sliceupdate", {
             volume: volume,
             slice: slice
@@ -449,7 +461,7 @@
       * ```
       */
       draw: function(cursor_color, active) {
-        if (disposed) return;
+        if (disposed || failed) return;
         var cursor = panel.getCursorPosition();
 
         if (old_cursor_position.x !== cursor.x || old_cursor_position.y !== cursor.y) {
