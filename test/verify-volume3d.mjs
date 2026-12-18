@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { verifyTextureUpload } from "./verify-texture-upload.mjs";
 import { verifyTint } from "./verify-tint.mjs";
+import { verifyVolumeFailures } from "./verify-volume-failures.mjs";
 
 async function verifyEmbeddedFocus(page) {
   await page.evaluate(async () => {
@@ -489,7 +490,10 @@ export async function verifyVolume3d(page) {
   await verifyFocus(page);
   await verifyEmbeddedFocus(page);
   await verifyTint(page);
-  if (await page.evaluate(() => devicePixelRatio === 1)) await verifyTextureUpload(page);
+  if (await page.evaluate(() => devicePixelRatio === 1)) {
+    await verifyVolumeFailures(page);
+    await verifyTextureUpload(page);
+  }
   console.log("WebGL2 volume passed " + stats.rays + " analytical rays, pointer and keyboard picks, focus, limits and teardown." +
     (stats.restored ? " Context restored." : " Context loss extension unavailable."));
 }

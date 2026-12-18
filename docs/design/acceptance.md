@@ -106,7 +106,7 @@ Each row has a concrete check. Group changes for review according to the [upstre
 | P2.9 | Add cancellable signal sampling | All eight known values, capped large-series sampling with original frame indices, stale requests suppressed |
 | P2.10 | Add bounded Lightbox composition | Verify plane, first/last slice, spacing, order, picks and 24-tile host limit |
 | P2.11 | Export composed image to PNG | Check [mixed-grid labels and boundaries](../../test/verify-overlay.mjs), [visible slices and volumes, captions](../../test/verify-png.mjs), dimensions, aspect ratio, 2048 px host bound and explicit tainted-canvas failure |
-| P3.1 | Probe GPU capability and upload one frame | Known sample values, [bounded texture transfers](../../test/verify-texture-upload.mjs), size-limit refusal, context loss and 2D fallback |
+| P3.1 | Probe GPU capability and upload one frame | Known sample values, [bounded texture transfers](../../test/verify-texture-upload.mjs), size-limit refusal, context loss and [allocation, shader and upload failures](../../test/verify-volume-failures.mjs) with resource cleanup, slice pixels, focus and retry |
 | P3.2 | Render a full volume with camera controls | Compare deterministic rays with CPU reference, then verify fourth panel and 3D alone |
 | P3.3 | Implement octant predicate independently of camera | Exactly one of eight labelled corners removed for each choice, boundary points retained |
 | P3.4 | Link clip planes, selection, frame and camera | Move crosshair off centre, rotate, reflect and permute. Verify [tinted picks](../../test/verify-tint.mjs) and 512 [cortical volume and cutaway rays](../../test/registration/README.md#open-the-same-mgz-in-the-browser) against independent integrals |
