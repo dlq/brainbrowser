@@ -316,4 +316,50 @@
       window.XMLHttpRequest = XHR;
     }
   });
+
+  QUnit.test("explicit cancellation cleans up only the superseded request", function(assert) {
+    var cleanups = 0;
+    var controller = new AbortController();
+    var request = {
+      signal: controller.signal,
+      test: function() { return true; },
+      cleanup: function() { cleanups++; }
+    };
+    assert.strictEqual(loader.checkCancel(request), true);
+    controller.abort();
+    assert.strictEqual(loader.checkCancel(request), true);
+    assert.strictEqual(cleanups, 1);
+    assert.strictEqual(loader.checkCancel(function() { return true; }), true);
+    assert.strictEqual(loader.checkCancel(function() { return false; }), false);
+  });
+
+  QUnit.test("constructor and network failures are sanitized, cancellation during open skips send", function(assert) {
+    var Reader = window.FileReader, XHR = window.XMLHttpRequest;
+    var controller = new AbortController();
+    var messages = [];
+    function fail(error) { messages.push(error.message); }
+    function stale() { messages.push("stale"); }
+    try {
+      window.FileReader = function() { throw new Error("private path"); };
+      loader.loadFromFile({ files: [new File([], "test")] }, stale, { onError: fail });
+      window.XMLHttpRequest = function() {
+        this.open = function() { controller.abort(); };
+        this.send = stale;
+      };
+      loader.loadFromURL("data", stale, { signal: controller.signal, onError: fail });
+      window.XMLHttpRequest = function() {
+        this.open = function() {};
+        this.send = function() {
+          this.status = 0;
+          this.readyState = 4;
+          this.onreadystatechange();
+        };
+      };
+      loader.loadFromURL("data", stale, { onError: fail });
+      assert.deepEqual(messages, ["Unable to read file.", "Unable to load URL."]);
+    } finally {
+      window.FileReader = Reader;
+      window.XMLHttpRequest = XHR;
+    }
+  });
 })();

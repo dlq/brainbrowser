@@ -398,6 +398,34 @@
     assert.strictEqual(notes.get(1), null);
   });
 
+  QUnit.test("changing the active note and deleting during iteration leaves one live marker", function(assert) {
+    var v = mount();
+    loadSurface(v, "scan", 0, false);
+    var notes = v.annotations;
+    var quiet = { activate: false };
+    notes.add(0, "first");
+    notes.add(1, "second", quiet);
+    var first = notes.get(0, quiet), second = notes.get(1, quiet);
+    assert.strictEqual(first.marker.material.color.getHex(), 0x00ff00);
+    assert.strictEqual(second.marker.material.color.getHex(), 0xff0000);
+    notes.activate(1);
+    notes.activate(2);
+    notes.activate(0, { model_name: "missing" });
+    assert.strictEqual(first.marker.material.color.getHex(), 0xff0000);
+    assert.strictEqual(second.marker.material.color.getHex(), 0x00ff00);
+    var visited = [];
+    notes.forEach(function(note) {
+      visited.push(note.vertex);
+      notes.remove(1);
+      notes.add(0, "edited");
+    });
+    assert.deepEqual(visited, [0]);
+    assert.strictEqual(first.marker, null);
+    assert.strictEqual(second.marker, null);
+    assert.strictEqual(notes.get(0).data, "edited");
+    assert.strictEqual(v.model.children.length, 2);
+  });
+
   QUnit.test("clearing notes releases retained handles and keeps edits made during disposal", function(assert) {
     var v = mount();
     loadSurface(v, "scan", 0, false);
