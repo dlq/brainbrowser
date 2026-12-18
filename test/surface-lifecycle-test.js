@@ -294,6 +294,26 @@
     } });
   }
 
+  QUnit.test("model replacement and cleanup also work without the annotations module", function(assert) {
+    var annotations = surface.modules.annotations;
+    var v;
+    try {
+      delete surface.modules.annotations;
+      v = mount();
+    } finally {
+      surface.modules.annotations = annotations;
+    }
+    assert.strictEqual(v.annotations, undefined);
+    loadSurface(v, "scan", 0, false);
+    loadSurface(v, "scan", 20, true);
+    v.separateHalves(4, { model_name: "scan" });
+    assert.strictEqual(v.model.children.length, 2);
+    assert.strictEqual(v.model_data.get("scan").vertices[0], 16);
+    v.clearScreen();
+    assert.strictEqual(v.model.children.length, 0);
+    assert.strictEqual(v.model_data.count(), 0);
+  });
+
   QUnit.test("a late model cannot replace a newer mesh with the same name", function(assert) {
     var v = mount();
     var shown = [];

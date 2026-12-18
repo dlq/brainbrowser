@@ -357,9 +357,34 @@
       };
       loader.loadFromURL("data", stale, { onError: fail });
       assert.deepEqual(messages, ["Unable to read file.", "Unable to load URL."]);
+      assert.throws(function() { loader.loadFromURL("data", stale); }, /^Error: Unable to load URL\.$/);
     } finally {
       window.FileReader = Reader;
       window.XMLHttpRequest = XHR;
+    }
+  });
+
+  QUnit.test("a cancelled decoder cannot report another error during replacement", function(assert) {
+    var Reader = window.FileReader;
+    var controller = new AbortController();
+    var messages = [];
+    var off = BrainBrowser.events.addEventListener("error", function(event) { messages.push(event.message); });
+    try {
+      window.FileReader = function() {
+        this.result = new ArrayBuffer(1);
+        this.readAsArrayBuffer = function() { this.onload(); };
+      };
+      var input = { files: [new File(["x"], "test")] };
+      loader.loadFromFile(input, function() {
+        controller.abort();
+        throw new Error("private decoder error");
+      }, { signal: controller.signal });
+      assert.deepEqual(messages, []);
+      loader.loadFromFile(input, function() { assert.ok(false); }, { maxDecodedBytes: 0 });
+      assert.deepEqual(messages, ["File exceeds byte limit"]);
+    } finally {
+      off();
+      window.FileReader = Reader;
     }
   });
 })();
