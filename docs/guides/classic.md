@@ -263,7 +263,10 @@ be positive integers. Numeric strings are allowed, including exponents,
 but units and other suffixes must be stored separately.
 
 The [binary loader](../../src/brainbrowser/volume-viewer/volume-loaders/hdf5.js)
-reads MINC 1 (NetCDF) and MINC 2 (HDF5). Floating samples retain their
+reads MINC 1 (NetCDF) and MINC 2 (HDF5). It rejects spatial dimensions
+marked `irregular`. A fixed start and step cannot locate all samples on
+such an axis. Resample the scan onto a regular grid before viewing it.
+Floating samples retain their
 stored precision. For integer data, the loader clips codes to `valid_range`.
 If absent, it uses `valid_min` and `valid_max`, taking any missing endpoint
 from the storage type. MINC 1 integer bounds use the image's signedness.

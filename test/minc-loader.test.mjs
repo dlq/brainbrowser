@@ -113,6 +113,34 @@ for (const [name, files] of Object.entries({ source, bundle })) {
     }
   });
 
+  test(name + " never substitutes a regular grid for an irregular MINC spatial axis", () => {
+    const { utils, decode } = load(files);
+    const file = read("./formats/float32.mnc");
+    const x = utils.netcdfReader(Uint8Array.from(file).buffer).children[0];
+    assert.equal(x.name, "xspace");
+    assert.equal(x.attributes.spacing, "regular__");
+    // At x = 5, explicit coordinates [11, 9, 5, 4] select sample -3
+    // at index 2. Using start = 11 and step = -2 would select -2 at 3.
+    file.write("irregular", file.indexOf("regular__"));
+    file.writeDoubleBE(5, x.begin + 16);
+    file.writeDoubleBE(4, x.begin + 24);
+    assert.throws(() => decode(file), /irregular MINC spacing for xspace/);
+
+    // Replace the first MINC 2 step with a scalar spacing attribute.
+    // A fixed-width 24-byte string fits the same v1 message.
+    const hdf = read("./formats/limits2.mnc");
+    const step = hdf.indexOf("step");
+    assert.equal(hdf.readUInt16LE(step - 14), 56);
+    const attribute = Buffer.alloc(56);
+    attribute.set([1, 0, 8, 0, 8, 0, 8, 0]);
+    attribute.write("spacing", 8);
+    attribute.set([0x13, 0, 0, 0, 24], 16);
+    attribute[24] = 1;
+    attribute.write("irregular", 32);
+    hdf.set(attribute, step - 8);
+    assert.throws(() => decode(hdf), /irregular MINC spacing for zspace/);
+  });
+
   test(name + " requires a single leading record dimension in MINC 1 variables", () => {
     const { decode } = load(files);
     const file = read("./formats/records.mnc");

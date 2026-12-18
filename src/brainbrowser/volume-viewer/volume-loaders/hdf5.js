@@ -1243,6 +1243,11 @@
       if (!defined(dim)) {
         throw new Error("Missing MINC dimension variable.");
       }
+      // One affine cannot represent an axis with per-sample coordinates.
+      var spacing = dim.attributes.spacing;
+      if (/^[xyz]space$/.test(dimname) && typeof spacing === "string" && spacing.trim() === "irregular") {
+        throw new Error("Unsupported irregular MINC spacing for " + dimname);
+      }
 
       header[dimname] = {};
 
