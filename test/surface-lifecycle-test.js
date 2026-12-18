@@ -689,6 +689,64 @@
     assert.deepEqual(Array.from(colors.slice(0, 4)), [0.25, 0, 0.75, 0.875]);
   });
 
+  QUnit.test("base replacement retains edits and callbacks on later blended layers", async function(assert) {
+    var v = mount(), calls = [];
+    loadSurface(v, "scan", 0, false);
+    v.color_map = BrainBrowser.createColorMap("0 0 0\n1 1 1");
+    intensity(v)(0);
+    await nextTurn();
+    function record(name) {
+      return function() { calls.push(name); };
+    }
+    var base = intensity(v, { complete: record("base") });
+    intensity(v, { blend: true, complete: record("later") })(0);
+    var layers = v.model_data.get().intensity_data;
+    v.setIntensity(layers[0], 0, 1, { complete: record("retired") });
+    v.setIntensity(layers[1], 0, 1, { complete: record("edit") });
+    base(0);
+    await nextTurn();
+    assert.deepEqual(calls.sort(), ["base", "edit", "later"]);
+    assert.strictEqual(v.model.children[0].geometry.attributes.color.array[0], 0.5);
+  });
+
+  QUnit.test("fixed ranges follow request order even when a blend arrives first", async function(assert) {
+    var v = mount();
+    loadSurface(v, "scan", 0, false);
+    v.setAttribute("fix_color_range", true);
+    var base = intensity(v, { min: -10, max: 100 });
+    intensity(v, { blend: true })(1);
+    base(0);
+    intensity(v, { blend: true })(0);
+    var layers = v.model_data.get().intensity_data;
+    assert.deepEqual(layers.map(function(layer) { return [layer.range_min, layer.range_max]; }),
+      [[-10, 100], [-10, 100], [-10, 100]]);
+    intensity(v, { min: -1, max: 2 })(1);
+    assert.strictEqual(layers[0].range_max, 100, "replacement keeps the established fixed range");
+  });
+
+  QUnit.test("blended hemispheres use only their own active layers and weights", async function(assert) {
+    var v = mount();
+    loadSurface(v, "scan", 0, true);
+    v.color_map = BrainBrowser.createColorMap("1 0 0\n0 0 1");
+    var colors = v.model.children[0].geometry.attributes.color.array;
+    intensity(v)(0);
+    intensity(v, { blend: true, shape_name: "left" })(1);
+    v.blend("scan", 0.25);
+    await nextTurn();
+    assert.deepEqual(Array.from(colors.slice(0, 4)), [0.25, 0, 0.75, 1]);
+    assert.deepEqual(Array.from(colors.slice(12, 16)), [1, 0, 0, 1], "right keeps the global layer");
+    intensity(v, { blend: true, shape_name: "right" })(1);
+    v.blend("scan", 0.125, 0.375, 0.5);
+    await nextTurn();
+    assert.deepEqual(Array.from(colors.slice(0, 4)), [0.25, 0, 0.75, 1], "normalise across active layers");
+    assert.deepEqual(colors.slice(12, 16), new Float32Array([0.2, 0, 0.8, 1]));
+    intensity(v, { shape_name: "right" })(1);
+    intensity(v, { blend: true, shape_name: "right" })(0);
+    await nextTurn();
+    assert.deepEqual(Array.from(colors.slice(0, 4)), [0.25, 0, 0.75, 1], "left retains its pixels");
+    assert.deepEqual(Array.from(colors.slice(12, 16)), [0.5, 0, 0.5, 1]);
+  });
+
   QUnit.test("invalid scalar payloads cannot replace a working palette or intensity", async function(assert) {
     var v = mount(), errors = [];
     loadSurface(v, "scan", 0, false);

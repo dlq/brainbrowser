@@ -68,19 +68,23 @@ BrainBrowser.SurfaceViewer.modules.color = function(viewer) {
     if (!model_data || !model_data.intensity_data.length) return;
     var model_name = options.model_name || model_data.name;
     var signal = viewer.model_signal;
-    var base = model_data.intensity_data[0];
+    var layers = model_data.intensity_data;
+    var base = layers[0];
     var job = pending.get(model_data);
-    if (job && !model_data.intensity_data.includes(job.base)) {
-      clearTimeout(job.timeout);
-      timers.delete(job.timeout);
-      job = null;
-    }
     if (!job) {
       job = { base: base, shapes: new Set(), callbacks: [] };
       pending.set(model_data, job);
+    } else if (job.base !== base) {
+      // A newly arrived base can replace an old overlay but keep a
+      // later blend whose parser has already completed.
+      job.base = base;
+      job.shapes.clear();
+      job.callbacks = job.callbacks.filter(function(entry) { return layers.includes(entry.layer); });
     }
-    job.shapes.add(options.shape_name || (model_data.intensity_data.length === 1 && base.shape_name) || null);
-    if (BrainBrowser.utils.isFunction(options.complete)) job.callbacks.push(options.complete);
+    job.shapes.add(options.shape_name || (layers.length === 1 && base.shape_name) || null);
+    if (BrainBrowser.utils.isFunction(options.complete)) {
+      job.callbacks.push({ layer: options.intensity_data || base, complete: options.complete });
+    }
     // If the scalar file arrives first, loadColorMap will schedule the
     // pending work. A retired overlay cannot keep a waiting callback alive.
     if (!viewer.color_map || job.timeout !== undefined) return;
@@ -99,17 +103,26 @@ BrainBrowser.SurfaceViewer.modules.color = function(viewer) {
       if (!current()) return;
       var blend = model_data.intensity_data.length > 1;
       var intensity_data = blend ? model_data.intensity_data : model_data.intensity_data[0];
-      var color_array = mapColors(model_data);
-
-      if (!current()) return;
       var all = job.shapes.has(null);
-      colorModel(color_array, viewer.model.children.filter(function(shape) {
+      var shapes = viewer.model.children.filter(function(shape) {
         var original = shape.userData.original_data;
         return shape.userData.model_name === model_name && original && original.vertices === model_data.vertices &&
           (all || job.shapes.has(shape.name));
-      }), all);
-      job.callbacks.forEach(function(complete) {
-        if (current()) complete();
+      });
+      var scoped = blend && layers.some(function(layer) { return layer.shape_name; });
+      var color_array;
+      if (scoped) {
+        color_array = new Float32Array(model_data.vertices.length / 3 * 4);
+        shapes = shapes.filter(function(shape) {
+          return shapeColors(model_data, shape, color_array);
+        });
+      } else {
+        color_array = mapColors(model_data, layers);
+      }
+      if (!current()) return;
+      colorModel(color_array, shapes, all && !scoped);
+      job.callbacks.forEach(function(entry) {
+        if (current() && layers.includes(entry.layer)) entry.complete();
       });
       if (!current()) return;
       viewer.triggerEvent("updatecolors", {
@@ -172,7 +185,7 @@ BrainBrowser.SurfaceViewer.modules.color = function(viewer) {
       values[index] = previous;
       return;
     }
-    viewer.updateColors({ model_name: model_data.name, complete: args[2] && args[2].complete });
+    viewer.updateColors({ model_name: model_data.name, intensity_data: intensity_data, complete: args[2] && args[2].complete });
     viewer.triggerEvent("updateintensitydata", {
       model_data: model_data,
       intensity_data: intensity_data,
@@ -212,7 +225,7 @@ BrainBrowser.SurfaceViewer.modules.color = function(viewer) {
     intensity_data.range_min = min;
     intensity_data.range_max = max;
 
-    viewer.updateColors({ model_name: model_data.name, complete: args[2] && args[2].complete });
+    viewer.updateColors({ model_name: model_data.name, intensity_data: intensity_data, complete: args[2] && args[2].complete });
 
     viewer.triggerEvent("changeintensityrange", {
       model_data: model_data,
@@ -328,9 +341,25 @@ BrainBrowser.SurfaceViewer.modules.color = function(viewer) {
     });
   }
 
-  // Accumulate each layer's RGBA values without retaining all the maps.
-  function mapColors(model_data) {
-    var layers = model_data.intensity_data;
+  // Each hemisphere shares the indexed buffer but may have a different
+  // combination of overlays. Copy only the vertices belonging to the shape.
+  function shapeColors(model_data, shape, result) {
+    var active = model_data.intensity_data.filter(function(layer) {
+      return !layer.shape_name || layer.shape_name === shape.name;
+    });
+    if (!active.length) return false;
+    var colors = mapColors(model_data, active);
+    for (var id of shape.userData.original_data.indices) {
+      var offset = id * 4;
+      for (var c = 0; c < 4; c++) result[offset + c] = colors[offset + c];
+    }
+    return true;
+  }
+
+  // Keep the relative weights of the layers available at this shape.
+  function mapColors(model_data, layers) {
+    var total = layers === model_data.intensity_data ? 1 :
+      layers.reduce(function(sum, layer) { return sum + layer.alpha; }, 0);
     var blended;
     for (var layer of layers) {
       var colors = viewer.color_map.mapColors(layer.values, {
@@ -340,7 +369,8 @@ BrainBrowser.SurfaceViewer.modules.color = function(viewer) {
       });
       if (layers.length === 1) return colors;
       if (!blended) blended = new Float32Array(colors.length);
-      for (var i = 0; i < colors.length; i++) blended[i] += colors[i] * layer.alpha;
+      var weight = total ? layer.alpha / total : 1 / layers.length;
+      for (var i = 0; i < colors.length; i++) blended[i] += colors[i] * weight;
     }
     return blended;
   }

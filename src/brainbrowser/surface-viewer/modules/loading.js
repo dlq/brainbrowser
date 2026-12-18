@@ -433,16 +433,16 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
         if (options.signal.aborted || options.order < loads.applied) return;
       }
 
-      var fixed = viewer.getAttribute("fix_color_range") && model_data.intensity_data[0];
-      intensity_data.name = name;
-      intensity_data.range_min = fixed ? fixed.range_min : options.min === undefined ? intensity_data.min : options.min;
-      intensity_data.range_max = fixed ? fixed.range_max : options.max === undefined ? intensity_data.max : options.max;
-
       // Weights follow request order, including when a blend finishes
       // before its base. A replacement supersedes only earlier requests.
       var layers = model_data.intensity_data;
       var slot = layers.findIndex(function(layer) { return overlay_order.get(layer) > options.order; });
       if (slot < 0) slot = layers.length;
+      var fixed = viewer.getAttribute("fix_color_range");
+      var previous = fixed && slot > 0 && layers[0];
+      intensity_data.name = name;
+      intensity_data.range_min = previous ? previous.range_min : options.min === undefined ? intensity_data.min : options.min;
+      intensity_data.range_max = previous ? previous.range_max : options.max === undefined ? intensity_data.max : options.max;
       overlay_order.set(intensity_data, options.order);
       if (blend) {
         layers.splice(slot, 0, intensity_data);
@@ -453,15 +453,15 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
       if (options.shape_name) intensity_data.shape_name = options.shape_name;
       intensity_data.model_data = model_data;
 
-      if (model_data.intensity_data.length > 1) {
-        viewer.blend(model_name, options.complete);
-      } else {
-        viewer.updateColors({
-          model_name: model_name,
-          shape_name: options.shape_name,
-          complete: options.complete
-        });
-      }
+      layers.forEach(function(layer) {
+        layer.alpha = 1 / layers.length;
+        // An earlier base may just have arrived after its blends.
+        if (fixed && !slot) {
+          layer.range_min = intensity_data.range_min;
+          layer.range_max = intensity_data.range_max;
+        }
+      });
+      viewer.updateColors({ model_name: model_name, intensity_data: intensity_data, complete: options.complete });
 
       viewer.triggerEvent("loadintensitydata", {
         model_data: model_data,

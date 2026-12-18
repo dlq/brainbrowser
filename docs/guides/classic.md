@@ -145,8 +145,10 @@ replacement leaves the displayed model and its overlays active.
 
 Use `model_name` when loading local labels onto a specific mesh. Scalar
 data can arrive before the colour map. Painting waits for the map, and
-blend weights follow the order of the requests even if workers finish
-out of order. A shape-specific update changes only its vertices. Discard
+blend weights and fixed ranges follow request order even if workers finish
+out of order. A shape-specific update changes only its vertices. A blend
+combines global layers with those targeting that shape, normalizing their
+relative weights. With zero total weight it uses equal weights. Discard
 old intensity handles when replacing a model or overlay.
 
 [Text and FreeSurfer ASCII overlays](../../test/worker-intensity.test.mjs)
