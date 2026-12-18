@@ -194,7 +194,10 @@ export async function verifyPlayback(page) {
     }
     async function subscribers() {
       const node = document.body.appendChild(document.createElement("div"));
-      const viewer = createViewer(node);
+      let onCancel;
+      const viewer = createViewer(node, { clock: {
+        now: () => 0, request: () => 1, cancel() { onCancel?.(); }
+      } });
       try {
         const samples = [], ready = [], lifetime = new AbortController();
         let replacement;
@@ -228,6 +231,16 @@ export async function verifyPlayback(page) {
         const count = reads;
         if (last.value !== 26 || result !== last || viewer.selection !== result || reads !== count) {
           throw Error("Readiness and selection must share the last published measurement without resampling");
+        }
+        // A manual seek cancels the playback clock synchronously. The
+        // host can select a different frame while releasing that callback.
+        await viewer.load(bytes);
+        onCancel = () => { replacement = viewer.setFrame(3); };
+        viewer.play(5);
+        const superseded = await viewer.setFrame(1).catch(error => error.name);
+        await replacement;
+        if (superseded !== "AbortError" || viewer.selection.value !== 3222 || viewer.playing) {
+          throw Error("A superseded seek overwrote the frame selected during pause");
         }
       } finally {
         viewer.dispose();

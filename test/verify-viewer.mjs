@@ -102,9 +102,14 @@ async function sessions(page) {
     const last = sibling.sampleSeries({ maxSamples: 2, signal: cancelOnRead.signal });
     check(await last.catch(e => e.name) === "AbortError", "cancellation during the final host sample");
     cancelOnRead = undefined;
-    const gaps = [0, null, NaN, Infinity, -4];
+    // Cross a sampling yield with missing values on both sides of it.
+    const gaps = Array.from({ length: 2050 }, (_, i) => [0, null, NaN, Infinity, -4][i % 5]);
+    let gapReads = 0;
     await sibling.load(createScalarImage({ dimensions: [1, 1, 1], frames: gaps.length,
-      affineMM: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]], read: index => gaps[index] }));
+      affineMM: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]], read(index) {
+        gapReads++;
+        return gaps[index];
+      } }));
     const signal = await sibling.sampleSeries();
     check(signal.length === gaps.length && signal.every(({ frame, value }, i) =>
       frame === i && value === (Number.isFinite(gaps[i]) ? gaps[i] : null)),
@@ -207,9 +212,13 @@ async function sessions(page) {
     // Background tabs can defer timers indefinitely. Disposal must settle
     // an interrupted trace without waiting for the next timer to run.
     const nextTurn = new Promise(resolve => setTimeout(() => resolve("pending"), 0));
+    gapReads = 0;
     const interrupted = sibling.sampleSeries().catch(e => e.name);
+    check(gapReads > 0 && gapReads < gaps.length, "trace yielded with work remaining");
+    const completedReads = gapReads;
     sibling.dispose();
     check(await Promise.race([nextTurn, interrupted]) === "AbortError", "disposed signal timer");
+    check(gapReads === completedReads, "no further host sampling after disposal");
     const fresh = createViewer(node);
     await fresh.load(bytes);
     const unknown = bytes.slice();
