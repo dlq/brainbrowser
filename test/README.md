@@ -275,6 +275,11 @@ absolute RAS positions, inverse transforms, cursor and slice agreement,
 rejected geometry, mixed series, rescaling and byte budgets. The bundle
 page also exercises the viewer's three-panel loading callback.
 
+The [grouping check](dicom/verify.cjs) interleaves nine MR planes from
+six groups. Raw bytes and frozen Daikon images must yield identical groups
+and samples in patient order. The test separates overlapping echo lists,
+missing and zero time identifiers, and rejects malformed values.
+
 For 420 axial, sagittal, reflected and oblique locations, an independently encoded NIfTI
 image stores the same values in a different order. Check each absolute RAS
 position within 0.00001 mm and use the DICOM world position to sample NIfTI.

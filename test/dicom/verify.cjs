@@ -162,8 +162,47 @@ async function verifyVolume({ name, input, axes, signs, invalid }) {
   return { count, paired };
 }
 
+async function verifyGrouping({ planes, invalid }) {
+  const loader = BrainBrowser.VolumeViewer.volume_loaders.dicom;
+  const buffers = planes.map(bytes => Uint8Array.from(bytes).buffer);
+  const parse = buffer => daikon.Series.parseImage(new DataView(buffer));
+  const images = buffers.map(buffer => Object.freeze(parse(buffer)));
+  const groups = [[0, 2], [1, 3], [4], [5], [6, 7], [8]];
+  async function reject(dicom_source) {
+    try {
+      await loader({ dicom_source });
+    } catch (error) {
+      if (error.code === "DICOM_SERIES") return;
+      throw error;
+    }
+    throw new Error("DICOM accepted ambiguous or malformed group identifiers");
+  }
+  // Adjacent slices with different echo lists would otherwise fit perfectly.
+  await reject(buffers.slice(0, 2));
+  for (const dicom_source of [buffers, { images }]) {
+    for (const [group, indices] of groups.entries()) {
+      const volume = await loader({ dicom_source, selectSeries(choices) {
+        if (JSON.stringify(choices) !== JSON.stringify(groups)) throw new Error("Wrong echo/time groups");
+        return group;
+      } });
+      if (volume.data.length !== 35 * indices.length) throw new Error("Wrong DICOM group size");
+      for (let k = 0; k < indices.length; k++) {
+        const expected = 1000 * (group + 1) + 100 * k + 64;
+        if (volume.getIntensityValue(4, 6, k) !== expected) throw new Error("Wrong echo/time sample");
+      }
+    }
+  }
+  for (const bytes of invalid) await reject(Uint8Array.from(bytes).buffer);
+  const malformed = parse(buffers[0]);
+  malformed.tags["00180086"].value = [1, NaN];
+  await reject({ images: [malformed] });
+  const ambiguous = parse(buffers[0]);
+  ambiguous.tags["0020000E"].value.push("2.25.42");
+  await reject({ images: [ambiguous] });
+}
+
 async function verifyInputs(buffers) {
-  const [a, b, scaled, unsupported, shifted, timed, unsignedByte, signedByte, historical, unsignedWord] =
+  const [a, b, scaled, unsupported, shifted, timed, unsignedByte, signedByte, historical, unsignedWord, longUID] =
     buffers.map(bytes => new Uint8Array(bytes).buffer);
   const loader = BrainBrowser.VolumeViewer.volume_loaders.dicom;
   async function reject(description, code) {
@@ -178,6 +217,8 @@ async function verifyInputs(buffers) {
   await reject({ dicom_source: [a, b] }, "DICOM_SERIES");
   await reject({ dicom_source: [b, a] }, "DICOM_SERIES");
   await reject({ dicom_source: [] }, "DICOM_INPUT");
+  await reject({ dicom_source: { images: [{}] } }, "DICOM_INPUT");
+  await reject({ dicom_source: longUID }, "DICOM_INPUT");
   await reject({ dicom_source: unsupported }, "DICOM_UNSUPPORTED");
   await reject({ dicom_source: shifted }, "DICOM_UNSUPPORTED");
   await reject({ dicom_source: [a, timed] }, "DICOM_SERIES");
@@ -196,6 +237,10 @@ async function verifyInputs(buffers) {
       current.dicom.window !== null || parsed.getDataScaleSlope() !== 3 || parsed.getEchoNumber() !== 2) {
     throw new Error("Historical attributes affected the volume or changed on the host image");
   }
+  const trimmed = daikon.Series.parseImage(new DataView(historical));
+  delete trimmed.tagsFlat;
+  const sample = await loader({ dicom_source: { images: [Object.freeze(trimmed)] } });
+  if (sample.getIntensityValue(1, 0, 0) !== 1001) throw new Error("Missing optional flattened tag cache");
   for (const [source, base] of [[unsignedByte, 180], [signedByte, -40]]) {
     const volume = await loader({ dicom_source: source });
     if (volume.data.length !== 35 || volume.getIntensityValue(0, 0, 0) !== base ||
@@ -256,6 +301,17 @@ async function verifyInputs(buffers) {
 module.exports = async function verifyDicom(page) {
   await page.addScriptTag({ path: require.resolve("daikon/release/current/daikon-min.js") });
   await page.addScriptTag({ path: join(__dirname, "../../src/plugins/dicom.js") });
+  await page.evaluate(verifyGrouping, {
+    planes: [
+      [1, 1000, "1\\2", 3], [0, 2000, "1\\3", 3], [0, 1000, "+01\\02", "+03"],
+      [1, 2000, "1\\3", 3], [0, 3000, "1", 3], [0, 4000, "1\\2", 4],
+      [1, 5000], [0, 5000, "", ""], [0, 6000, undefined, 0]
+    ].map(([k, base, echo, time]) => Array.from(phantom(k, { mr: true, base, echo, time }))),
+    invalid: [
+      { echo: "1\\2X" }, { echo: "0000000000001" }, { echo: "-2147483649" },
+      { time: "1X" }, { time: "1\\2" }, { time: "2147483648" }
+    ].map(fields => Array.from(phantom(0, { mr: true, ...fields })))
+  });
   await require("./pilot.cjs")(page);
   await page.evaluate(verifyInputs,
     [phantom(0), phantom(1, { series: 2 }), phantom(0, { bits: 12, signed: true, scaled: true }),
@@ -263,7 +319,8 @@ module.exports = async function verifyDicom(page) {
       phantom(1, { time: 2 }), phantom(0, { allocated: 8, unsigned: true, base: 180 }),
       phantom(0, { allocated: 8, base: -40 }),
       phantom(0, { mr: true, history, transferSyntax: "1.2.840.10008.1.2" }),
-      phantom(1, { unsigned: true, base: 65000 })].map(bytes => Array.from(bytes)));
+      phantom(1, { unsigned: true, base: 65000 }), phantom(0, { transferSyntax: "1".repeat(65) })]
+      .map(bytes => Array.from(bytes)));
   let points = 0, comparisons = 0;
   for (const [name, config] of Object.entries(cases)) {
     // Shuffle files and reverse Instance Numbers to test physical ordering.

@@ -73,17 +73,18 @@
 
   function interruptible(promise, signal, cancel) {
     if (!signal) return promise;
+    let abort;
     return new Promise((resolve, reject) => {
-      function abort() {
+      abort = () => {
         reject(cancelled());
         cancel?.();
-      }
+      };
       // A host can synchronously abort inside selectSeries, then return
       // a promise that never settles. Do not register a listener in that case.
       if (signal.aborted) abort();
       else signal.addEventListener("abort", abort, { once: true });
-      promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
-    });
+      promise.then(resolve, reject);
+    }).finally(() => signal.removeEventListener("abort", abort));
   }
 
   // Give the host an opportunity to cancel long synchronous batches.
@@ -266,8 +267,24 @@
   // Original Attributes Sequence. Only top-level tags describe this image.
   // Shadow the fallback on a local view so host-owned images stay intact.
   function topLevel(image) {
-    if (!image.tags || !image.tagsFlat) return image;
+    if (!image.tags) return image;
     return Object.create(image, { tagsFlat: { value: image.tags } });
+  }
+
+  function seriesKey(image) {
+    const ids = [0x000d, 0x000e, 0x0052].map(key => image.getTag(0x0020, key)?.value);
+    if (!ids.every(values => values?.length === 1 && values[0])) {
+      fail("DICOM_SERIES", "Expected one study, series and frame of reference");
+    }
+    // Echo Number(s) may have several components. Daikon's getEchoNumber()
+    // returns just the first, which can merge distinct acquisitions.
+    const echoes = image.getTag(0x0018, 0x0086)?.value ?? [];
+    const times = image.getTag(0x0020, 0x0100)?.value ?? [];
+    const valid = value => Number.isInteger(value) && value >= -2147483648 && value <= 2147483647;
+    if (times.length > 1 || !echoes.every(valid) || !times.every(valid)) {
+      fail("DICOM_SERIES", "Invalid DICOM echo or time point");
+    }
+    return JSON.stringify([...ids, echoes, times]);
   }
 
   // The selection callback sees local input positions only. Never copy UIDs
@@ -275,17 +292,20 @@
   async function select(images, choose, signal) {
     const groups = new Map();
     images.forEach((image, index) => {
-      const ids = [0x000d, 0x000e, 0x0052].map(key => tag(image, 0x0020, key));
-      if (!ids.every(Boolean)) fail("DICOM_SERIES", "Missing study, series or frame of reference");
-      const key = JSON.stringify([...ids, image.getEchoNumber(), tag(image, 0x0020, 0x0100)]);
+      const key = seriesKey(image);
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(index);
     });
     if (groups.size === 1) return images;
     if (typeof choose !== "function") fail("DICOM_SERIES", "Select one series, echo and time point");
     const choices = [...groups.values()].map(indices => Object.freeze(indices));
-    const index = await interruptible(Promise.resolve(choose(Object.freeze(choices))), signal);
-    check(signal);
+    let index;
+    try {
+      index = await interruptible(Promise.resolve(choose(Object.freeze(choices))), signal);
+    } finally {
+      // Closing a host dialog can both abort the load and throw synchronously.
+      check(signal);
+    }
     if (!Number.isInteger(index) || !choices[index]) fail("DICOM_SERIES", "Invalid DICOM series selection");
     return choices[index].map(i => images[i]);
   }
@@ -466,18 +486,20 @@
   // reject them if selected. Borrowed images never pass through here.
   function checkNumbers(image, buffer) {
     const decoder = new TextDecoder();
-    const integer = /^[+-]?\d+$/;
-    const decimal = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?$/;
-    function checkField(key, count, pattern = decimal) {
+    const integer = part => part.length <= 12 && /^ *[+-]?\d+ *$/.test(part);
+    const decimal = part => /^ *[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)? *$/.test(part);
+    function checkField(key, count, valid = decimal) {
       const field = image.tags[key];
       if (!field?.value) return;
       const bytes = new Uint8Array(buffer, field.offsetValue, field.offsetEnd - field.offsetValue);
       const parts = decoder.decode(bytes).split("\\");
-      if ((count && parts.length !== count) || !parts.every(part => pattern.test(part.trim()))) {
+      if ((count && parts.length !== count) || !parts.every(valid)) {
         field.value = [NaN];
       }
     }
     checkField("00280008", 1, integer); // frame count
+    checkField("00180086", 0, integer); // echo numbers
+    checkField("00200100", 1, integer); // temporal position
     checkField("00180050", 1); // slice thickness
     checkField("00180088", 1); // slice spacing
     checkField("00200032", 3); // position

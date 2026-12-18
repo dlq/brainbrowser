@@ -43,6 +43,14 @@ inputs to label choices in the host. No identifiers or filenames are sent
 to the selector. An absent or invalid choice rejects with `DICOM_SERIES`.
 The selected group must pass the complete geometry and pixel checks.
 
+Grouping compares the entire ordered list of echo numbers and a single
+temporal position when supplied. Two images with echo lists `1\2` and `1\3`
+require a choice even if their slice locations fit one grid. Missing and
+zero-length fields are equivalent. A value of zero stays distinct. The
+loader rejects malformed grouping values with `DICOM_SERIES` before asking
+the host to choose. See the [DICOM data dictionary](https://dicom.nema.org/medical/dicom/current/output/chtml/part06/chapter_6.html)
+and [integer string encoding](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/sect_6.2.html).
+
 The plugin reads the current image's top-level tags for grouping, patient
 position, scaling, padding and windowing. A prior value in an Original
 Attributes Sequence cannot fill a missing current tag. For example, a
@@ -50,7 +58,7 @@ slice with only a historical position fails with `DICOM_GEOMETRY`.
 This applies to raw files and borrowed Daikon images.
 
 For Part 10 inputs the plugin also checks the original numeric strings for
-frame count, patient geometry, windowing and rescaling. A malformed slope
+echo and time, frame count, patient geometry, windowing and rescaling. A malformed slope
 such as `2X` can otherwise be read as 2 and double every measurement. The
 selected series must have valid values. When supplying pre-parsed images,
 the host is responsible for checking the original encoding.

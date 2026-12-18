@@ -40,6 +40,12 @@ async function pilot({ generated, padding, invalidPixels, threshold, fractional,
     }
     throw new Error("Expected " + code);
   }
+  try {
+    loader.createSampler({ type: "nifti1" }, createVoxelGeometry);
+    throw new Error("Accepted a non-DICOM sampler");
+  } catch (error) {
+    check(error.code === "DICOM_INPUT", "wrong sampler type");
+  }
 
   // The pydicom inputs are 4 × 3, reflected and turned in the axial plane.
   // The width-one threshold fixture is 5 × 7 and reflected on both axes.
@@ -349,10 +355,35 @@ async function pilot({ generated, padding, invalidPixels, threshold, fractional,
       return new Promise(() => {});
     } }, "DICOM_ABORTED");
     check(stale === 0, "registered an abort handler after cancellation");
+    const closing = new AbortController();
+    await reject({ ...options, signal: closing.signal, selectSeries() {
+      closing.abort();
+      throw new Error("TESTONLY-dialog-closed");
+    } }, "DICOM_ABORTED");
     const superseded = new AbortController();
     const pending = loader({ dicom_source: [], signal: superseded.signal }, () => completed++);
     superseded.abort();
     await pending;
+    // The host can replace the scan between constructing the volume and
+    // publishing it. Factory failures must also keep private details local.
+    const viewer = BrainBrowser.VolumeViewer;
+    const create = viewer.createVolume;
+    const built = new AbortController();
+    try {
+      viewer.createVolume = (...args) => {
+        const volume = create(...args);
+        queueMicrotask(() => built.abort());
+        return volume;
+      };
+      await loader({ dicom_file: files[0], signal: built.signal }, () => completed++);
+      check(built.signal.aborted, "did not reach volume construction");
+      viewer.createVolume = () => ({
+        saveOriginAndTransform() { throw new Error("TESTONLY-host"); }
+      });
+      await reject({ dicom_file: files[0] }, "DICOM_INPUT");
+    } finally {
+      viewer.createVolume = create;
+    }
     check(!completed && events.length === 1, "callback or error after cancellation");
     const replacement = new AbortController();
     const replace = BrainBrowser.events.addEventListener("error", () => replacement.abort());
