@@ -7,24 +7,28 @@ import { parseArgs } from "node:util";
 import { launchGraphicsBrowser, validateMetal } from "./graphics-browser.mjs";
 import { serveReview } from "./review-server.mjs";
 
-const { values: { browser: engine, large, tint } } = parseArgs({ options: {
+const { values: { browser: engine, large, tint, raster } } = parseArgs({ options: {
   large: { type: "boolean", default: false },
   tint: { type: "boolean", default: false },
+  raster: { type: "string", default: "256" },
   browser: { type: "string", default: process.env.BROWSER_ENGINE ?? "chromium" }
 } });
 if (!["chromium", "firefox", "webkit"].includes(engine)) throw new Error("Unknown browser engine");
+if (!["256", "512", "1024"].includes(raster)) throw new RangeError("Use --raster 256, 512 or 1024");
+const size = Number(raster);
 const report = {
   status: "failed", started: new Date().toISOString(), cycles: 24,
   environment: { engine, node: process.version, os: process.platform, arch: process.arch,
     release: release(), cpu: cpus()[0]?.model, playwright: createRequire(import.meta.url)("playwright/package.json").version },
-  viewport: { width: 800, height: 600 }, warmup: [], samples: [], failures: []
+  viewport: { width: Math.max(800, size + 32), height: Math.max(600, size + 32) },
+  warmup: [], samples: [], failures: []
 };
 
-async function prepare({ large, tint }) {
+async function prepare({ large, tint, size }) {
   const { createNiftiGeometry, createScalarImage } = await import("/geometry/index.mjs");
   const { createVolumeView } = await import("/viewer/volume3d.mjs");
   const host = document.body.appendChild(document.createElement("div"));
-  host.style.width = host.style.height = "256px";
+  host.style.width = host.style.height = size + "px";
   const dimensions = large ? [256, 256, 256] : [128, 128, 64];
   const [nx, ny, nz] = dimensions;
   const frames = large ? 1 : 2;
@@ -107,8 +111,8 @@ async function prepare({ large, tint }) {
       version: gl.getParameter(gl.VERSION), textureLimit: gl.getParameter(gl.MAX_3D_TEXTURE_SIZE),
       timer: !!timer, explicitLoss: !!gl.getExtension("WEBGL_lose_context")
     };
-    const x0 = large ? 0 : 64, width = large ? 256 : 129;
-    const rows = (large ? [0, 255] : [128]).map(y => ({ y, pixels: new Uint8Array(width * 4) }));
+    const x0 = large ? 0 : size / 4, width = large ? size : size / 2 + 1;
+    const rows = (large ? [0, size - 1] : [size / 2]).map(y => ({ y, pixels: new Uint8Array(width * 4) }));
     async function draw(frame, reverse) {
       const settings = { ...display, camera: { ...display.camera, yaw: reverse ? 180 : 0 } };
       const query = timer && gl.createQuery();
@@ -121,7 +125,7 @@ async function prepare({ large, tint }) {
         if (query) gl.endQuery(timer.TIME_ELAPSED_EXT);
         for (const { y, pixels } of rows) gl.readPixels(x0, y, width, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
         const readbackMS = now() - t;
-        if (gl.getError() !== gl.NO_ERROR || gl.drawingBufferWidth !== 256 || gl.drawingBufferHeight !== 256) {
+        if (gl.getError() !== gl.NO_ERROR || gl.drawingBufferWidth !== size || gl.drawingBufferHeight !== size) {
           throw new Error("Unexpected WebGL error or raster size");
         }
         const rays = rows.flatMap(({ pixels }, row) => {
@@ -190,7 +194,7 @@ async function prepare({ large, tint }) {
     inputSHA256: await sha(data),
     ...(tint && { mask: { bytes: labels.byteLength, textureBytes: nx * ny * nz,
       inputSHA256: await sha(labels) } }),
-    display, raster: [256, 256], deviceScale: devicePixelRatio, slabs, planes };
+    display, raster: [size, size], deviceScale: devicePixelRatio, slabs, planes };
 }
 
 function summarize(input) {
@@ -211,7 +215,7 @@ async function run(browser, url) {
       [new URL(response.url()).pathname, createHash("sha256").update(bytes).digest("hex")]));
   });
   await page.goto(url + "test-host/");
-  report.fixture = await page.evaluate(prepare, { large, tint });
+  report.fixture = await page.evaluate(prepare, { large, tint, size });
   report.buildSHA256 = createHash("sha256").update(JSON.stringify((await Promise.all(scripts)).sort())).digest("hex");
   const cdp = large && engine === "chromium" && await page.context().newCDPSession(page);
   async function memory(collect) {

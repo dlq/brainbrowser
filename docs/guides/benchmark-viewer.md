@@ -110,6 +110,24 @@ npm run benchmark:volume3d --prefix test --silent -- --browser webkit > /tmp/vol
 npm run benchmark:volume3d --prefix test --silent -- --large > /tmp/volume3d-large.json
 ```
 
+To measure the effect of drawing more rays, keep the input fixed and pass
+`--raster 256` (default), `--raster 512` or `--raster 1024`. This sets the
+width and height of the WebGL drawing buffer in pixels. For example, on
+a Mac with Metal, run this after building the viewer.
+
+```sh
+for side in 256 512 1024
+do
+  BB_REQUIRE_METAL=1 node test/benchmark-volume3d.mjs --large --raster "$side" > "volume-$side.json"
+done
+```
+
+Check `summaryMS.rotate.readbackMS` for a rotation of the resident volume.
+The test verifies that the rotation submits no new texture. Compare with
+`summaryMS.first.readbackMS` for a draw that includes initial upload.
+These timings include synchronous readback and cannot establish a
+continuous display frame rate.
+
 Check `status` first. An unavailable WebGL2 context yields `unsupported`
 with a reason and no timings. A failed pixel check, unexpected context loss
 or other error gives `failed` and a nonzero exit code. A `verified` run
