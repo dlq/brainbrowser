@@ -467,6 +467,33 @@ for (const [name, files] of Object.entries({ source, bundle })) {
     assert.throws(() => decode(file), /HDF5 tree node/);
   });
 
+  test(name + " rejects shortened MINC 2 leaves instead of returning fill values", () => {
+    const { decode } = load(files);
+    const file = read("./formats/tree2.mnc");
+    const root = file.indexOf("TREE\x01\x01");
+    assert.equal(file.readUInt16LE(root + 6), 3);
+    // Each key contains a size, mask and five coordinates before its pointer.
+    const leaves = [0, 1, 2].map(i => Number(file.readBigUInt64LE(root + 24 + i * 56 + 48)));
+    const values = new Float32Array(decode(file).raw_data);
+    assert.deepEqual([values[64], values[71]], [218, 240]);
+    for (const leaf of leaves) {
+      const truncated = Buffer.from(file);
+      const count = file.readUInt16LE(leaf + 6);
+      truncated.writeUInt16LE(count - 1, leaf + 6);
+      assert.throws(() => decode(truncated), /HDF5 chunk boundary/);
+    }
+    // A boundary describes the next origin. Rewriting a compressed chunk
+    // can change its byte count without updating the preceding leaf's copy.
+    file.writeUInt32LE(77, leaves[0] + 24 + 56 * file.readUInt16LE(leaves[0] + 6));
+    assert.deepEqual(new Float32Array(decode(file).raw_data), values);
+
+    const sparse = read("./formats/sparse2.mnc");
+    const leaf = sparse.indexOf("TREE\x01\x00");
+    assert.equal(sparse.readUInt16LE(leaf + 6), 1);
+    sparse.writeUInt16LE(0, leaf + 6);
+    assert.throws(() => decode(sparse), /HDF5 chunk boundary/);
+  });
+
   test(name + " never substitutes default calibration for duplicate MINC 2 symbols", () => {
     const { decode } = load(files);
     const file = read("./formats/limits2.mnc");
@@ -476,7 +503,22 @@ for (const [name, files] of Object.entries({ source, bundle })) {
     assert.deepEqual([0, 40, 80].map(i => file.readBigUInt64LE(first + i)), [8n, 32n, 16n]);
     file.writeBigUInt64LE(8n, first + 40);
     file.writeBigUInt64LE(8n, first + 80);
+    // Match the final key so the duplicate check remains independent.
+    const key = file.lastIndexOf("TREE\x00\x00") + 24 + 16;
+    assert.equal(file.readBigUInt64LE(key), 16n);
+    file.writeBigUInt64LE(8n, key);
     assert.throws(() => decode(file), /Duplicate HDF5 link/);
+  });
+
+  test(name + " never drops both MINC 2 calibration tables from a shortened symbol list", () => {
+    const { decode } = load(files);
+    const file = read("./formats/limits2.mnc");
+    const table = file.lastIndexOf("SNOD");
+    assert.equal(file.readUInt16LE(table + 6), 3);
+    assert.equal(new Float64Array(decode(file).raw_data).at(-1), 1073741828);
+    // Keeping only image would apply [0, 1] and report 1 for the last voxel.
+    file.writeUInt16LE(1, table + 6);
+    assert.throws(() => decode(file), /HDF5 symbol boundary/);
   });
 
   test(name + " rejects damaged MINC 2 heap and index signatures", () => {

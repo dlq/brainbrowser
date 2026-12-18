@@ -419,15 +419,18 @@
       var seen = new Set();
       var siblings = [];
       var previous;
+      var nextOrigin;
       var rank = heap ? 0 : link.dims.length;
       function readChunk() {
         var chunk = { chunk_size: getU32(), filter_mask: getU32(), chunk_offsets: [] };
         var order = 0;
         for (var axis = 0; axis < rank; axis++) {
           var offset = getU64();
+          if (nextOrigin && offset !== nextOrigin[axis]) throw new Error("Invalid HDF5 chunk boundary");
           chunk.chunk_offsets.push(offset);
           if (previous && !order) order = offset - previous[axis];
         }
+        nextOrigin = null;
         // The final coordinate is the byte offset inside a scalar.
         if (getU64() !== 0 || (previous && !(order > 0))) {
           throw new Error("Invalid HDF5 chunk order");
@@ -469,12 +472,27 @@
           if (level) {
             visit(child, level - 1);
           } else if (heap) {
+            // Group keys give the last name in each symbol table.
+            var lastName = getLength();
             seek(child);
-            hdf5GroupSymbolTable(heap, link);
+            hdf5GroupSymbolTable(heap, link, lastName);
           } else {
             copyChunk(link, chunk, child);
           }
           seek(next);
+        }
+        // A leaf ends with one more key than it has child pointers.
+        // The key gives the next leaf's first origin or a zero byte count
+        // at the right edge. Recompression can change a chunk's byte count
+        // without updating the copy in the preceding leaf.
+        if (!heap && !level) {
+          if (siblings[level].right === Infinity) {
+            if (getU32()) throw new Error("Invalid HDF5 chunk boundary");
+          } else {
+            skip(8); // size and filter mask
+            nextOrigin = [];
+            for (var axis = 0; axis < rank; axis++) nextOrigin.push(getU64());
+          }
         }
       }
       visit(heap ? link.sym_btree : link.data_offset);
@@ -483,13 +501,13 @@
       });
     }
 
-    function hdf5GroupSymbolTable(lh, link) {
+    function hdf5GroupSymbolTable(lh, link, lastName) {
       if (!checkSignature("SNOD")) {
         throw new Error('Bad or missing SNOD signature');
       }
       skip(2); // version and reserved byte
       var n_sym = getU16();
-      if (n_sym > 2 * superblk.gln_k) throw new Error("Invalid HDF5 symbol count");
+      if (!n_sym || n_sym > 2 * superblk.gln_k) throw new Error("Invalid HDF5 symbol count");
       for (var i = 0; i < n_sym; i++) {
         var name_offset = getLength();
         var child = createLink();
@@ -501,6 +519,7 @@
         if (name_offset >= lh.lh_dseg_len || lh.lh_dseg_len > dv.byteLength - lh.lh_dseg_off) {
           throw new Error("Invalid HDF5 symbol name");
         }
+        if (i === n_sym - 1 && name_offset !== lastName) throw new Error("Invalid HDF5 symbol boundary");
         seek(lh.lh_dseg_off + name_offset);
         child.name = getString(lh.lh_dseg_len - name_offset);
         seek(next);
