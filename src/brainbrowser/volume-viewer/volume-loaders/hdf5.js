@@ -84,8 +84,7 @@
     /* 'global' variables. */
     var dv_offset = 0;
     var align = 8;
-    var little_endian = true;
-    var continuation_queue = [];
+    var continuation_queue, continuations;
     var dv = new DataView(abuf);
     var superblk = {};
     var start_offset = 0;
@@ -129,7 +128,7 @@
       r.sym_lheap = 0;          // offset of symbol table local heap
       // permanent/global
       r.name = "";              // name of this group or dataset.
-      r.attributes = {};        // indexed by attribute name.
+      r.attributes = Object.create(null);        // indexed by attribute name.
       r.children = [];          // not associative for now.
       r.array = undefined;      // actual data, if dataset.
       r.type = -1;              // type of data.
@@ -180,38 +179,36 @@
       return v;
     }
     function getU16() {
-      var v = dv.getUint16(dv_offset, little_endian);
+      var v = dv.getUint16(dv_offset, true);
       dv_offset += 2;
       return v;
     }
     function getU32() {
-      var v = dv.getUint32(dv_offset, little_endian);
+      var v = dv.getUint32(dv_offset, true);
       dv_offset += 4;
       return v;
     }
+
+    // HDF5 reserves all-one addresses for unallocated storage. Lengths
+    // and addresses can have different widths in the same file.
     function getU64() {
-      var v = dv.getUint64(dv_offset, little_endian);
-      dv_offset += 8;
-      return v;
+      var low = getU32();
+      var high = getU32();
+      if (high === 0xffffffff && low === 0xffffffff) return Infinity;
+      return high * 4294967296 + low;
     }
-    function getOffset(offsz) {
-      var v = 0;
-      offsz = offsz || superblk.offsz;
-      if (offsz === 4) {
-        v = dv.getUint32(dv_offset, little_endian);
-        if (v === 0xffffffff) v = Infinity;
-      } else if (offsz === 8) {
-        v = dv.getUint64(dv_offset, little_endian);
-      } else {
-        throw new Error('Unsupported value for offset size ' + offsz);
-      }
-      dv_offset += offsz;
-      return v;
+    function getOffset(size) {
+      if (!defined(size)) size = superblk.offsz;
+      if (size === 8) return getU64();
+      if (size !== 4) throw new Error("Unsupported HDF5 offset size " + size);
+      var address = getU32();
+      return address === 0xffffffff ? Infinity : address;
     }
-    function getLength() {
-      var v = dv.getUint64(dv_offset, little_endian);
-      dv_offset += superblk.lensz;
-      return v;
+    function getLength(size) {
+      if (!defined(size)) size = superblk.lensz;
+      if (size === 8) return getU64();
+      if (size !== 4) throw new Error("Unsupported HDF5 length size " + size);
+      return getU32();
     }
     function getString(length) {
       var r = "";
@@ -252,49 +249,17 @@
 
     /* Get a variably-sized integer from the DataView. */
     function getUXX(n) {
-      var v;
-      var i;
-      switch (n) {
-      case 1:
-        v = dv.getUint8(dv_offset);
-        break;
-      case 2:
-        v = dv.getUint16(dv_offset, little_endian);
-        break;
-      case 4:
-        v = dv.getUint32(dv_offset, little_endian);
-        break;
-      case 8:
-        v = dv.getUint64(dv_offset, little_endian);
-        break;
-      default:
-        /* Certain hdf5 types can have odd numbers of bytes. We try
-         * to deal with that special case here.
-         */
-        v = 0;
-        if (!little_endian) {
-          for (i = 0; i < n; i++) {
-            v = v * 256 + dv.getUint8(dv_offset + i);
-          }
-        }
-        else {
-          for (i = n - 1; i >= 0; i--) {
-            v = v * 256 + dv.getUint8(dv_offset + i);
-          }
-        }
+      if (n === 1) return getU8();
+      if (n === 2) return getU16();
+      if (n === 4) return getU32();
+      if (n === 8) return getU64();
+      var v = 0;
+      for (var i = n - 1; i >= 0; i--) {
+        v = v * 256 + dv.getUint8(dv_offset + i);
       }
       dv_offset += n;
       return v;
     }
-
-    // HDF5 uses all-one addresses for storage that has never been
-    // allocated. Keep this distinct from corrupt out-of-file addresses.
-    dv.getUint64 = function (off, little_endian) {
-      var low = dv.getUint32(off + (little_endian ? 0 : 4), little_endian);
-      var high = dv.getUint32(off + (little_endian ? 4 : 0), little_endian);
-      if (high === 0xffffffff && low === 0xffffffff) return Infinity;
-      return high * 4294967296 + low;
-    };
 
     /* Verify that the expected signature is found at this offset.
      */
@@ -337,7 +302,7 @@
         sb.gfsi_addr = getOffset(sb.offsz);
         sb.eof_addr = getOffset(sb.offsz);
         sb.dib_addr = getOffset(sb.offsz);
-        sb.root_ln_offs = getOffset(sb.offsz);
+        sb.root_ln_offs = getLength(sb.lensz);
         sb.root_addr = getOffset(sb.offsz);
         sb.root_cache_type = getU32();
         skip(4);
@@ -565,14 +530,14 @@
       var expected = width;
       var extent = [];
       for (var i = 0; i < dims.length; i++) {
-        if (!shape[i] || origin[i] >= dims[i]) {
+        if (!shape[i] || origin[i] >= dims[i] || origin[i] % shape[i]) {
           throw new Error("Invalid HDF5 chunk geometry");
         }
         extent[i] = Math.min(shape[i], dims[i] - origin[i]);
         expected *= shape[i];
       }
 
-      if (!Number.isSafeInteger(expected) || expected !== link.chunk_size) {
+      if (shape.length !== dims.length || !Number.isSafeInteger(expected) || expected !== link.chunk_size) {
         throw new RangeError("Invalid HDF5 chunk shape");
       }
       var bytes = new Uint8Array(abuf, address, chunk.chunk_size);
@@ -600,95 +565,63 @@
       copyRows(0, 0, 0);
     }
 
-    function hdf5V1BtreeNode(link) {
-      var i;
-      var bt = {};
-      if (!checkSignature("TREE")) {
-        throw new Error('Bad TREE signature at ' + tell());
+    // Both symbol and raw chunk indexes use v1 trees. Only leaf
+    // pointers refer to symbols or stored bytes. Internal nodes point
+    // to another level of the same type of tree.
+    function hdf5V1Btree(link, heap) {
+      var seen = new Set();
+      var previous;
+      var rank = link.dims.length;
+      function readChunk() {
+        var chunk = { chunk_size: getU32(), filter_mask: getU32(), chunk_offsets: [] };
+        var order = 0;
+        for (var axis = 0; axis < rank; axis++) {
+          var offset = getU64();
+          chunk.chunk_offsets.push(offset);
+          if (previous && !order) order = offset - previous[axis];
+        }
+        // The final coordinate is the byte offset inside a scalar.
+        if (getU64() !== 0 || (previous && !(order > 0))) {
+          throw new Error("Invalid HDF5 chunk order");
+        }
+        previous = chunk.chunk_offsets;
+        return chunk;
       }
 
-      bt.keys = [];
-
-      bt.node_type = getU8();
-      bt.node_level = getU8();
-      bt.entries_used = getU16();
-      bt.left_sibling = getOffset();
-      bt.right_sibling = getOffset();
-
-      if (debug) {
-        console.log("BTREE type " + bt.node_type + " lvl " +
-                    bt.node_level + " n_used " + bt.entries_used + " " +
-                    bt.left_sibling + " " + bt.right_sibling);
-      }
-
-      if (!link) {
-        /* If this BTREE is associated with a group (not a dataset),
-         * then its keys are single "length" value.
-         */
-        for (i = 0; i < bt.entries_used; i += 1) {
-          bt.keys[i] = {};
-          bt.keys[i].key_value = getLength();
-          bt.keys[i].child_address = getOffset();
-          if (debug) {
-            console.log("  BTREE " + i + " key " +
-                        bt.keys[i].key_value + " adr " +
-                        bt.keys[i].child_address);
-          }
+      function visit(address, expected) {
+        if (address >= dv.byteLength || seen.has(address)) throw new Error("Invalid HDF5 tree node");
+        seen.add(address);
+        seek(address);
+        if (!checkSignature("TREE") || getU8() !== (heap ? 0 : 1)) {
+          throw new Error("Invalid HDF5 tree type");
         }
-      } else {
-        var j;
-
-        /* If this BTREE is a "chunked raw data node" associated
-         * with a dataset, then its keys are complex, consisting
-         * of the chunk size in bytes, a filter mask, and a set of
-         * offsets matching the dimensionality of the chunk layout.
-         * The chunk size stores the actual stored length of the
-         * data, so it may not equal the uncompressed chunk size.
-         */
-        var chunks = [];
-
-        for (i = 0; i < bt.entries_used; i += 1) {
-          bt.keys[i] = {};
-          chunks[i] = {};
-          chunks[i].chunk_size = getU32();
-          chunks[i].filter_mask = getU32();
-          chunks[i].chunk_offsets = [];
-          for (j = 0; j < link.dims.length + 1; j += 1) {
-            chunks[i].chunk_offsets.push(getU64());
+        var level = getU8();
+        if (defined(expected) && level !== expected) throw new Error("Invalid HDF5 tree level");
+        var count = getU16();
+        skip(2 * superblk.offsz); // sibling addresses
+        for (var i = 0; i < count; i++) {
+          var chunk;
+          if (heap) {
+            skip(superblk.lensz); // name offset
+          } else if (level) {
+            skip(8 * (rank + 2)); // chunk size, mask and coordinates
+          } else {
+            chunk = readChunk();
           }
-          bt.keys[i].child_address = getOffset();
-          if (i < bt.entries_used) {
-            if (debug) {
-              console.log("  BTREE " + i +
-                          " chunk_size " + chunks[i].chunk_size +
-                          " filter_mask " + chunks[i].filter_mask +
-                          " addr " + bt.keys[i].child_address);
-            }
+          var child = getOffset();
+          var next = tell();
+          if (level) {
+            visit(child, level - 1);
+          } else if (heap) {
+            seek(child);
+            hdf5GroupSymbolTable(heap, link);
+          } else {
+            copyChunk(link, chunk, child);
           }
-        }
-        chunks[i] = {};
-        chunks[i].chunk_size = getU32();
-        chunks[i].filter_mask = getU32();
-        chunks[i].chunk_offsets = [];
-        for (j = 0; j < link.dims.length + 1; j += 1) {
-          chunks[i].chunk_offsets.push(getU64());
-        }
-
-        /* If we're at a leaf node, we have data to deal with.
-         * We might have to uncompress!
-         */
-        if (bt.node_level === 0) {
-          for (i = 0; i < bt.entries_used; i += 1) {
-            copyChunk(link, chunks[i], bt.keys[i].child_address);
-          }
-        } else {
-          for (i = 0; i < bt.entries_used; i += 1) {
-            seek(bt.keys[i].child_address);
-            hdf5V1BtreeNode(link);
-          }
+          seek(next);
         }
       }
-      return bt;
+      visit(heap ? link.sym_btree : link.data_offset);
     }
 
     function hdf5GroupSymbolTable(lh, link) {
@@ -702,40 +635,22 @@
         console.log("hdf5GroupSymbolTable V" + ver + " #" + n_sym +
                     " '" + link.name + "'");
       }
-      var i;
-      var link_name_offset;
-      var ohdr_address;
-      var cache_type;
-      var child;
-      var spp;
+      if (n_sym > 2 * superblk.gln_k) throw new Error("Invalid HDF5 symbol count");
+      for (var i = 0; i < n_sym; i++) {
+        var name_offset = getLength();
+        var child = createLink();
+        child.hdr_offset = getOffset();
+        skip(24); // cache type, reserved bytes and scratch space
+        var next = tell();
 
-      for (i = 0; i < 2 * superblk.gln_k; i += 1) {
-        link_name_offset = getOffset();
-        ohdr_address = getOffset();
-        cache_type = getU32();
-        skip(20);
-
-        if (i < n_sym) {
-          child = createLink();
-          child.hdr_offset = ohdr_address;
-          if (lh) {
-            spp = tell();
-            /* The link name is a zero-terminated string
-             * starting at the link_name_off relative to
-             * the beginning of the data segment of the local
-             * heap.
-             */
-            seek(lh.lh_dseg_off + link_name_offset);
-            child.name = getString(lh.lh_dseg_len);
-            seek(spp);
-          }
-          if (debug) {
-            console.log("    " + i + " O " + link_name_offset + " A " +
-                        ohdr_address + " T " + cache_type + " '" +
-                        child.name + "'");
-          }
-          link.children.push(child);
+        // Names are zero-terminated strings in the group's local heap.
+        if (name_offset >= lh.lh_dseg_len || lh.lh_dseg_len > dv.byteLength - lh.lh_dseg_off) {
+          throw new Error("Invalid HDF5 symbol name");
         }
+        seek(lh.lh_dseg_off + name_offset);
+        child.name = getString(lh.lh_dseg_len - name_offset);
+        seek(next);
+        link.children.push(child);
       }
     }
 
@@ -813,6 +728,7 @@
         }
         console.log(msg);
       }
+      if (cb > sz) throw new Error("Incomplete HDF5 dataspace");
       if (cb < sz) {
         skip(sz - cb);
       }
@@ -937,6 +853,9 @@
       case 0:      /* Fixed (integer): bit 0 for byte order, bit 3 for signed */
         bit_offs = getU16();
         bit_prec = getU16();
+        if (bit_offs || bit_prec !== dt_size * 8) {
+          throw new Error("Unsupported HDF5 integer precision");
+        }
         switch (dt_size) {
         case 4:
           type.typ_type = (bf[0] & 8) ? type_enum.INT32 : type_enum.UINT32;
@@ -973,6 +892,9 @@
         /* See if it's one of the formats we recognize.
            IEEE 64-bit or IEEE 32-bit are the only two we handle.
         */
+        if ((bf[0] & 0x30) !== 0x20 || bf[1] !== bit_prec - 1) {
+          throw new Error("Unsupported floating-point type");
+        }
         if (bit_prec === 64 && bit_offs === 0 &&
             exp_loc === 52 && exp_sz === 11 &&
             mnt_loc === 0 && mnt_sz === 52 &&
@@ -1003,6 +925,7 @@
       default:
         throw new Error('Unimplemented HDF5 data class ' + cls);
       }
+      if (sz < cb) throw new Error("Incomplete HDF5 datatype");
       if (sz > cb) {
         skip(sz - cb);
       }
@@ -1210,6 +1133,7 @@
       }
 
       var att_name = getString(nm_len);
+      if (defined(link.attributes[att_name])) throw new Error("Duplicate HDF5 attribute");
       if (debug) {
         msg += " Name: " + att_name;
         console.log(msg);
@@ -1219,7 +1143,7 @@
       // The message length can include alignment padding after the
       // attribute. Only the declared elements belong to its value.
       var val_len = val_type.typ_length * n_items;
-      if (sz > 0 && val_len > sz - ((ver < 3 ? 8 : 9) + nm_len + dt_len + ds_len)) {
+      if (!Number.isSafeInteger(val_len) || val_len > sz - ((ver < 3 ? 8 : 9) + nm_len + dt_len + ds_len)) {
         throw new RangeError("Incomplete HDF5 attribute");
       }
       if (debug) {
@@ -1550,6 +1474,10 @@
          */
         cq_new.cq_off = getOffset();
         cq_new.cq_len = getLength();
+        if (continuations.has(cq_new.cq_off) || cq_new.cq_len > dv.byteLength - cq_new.cq_off) {
+          throw new Error("Invalid HDF5 continuation");
+        }
+        continuations.add(cq_new.cq_off);
         continuation_queue.push(cq_new);
         if (debug) {
           console.log("hdf5MsgObjHdrContinue " + cq_new.cq_off + " " + cq_new.cq_len);
@@ -1664,21 +1592,6 @@
           break;
         }
       }
-
-      link.children.forEach(function (child, link_num) {
-        seek(child.hdr_offset);
-        if (debug) {
-          console.log(link_num + " " + child.hdr_offset + " " + child.name);
-        }
-        if (checkSignature("OHDR")) {
-          seek(child.hdr_offset);
-          hdf5V2ObjectHeader(child);
-        }
-        else {
-          seek(child.hdr_offset);
-          hdf5V1ObjectHeader(child);
-        }
-      });
     }
 
     function loadData(link) {
@@ -1701,8 +1614,7 @@
           for (var n = width; n < length; n *= 2) bytes.copyWithin(n, 0, n);
         }
         if (stored) {
-          seek(link.data_offset);
-          hdf5V1BtreeNode(link);
+          hdf5V1Btree(link);
         }
         if (link.swap) {
           VolumeViewer.utils.swapn(new Uint8Array(link.array.buffer), Type.BYTES_PER_ELEMENT);
@@ -1789,40 +1701,33 @@
       }
 
       if (link.sym_btree !== 0 && link.sym_lheap !== 0) {
-        seek(link.sym_btree);
-        var bt = hdf5V1BtreeNode();
         seek(link.sym_lheap);
-        var lh = hdf5LocalHeap();
-        var i;
-        for (i = 0; i < bt.entries_used; i += 1) {
-          seek(bt.keys[i].child_address);
-          if (checkSignature("SNOD")) {
-            seek(bt.keys[i].child_address);
-            hdf5GroupSymbolTable(lh, link);
-          } else {
-            seek(bt.keys[i].child_address);
-            hdf5V1ObjectHeader(link);
-          }
-        }
-
-        link.children.forEach(function (child) {
-          seek(child.hdr_offset);
-          hdf5V1ObjectHeader(child);
-        });
+        hdf5V1Btree(link, hdf5LocalHeap());
       }
     }
 
-    /* This is where the actual HDF5 loading process gets started.
-     */
-    var root = createLink();
-
-    superblk = hdf5Superblock();
-    seek(superblk.root_addr);
-    if (superblk.sbver <= 1) {
-      hdf5V1ObjectHeader(root);
-    } else {
-      hdf5V2ObjectHeader(root);
+    // An object may have several hard links. Reject a link to a group
+    // already on this path without rejecting another name for a sibling.
+    var ancestors = new Set();
+    function readObject(link) {
+      if (ancestors.has(link.hdr_offset)) throw new Error("Circular HDF5 object reference");
+      ancestors.add(link.hdr_offset);
+      continuation_queue = [];
+      continuations = new Set();
+      seek(link.hdr_offset);
+      if (dv.getUint8(link.hdr_offset) === 1) {
+        hdf5V1ObjectHeader(link);
+      } else {
+        hdf5V2ObjectHeader(link);
+      }
+      link.children.forEach(readObject);
+      ancestors.delete(link.hdr_offset);
     }
+
+    var root = createLink();
+    superblk = hdf5Superblock();
+    root.hdr_offset = superblk.root_addr;
+    readObject(root);
     loadData(root);
     return root;
   } /* end of hdf5Reader() */
@@ -1951,6 +1856,9 @@
     if (typeIsFloat(voxels)) {
       // Floating samples already represent real values. Copy only this
       // dataset, preserving doubles and leaving the input buffer intact.
+      if (image.dims.reduce(function(n, size) { return n * size; }, 1) !== voxels.length) {
+        throw new Error("Invalid MINC floating data length");
+      }
       return voxels.slice();
     }
     var range = integerRange(image);

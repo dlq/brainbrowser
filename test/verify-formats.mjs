@@ -8,7 +8,7 @@ async function verifyMinc({ name, bytes }) {
   const { utils, volume_loaders } = BrainBrowser.VolumeViewer;
   const raw = Uint8Array.from(bytes);
   const frames = name === "records" ? 2 : 1;
-  const calibrated = /^(limits|chunks|attributes)/.test(name);
+  const calibrated = /^(limits|chunks|attributes|symbols|deep)/.test(name);
   for (let pass = 0; pass < 2; pass++) {
     const parsed = utils.hdf5Loader(raw.buffer);
     let volume;
@@ -82,9 +82,9 @@ export async function verifyFormats(page) {
   }
   for (const name of ["signed32", "unsigned32", "float32", "records", "sparse2", "missing2",
                       "double1", "double2", "limits1", "limits2", "chunks2", "dense2", "attributes2",
-                      "byte", "ushort", "uint", "rgb2"]) {
+                      "symbols2", "deep2", "byte", "ushort", "uint", "rgb2"]) {
     const file = await readFile(new URL("./formats/" + name + ".mnc", import.meta.url));
     await page.evaluate(verifyMinc, { name, bytes: Array.from(file) });
   }
-  console.log("MINC 1 and 2: 408 scalar samples, 24 RGB voxels and 72 RGB pixels on each of two reads");
+  console.log("MINC 1 and 2: 456 scalar samples, 24 RGB voxels and 72 RGB pixels on each of two reads");
 }

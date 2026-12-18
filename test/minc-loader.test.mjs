@@ -48,7 +48,11 @@ for (const [name, files] of Object.entries({ source, bundle })) {
     assert.throws(() => decode(file), /Missing HDF5 links/);
   });
 
-  for (const [fixture, layout] of [["chunks2", "padded big-endian blocks"], ["attributes2", "dense attribute indexes"]]) {
+  for (const [fixture, layout] of [
+    ["chunks2", "padded big-endian blocks"], ["attributes2", "dense attribute indexes"],
+    ["symbols2", "nested symbol tables with four-byte addresses"],
+    ["deep2", "three levels of attributes with four-byte lengths"]
+  ]) {
     test(name + " reads MINC 2 geometry and per-slice calibration from " + layout, () => {
       const { context, decode } = load(files);
       const { header_text, raw_data } = decode(fixture);
@@ -67,6 +71,137 @@ for (const [name, files] of Object.entries({ source, bundle })) {
       }
     });
   }
+
+  test(name + " checks the level and identity of each MINC 2 symbol tree node", () => {
+    const { decode } = load(files);
+    const file = read("./formats/symbols2.mnc");
+    const root = file.indexOf("TREE\x00\x01");
+    assert.ok(root > 0);
+    // Eight-byte key, four-byte child address. The root has two children.
+    const first = root + 16 + 8;
+    const child = file.readUInt32LE(first);
+    assert.equal(file.toString("ascii", child, child + 6), "TREE\x00\x00");
+    const wrongTree = Buffer.from(file);
+    wrongTree[child + 4] = 1;
+    assert.throws(() => decode(wrongTree), /HDF5 tree type/);
+    file.writeUInt32LE(child, first + 12);
+    assert.throws(() => decode(file), /HDF5 tree node/);
+    file[child + 5]++;
+    assert.throws(() => decode(file), /HDF5 tree level/);
+  });
+
+  test(name + " verifies MINC 2 subtree counts separately from internal record counts", () => {
+    const { decode } = load(files);
+    const file = read("./formats/deep2.mnc");
+    const index = file.indexOf("BTHD");
+    assert.equal(file.readUInt16LE(index + 12), 2);
+    const root = Number(file.readBigUInt64LE(index + 16));
+    // Each pointer holds the child address, one local count byte and
+    // two bytes for the child and all its descendants.
+    const first = root + 6 + 17 * file.readUInt16LE(index + 24);
+    assert.ok(file.readUInt16LE(first + 9) > 255);
+    file.writeUInt16LE(703, first + 9);
+    assert.throws(() => decode(file), /HDF5 attribute subtree count/);
+  });
+
+  test(name + " rejects invalid HDF5 widths and unsupported numeric layouts", () => {
+    const { decode } = load(files);
+    const scalar = read("./formats/chunks2.mnc");
+    const type = scalar.indexOf(Buffer.from("100900000400000000002000", "hex"));
+    assert.ok(type > 0);
+    for (const [offset, value, reason] of [
+      [13, 3, /offset size/], [14, 0, /length size/],
+      [type + 8, 1, /integer precision/], [type + 10, 31, /integer precision/]
+    ]) {
+      const file = Buffer.from(scalar);
+      file[offset] = value;
+      assert.throws(() => decode(file), reason);
+    }
+    const floating = read("./formats/double2.mnc");
+    const start = floating.indexOf(Buffer.from("11203f0008000000", "hex"));
+    assert.ok(start > 0);
+    floating[start + 2] = 62;
+    assert.throws(() => decode(floating), /floating-point type/);
+  });
+
+  test(name + " rejects shifted or duplicate MINC 2 blocks before they overwrite samples", () => {
+    const { decode } = load(files);
+    const file = read("./formats/chunks2.mnc");
+    const tree = file.indexOf("TREE\x01\x00");
+    assert.ok(tree > 0);
+    // The second block starts at [0, 0, 3], with 3 columns per block.
+    const column = tree + 24 + 48 + 8 + 2 * 8;
+    assert.equal(file.readBigUInt64LE(column), 3n);
+    file.writeBigUInt64LE(2n, column);
+    assert.throws(() => decode(file), /HDF5 chunk geometry/);
+    file.writeBigUInt64LE(0n, column);
+    assert.throws(() => decode(file), /HDF5 chunk order/);
+  });
+
+  test(name + " rejects incomplete or repeated MINC 2 metadata", () => {
+    const { decode } = load(files);
+    const file = read("./formats/attributes2.mnc");
+    const order = file.indexOf("valid_range");
+    assert.ok(order > 0);
+    // A v3 attribute includes the datatype and dataspace byte counts.
+    for (const [offset, reason] of [[-5, /datatype/], [-3, /dataspace/]]) {
+      const damaged = Buffer.from(file);
+      assert.equal(damaged.readUInt16LE(order + offset), 20);
+      damaged.writeUInt16LE(8, order + offset);
+      assert.throws(() => decode(damaged), reason);
+    }
+    const duplicate = file.indexOf("entry001");
+    assert.ok(duplicate > 0);
+    file.write("entry000", duplicate);
+    assert.throws(() => decode(file), /Duplicate HDF5 attribute/);
+  });
+
+  test(name + " distinguishes MINC 2 hard links from circular or invalid references", () => {
+    const { decode } = load(files);
+    const file = read("./formats/symbols2.mnc");
+    const symbol = file.indexOf("SNOD") + 8;
+    assert.equal(file.readBigUInt64LE(symbol), 8n);
+    const overflow = Buffer.from(file);
+    overflow.writeUInt16LE(9, symbol - 2);
+    assert.throws(() => decode(overflow), /HDF5 symbol count/);
+    const outside = Buffer.from(file);
+    outside.writeBigUInt64LE(BigInt(file.length), symbol);
+    assert.throws(() => decode(outside), /HDF5 symbol name/);
+    // The first group's address now references its own parent.
+    file.writeUInt32LE(file.readUInt32LE(48), symbol + 8);
+    assert.throws(() => decode(file), /Circular HDF5 object/);
+    const modern = read("./formats/deep2.mnc");
+    modern.writeBigUInt64LE(modern.readBigUInt64LE(36), modern.indexOf("minc-2.0") + 8);
+    assert.throws(() => decode(modern), /Circular HDF5 object/);
+  });
+
+  test(name + " rejects out-of-file and repeated MINC 2 header continuations", () => {
+    const { decode } = load(files);
+    const file = read("./formats/rgb2.mnc");
+    const block = file.indexOf("OCHK");
+    const address = Buffer.alloc(8);
+    address.writeBigUInt64LE(BigInt(block));
+    const pointer = file.indexOf(address);
+    assert.equal(file.readUInt32LE(pointer - 4), 0x1010);
+    const outside = Buffer.from(file);
+    outside.writeBigUInt64LE(BigInt(file.length), pointer + 8);
+    assert.throws(() => decode(outside), /Invalid HDF5 continuation/);
+    // Replace the link with a reference back to the same block's prefix.
+    file.copy(file, block + 4, pointer - 4, pointer + 16);
+    file.writeBigUInt64LE(8n, block + 16);
+    assert.throws(() => decode(file), /Invalid HDF5 continuation/);
+  });
+
+  test(name + " checks the stored byte length of contiguous MINC 2 floating samples", () => {
+    const { decode } = load(files);
+    const file = read("./formats/double2.mnc");
+    // v3 contiguous data layout, eight-byte data address, then length.
+    const layout = file.lastIndexOf(Buffer.from("08001800000000000301", "hex"), file.indexOf("dimorder"));
+    assert.ok(layout > 0);
+    assert.equal(file.readBigUInt64LE(layout + 18), 192n);
+    file.writeBigUInt64LE(184n, layout + 18);
+    assert.throws(() => decode(file), /MINC floating data length/);
+  });
 
   test(name + " rejects invalid children in a dense MINC 2 attribute index", () => {
     const { decode } = load(files);

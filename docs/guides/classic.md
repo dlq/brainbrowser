@@ -188,9 +188,11 @@ of voxels. A missing pair defaults to 0 and 1. Incomplete or inconsistent
 tables raise an error.
 
 MINC 2 attributes such as dimension order and axis spacing can occupy
-several HDF5 index nodes. The loader follows the name index even when
-the file also tracks attribute creation order. It rejects repeated
-nodes, missing blocks and inconsistent record counts.
+several HDF5 index nodes. The loader follows nested symbol tables and the
+name index even when the file also tracks attribute creation order. File
+addresses and lengths can each occupy four or eight bytes. Circular group
+references, duplicate attributes, damaged indexes and integers packed
+into only part of a storage word are rejected.
 
 For RGB data the last, fastest dimension must be `vector_dimension`
 with three unsigned bytes per voxel. The classic loader displays those

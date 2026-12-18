@@ -139,6 +139,44 @@ def scale_tables(calibrated):
     return [("image-min", [-5., 10.]), ("image-max", [10., 40.])]
 
 
+def indexed_minc2(path, dense):
+    # HDF5 addresses and lengths are independent. Use opposite widths
+    # for the old symbol tables and the newer dense attribute index.
+    props = h5py.h5p.create(h5py.h5p.FILE_CREATE)
+    props.set_obj_track_times(False)
+    offset, length = (8, 4) if dense else (4, 8)
+    props.set_sizes(offset, length)
+    access = h5py.h5p.create(h5py.h5p.FILE_ACCESS)
+    first = h5py.h5f.LIBVER_V18 if dense else h5py.h5f.LIBVER_EARLIEST
+    access.set_libver_bounds(first, h5py.h5f.LIBVER_V18)
+    with h5py.File(h5py.h5f.create(bytes(path), fcpl=props, fapl=access)) as f:
+        group = image_group(f)
+        image = group.create_dataset("image", data=CODES, dtype="i1" if dense else ">i2", track_times=False)
+        if dense:
+            # A depth-two name index has internal nodes below the root.
+            for i in range(700):
+                image.attrs[f"e{i}"] = np.int8(i % 128)
+        else:
+            # Force the image group to split without storing 140 datasets.
+            value = group.create_dataset("extra", data=np.int32(0), track_times=False)
+            for i in range(140):
+                group[f"e{i:03}"] = value
+        image.attrs["dimorder"] = np.bytes_(",".join(AXES))
+        image.attrs["valid_range"] = np.array([-4, 12], dtype=np.int8)
+        for key, data in scale_tables(True):
+            var = group.create_dataset(key, data=data, track_times=False)
+            var.attrs["dimorder"] = np.bytes_("zspace")
+    scan = nib.load(path)
+    np.testing.assert_array_equal(scan.get_fdata(), CALIBRATED)
+    np.testing.assert_array_equal(scan.affine, [
+        [0, 0, -2, 11], [0, 3, 0, -20], [4, 0, 0, 30], [0, 0, 0, 1]
+    ])
+
+
+indexed_minc2(ROOT / "symbols2.mnc", False)
+indexed_minc2(ROOT / "deep2.mnc", True)
+
+
 def minc1(path, dtype, calibrated, *, records=False, stored_range=False):
     with netcdf_file(path, "w", version=1) as f:
         if records:

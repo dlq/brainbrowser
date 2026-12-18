@@ -202,9 +202,9 @@ The [shared volume tests](volume-coordinates-test.js) also verify cursor
 placement and intensity lookup using all six MINC axis orders, a two-layer
 overlay, a big-endian MGH image with Y varying fastest and a single-slice
 PNG. Some MINC inputs use JSON headers and raw bytes. A second
-[format check](verify-formats.mjs) exercises 408 scalar samples and 24 RGB
-voxels on each of two reads of seventeen [independently generated files](formats/generate-minc.py)
-through HDF5 and NetCDF. NiBabel verifies twelve files' affines and values,
+[format check](verify-formats.mjs) exercises 456 scalar samples and 24 RGB
+voxels on each of two reads of nineteen [independently generated files](formats/generate-minc.py)
+through HDF5 and NetCDF. NiBabel verifies fourteen files' affines and values,
 including adjacent doubles separated by 2⁻⁴⁰, a finite value above the
 Float32 range and clipped integer codes with distinct per-slice offsets.
 One MINC 2 image mixes raw and DEFLATE chunks, padded edges, big-endian
@@ -212,7 +212,9 @@ data and an integer range attribute followed by alignment padding.
 Another stores 26 metadata entries across two HDF5 heap blocks. The
 reader must skip the first block's 16 zero bytes and still reject a
 missing link or damaged padding. A third stores axis and image attributes
-in split indexes, with creation order tracked on the image. The
+in split indexes, with creation order tracked on the image. Two more
+exercise different widths for file addresses and object lengths, a two-level
+symbol table and a deeper index with 702 attributes. The
 [loader tests](minc-loader.test.mjs) corrupt child addresses, record
 counts, five-byte heap offsets and a large external dimension-order attribute.
 Both builds must reject the damaged data. The RGB image splits colour

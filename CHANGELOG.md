@@ -9,6 +9,9 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- The classic MINC 2 reader handles nested HDF5 symbol tables and files
+  with different widths for addresses and lengths. It rejects circular
+  links, duplicate chunks and truncated floating-point samples.
 - At fractional zoom, classic overlay picks now keep the exact world
   point until each layer selects its nearest voxel. The readout matches
   the displayed pixel even between points on the overlay grid.
