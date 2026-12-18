@@ -30,7 +30,7 @@ This example limits local maps to 64 MiB and 256³ voxels.
 `npm run pack:local` produces two tarballs. Install the viewer alone in a host.
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.26.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.27.tgz
 ```
 
 ## Mount and unmount
@@ -224,6 +224,11 @@ If a frame or cursor change fails while sampling a slice, the viewer
 restores the previous measurement and pixels. If those samples are also
 unreadable, it clears the image and emits a load error. The mount can
 then load a new image.
+
+If WebGL cannot draw a frame or read a pick, the viewer emits a
+`volume` error and returns to the current slices. A failed pick leaves
+the selection unchanged. When the redraw for a visible-panel PNG fails,
+the export rejects. Retry the export on the slices or re-enable 3D.
 
 3D uses a single float32 texture and nearest-neighbour samples. Colour is
 applied per sample. Opacity and picking depend on intensity, so a new map

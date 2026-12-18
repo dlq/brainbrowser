@@ -9,6 +9,9 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Viewer dev.27 checks that WebGL drew the requested frame before showing
+  its measurement or exporting a PNG. Failed draws and picks restore
+  slices and keyboard focus. A failed pick keeps the previous selection.
 - Both classic viewers support standard wheel zoom. Surface rotation and
   panning start with the first drag. Pinching keeps zoom positive and
   automatic rotation waits for the first animation timestamp.

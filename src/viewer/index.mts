@@ -620,7 +620,15 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       }
       const { maxSize, panels = "slices", caption } = typeof options === "number" ? { maxSize: options } : options;
       if (panels !== "slices" && panels !== "visible") throw new RangeError("Unknown PNG panel selection");
-      const extra = panels === "visible" ? volume?.captureCanvas() : undefined;
+      let extra;
+      if (panels === "visible" && volume) {
+        try {
+          extra = volume.captureCanvas();
+        } catch (cause) {
+          fallback(cause);
+          throw cause;
+        }
+      }
       if (mode === "only" && extra) return composePNG([extra], 1, maxSize, caption);
       if (!slices || mode === "only") throw new Error("Show slices or export visible panels");
       return slices.exportPNG(maxSize, caption, extra);

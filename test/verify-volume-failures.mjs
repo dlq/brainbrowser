@@ -97,6 +97,10 @@ export async function verifyVolumeFailures(page) {
         if (fault === "upload" || (fault === "tint upload" && args[2] === gl.R8)) args[3] = -1; // INVALID_VALUE
         upload(...args);
       };
+      // These commands fail through the GL error flag, without throwing.
+      const draw = gl.drawArrays.bind(gl), read = gl.readPixels.bind(gl);
+      gl.drawArrays = (mode, first, count) => draw(mode, first, fault === "draw" ? -1 : count);
+      gl.readPixels = (x, y, width, ...rest) => read(x, y, fault === "pick" ? -1 : width, ...rest);
       return gl;
     };
     try {
@@ -143,6 +147,37 @@ export async function verifyVolumeFailures(page) {
       await viewer.setFrame(1);
       fallback(/upload.*texture/, 1);
 
+      // Keep frame one's canvas alive, then refuse the draw of frame zero.
+      // A successful upload alone cannot authorize the new readout or PNG.
+      fault = null;
+      if (!await viewer.setVolume("only")) throw Error("Failed to restore the second frame");
+      const stale = host.querySelector(".brainbrowser-volume canvas");
+      fault = "draw";
+      await viewer.setFrame(0);
+      fallback(/draw/i, 0);
+      if (stale.hasAttribute("aria-description")) throw Error("A failed draw retained the new measurement");
+      for (const operation of ["camera", "pick", "export", "resize"]) {
+        fault = null;
+        if (!await viewer.setVolume("only")) throw Error("Retry failed before " + operation);
+        const panel = host.querySelector(".brainbrowser-volume canvas");
+        const key = key => panel.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+        fault = operation === "pick" ? "pick" : "draw";
+        if (operation === "pick") {
+          key("Enter");
+          key("Enter");
+        } else if (operation === "camera") key("ArrowRight");
+        else if (operation === "resize") {
+          panel.parentElement.style.width = "72px";
+          for (let i = 0; i < 5 && !errors.length; i++) await new Promise(requestAnimationFrame);
+        } else {
+          const exported = await viewer.exportPNG({ panels: "visible" }).then(() => true, () => false);
+          if (exported) throw Error("Exported pixels after a failed volume redraw");
+        }
+        fallback(operation === "pick" ? /pick/i : /draw/i, 0);
+      }
+      fault = null;
+      await viewer.setFrame(1);
+
       // The base centre [1,1,1] maps to [2,1,1] in the translated mask.
       const image = createScalarImage({ dimensions: [3,3,3], frames: 2,
         affineMM: [[1,0,0,-1],[0,1,0,0],[0,0,1,0]], read: i => i % 27 === 14 ? i + 1 : 0 });
@@ -176,5 +211,5 @@ export async function verifyVolumeFailures(page) {
       host.remove();
     }
   });
-  console.log("WebGL2 startup, shader and texture failures preserved slices, released resources and retried with tint.");
+  console.log("WebGL2 startup, upload, draw, pick and export failures recovered the correct slices, focus and resources.");
 }

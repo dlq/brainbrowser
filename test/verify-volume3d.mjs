@@ -375,15 +375,28 @@ export async function verifyVolume3d(page) {
     }, { once: true });
 
     let samples = 0;
-    function reject(dimensions, message) {
+    function rejectDraw(message, ...args) {
       let reason;
       try {
-        view.draw({ ...image, dimensions, sample() { samples++; return null; } }, position, 0, display);
+        view.draw(...args);
       } catch (error) {
         reason = error.message;
       }
       check(message.test(reason), "Expected refusal, got " + reason);
       check(!canvas.hasAttribute("aria-description"), "Refusal cleared stale measurements");
+      let exported = false;
+      try { view.captureCanvas(); exported = true; } catch { /* No published frame. */ }
+      check(!exported, "A refused frame cannot be exported");
+    }
+    for (const camera of [{ yaw: NaN }, { pitch: 91 }, { zoom: 0 }]) {
+      rejectDraw(/camera/, image, position, 0, { ...display, camera: { ...display.camera, ...camera } });
+    }
+    rejectDraw(/octant/, image, position, 0, { ...display, cutaway: [1, 0, -1] });
+    rejectDraw(/colour map/, image, position, 0, display, "unknown");
+    rejectDraw(/outside image/, image, position, image.frames, display);
+    rejectDraw(/finite float32/, { ...image, sample: () => NaN }, position, 0, display);
+    function reject(dimensions, message) {
+      rejectDraw(message, { ...image, dimensions, sample() { samples++; return null; } }, position, 0, display);
     }
     reject([gl.getParameter(gl.MAX_3D_TEXTURE_SIZE) + 1, 1, 1], /texture/i);
     reject([512, 512, 512], /texture/i);

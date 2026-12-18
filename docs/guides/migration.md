@@ -173,9 +173,14 @@ Viewer dev.26 includes geometry dev.24. A snapshot provider that aborts
 and then fails before returning its response now preserves the caller's
 abort reason for both synchronous throws and promise rejections.
 
+Viewer dev.27 keeps geometry dev.24. A failed WebGL draw or pixel read
+returns to the current slices. If a redraw fails during visible-panel
+export, the PNG promise rejects. Request a new export after the fallback
+or retry 3D. Existing sessions require no conversion.
+
 After setup in a full checkout of the fork, compare the candidate with
-all eighteen previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
-through [dev.25](https://github.com/dlq/brainbrowser/commit/7e235e22844a4da24bdd731a3a286f5182a0d566).
+all nineteen previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
+through [dev.26](https://github.com/dlq/brainbrowser/commit/5d077d128565ae05c7ff9fec9f20529006050c06).
 The [upgrade script](../../test/verify-upgrade.mjs) rebuilds each revision
 from local Git objects in a temporary directory, verifies its archive
 SHA-256 and packs the current viewer. This requires `tar` and the installed
@@ -190,8 +195,8 @@ inventory before running the [rollback test](../../test/verify-rollback.mjs).
 
 ```sh
 node test/verify-rollback.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.25.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.26.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.26.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.27.tgz
 ```
 
 The check installs each archive offline, runs three isolated pages in
@@ -212,8 +217,8 @@ read individual modules from each archive.
 
 ```sh
 node test/verify-raster.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.25.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.26.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.26.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.27.tgz
 ```
 
 Both versions draw in the same browser with identical fonts, inputs

@@ -448,19 +448,30 @@ function renderer(gl: GL) {
     gl.uniform3fv(uniform("corner"), signs ?? [0, 0, 0]);
     gl.uniformMatrix3fv(uniform("storedBasis"), false, storedBasis);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    // A rejected command leaves the previous frame in the preserved buffer.
+    // Check before publishing its replacement's measurement or PNG.
+    if (gl.getError() !== gl.NO_ERROR) throw new Error("Cannot draw WebGL2 volume. Use slices.");
   }
 
   function pick(x: number, y: number): Position | null {
     if (!cached) return null;
     const pixel = new Uint8Array(4);
     gl.enable(gl.SCISSOR_TEST);
-    gl.scissor(x, y, 1, 1);
-    gl.uniform1i(uniform("picking"), 1);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
-    gl.uniform1i(uniform("picking"), 0);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    gl.disable(gl.SCISSOR_TEST);
+    try {
+      gl.scissor(x, y, 1, 1);
+      const picking = uniform("picking");
+      gl.uniform1i(picking, 1);
+      try {
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+      } finally {
+        gl.uniform1i(picking, 0);
+      }
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    } finally {
+      gl.disable(gl.SCISSOR_TEST);
+    }
+    if (gl.getError() !== gl.NO_ERROR) throw new Error("Cannot pick a WebGL2 volume sample. Use slices.");
     const index = new DataView(pixel.buffer).getUint32(0, true) - 1;
     const [nx, ny, nz] = cached.image.dimensions;
     if (index < 0 || index >= nx * ny * nz) return null;
@@ -569,6 +580,13 @@ export function createVolumeView(
   }
   setTarget();
 
+  function discard() {
+    scene = undefined;
+    drag = undefined;
+    stopAiming();
+    canvas.removeAttribute("aria-description");
+    gl.clear(gl.COLOR_BUFFER_BIT);
+  }
   function paint(next: Scene) {
     if (!gpu || disposed || gl.isContextLost()) return;
     scene = undefined;
@@ -585,10 +603,7 @@ export function createVolumeView(
       describe();
     } catch (error) {
       // Never leave stale anatomy visible after a refused frame.
-      scene = undefined;
-      stopAiming();
-      canvas.removeAttribute("aria-description");
-      gl.clear(gl.COLOR_BUFFER_BIT);
+      discard();
       throw error;
     }
   }
@@ -603,18 +618,34 @@ export function createVolumeView(
     paint({ image, position, frame, display, colorMap, tint });
   }
 
+  // Event-driven redraws have no caller waiting for a thrown error.
+  function redraw(next: Scene) {
+    try {
+      paint(next);
+      return scene === next;
+    } catch (error) {
+      onError?.(error as Error);
+      return false;
+    }
+  }
   function change(yaw: number, pitch: number, factor = 1) {
     if (!scene || !gpu) return;
     const { display } = scene;
     const camera = { yaw, pitch: Math.max(-90, Math.min(90, pitch)),
       zoom: Math.max(0.25, Math.min(8, display.camera.zoom * factor)) };
-    paint({ ...scene, display: { ...display, camera } });
-    onCamera?.(camera);
+    if (redraw({ ...scene, display: { ...display, camera } })) onCamera?.(camera);
   }
   function pick(x: number, y: number, keyboard: boolean) {
     if (!scene || !gpu || gl.isContextLost() || !Number.isFinite(x) || !Number.isFinite(y) ||
         x < 0 || y < 0 || x >= canvas.width || y >= canvas.height) return;
-    const point = gpu.pick(x, canvas.height - 1 - y);
+    let point;
+    try {
+      point = gpu.pick(x, canvas.height - 1 - y);
+    } catch (error) {
+      discard();
+      onError?.(error as Error);
+      return;
+    }
     const picked = scene;
     if (point) select(point);
     if (keyboard && scene?.image === picked.image && scene.frame === picked.frame) {
@@ -723,7 +754,7 @@ export function createVolumeView(
       onError?.(error as Error);
     }
   }, listener);
-  const resize = new ResizeObserver(() => { if (scene) paint(scene); });
+  const resize = new ResizeObserver(() => { if (scene) redraw(scene); });
   element.appendChild(panel);
   resize.observe(element);
   return {
