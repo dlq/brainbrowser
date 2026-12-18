@@ -60,7 +60,9 @@ If you specify `views`, list each desired axis once.
 
 Set `viewer.synced = true` to share a world point across volumes. The
 same point can fall on different slice numbers. Pan with Shift and drag,
-or pinch to zoom. `viewer.setPanelSize(width, height, { scale_image: true })`
+or pinch to zoom. A vertical wheel gesture zooms both classic viewers.
+Horizontal wheel scrolling stays with the host.
+`viewer.setPanelSize(width, height, { scale_image: true })`
 refits each image while preserving the selected voxel and relative zoom.
 Cursor events use canvas pixels. Picking accounts for CSS scaling and
 selects the sample that the nearest-neighbor scaler drew at that pixel.

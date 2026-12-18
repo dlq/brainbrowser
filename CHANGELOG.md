@@ -9,6 +9,9 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Both classic viewers support standard wheel zoom. Surface rotation and
+  panning start with the first drag. Pinching keeps zoom positive and
+  automatic rotation waits for the first animation timestamp.
 - The [DICOM plugin](docs/formats/dicom.md) separates full echo lists and
   rejects malformed echo and time identifiers before series selection.
 - Classic readers release completed requests before a retry. Cancellation
