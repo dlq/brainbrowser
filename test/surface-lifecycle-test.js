@@ -1362,6 +1362,42 @@
     });
   });
 
+  QUnit.test("late display controls for a retired shape leave replacement meshes alone", function(assert) {
+    var v = mount();
+    loadSurface(v, "scan", 0, false);
+    var retired = { shape_name: v.model.children[0].name };
+    loadSurface(v, "scan", 10, true);
+    var left = v.model.children[0], right = v.model.children[1];
+    var before = workers.length;
+    v.updated = false;
+    v.setTransparency(0.15, retired);
+    v.setWireframe(true, retired);
+    v.setTransparency(0.2, { shape_name: v.model.name });
+    v.setWireframe(true, { shape_name: v.model.name });
+    assert.strictEqual(left.material.opacity, 1);
+    assert.strictEqual(right.material.opacity, 1);
+    assert.strictEqual(workers.length, before, "no worker for the removed shape");
+    assert.notOk(v.updated, "no spurious redraw");
+
+    v.setTransparency(0.4, { shape_name: "left" });
+    v.setWireframe(true, { shape_name: "left" });
+    v.setWireframe(false, retired);
+    assert.strictEqual(workers.length, before + 1);
+    assert.strictEqual(left.material.opacity, 0.4);
+    assert.strictEqual(right.material.opacity, 1);
+    assert.ok(left.userData.wireframe_visible, "pending toggle belongs to the current shape");
+    v.setTransparency(0.6);
+    v.setWireframe(true, { keep_surface: true });
+    assert.strictEqual(left.material.opacity, 0.6);
+    assert.strictEqual(right.material.opacity, 0.6);
+    assert.strictEqual(workers.length, before + 2, "omitting the selector still targets all shapes");
+    v.dispose();
+    v.updated = false;
+    v.setTransparency(0.3);
+    v.setWireframe(true);
+    assert.notOk(v.updated, "late controls cannot restart a disposed display");
+  });
+
   QUnit.test("malformed wireframes leave the surface visible and can be retried", function(assert) {
     var v = mount(), errors = 0;
     v.addEventListener("error", function() { errors++; });

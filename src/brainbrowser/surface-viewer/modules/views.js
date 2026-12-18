@@ -75,6 +75,14 @@ BrainBrowser.SurfaceViewer.modules.views = function(viewer) {
     }
   };
 
+  // A control can outlive its target after a model replacement. Only an
+  // omitted selector applies to all shapes. r69 also searches the root.
+  function selectedShapes(name) {
+    if (name === undefined) return viewer.model.children;
+    var shape = viewer.model.getObjectByName(name);
+    return shape && shape !== viewer.model ? [shape] : [];
+  }
+
   /**
   * @doc function
   * @name viewer.views:setTransparency
@@ -91,20 +99,11 @@ BrainBrowser.SurfaceViewer.modules.views = function(viewer) {
   * ```
   */
   viewer.setTransparency = function(alpha, options) {
+    if (viewer.disposed) return;
     options = options || {};
 
-    var shape_name = options.shape_name;
-    var shape = viewer.model.getObjectByName(shape_name);
-    var shapes, material, wireframe;
-
-    if (shape) {
-      shapes = [shape];
-    } else {
-      shapes = viewer.model.children || [];
-    }
-
-    shapes.forEach(function(shape) {
-      material = shape.material;
+    selectedShapes(options.shape_name).forEach(function(shape) {
+      var material = shape.material;
       material.opacity = alpha;
 
       if ((alpha === 1) || (alpha > 1)) {
@@ -113,14 +112,13 @@ BrainBrowser.SurfaceViewer.modules.views = function(viewer) {
         material.transparent = true;
       }
 
-      wireframe = shape.getObjectByName("__WIREFRAME__");
+      var wireframe = shape.getObjectByName("__WIREFRAME__");
       if (wireframe) {
         wireframe.material.opacity = material.opacity;
         wireframe.material.transparent = material.transparent;
       }
+      viewer.updated = true;
     });
-
-    viewer.updated = true;
   };
 
   /**
@@ -140,21 +138,11 @@ BrainBrowser.SurfaceViewer.modules.views = function(viewer) {
   */
   viewer.setWireframe = function(is_wireframe, options) {
     if (viewer.disposed) return;
-    options      = options || {};
-    var keep_surface = options.keep_surface !== true ? false : true;
+    options = options || {};
+    var keep_surface = options.keep_surface === true;
 
-    var shape_name = options.shape_name;
-    var shape = viewer.model.getObjectByName(shape_name);
-    var shapes, wireframe;
-
-    if (shape) {
-      shapes = [shape];
-    } else {
-      shapes = viewer.model.children || [];
-    }
-
-    shapes.forEach(function(shape) {
-      wireframe = shape.getObjectByName("__WIREFRAME__");
+    selectedShapes(options.shape_name).forEach(function(shape) {
+      var wireframe = shape.getObjectByName("__WIREFRAME__");
       if (wireframe) {
         toggleWireframe(shape, wireframe, is_wireframe, keep_surface);
       } else if (shape.userData.has_wireframe) {
