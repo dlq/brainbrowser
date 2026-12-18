@@ -43,6 +43,12 @@ inputs to label choices in the host. No identifiers or filenames are sent
 to the selector. An absent or invalid choice rejects with `DICOM_SERIES`.
 The selected group must pass the complete geometry and pixel checks.
 
+The plugin reads the current image's top-level tags for grouping, patient
+position, scaling, padding and windowing. A prior value in an Original
+Attributes Sequence cannot fill a missing current tag. For example, a
+slice with only a historical position fails with `DICOM_GEOMETRY`.
+This applies to raw files and borrowed Daikon images.
+
 Call `controller.abort()` to interrupt local file reads, pending selection or
 pixel conversion. The promise rejects with `AbortError` and code
 `DICOM_ABORTED`. In callback mode cancellation suppresses both the success

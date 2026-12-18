@@ -246,6 +246,14 @@
     return image.getTag(group, element)?.value?.[0];
   }
 
+  // Daikon getters fall back to tagsFlat, including old values inside
+  // Original Attributes Sequence. Only top-level tags describe this image.
+  // Shadow the fallback on a local view so host-owned images stay intact.
+  function topLevel(image) {
+    if (!image.tags || !image.tagsFlat) return image;
+    return Object.create(image, { tagsFlat: { value: image.tags } });
+  }
+
   // The selection callback sees local input positions only. Never copy UIDs
   // or other patient metadata into the public volume, diagnostics or choices.
   async function select(images, choose, signal) {
@@ -500,7 +508,7 @@
     if (!Number.isSafeInteger(limit) || limit <= 0) fail("DICOM_LIMIT", "Invalid byte budget");
     const inputs = await readImages(description, limit, signal);
     check(signal);
-    const images = await select(inputs, description.selectSeries, signal);
+    const images = await select(inputs.map(topLevel), description.selectSeries, signal);
     check(signal);
     const display = presentation(images);
     const sorted = patientGeometry(images);

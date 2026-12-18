@@ -1,11 +1,19 @@
 const { join } = require("node:path");
 const phantom = require("./phantom.cjs");
 
+// This previous position would fit perfectly into the gap at slice 1.
+const oldPosition = [0x20, 0x32, "DS", "10\\20\\34"];
+const history = [
+  [0x18, 0x86, "IS", 2], oldPosition, [0x20, 0x100, "IS", 3],
+  [0x28, 0x120, "SS", 1000], [0x28, 0x1050, "DS", 1000], [0x28, 0x1051, "DS", 10],
+  [0x28, 0x1052, "DS", -7], [0x28, 0x1053, "DS", 3]
+];
+
 // Expected order and signs describe how stored columns, rows and slices
 // map to RAS. The oracle below evaluates each absolute point independently.
 const cases = {
   single: { axes: "xyz", signs: "--+" },
-  axial: { axes: "xyz", signs: "--+" },
+  axial: { axes: "xyz", signs: "--+", mr: true, history },
   signed: { axes: "xyz", signs: "--+", signed: true },
   scaled: { axes: "xyz", signs: "--+", scaled: true },
   sagittal: { axes: "yzx", signs: "-+-", sagittal: true },
@@ -40,6 +48,7 @@ const invalid = {
   inconsistent: { orientation: [-1, 0, 0, 0, 1, 0] },
   degenerate: { orientation: [1, 0, 0, 1, 0, 0] },
   missing: { position: [] },
+  historicalOnly: { position: null, history: [oldPosition] },
   multiframe: { frames: 2 }
 };
 
@@ -150,7 +159,7 @@ async function verifyVolume({ name, input, axes, signs, invalid }) {
 }
 
 async function verifyInputs(buffers) {
-  const [a, b, scaled, unsupported, shifted, timed, unsignedByte, signedByte] =
+  const [a, b, scaled, unsupported, shifted, timed, unsignedByte, signedByte, historical] =
     buffers.map(bytes => new Uint8Array(bytes).buffer);
   const loader = BrainBrowser.VolumeViewer.volume_loaders.dicom;
   async function reject(description, code) {
@@ -168,6 +177,13 @@ async function verifyInputs(buffers) {
   await reject({ dicom_source: unsupported }, "DICOM_UNSUPPORTED");
   await reject({ dicom_source: shifted }, "DICOM_UNSUPPORTED");
   await reject({ dicom_source: [a, timed] }, "DICOM_SERIES");
+  // Daikon exposes prior attributes through getters when a current tag is absent.
+  const parsed = Object.freeze(daikon.Series.parseImage(new DataView(historical)));
+  const current = await loader({ dicom_source: { images: [parsed] } });
+  if (current.getIntensityValue(0, 0, 0) !== 1000 || current.getIntensityValue(1, 0, 0) !== 1001 ||
+      current.dicom.window !== null || parsed.getDataScaleSlope() !== 3 || parsed.getEchoNumber() !== 2) {
+    throw new Error("Historical attributes affected the volume or changed on the host image");
+  }
   for (const [source, base] of [[unsignedByte, 180], [signedByte, -40]]) {
     const volume = await loader({ dicom_source: source });
     if (volume.data.length !== 35 || volume.getIntensityValue(0, 0, 0) !== base ||
@@ -217,12 +233,14 @@ module.exports = async function verifyDicom(page) {
     [phantom(0), phantom(1, { series: 2 }), phantom(0, { bits: 12, signed: true, scaled: true }),
       phantom(0, { photometric: "RGB" }), phantom(0, { bits: 12, highBit: 15 }),
       phantom(1, { time: 2 }), phantom(0, { allocated: 8, unsigned: true, base: 180 }),
-      phantom(0, { allocated: 8, base: -40 })].map(bytes => Array.from(bytes)));
+      phantom(0, { allocated: 8, base: -40 }),
+      phantom(0, { mr: true, history, transferSyntax: "1.2.840.10008.1.2" })].map(bytes => Array.from(bytes)));
   let points = 0, comparisons = 0;
   for (const [name, config] of Object.entries(cases)) {
     // Shuffle files and reverse Instance Numbers to test physical ordering.
     const input = (name === "single" ? [0] : [2, 0, 1]).map(k => Array.from(phantom(k, {
-      ...config, descending: true, position: config.position?.(k)
+      ...config, descending: true, position: config.position?.(k),
+      history: k === 0 ? config.history : undefined
     })));
     const { count, paired } = await page.evaluate(verifyVolume, { name, input, axes: config.axes, signs: config.signs });
     points += count;
