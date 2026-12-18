@@ -103,6 +103,18 @@ def minc2(path, samples, calibrated, *, chunked=False, dense=None):
             legacy[start:start + 32] = prefix + original[start + 3:start + 27]
             with h5py.File(BytesIO(legacy), "r") as f:
                 np.testing.assert_array_equal(nib.minc2.Minc2File(f).get_scaled_data(), CALIBRATED)
+    elif calibrated and not dense:
+        # Match the legacy contiguous image-max variants in minc-loader.test.mjs.
+        original = path.read_bytes()
+        start = original.rindex(bytes([8, 0, 24]) + bytes(5) + bytes([3, 1])) + 8
+        address = original[start + 2:start + 10]
+        for version in (1, 2):
+            for rank, last in ((1, 0), (2, 8)):
+                legacy = bytearray(original)
+                prefix = bytes([version, rank, 1]) + bytes(5)
+                legacy[start:start + 24] = prefix + address + bytes([2, 0, 0, 0, last, 0, 0, 0])
+                with h5py.File(BytesIO(legacy), "r") as f:
+                    np.testing.assert_array_equal(nib.minc2.Minc2File(f).get_scaled_data(), CALIBRATED)
 
 
 def rgb_minc2(path):

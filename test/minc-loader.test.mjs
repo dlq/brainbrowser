@@ -110,6 +110,21 @@ for (const [name, files] of Object.entries({ source, bundle })) {
     assert.throws(() => decode(file), /Invalid HDF5 direct block/);
   });
 
+  test(name + " rejects a nested MINC 2 attribute heap before interpreting its child as data", () => {
+    const { decode } = load(files);
+    const file = read("./formats/deep2.mnc");
+    const heap = file.indexOf("FRHP");
+    // Four columns, 1 KiB initial blocks and a 64 KiB direct block limit.
+    const table = heap + 70;
+    assert.ok(heap > 0 && file.includes("FHIB"));
+    assert.equal(file.readUInt16LE(table), 4);
+    assert.equal(file.readUInt32LE(table + 2), 1024);
+    assert.equal(file.readUInt32LE(table + 6), 65536);
+    // Limit direct blocks to the first two rows. Row three now needs a subtable.
+    file.writeUInt32LE(1024, table + 6);
+    assert.throws(() => decode(file), /Unsupported nested HDF5 heap/);
+  });
+
   test(name + " rejects unsupported MINC 2 filters, layouts and truncated blocks before inflation", () => {
     const { context, decode } = load(files);
     const original = read("./formats/chunks2.mnc");
@@ -151,6 +166,41 @@ for (const [name, files] of Object.entries({ source, bundle })) {
     }
   });
 
+  test(name + " reads legacy contiguous MINC 2 calibration using the dataspace and scalar width", () => {
+    const { decode } = load(files);
+    const original = read("./formats/limits2.mnc");
+    // image-max is a table of two doubles. Legacy layouts have an
+    // eight-byte prefix and dimensions in place of the v3 byte count.
+    const layout = original.lastIndexOf(Buffer.from("08001800000000000301", "hex")) + 8;
+    assert.ok(layout >= 8);
+    assert.equal(original.readBigUInt64LE(layout + 10), 16n);
+    const expected = decode("limits1").raw_data;
+    for (const version of [1, 2]) {
+      const file = Buffer.from(original);
+      file.set([version, 1, 1, 0, 0, 0, 0, 0], layout);
+      original.copy(file, layout + 8, layout + 2, layout + 10);
+      file.writeUInt32LE(2, layout + 16);
+      assert.deepEqual(decode(file).raw_data, expected);
+      file[layout + 1] = 2;
+      file.writeUInt32LE(8, layout + 20);
+      assert.deepEqual(decode(file).raw_data, expected);
+    }
+  });
+
+  test(name + " keeps contiguous MINC 2 data inside the declared file extent", () => {
+    const { decode } = load(files);
+    const original = read("./formats/double2.mnc");
+    const file = Buffer.concat([original, Buffer.alloc(8)]);
+    assert.equal(file.readBigUInt64LE(40), BigInt(original.length));
+    assert.deepEqual(decode(file).raw_data, decode(original).raw_data);
+    const layout = file.lastIndexOf(Buffer.from("08001800000000000301", "hex"), file.indexOf("dimorder"));
+    assert.ok(layout > 0);
+    const length = file.readBigUInt64LE(layout + 18);
+    // The final double now falls entirely in the trailing bytes.
+    file.writeBigUInt64LE(BigInt(file.length) - length, layout + 10);
+    assert.throws(() => decode(file), /HDF5 numeric data length/);
+  });
+
   test(name + " checks the primary header and continuation message boundaries", () => {
     const { decode } = load(files);
     const old = read("./formats/limits2.mnc");
@@ -176,6 +226,18 @@ for (const [name, files] of Object.entries({ source, bundle })) {
     assert.ok(layout > 0);
     file.writeUInt32LE(4, layout + 15);
     assert.throws(() => decode(file), /Invalid HDF5 chunk shape/);
+  });
+
+  test(name + " bounds the MINC 2 calibration fill by its message and element width", () => {
+    const { decode } = load(files);
+    const file = read("./formats/sparse2.mnc");
+    // The unallocated image-min table has a double fill of -8.
+    const fill = file.indexOf(Buffer.from("040010000100000008000000c020000000000000", "hex"));
+    assert.ok(fill > 0);
+    file.writeUInt32LE(16, fill + 8);
+    assert.throws(() => decode(file), /Incomplete HDF5 fill value/);
+    file.writeUInt32LE(4, fill + 8);
+    assert.throws(() => decode(file), /Invalid HDF5 fill width/);
   });
 
   test(name + " reconstructs three MINC 2 frames from a split raw chunk index", () => {
@@ -283,6 +345,12 @@ for (const [name, files] of Object.entries({ source, bundle })) {
       damaged.writeUInt16LE(8, order + offset);
       assert.throws(() => decode(damaged), reason);
     }
+    // A third double would read into the following heap record.
+    const extended = Buffer.from(file);
+    const count = order + 12 + 20 + 4; // name, datatype and dataspace prefix
+    assert.equal(extended.readBigUInt64LE(count), 2n);
+    extended.writeBigUInt64LE(3n, count);
+    assert.throws(() => decode(extended), /Incomplete HDF5 attribute/);
     const duplicate = file.indexOf("entry001");
     assert.ok(duplicate > 0);
     file.write("entry000", duplicate);

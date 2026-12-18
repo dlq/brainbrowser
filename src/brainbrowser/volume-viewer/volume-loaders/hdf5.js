@@ -150,7 +150,7 @@
         dv_offset += n_bytes;
       }
       if (!Number.isSafeInteger(n_bytes) || n_bytes < 0 || n_bytes % width ||
-          n_bytes > abuf.byteLength - offset) {
+          n_bytes > superblk.eof_addr - offset) {
         throw new RangeError("Invalid HDF5 numeric data length");
       }
       if (type.swap || offset % width) {
@@ -637,19 +637,22 @@
       if (!legacy && layout === 2) rank = getU8();
       if (layout !== 0) link.data_offset = getOffset();
 
-      var bytes = 1;
-      for (var i = 0; i < rank; i++) {
-        var extent = getU32();
-        if (layout === 2 && i < rank - 1) link.chunk_dims.push(extent);
-        bytes *= extent;
-      }
+      if (layout !== 2) skip(4 * rank);
       if (layout === 0) {
         link.data_length = legacy ? getU32() : getU16();
         link.data_offset = tell();
         if (link.data_length > end - tell()) throw new Error("Incomplete HDF5 compact data");
       } else if (layout === 1) {
-        link.data_length = legacy ? bytes : getLength();
+        // Legacy extents may be truncated to 32 bits. Use the dataspace
+        // and datatype once the complete object header has been read.
+        link.data_length = legacy ? undefined : getLength();
       } else {
+        var bytes = 1;
+        for (var i = 0; i < rank; i++) {
+          var extent = getU32();
+          if (i < rank - 1) link.chunk_dims.push(extent);
+          bytes *= extent;
+        }
         if (!rank || !bytes || !Number.isSafeInteger(bytes)) throw new Error("Invalid HDF5 chunk shape");
         link.chunk_size = bytes;
       }
@@ -946,21 +949,22 @@
       if (stored && (!link.data_offset || link.data_offset >= superblk.eof_addr)) {
         throw new RangeError("Invalid HDF5 dataset address");
       }
+      var width = link.type.width;
+      var count = link.dims.reduce(function(n, size) { return n * size; }, 1);
+      var length = count * width;
       if (stored && !link.chunk_size) {
-        link.array = getArray(link.type, link.data_length, link.data_offset);
+        var stored_length = defined(link.data_length) ? link.data_length : length;
+        link.array = getArray(link.type, stored_length, link.data_offset);
         return;
       }
 
       // Check the full shape and the per-chunk expansion bound before
       // allocating the dataset, even if all its chunks are missing.
-      var width = link.type.width;
       var shape = link.chunk_dims;
       if (link.chunk_size && (!shape.length || shape.length !== link.dims.length ||
           shape.reduce(function(n, size) { return n * size; }, width) !== link.chunk_size)) {
         throw new RangeError("Invalid HDF5 chunk shape");
       }
-      var count = link.dims.reduce(function(n, size) { return n * size; }, 1);
-      var length = count * width;
       if (!Number.isSafeInteger(length) || length > remaining || link.chunk_size > remaining) {
         throw new RangeError("Chunked HDF5 data exceeds byte limit");
       }
