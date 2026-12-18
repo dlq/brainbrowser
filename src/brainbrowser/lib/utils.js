@@ -67,7 +67,7 @@
     * @description
     * Test for WebGL support.
     * ```js
-    * BrainBrowser.utils.webglEnabled();
+    * BrainBrowser.utils.webglExtensionAvailable("OES_element_index_uint");
     * ```
     */
     webglExtensionAvailable: function(name) {
@@ -75,10 +75,14 @@
         return false;
       }
 
-      var canvas = document.createElement("canvas");
-      var gl = canvas.getContext("webgl") || canvas.getContext("experimental-webgl");
-
-      return !!gl.getExtension(name);
+      // The browser can refuse a new context after initial detection.
+      try {
+        var canvas = document.createElement("canvas");
+        var gl = canvas.getContext("webgl") || canvas.getContext("experimental-webgl");
+        return !!(gl && gl.getExtension(name));
+      } catch (error) {
+        return false;
+      }
     },
     
     /**
@@ -149,7 +153,7 @@
     */
     createDataURL: function(data, mime_type) {
       if (!window.URL || !window.URL.createObjectURL) {
-        throw new Error("createDataURL requires URL.createObjectURL which does not seem to be available is this browser.");
+        throw new Error("createDataURL requires URL.createObjectURL.");
       }
 
       return window.URL.createObjectURL(new Blob([data], {type : mime_type || "text/plain"}));
@@ -164,14 +168,8 @@
     * a worker.
     */
     getWorkerImportURL: function() {
-      var worker_dir = BrainBrowser.config.get("worker_dir");
-      var import_url = document.location.origin + '/' + worker_dir;
-      var doc_href = document.location.href;
-      var slash_index = doc_href.lastIndexOf('/');
-      if (slash_index >= 0) {
-        import_url = doc_href.substring(0, slash_index + 1) + worker_dir;
-      }
-      return import_url;
+      var directory = BrainBrowser.config.get("worker_dir") || ".";
+      return new URL(directory.replace(/\/?$/, "/"), document.baseURI).href;
     },
 
     /**

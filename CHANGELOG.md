@@ -9,6 +9,9 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Classic surface setup falls back to the configured worker path if blob
+  URL creation fails. Extension checks return false if the browser refuses
+  a WebGL context. Root-relative worker imports resolve from the site root.
 - Classic slices preserve the last pixel at native zoom with fractional
   spacing. The DICOM plugin keeps reflected axes at the same size, handles
   decimal thresholds and suppresses stale errors after cancellation.

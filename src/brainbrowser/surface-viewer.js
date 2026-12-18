@@ -709,7 +709,7 @@
     }
 
     worker_dir = worker_dir.replace(/\/?$/, "/");
-    viewer.worker_import_url = new URL(worker_dir, document.baseURI).href;
+    viewer.worker_import_url = BrainBrowser.utils.getWorkerImportURL();
     worker_names = Object.keys(workers);
 
     if (worker_names.length === 0) {
@@ -744,9 +744,13 @@
         request.onreadystatechange = null;
         delete requests[name];
         if (request.status >= 200 && request.status < 300 || request.status === 304) {
-          var blob = BrainBrowser.utils.createDataURL(request.response, "application/javascript");
-          blobs.push(blob);
-          viewer.worker_urls[name] = blob;
+          try {
+            var blob = BrainBrowser.utils.createDataURL(request.response, "application/javascript");
+            blobs.push(blob);
+            viewer.worker_urls[name] = blob;
+          } catch (error) {
+            // Keep the direct worker URL, just as when createObjectURL is absent.
+          }
         }
         if (++workers_loaded === worker_names.length) callback();
       };

@@ -82,7 +82,8 @@ handler is present. Browser network diagnostics remain outside the viewer.
 The classic viewers retain shared script configuration. Set
 `BrainBrowser.config.set("worker_dir", "/assets/brainbrowser/workers/")`
 before the surface mount. Copy all twelve files, including the GIFTI
-reader, from the matching build. Pass `{ inline_workers: false }` as the
+reader, from the matching build. If the browser cannot create a blob URL
+the viewer keeps the original worker path. Pass `{ inline_workers: false }` as the
 third argument to `SurfaceViewer.start` to use same-origin worker URLs when
 Blob workers are disallowed. Allow the directory in your worker and
 script policies. Check the legacy examples separately for inline scripts.

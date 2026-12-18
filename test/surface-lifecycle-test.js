@@ -152,6 +152,47 @@
       "other geometry", "other material"], "each geometry and material released once");
   });
 
+  QUnit.test("extension checks survive a refused context and recover on retry", function(assert) {
+    var enabled = BrainBrowser.WEBGL_ENABLED;
+    var getContext = HTMLCanvasElement.prototype.getContext;
+    var check = BrainBrowser.utils.webglExtensionAvailable;
+    try {
+      BrainBrowser.WEBGL_ENABLED = false;
+      assert.false(check("test"));
+      assert.ok(BrainBrowser.utils.webGLErrorMessage().textContent.includes("WebGL"));
+      BrainBrowser.WEBGL_ENABLED = true;
+      HTMLCanvasElement.prototype.getContext = function() { return null; };
+      assert.false(check("test"));
+      HTMLCanvasElement.prototype.getContext = function() { throw new Error("disabled"); };
+      assert.false(check("test"));
+      HTMLCanvasElement.prototype.getContext = function() {
+        return { getExtension: function(name) { return name === "test" ? {} : null; } };
+      };
+      assert.true(check("test"));
+      assert.false(check("unknown"));
+    } finally {
+      HTMLCanvasElement.prototype.getContext = getContext;
+      BrainBrowser.WEBGL_ENABLED = enabled;
+    }
+  });
+
+  QUnit.test("direct worker paths remain usable when blob URL creation fails", function(assert) {
+    var ready = 0;
+    BrainBrowser.config.set("worker_dir", "/assets/workers");
+    URL.createObjectURL = function() { throw new Error("unavailable"); };
+    var v = mount({}, function() { ready++; });
+    requests.splice(0).forEach(respond);
+    assert.strictEqual(ready, 1);
+    var expected = new URL("/assets/workers/", document.baseURI).href;
+    assert.strictEqual(BrainBrowser.utils.getWorkerImportURL(), expected);
+    assert.strictEqual(v.worker_import_url, expected);
+    v.loadModelFromURL("triangle.obj");
+    respond(requests[0]);
+    assert.strictEqual(workers[0].url, "/assets/workers/mniobj.worker.js");
+    v.dispose();
+    assert.strictEqual(workers[0].stops, 1);
+  });
+
   QUnit.test("worker setup can be interrupted without losing another viewer's URLs", function(assert) {
     var ready = 0, created = 0;
     URL.createObjectURL = function() { return "blob:owned-" + ++created; };
