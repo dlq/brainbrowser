@@ -153,6 +153,51 @@ async function remountedLightbox(page) {
   assert.equal(await page.locator("#a input:focus").count(), 1, "one Tab stop in the lightbox");
 }
 
+// Replace the scan and then the whole mount while earlier seeks are still
+// in flight. Let the transport finish newest first, after the final remount.
+async function replaceDuringSeeks(page) {
+  const events = await page.evaluate(async () => {
+    const retired = [], selections = [];
+    const off = embedding.b.viewer.on("selection", () => selections.push("sibling"));
+    for (let i = 0; i < 6; i++) {
+      const { viewer, source, lifetime } = embedding.a;
+      const remount = i % 2 === 1;
+      if (!remount) viewer.on("selection", point => selections.push([i, point.value]));
+      const started = Promise.withResolvers(), read = source.read;
+      source.hold = true;
+      source.read = (...args) => { source.read = read; started.resolve(); return read(...args); };
+      const seek = viewer.setFrame(3).catch(error => error.name);
+      await Promise.race([started.promise, seek]);
+      if (source.hold) throw Error("Expected a pending frame request");
+      retired.push({ release: source.release, seek });
+      if (remount) viewer.dispose();
+      else await viewer.load(source, { mode: "paged", signal: lifetime.signal, maxBytes: 704, chunkBytes: 160 });
+      // The viewer must cancel the read before the host aborts its own signal.
+      if (!source.signal.aborted) throw Error("Retired frame request still active");
+      if (remount) {
+        lifetime.abort();
+        embedding.a = await embedding.primary();
+      }
+    }
+    const current = embedding.a.viewer;
+    await current.setFrame(1);
+    for (const { release, seek } of retired.reverse()) {
+      release();
+      if (await seek !== "AbortError") throw Error("Retired seek escaped cancellation");
+    }
+    await new Promise(requestAnimationFrame);
+    off();
+    if (current.selection.value !== 1122 || document.querySelector("#a output").value !== "1122") {
+      throw Error("Late seek changed the new mount");
+    }
+    await current.setFrame(0);
+    return selections;
+  });
+  assert.deepEqual(events, [[0, 122], [2, 122], [4, 122]]);
+  assert.equal(await page.locator("#a canvas").count(), 1);
+  assert.equal(await page.locator("#a input").count(), 1);
+}
+
 async function concurrent(page) {
   const initial = Number(await page.locator("#b output").textContent());
   await page.evaluate(() => {
@@ -179,6 +224,7 @@ async function concurrent(page) {
   assert.deepEqual(status, [true, true, true, false, true]);
   await page.waitForFunction(() => !embedding.b.viewer.playing, null, { timeout: 5000 });
   assert.deepEqual(await page.evaluate(() => embedding.b.transitions), [true, false]);
+  await replaceDuringSeeks(page);
   assert.deepEqual(await page.evaluate(() => [embedding.a.viewer.selection.value, embedding.b.viewer.selection.frame,
     document.querySelectorAll("canvas").length, embedding.errors]), [122, 3, 2, []]);
   assert.equal(await page.locator("#b output").textContent(), String(initial + 3000));
@@ -245,7 +291,7 @@ export async function verifyEmbedding(browser) {
     const files = embeddingAssets(installViewer(temp), base);
     await check(browser, files, false);
     await check(browser, files, true);
-    console.log("Packed viewer passed offline CSP, two mounts, playback cancellation, keyboard sliders, Lightbox and touch");
+    console.log("Packed viewer passed offline CSP, concurrent mounts, late seeks across replacements, playback cancellation, keyboard sliders, Lightbox and touch");
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }

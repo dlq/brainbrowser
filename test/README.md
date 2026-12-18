@@ -116,7 +116,10 @@ Full timing runs remain opt-in.
 
 The [offline browser test](verify-embedding.mjs) installs a clean tarball
 under a nested path with CSP, keyboard, touch, cancellation, two independent
-mounts and remounting. Run `npm run test:package` from the repository root
+mounts and remounting. It alternates three reloads with three remounts
+during pending frame reads. The reads finish in reverse order. Each must
+be cancelled without changing the current selection or its sibling.
+Run `npm run test:package` from the repository root
 to test packed JS imports, strict TypeScript clients and
 [Three.js declaration emission](surface-types.mts). Use the
 [webview guide](../docs/guides/webview.md) for isolated VS Code checks and
