@@ -56,6 +56,8 @@ const report = {
   status: "failed", started: new Date().toISOString(), fixture, network, viewport: { width: 1600, height: 900 },
   environment: { engine, node: process.version, os: process.platform, release: release(), arch: process.arch,
     cpu: cpus()[0]?.model, playwright: createRequire(import.meta.url)("playwright/package.json").version },
+  unavailable: ["copyCount", "peakHeapBytes", "peakBackingBytes", "gpuFrameMS", "textureBytes",
+    "presentationMS", "liveWorkers", "activeCallbacks"],
   correctness: {}, samples: { paged: [], gzip: [] }, playback: [], failures: []
 };
 
@@ -209,6 +211,12 @@ async function prepare(fixture) {
     }
     const viewer = createViewer(host, { display });
     const ms = {};
+    function dispose() {
+      const before = now();
+      viewer.dispose();
+      ms.dispose = now() - before;
+      check(!host.firstChild && !viewer.selection, "Viewer survived disposal");
+    }
     const preview = Promise.withResolvers();
     let ready = false;
     longTasks.length = 0;
@@ -254,9 +262,9 @@ async function prepare(fixture) {
         if (probe) await window.snapshot("preview");
         if (mode === "abort") {
           const cancel = now();
-          viewer.dispose();
+          dispose();
           const failure = await loaded.then(() => null, error => error.name);
-          check(failure === "AbortError" && !ready && !viewer.selection && !host.firstChild, "Aborted preview survived");
+          check(failure === "AbortError" && !ready, "Aborted preview survived");
           return { rejected: failure, ms: { ...ms, cancel: now() - cancel } };
         }
         ms.release = now() - start;
@@ -295,8 +303,7 @@ async function prepare(fixture) {
         .filter(e => e.startTime >= start).map(e => e.duration) : null;
       return { ms, playback, longTasksMS };
     } finally {
-      viewer.dispose();
-      check(!host.firstChild, "Viewer survived disposal");
+      if (ms.dispose === undefined) dispose();
     }
   };
   return { display, paged, compressed, deviceScale: devicePixelRatio, longTasks: !!observer };
@@ -342,6 +349,8 @@ async function run(browser, url) {
   // timed samples. The host source lives in the server, outside this page.
   const cdp = large && engine === "chromium" && await page.context().newCDPSession(page);
   report.memory = cdp ? [] : null;
+  if (!cdp) report.unavailable.push("memory");
+  if (!report.environment.graphics) report.unavailable.push("graphics");
   async function snapshot(phase) {
     await cdp.send("HeapProfiler.collectGarbage");
     const { usedSize, backingStorageSize } = await cdp.send("Runtime.getHeapUsage");
@@ -351,6 +360,7 @@ async function run(browser, url) {
   if (cdp) await page.exposeFunction("snapshot", snapshot);
   await page.goto(url);
   report.settings = await page.evaluate(prepare, fixture);
+  if (!report.settings.longTasks) report.unavailable.push("longTasksMS");
   report.buildSHA256 = hash(JSON.stringify([...modules].sort()));
   let id = 0;
   async function measure(mode, compressed, fps, probe = false) {
@@ -365,6 +375,7 @@ async function run(browser, url) {
     try {
       if (probe) await snapshot("start");
       const result = await page.evaluate(args => window.runTrial(args), request);
+      if (result.ms) assert.ok(Number.isFinite(result.ms.dispose) && result.ms.dispose >= 0, "Missing disposal time");
       if (mode === "paged" || mode === "abort") {
         await Promise.race([trial.closed.promise, delay(5000, null, { ref: false })]);
         if (mode === "paged") verifyRanges(requests);

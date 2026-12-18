@@ -148,6 +148,9 @@ measured repetitions of each case. Raw `samples` include request offsets,
 byte counts, observed cancellations and browser long-task durations where
 supported. The payload and build hashes, browser, OS, CPU, viewport, device
 scale and network settings identify the experiment.
+Check `unavailable` before comparing runs. These measurements cannot count
+buffer copies or capture peak storage, GPU execution or screen presentation.
+Missing measurements are never treated as zero.
 
 The `summaryMS` times use the browser clock. Header, preview, first visible
 slice, release and ready are offsets from the request start. The preview
@@ -155,7 +158,10 @@ event follows the first provisional draw. The visible check waits for two
 animation callbacks and reads the canvas. Click and seek durations include
 verification of the new raster. Cancellation measures the time from the
 superseding command to rejection of the interrupted seek. Replacement measures
-the same command through the verified frame. Gzip readiness includes the
+the same command through the verified frame. `dispose` measures the synchronous
+call to release the viewer. The abort trial also times rejection of the
+pending load and separately checks that the connection closed. Neither
+duration measures garbage collection. Gzip readiness includes the
 deliberate wait for interaction. Paged readiness means frame zero is resident.
 
 ## Playback
