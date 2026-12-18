@@ -95,7 +95,15 @@ async function editAnnotations(page) {
     await page.locator("#obj_file_submit").click();
     await page.waitForFunction(name => viewer.model_data.get(name) !== null, name);
   }
-  await page.evaluate(() => { viewer.resetView(); viewer.canvasDataURL(); });
+  await page.evaluate(() => viewer.resetView());
+  await page.waitForFunction(() => !viewer.updated);
+  assert.deepEqual(await page.evaluate(() => {
+    const original = viewer.canvasDataURL();
+    viewer.zoom = 2;
+    const close = viewer.canvasDataURL();
+    viewer.zoom = 1;
+    return [original !== close, viewer.canvasDataURL() === original];
+  }), [true, true], "a temporary zoom changes the mesh export and restores the original pixels");
   const canvas = page.locator("#brainbrowser canvas").first();
   const text = page.locator("#annotation-text");
   await canvas.click({ modifiers: ["Shift"] });

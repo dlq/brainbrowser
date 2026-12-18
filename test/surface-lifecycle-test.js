@@ -1084,6 +1084,40 @@
     assert.deepEqual(v.model.parent.position.toArray(), [0, 0, 0], "the next surface starts unshifted");
   });
 
+  QUnit.test("restoring zoom after a screenshot restores both exports and the canvas", function(assert) {
+    var v = mount(), draws = 0, events = 0, zooms = [];
+    v.addEventListener("zoom", function(event) { zooms.push(event.zoom); });
+    v.addEventListener("draw", function(event) {
+      events++;
+      var ctx = event.renderer.domElement.getContext("2d");
+      event.renderer.render = function(scene, camera) {
+        draws++;
+        ctx.fillStyle = camera.position.z === 250 ? "red" : "blue";
+        ctx.fillRect(0, 0, 1, 1);
+      };
+    });
+    v.render();
+    v.updateViewport();
+    frames[0](10);
+    var original = v.canvasDataURL();
+    assert.strictEqual(draws, 1, "an unchanged canvas is reused");
+
+    v.zoom = 2;
+    var close = v.canvasDataURL();
+    assert.notStrictEqual(close, original, "export draws the pending zoom");
+    v.zoom = 1;
+    assert.strictEqual(v.canvasDataURL(), original, "a second export sees the restored zoom");
+    assert.strictEqual(events, 2, "exports do not notify draw listeners");
+
+    v.zoom = 2;
+    assert.strictEqual(v.canvasDataURL(), close);
+    v.zoom = 1;
+    frames[1](20);
+    assert.strictEqual(v.dom_element.firstChild.toDataURL(), original, "animation restores the displayed view too");
+    assert.deepEqual(zooms, [1], "temporary zooms do not publish frame events");
+    assert.strictEqual(v.getCameraPosition().z, 500);
+  });
+
   QUnit.test("a screenshot captures pending edits and effect failures cannot strand the renderer", function(assert) {
     var v = mount(), created = 0, disposed = 0, released = 0, lost = 0;
     THREE.TestEffect = function(renderer) {

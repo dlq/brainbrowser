@@ -185,7 +185,10 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
     if (viewer.disposed) return;
     // Capture synchronous edits without starting another frame loop or
     // recursively notifying draw listeners that export screenshots.
-    if (viewer.updated || old_zoom_level !== viewer.zoom) drawScene();
+    // The host can restore the previous zoom before the next frame.
+    // Keep the canvas dirty until that frame reconciles any export.
+    if (old_zoom_level !== viewer.zoom) viewer.updated = true;
+    if (viewer.updated) drawScene();
     return canvas.toDataURL();
   };
 
