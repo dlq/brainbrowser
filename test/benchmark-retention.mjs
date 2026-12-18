@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Run with node --expose-gc after building the viewer. Keep this process isolated.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import { loadProgressiveNifti, openNiftiSeries } from "../build/geometry/progressive.mjs";
 import { createSnapshotReader, loadNiftiStream } from "../build/geometry/stream.mjs";
 import { imageAccess } from "../build/viewer/image-access.mjs";
@@ -252,3 +254,25 @@ assert.ok(!stale.automatic.data.deref(), "Disposal retained a callback buffer");
 assert.ok(!stale.document.deref(), "Stale unsubscribe retained the document");
 stale.manual.stop();
 stale.automatic.stop();
+
+// A retained unsubscribe must also release the classic panel itself,
+// including when another listener on the same panel captures the owner.
+const classic = {};
+runInNewContext(readFileSync(new URL("../src/brainbrowser/lib/events.js", import.meta.url), "utf8"),
+  { BrainBrowser: classic, __coverage__: globalThis.__coverage__ });
+function classicSubscription(mode) {
+  const panel = { frame: 0 };
+  classic.events.addEventModel(panel);
+  panel.addEventListener("zoom", () => panel.frame++);
+  const stop = panel.addEventListener("draw", () => panel.frame++);
+  if (mode === "manual") stop();
+  else panel.disposeEventModel();
+  const handle = mode === "late" ? panel.addEventListener("draw", () => {}) : stop;
+  return { mode, handle, panel: new WeakRef(panel) };
+}
+const handles = ["manual", "disposed", "late"].map(classicSubscription);
+await collectedBytes();
+for (const { mode, handle, panel } of handles) {
+  assert.ok(!panel.deref(), mode + " unsubscribe retained a classic panel");
+  handle();
+}

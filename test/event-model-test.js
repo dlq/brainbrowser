@@ -1114,6 +1114,39 @@ QUnit.test("remounting the same target during a draw cannot deliver the old draw
   assert.deepEqual(frames, ["all 2", 2], "new subscriptions start with the next draw");
 });
 
+QUnit.test("A mixed relay cannot forward a draw to a newly attached viewer or listener", function(assert) {
+  var panel = {}, display = {}, viewer = {};
+  var frames = [];
+  [panel, display, viewer].forEach(BrainBrowser.events.addEventModel);
+  panel.propagateEventTo("*", display);
+  display.propagateEventTo("draw", viewer);
+  viewer.addEventListener("draw", function(event) { frames.push("viewer " + event.frame); });
+  var off = panel.addEventListener("draw", function() {
+    off();
+    viewer.triggerEvent("eventmodelcleanup");
+    display.propagateEventTo("*", viewer);
+    display.addEventListener("draw", function(event) { frames.push("display " + event.frame); });
+    panel.triggerEvent("draw", { frame: 2 });
+  });
+  panel.triggerEvent("draw", { frame: 1 });
+  panel.triggerEvent("draw", { frame: 3 });
+  assert.deepEqual(frames, ["display 2", "viewer 2", "display 3", "viewer 3"]);
+});
+
+QUnit.test("Disposing a panel during a relay cancels the rest of that draw", function(assert) {
+  var panel = {}, display = {}, viewer = {};
+  var calls = [];
+  [panel, display, viewer].forEach(BrainBrowser.events.addEventModel);
+  panel.propagateEventTo("draw", display);
+  display.propagateEventTo("*", viewer);
+  display.addEventListener("draw", function() { panel.disposeEventModel(); });
+  display.addEventListener("*", function(event) { calls.push(event.frame); });
+  viewer.addEventListener("draw", function(event) { calls.push(event.frame); });
+  panel.triggerEvent("draw", { frame: 1 });
+  display.triggerEvent("draw", { frame: 2 });
+  assert.deepEqual(calls, [2, 2]);
+});
+
 QUnit.test("A listener throwing a null value cannot break cleanup", function(assert) {
   var source = {}, target = {};
   [source, target].forEach(BrainBrowser.events.addEventModel);

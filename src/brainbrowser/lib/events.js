@@ -29,6 +29,21 @@
 
   var unpropagated_events = ["eventmodelcleanup"];
   var outgoing = new WeakMap();
+  var registration = 0;
+
+  // A host can keep cleanup handles after closing a viewer. Create these
+  // outside addEventModel so they never close over its owner.
+  function noop() {}
+
+  function removal(listeners, name, list, entry) {
+    return function unsubscribe() {
+      if (!entry.callback) return;
+      entry.callback = null;
+      list.splice(list.indexOf(entry), 1);
+      if (!list.length) delete listeners[name];
+      listeners = list = null;
+    };
+  }
 
   function reaches(source, target, name) {
     var path = source.allPropagationTargets(name);
@@ -109,16 +124,11 @@
       * will be passed in **event.name**.
       */
       object.addEventListener = function(event_name, callback) {
-        if (disposed) return function() {};
+        if (disposed) return noop;
         var list = event_listeners[event_name] || (event_listeners[event_name] = []);
-        var entry = { callback: callback };
+        var entry = { callback: callback, order: ++registration };
         list.push(entry);
-        return function unsubscribe() {
-          if (!entry.callback) return;
-          entry.callback = null;
-          list.splice(list.indexOf(entry), 1);
-          if (!list.length) delete event_listeners[event_name];
-        };
+        return removal(event_listeners, event_name, list, entry);
       };
 
       // Plain eventmodelcleanup historically leaves the object reusable.
@@ -150,37 +160,38 @@
       * trigger_object.triggerEvent("my-event", { event_property: "Some info."});
       * ```
       */
-      object.triggerEvent = function(event_name, event) {
+      object.triggerEvent = function(event_name, event, through = registration) {
         if (disposed && event_name !== "eventmodelcleanup") return;
         var target = this;
-        // Capture named, wildcard and outgoing subscriptions together. A
-        // handler may clean up and reconnect the same target during a draw.
+        // Carry the original registration cutoff through every relay. A
+        // remounted viewer may receive a nested draw but never the older one.
         var listeners = (event_listeners[event_name] || []).concat(
           event_name !== "*" && event_listeners["*"] || []
         );
-        var routes = object.directPropagationTargets(event_name).map(function(other) {
-          return { target: other, subscription: detach.get(other) };
-        });
+        var routes = object.directPropagationTargets(event_name);
 
         event = event || {};
         event.name = event_name;
         event.target = target;
 
-        listeners.forEach(function(entry) {
-          if (entry.callback) callHandler(entry.callback, event);
-        });
+        for (var entry of listeners) {
+          if (event_name !== "eventmodelcleanup" && outgoing.get(target) === null) return;
+          if (entry.callback && entry.order <= through) callHandler(entry.callback, event);
+        }
 
-        if (disposed) return;
+        if (disposed || outgoing.get(target) === null) return;
         if (unpropagated_events.indexOf(event_name) === -1) {
 
-          routes.forEach(function(route) {
-            if (detach.get(route.target) === route.subscription) {
-              route.target.triggerEvent.call(target, event_name, event);
+          routes.forEach(function(other) {
+            var named = propagated_events[event_name];
+            var all = propagated_events["*"];
+            if ((named && named.get(other) <= through) || (all && all.get(other) <= through)) {
+              other.triggerEvent.call(target, event_name, event, through);
             }
           });
 
           if (routes.length === 0 && object !== BrainBrowser.events) {
-            BrainBrowser.events.triggerEvent.call(target, event_name, event);
+            BrainBrowser.events.triggerEvent.call(target, event_name, event, through);
           }
         }
       };
@@ -220,7 +231,7 @@
           throw new Error("Propagating event '" + event_name + "' would cause a cycle.");
         }
 
-        propagated_events[event_name] = propagated_events[event_name] || [];
+        var routes = propagated_events[event_name] || (propagated_events[event_name] = new Map());
 
         if (!detach.has(other)) {
           detach.set(other, other.addEventListener("eventmodelcleanup", function() {
@@ -228,9 +239,7 @@
           }));
         }
 
-        if (propagated_events[event_name].indexOf(other) === -1) {
-          propagated_events[event_name].push(other);
-        }
+        if (!routes.has(other)) routes.set(other, ++registration);
 
       };
 
@@ -280,7 +289,9 @@
         if (unsubscribe) unsubscribe();
         detach.delete(other);
         Object.keys(propagated_events).forEach(function(event_name) {
-          propagated_events[event_name] = propagated_events[event_name].filter(function(target) { return target !== other; });
+          var routes = propagated_events[event_name];
+          routes.delete(other);
+          if (!routes.size) delete propagated_events[event_name];
         });
       };
 
@@ -300,19 +311,15 @@
       *
       */
       object.directPropagationTargets = function(event_name) {
-        var propagation_targets = [];
+        var propagation_targets = new Set();
         var event_names = event_name === undefined ? Object.keys(propagated_events) : [event_name, "*"];
         
         event_names.forEach(function(event_name) {
-          var targets = propagated_events[event_name] || [];
-          targets.forEach(function(other) {
-            if (propagation_targets.indexOf(other) === -1) {
-              propagation_targets.push(other);
-            }
-          });
+          var routes = propagated_events[event_name];
+          if (routes) for (var target of routes.keys()) propagation_targets.add(target);
         });
 
-        return propagation_targets;
+        return Array.from(propagation_targets);
       };
 
       /**

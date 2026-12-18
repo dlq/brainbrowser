@@ -43,6 +43,19 @@
 
     var tree = {};
 
+    function lookup(keys, remove) {
+      var subtree = tree;
+      if (!keys.length) return remove ? null : tree;
+      for (var i = 0; i < keys.length; i++) {
+        var key = keys[i];
+        if (!isBranch(subtree) || !owns(subtree, key)) return null;
+        var value = subtree[key];
+        if (remove && i === keys.length - 1) delete subtree[key];
+        subtree = value;
+      }
+      return subtree === undefined ? null : subtree;
+    }
+
     return {
 
       /**
@@ -65,30 +78,25 @@
         var value = arguments[arguments.length - 1];
         var keys = Array.prototype.slice.call(arguments, 0, arguments.length - 1);
         var subtree = tree;
-        var current_key;
-        var i, count;
-        var error_message;
 
-        for (i = 0, count = keys.length - 1; i < count; i++) {
-          current_key = keys[i];
-          if (subtree[current_key] && typeof subtree[current_key] !== "object") {
-            error_message = "Hash key '[" + keys.slice(0, i + 1).join("][") +
+        for (var i = 0; i < keys.length - 1; i++) {
+          var key = keys[i];
+          var child = owns(subtree, key) ? subtree[key] : undefined;
+          if (child === undefined) {
+            child = {};
+            write(subtree, key, child);
+          } else if (!isBranch(child)) {
+            var error_message = "Hash key '[" + keys.slice(0, i + 1).join("][") +
               "]' has already been set to a non-object value.\n" +
               "Cannot set '[" + keys.join("][") + "]'";
 
-            BrainBrowser.events.triggerEvent("error", { message: error_message });
+            if (BrainBrowser.events) BrainBrowser.events.triggerEvent("error", { message: error_message });
             throw new Error(error_message);
           }
-          if (!subtree[current_key]) {
-            subtree[current_key] = {};
-          }
-
-          subtree = subtree[current_key];
+          subtree = child;
         }
 
-        current_key = keys[i];
-
-        subtree[current_key] = value;
+        write(subtree, keys[i], value);
       },
 
       /**
@@ -109,26 +117,7 @@
       *
       */
       get: function() {
-        var keys = Array.prototype.slice.call(arguments);
-        var subtree = tree;
-        var current_key;
-        var i, count;
-
-        if (keys.length === 0) {
-          return tree;
-        }
-
-        for (i = 0, count = keys.length - 1; i < count; i++) {
-          current_key = keys[i];
-          if (subtree[current_key] === undefined) {
-            return null;
-          }
-          subtree = subtree[current_key];
-        }
-
-        current_key = keys[i];
-
-        return subtree[current_key] !== undefined ? subtree[current_key] : null;
+        return lookup(arguments, false);
       },
 
       /**
@@ -151,28 +140,7 @@
       *
       */
       remove: function() {
-        var keys = Array.prototype.slice.call(arguments);
-        var subtree = tree;
-        var current_key;
-        var i, count;
-        var result;
-
-
-        for (i = 0, count = keys.length - 1; i < count; i++) {
-          current_key = keys[i];
-          if (subtree[current_key] === undefined) {
-            return null;
-          }
-          subtree = subtree[current_key];
-        }
-
-        current_key = keys[i];
-
-        result = subtree[current_key];
-
-        subtree[current_key] = undefined;
-
-        return result;
+        return lookup(arguments, true);
       },
 
       /**
@@ -191,9 +159,7 @@
       *
       */
       reset: function(new_tree) {
-        new_tree = (new_tree && typeof new_tree === "object") ? new_tree : {};
-
-        tree = new_tree;
+        tree = isBranch(new_tree) ? new_tree : {};
       },
 
       /**
@@ -223,13 +189,29 @@
 
   };
 
+  function isBranch(value) {
+    return value !== null && typeof value === "object";
+  }
+
+  function owns(node, key) {
+    return Object.prototype.hasOwnProperty.call(node, key);
+  }
+
+  function write(node, key, value) {
+    // Namespace objects remain ordinary objects. A new key must never
+    // invoke a setter inherited from the host or Object.prototype.
+    if (owns(node, key)) node[key] = value;
+    else Object.defineProperty(node, key, { value: value, writable: true, enumerable: true, configurable: true });
+  }
+
   function forEach(subtree, depth, max_depth, callback) {
     if (depth > max_depth) {
       return callback(subtree);
     }
 
+    if (!isBranch(subtree)) return;
     Object.keys(subtree).forEach(function(key) {
-      forEach(subtree[key], depth + 1, max_depth, callback);
+      if (owns(subtree, key)) forEach(subtree[key], depth + 1, max_depth, callback);
     });
   }
 
