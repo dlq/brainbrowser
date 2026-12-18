@@ -228,7 +228,7 @@ export async function verifyVolumeFailures(page) {
 
       // The host may move the cursor while the borrowed decoder fills the
       // texture or reads the centre a second time to describe the scene.
-      if (!await viewer.setVolume("only")) throw Error("Cannot test nested edits");
+      if (!await viewer.setVolume("only", { cutaway: [1,1,1] })) throw Error("Cannot test nested edits");
       for (const stage of ["texture", "readout"]) {
         await viewer.setFrame(0);
         viewer.setPosition({ space: "storedVoxel", xyz: [1,1,1] });
@@ -246,6 +246,8 @@ export async function verifyVolumeFailures(page) {
           throw Error("Superseded cursor during " + stage);
         }
         const current = volume.toDataURL();
+        viewer.setPosition({ space: "storedVoxel", xyz: [1,1,1] });
+        if (volume.toDataURL() === current) throw Error("Cutaway must distinguish the two cursor positions");
         viewer.setPosition({ space: "storedVoxel", xyz: [0,0,0] });
         if (volume.toDataURL() !== current) throw Error("Superseded pixels during " + stage);
       }
@@ -266,6 +268,30 @@ export async function verifyVolumeFailures(page) {
       const advanced = await viewer.setFrame(1).then(() => true, () => false);
       if (advanced || viewer.selection || live.size || errors.length !== 1 || errors[0].stage !== "load") {
         throw Error("Reported a successful seek after both renderers failed");
+      }
+
+      // A host can synchronously replace a scan while it is being decoded.
+      // No late error or cleanup from the old panel may affect its successor.
+      errors.length = 0;
+      onRead = undefined;
+      await viewer.load(scan);
+      for (const exit of ["off", "fallback", "failed redraw"]) {
+        if (!await viewer.setVolume("only")) throw Error("Cannot start replacement check");
+        await viewer.setFrame(1);
+        let replacement;
+        onRead = () => {
+          onRead = undefined;
+          replacement = viewer.load(scan);
+          if (exit === "failed redraw") throw Error("old reader closed");
+        };
+        if (exit === "off") await viewer.setVolume("off");
+        else {
+          fault = "draw";
+          if (await exported()) throw Error("Exported a superseded scan");
+          fault = null;
+        }
+        if (!replacement || (await replacement).value !== 13 || viewer.selection.value !== 13 ||
+            viewer.volumeMode !== "off" || errors.length || live.size) throw Error("Late cleanup after " + exit);
       }
     } finally {
       canvas.getContext = getContext;

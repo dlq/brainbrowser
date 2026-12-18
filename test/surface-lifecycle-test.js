@@ -354,11 +354,13 @@
       respond(requests[i]);
       workers[i].onmessage({ data: {
         vertices: new Float32Array([0,0,0, 1,0,0, 0,1,0, 1,1,0].slice(0, count * 3)),
+        colors: new Float32Array(count * 4).fill(0.5),
         shapes: [{ indices: new Uint32Array([2,0,1]), color: new Float32Array(rgba.slice(0, count * 4)) }]
       } });
       var actual = v.model.children[i].geometry.attributes.color.array;
       assert.deepEqual(Array.from(actual.slice(0, 12)), count === 3 ?
         [0,1,0,0.5, 0,0,1,0.25, 1,0,0,1] : rgba.slice(0, 12));
+      if (count === 4) assert.deepEqual(Array.from(actual.slice(12)), [0.5,0.5,0.5,0.5], "unused vertex keeps its model colour");
     });
   });
 
@@ -425,6 +427,7 @@
       { shapes: [{ indices: Uint32Array.of(0,1,2) }, { indices: Uint32Array.of(0,1,3) }] },
       { shapes: [{ indices: [0,1,1.5] }] },
       { shapes: [{ indices: [0,1] }] },
+      { type: "line", shapes: [{ indices: [0,1,2] }] },
       { vertices: Float32Array.of(0,0,0, 1,0,0, 0,NaN,0) },
       { colors: new Float32Array(8) },
       { shapes: [{ indices: [0,1,2], color: [1,0] }] }
@@ -438,7 +441,11 @@
     assert.strictEqual(v.annotations.get(0), note);
     assert.notOk(overlay.aborted);
     var normals = Float32Array.of(0,0,1, 0,0,1, 0,0,1);
-    reply({ normals: normals });
+    var solid = [1,0,0,1];
+    reply({ normals: normals, colors: solid, shapes: [{ indices: [] }, { indices: [0,1,2] }] });
+    assert.strictEqual(v.model.children.length, 1, "the empty default group adds no shape");
+    assert.deepEqual(v.model_data.get("scan").size, { x: 1, y: 1, z: 0 });
+    assert.deepEqual(Array.from(v.model.children[0].geometry.attributes.color.array), [solid,solid,solid].flat());
     assert.deepEqual(v.model.children[0].geometry.attributes.normal.array, normals);
     assert.strictEqual(displays, 2, "valid retry displayed and completed once");
     assert.ok(overlay.aborted);
@@ -1238,6 +1245,23 @@
     await nextTurn();
     assert.deepEqual([a[0], b[0]], [0.25, 0.75], "blend affects only the requested model");
     assert.strictEqual(updates[2], "followup");
+  });
+
+  QUnit.test("clearing inside a scoped palette stops the blend before painting either group", async function(assert) {
+    var v = mount(), calls = [];
+    loadSharedGroups(v);
+    var pixels = v.model.children.map(function(shape) { return shape.geometry.attributes.color.array; });
+    var before = pixels.map(function(colors) { return colors.slice(); });
+    v.color_map = { mapColors: function(values) {
+      calls.push(values[0]);
+      v.clearScreen();
+      return new Float32Array(values.length * 4).fill(0.25);
+    } };
+    intensity(v, { shape_name: "a" })(0);
+    intensity(v, { shape_name: "b", blend: true, complete: function() { calls.push("stale"); } })(1);
+    await nextTurn();
+    assert.deepEqual(calls, [0], "the second group and completion callback are skipped");
+    assert.deepEqual(pixels, before);
   });
 
   QUnit.test("disposal inside a custom palette stops painting and later edits", async function(assert) {
