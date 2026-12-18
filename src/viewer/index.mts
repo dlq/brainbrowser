@@ -7,7 +7,7 @@ import { createSliceView, defaultSliceDisplay, normalizeSliceDisplay,
   type SliceDisplay, type SliceView } from "./slices.mjs";
 import { fitDisplay, layoutSlices } from "./slice-layout.mjs";
 import type { VolumeDisplay, createVolumeView } from "./volume3d.mjs";
-import { imageAccess, sampleTrace } from "./image-access.mjs";
+import { imageAccess, sampleTrace, traceReader } from "./image-access.mjs";
 import { readImage, type ImageSource, type LoadedImage, type LoadOptions } from "./input.mjs";
 import { playback, type PlaybackClock } from "./playback.mjs";
 import { composePNG, type PNGOptions } from "./png.mjs";
@@ -93,6 +93,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   let access: ReturnType<typeof imageAccess> | undefined;
   let request: AbortController | undefined;
   let probe: AbortController | undefined;
+  const traces = traceReader();
   let seek: { job: AbortController; target?: PendingView } | undefined;
   let visible: Selection | null = null;
   let pendingPosition: Position | undefined;
@@ -345,6 +346,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       const previous = seek;
       const job = new AbortController();
       seek = { job, target };
+      traces.suspend();
       previous?.job.abort();
       const stop = run ? AbortSignal.any([job.signal, run]) : job.signal;
       let committed = false;
@@ -372,6 +374,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       } finally {
         if (seek?.job === job) {
           seek = undefined;
+          traces.resume();
           // A speed change can abort the old playback read. Resume from
           // the recovered frame. A failed manual seek cancels queued Play.
           const interrupted = !target && run?.aborted;
@@ -398,6 +401,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     current = undefined;
     seek = undefined;
     probe = undefined;
+    traces.resume();
     access?.release();
     access = undefined;
     layer = undefined;
@@ -528,7 +532,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     try {
       const stop = signal ? AbortSignal.any([job.signal, signal]) : job.signal;
       stop.throwIfAborted();
-      const samples = await sampleTrace(item, position, maxSamples, stop);
+      const samples = await sampleTrace(item, position, maxSamples, stop, traces);
       stop.throwIfAborted();
       return samples;
     } finally {

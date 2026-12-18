@@ -71,8 +71,54 @@ export function imageAccess(source: ScalarImage | undefined) {
   return { image, release() { active = undefined; } };
 }
 
-export async function sampleTrace({ image, owned }: LoadedImage, point: Position, maxSamples: number, signal: AbortSignal) {
-  if (owned) return owned.sampleSignal(point, { maxSamples, signal });
+/** A paged viewer shares one range reader between the frame and the optional
+ * trace. Yield a stalled scalar immediately and retry just that frame once
+ * navigation (including recovery of an evicted frame) has settled. */
+export function traceReader() {
+  let active: AbortController | undefined;
+  let suspended = false;
+  let release: (() => void) | undefined;
+  return {
+    suspend() {
+      suspended = true;
+      active?.abort();
+    },
+    resume() {
+      suspended = false;
+      release?.();
+    },
+    async read(series: NonNullable<LoadedImage["owned"]>, point: Position, frame: number, signal: AbortSignal) {
+      for (;;) {
+        signal.throwIfAborted();
+        if (suspended) {
+          // Only the latest trace survives. Unlink a cancelled waiter even
+          // when the provider never completes the frame request.
+          await new Promise<void>(resolve => {
+            function wake() {
+              signal.removeEventListener("abort", wake);
+              release = undefined;
+              resolve();
+            }
+            release = wake;
+            signal.addEventListener("abort", wake);
+          });
+          continue;
+        }
+        const job = active = new AbortController();
+        try {
+          return await series.readVoxel(point, frame, AbortSignal.any([signal, job.signal]));
+        } catch (error) {
+          if (!job.signal.aborted) throw error;
+        } finally {
+          if (active === job) active = undefined;
+        }
+      }
+    }
+  };
+}
+
+export async function sampleTrace({ image, owned }: LoadedImage, point: Position, maxSamples: number, signal: AbortSignal,
+  reader: ReturnType<typeof traceReader>) {
   const values = [];
   const turns = hostTurns();
   signal.addEventListener("abort", turns.cancel);
@@ -83,7 +129,7 @@ export async function sampleTrace({ image, owned }: LoadedImage, point: Position
         await pause;
         signal.throwIfAborted();
       }
-      const value = image.sample(point, frame);
+      const value = owned ? await reader.read(owned, point, frame, signal) : image.sample(point, frame);
       // A host sampler can cancel or replace this probe even on its last read.
       signal.throwIfAborted();
       values.push(Object.freeze({ frame, value: Number.isFinite(value) ? value : null }));

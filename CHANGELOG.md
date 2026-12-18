@@ -9,6 +9,14 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Viewer dev.34 gives frame navigation and recovery priority over a
+  pending voxel trace. The trace resumes at the interrupted sample.
+  Geometry dev.25 adds `NiftiSeries.readVoxel` for a single remote value.
+- The standalone viewer lets you switch layouts while correcting a window
+  or Lightbox setting and keeps the signal chart usable on narrow screens.
+- Both binary MINC readers reject explicitly irregular spatial axes.
+  Classic surface picks reflect replacements before the next draw, reset
+  restores wireframe opacity and axes no longer interrupt opacity changes.
 - Viewer dev.33 rejects invalid stream settings and insufficient initial
   header budgets before opening a transfer or locking a response body.
 - Classic surface controls ignore retired shape names. If an OBJ file

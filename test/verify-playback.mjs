@@ -423,6 +423,76 @@ export async function verifyPlayback(page) {
         node.remove();
       }
     }
+    async function traceDuringSeek(outcome) {
+      const node = document.body.appendChild(document.createElement("div"));
+      const viewer = createViewer(node);
+      const blocked = Promise.withResolvers(), release = Promise.withResolvers(), finish = Promise.withResolvers();
+      const reads = [];
+      let active = false, held;
+      try {
+        await viewer.load({ size: bytes.length, async read(offset, length, signal) {
+          if (active && length === 2) {
+            reads.push(offset);
+            // A host can ignore abort. Its late reply must never enter the trace.
+            if (outcome !== "recovery" && offset === 934 && !held) {
+              held = signal;
+              blocked.resolve();
+              await release.promise;
+              return new Uint8Array(2);
+            }
+          }
+          if (active && offset === 772 && outcome === "recovery") {
+            blocked.resolve();
+            await finish.promise;
+            throw Error("failed frame");
+          }
+          return bytes.slice(offset, offset + length);
+        } }, { mode: "paged", maxBytes: 422, chunkBytes: 70 });
+        const point = { space: "storedVoxel", xyz: [1, 2, 0] };
+        viewer.setPosition(point);
+        active = true;
+        const sample = () => viewer.sampleSeries().then(rows => rows.map(r => r.value).join(), e => e.name);
+        if (outcome === "recovery") {
+          const failed = viewer.setFrame(1).then(() => null, error => error.message);
+          await blocked.promise;
+          const stop = new AbortController();
+          const cancelled = viewer.sampleSeries({ signal: stop.signal }).then(() => null, e => e);
+          const reason = Error("trace closed");
+          stop.abort(reason);
+          if (await cancelled !== reason) throw Error("Queued trace did not stop with the caller's reason");
+          const old = sample();
+          const trace = sample();
+          if (await old !== "AbortError" || reads.length) throw Error("Queued trace survived replacement");
+          finish.resolve();
+          if (await failed !== "failed frame" || viewer.image.sample(point, 0) !== 21) {
+            throw Error("Trace blocked recovery of the displayed voxel");
+          }
+          // Frame zero's first page was evicted. It must be resident again
+          // before the trace starts, so there is no scalar read at 374.
+          if (await trace !== "21,1021,2021,3021" || reads.join() !== "654,934,1214") {
+            throw Error("Probed before recovery at offsets " + reads);
+          }
+        } else {
+          const trace = sample();
+          await blocked.promise; // Completed frames 0 and 1, stalled on frame 2.
+          const moved = viewer.setFrame(3).then(() => true, () => false);
+          if (!held.aborted) throw Error("A stalled scalar read still owns the queue during a seek");
+          if (outcome === "cursor") viewer.setPosition({ space: "storedVoxel", xyz: [2, 2, 0] });
+          if (!await moved) throw Error("Interrupted frame navigation");
+          if (viewer.selection.value !== (outcome === "cursor" ? 3022 : 3021)) throw Error("Wrong frame after seek");
+          const result = await trace;
+          if (outcome === "cursor" ? result !== "AbortError" || reads.join() !== "654,934" :
+              result !== "21,1021,2021,3021" || reads.join() !== "654,934,934") {
+            throw Error("Stale trace or repeated completed reads: " + result + " at " + reads);
+          }
+        }
+      } finally {
+        release.resolve();
+        finish.resolve();
+        viewer.dispose();
+        node.remove();
+      }
+    }
     async function pendingCursor(outcome) {
       const node = document.body.appendChild(document.createElement("div"));
       const viewer = createViewer(node);
@@ -545,6 +615,9 @@ export async function verifyPlayback(page) {
     await timed("reentrant subscriptions", subscribers);
     await timed("shorter Lightbox stack", shorterStack);
     await timed("decoder failure during navigation", failedDraw);
+    for (const outcome of ["resume", "cursor", "recovery"]) {
+      await timed("trace during seek " + outcome, () => traceDuringSeek(outcome));
+    }
     for (const outcome of ["success", "recovered", "failure"]) {
       await timed("pending cursor " + outcome, () => pendingCursor(outcome));
     }

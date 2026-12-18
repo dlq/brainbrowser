@@ -30,7 +30,7 @@ This example limits local maps to 64 MiB and 256³ voxels.
 `npm run pack:local` produces two tarballs. Install the viewer alone in a host.
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.33.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.34.tgz
 ```
 
 ## Mount and unmount
@@ -330,7 +330,12 @@ last displayed frame. With a tight cache, the viewer may have to reload
 evicted pages of that frame after a pause or failed seek. Pending cursor
 changes wait for a complete frame. While a cursor change is queued,
 `sampleSeries()` rejects with `AbortError`. Sample the settled point from
-its next selection event. Wait for navigation to settle before capturing a session or PNG. If restoring missing pages fails, the viewer
+its next selection event. A frame request interrupts a pending scalar
+read so a stalled trace cannot block navigation or frame recovery. If
+the point stays the same, the trace resumes at the interrupted sample
+after the seek settles. The host reader must support repeating a range
+from the same snapshot. Wait for navigation to settle before capturing
+a session or PNG. If restoring missing pages fails, the viewer
 clears the image and emits a load error. A new load or disposal cancels
 recovery.
 
