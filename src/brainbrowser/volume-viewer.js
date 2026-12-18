@@ -459,6 +459,7 @@
         };
 
         if (typeof keys[key] === "function") {
+          if (panel.slice_unavailable) return;
           event.preventDefault();
           keys[key]();
 

@@ -183,6 +183,7 @@
     var update_timeout = null;
     var disposed = false;
     var failed = false;
+    var image_zoom;
 
     // Because slice updates can be interrupted, keep
     // callbacks in an array to be executed at the end.
@@ -317,8 +318,8 @@
         if (volume.type === "overlay") {
           var world = anchor ? anchor.world : volume.getWorldCoords();
           return {
-            x: origin.x + Math.round(image.width / 2 + world[slice.width_space.name[0]] * panel.zoom),
-            y: origin.y + Math.round(image.height / 2 - world[slice.height_space.name[0]] * panel.zoom)
+            x: origin.x + Math.round(image.width / 2 + world[slice.width_space.name[0]] * image_zoom),
+            y: origin.y + Math.round(image.height / 2 - world[slice.height_space.name[0]] * image_zoom)
           };
         }
         var position = anchor ? anchor.position : volume.position;
@@ -330,10 +331,14 @@
         };
       },
 
+      get slice_unavailable() {
+        return disposed || failed || !panel.slice;
+      },
+
       // Anchor at the picked sample even when the pointer is off centre.
       // Its world point measures distance and its grid position follows zoom.
       startMeasurement: function() {
-        if (disposed || failed) return;
+        if (panel.slice_unavailable) return;
         panel.anchor = {
           world: panel.volume.getWorldCoords(),
           position: Object.assign({}, panel.volume.position)
@@ -354,7 +359,7 @@
       * ```
       */
       updateVolumePosition: function(x, y) {
-        if (disposed || failed) return false;
+        if (panel.slice_unavailable) return false;
         panel.updated = true;
         // Changing zoom alone must preserve the selected voxel, even when
         // the image has fewer display pixels than samples.
@@ -371,8 +376,8 @@
         if (volume.type === "overlay") {
           // Match the overlay sampler. Only each native layer rounds a voxel.
           var world = volume.getWorldCoords();
-          world[slice.width_space.name[0]] = (col - image.width / 2) / panel.zoom;
-          world[slice.height_space.name[0]] = (image.height / 2 - row) / panel.zoom;
+          world[slice.width_space.name[0]] = (col - image.width / 2) / image_zoom;
+          world[slice.height_space.name[0]] = (image.height / 2 - row) / image_zoom;
           volume.setWorldCoords(world.x, world.y, world.z);
         } else {
           // Match nearestNeighbor's sampling of the actual integer raster.
@@ -405,8 +410,7 @@
         update_timeout = setTimeout(function() {
           var volume = panel.volume;
           var slice;
-          var callbacks = update_callbacks;
-          update_callbacks = [];
+          var callbacks;
           update_timeout = null;
           function notify(key, value) {
             var handled = false;
@@ -421,12 +425,13 @@
           }
           try {
             slice = volume.slice(panel.axis);
-            setSlice(panel, slice);
+            if (!setSlice(slice)) return;
           } catch (error) {
-            if (disposed) return;
+            if (disposed || update_timeout !== null) return;
             // The volume may already point to a different plane or frame.
             // Never show or pick the old raster under the new readout.
             failed = true;
+            callbacks = update_callbacks.splice(0);
             panel.anchor = null;
             panel.context.clearRect(0, 0, panel.canvas.width, panel.canvas.height);
             if (!notify("failed", error)) {
@@ -436,6 +441,7 @@
           }
 
           failed = false;
+          callbacks = update_callbacks.splice(0);
           panel.triggerEvent("sliceupdate", {
             volume: volume,
             slice: slice
@@ -461,7 +467,7 @@
       * ```
       */
       draw: function(cursor_color, active) {
-        if (disposed || failed) return;
+        if (panel.slice_unavailable) return;
         var cursor = panel.getCursorPosition();
 
         if (old_cursor_position.x !== cursor.x || old_cursor_position.y !== cursor.y) {
@@ -472,6 +478,7 @@
             volume: panel.volume,
             cursor: cursor
           });
+          if (disposed) return;
         }
 
         if (old_zoom_level !== panel.zoom) {
@@ -481,6 +488,7 @@
             volume: panel.volume,
             zoom: panel.zoom
           });
+          if (disposed) return;
         }
 
         if (panel.touches[0]) {
@@ -511,6 +519,7 @@
           canvas: canvas,
           context: context
         });
+        if (disposed) return;
         
         drawCursor(panel, cursor_color);
 
@@ -548,7 +557,7 @@
       var volume = panel.volume;
       panel.default_zoom = volume.getPreferredZoom(panel.canvas.width, panel.canvas.height);
       panel.zoom = panel.default_zoom;
-      setSlice(panel, volume.slice(panel.axis));
+      setSlice(volume.slice(panel.axis));
     }
 
     if (panel.canvas && BrainBrowser.utils.isFunction(panel.canvas.getContext)) {
@@ -558,18 +567,23 @@
     }
 
     return panel;
+
+    function setSlice(slice) {
+      // A colour map can schedule a replacement while sampling. Leave callbacks
+      // queued for that request and keep picks tied to the last complete raster.
+      var zoom = panel.zoom;
+      var image = panel.volume.getSliceImage(slice, zoom, panel.contrast, panel.brightness);
+      if (disposed || update_timeout !== null) return false;
+      panel.slice = slice;
+      panel.slice_image = image;
+      image_zoom = zoom;
+      return true;
+    }
   };
 
   ///////////////////////
   // Private functions
   ///////////////////////
-
-  // Set the volume slice to be rendered on the panel.
-  function setSlice(panel, slice) {
-    var image = panel.volume.getSliceImage(slice, panel.zoom, panel.contrast, panel.brightness);
-    panel.slice = slice;
-    panel.slice_image = image;
-  }
 
   // Draw the cursor at its current position on the canvas.
   function drawCursor(panel, color) {

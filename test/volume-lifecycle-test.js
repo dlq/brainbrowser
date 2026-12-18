@@ -79,13 +79,58 @@
     }
   });
 
-  QUnit.test("linked panels select the painted voxel through pan, resize and touch", async function(assert) {
-    var v = mount(null, function(data, options) {
-      data.forEach(function(value, i) {
-        options.destination[i * 4] = value;
-        options.destination[i * 4 + 3] = 255;
-      });
+  function redChannel(data, options) {
+    data.forEach(function(value, i) {
+      options.destination[i * 4] = value;
+      options.destination[i * 4 + 3] = 255;
     });
+  }
+
+  QUnit.test("overlay picks use the displayed raster and only live scan layers", async function(assert) {
+    var viewer = mount(null, redChannel);
+    try {
+      viewer.setDefaultPanelSize(256, 256);
+      var cancel = new AbortController();
+      var first = scan(true);
+      first.signal = cancel.signal;
+      viewer.loadVolume(first);
+      var second = scan(false);
+      var header = JSON.parse(second.header_source);
+      header.yspace.direction_cosines = [0.6, 0.8, 0];
+      second.header_source = JSON.stringify(header);
+      var native = await new Promise(function(resolve) {
+        viewer.loadVolume(second, resolve);
+        cancel.abort();
+      });
+      assert.strictEqual(viewer.volumes[1], native, "surviving scan keeps its original index");
+      var overlay = await new Promise(function(resolve) { viewer.createOverlay({}, resolve); });
+      assert.deepEqual(overlay.blend_ratios, [1], "a cancelled slot has no share of the signal");
+      var panel = overlay.display.getPanel("zspace");
+      overlay.setWorldCoords(0, 0, 32);
+      await new Promise(function(resolve) { panel.updateSlice(resolve); });
+      viewer.draw();
+      // World (24,17,32) maps to storage (0.625,1.25,2), nearest (1,1,2).
+      assert.strictEqual(panel.context.getImageData(152, 111, 1, 1).data[0], 111);
+      panel.updateVolumePosition(152, 111);
+      assert.strictEqual(overlay.getIntensityValue(), 111, "readout agrees with paint after cancellation");
+      panel.zoom = 1.05;
+      panel.updateSlice();
+      assert.deepEqual(panel.getCursorPosition(), { x: 152, y: 111 }, "cursor waits for the new raster");
+      panel.updateVolumePosition(152, 111);
+      assert.deepEqual(overlay.getWorldCoords(), { x: 24, y: 17, z: 32 }, "queued zoom has not been painted");
+      assert.strictEqual(overlay.getIntensityValue(), 111);
+      viewer.syncPosition(panel, overlay, "zspace");
+      assert.strictEqual(native.getIntensityValue(), 111, "linked scan agrees with the visible sample");
+      viewer.setDefaultPanelSize(32, 32);
+      var another = await new Promise(function(resolve) { viewer.createOverlay({}, resolve); });
+      assert.deepEqual(another.blend_ratios, [1], "derived overlays are never counted as additional scans");
+    } finally {
+      viewer.dispose();
+    }
+  });
+
+  QUnit.test("linked panels select the painted voxel through pan, resize and touch", async function(assert) {
+    var v = mount(null, redChannel);
     try {
       v.setDefaultPanelSize(80, 48);
       await new Promise(function(resolve) {
@@ -788,13 +833,62 @@
     }
   });
 
-  QUnit.test("a failed slice update hides stale pixels and can be retried", async function(assert) {
-    var viewer = mount(null, function(data, options) {
-      data.forEach(function(value, i) {
-        options.destination[i * 4] = value;
-        options.destination[i * 4 + 3] = 255;
+  QUnit.test("a listener that clears the display stops painting immediately", function(assert) {
+    var viewer = mount();
+    try {
+      ["cursorupdate", "zoom", "draw"].forEach(function(event) {
+        viewer.loadVolume(fixture());
+        var panel = viewer.volumes[0].display.getPanel("zspace");
+        var cleared = false, retired = [];
+        panel.addEventListener(event, function() {
+          viewer.clearVolumes();
+          cleared = true;
+        });
+        ["putImageData", "stroke"].forEach(function(method) {
+          panel.context[method] = function() { if (cleared) retired.push(method); };
+        });
+        viewer.draw();
+        assert.ok(cleared, event + " removed the panel");
+        assert.deepEqual(retired, [], "no painting after " + event + " removed the panel");
       });
+    } finally {
+      viewer.dispose();
+    }
+  });
+
+  QUnit.test("a newer slice requested while mapping colours supersedes the old plane", async function(assert) {
+    var replace;
+    var viewer = mount(null, function() {
+      if (replace) replace();
     });
+    try {
+      var volume = await new Promise(function(resolve) { viewer.loadVolume(scan(false), resolve); });
+      var panel = volume.display.getPanel("zspace");
+      var events = [];
+      panel.addEventListener("sliceupdate", function(event) { events.push(event.slice.data[0]); });
+      for (var fail of [false, true]) {
+        var results = [];
+        events.length = 0;
+        await new Promise(function(resolve, reject) {
+          replace = function() {
+            replace = null;
+            volume.position.zspace = 0;
+            panel.updateSlice(resolve, reject);
+            if (fail) throw new Error("superseded");
+          };
+          volume.position.zspace = 1;
+          panel.updateSlice(function(slice) { results.push(slice.data[0]); }, function() { results.push("failed"); });
+        });
+        assert.deepEqual(events, [20], "only the final z=0 plane is published");
+        assert.deepEqual(results, [20], "the original caller receives the final slice");
+      }
+    } finally {
+      viewer.dispose();
+    }
+  });
+
+  QUnit.test("a failed slice update hides stale pixels and can be retried", async function(assert) {
+    var viewer = mount(null, redChannel);
     try {
       var volume = await new Promise(function(resolve) { viewer.loadVolume(scan(false), resolve); });
       var panel = volume.display.getPanel("zspace");
@@ -822,6 +916,9 @@
       var point = volume.getWorldCoords();
       panel.updateVolumePosition(2, 12);
       assert.deepEqual(volume.getWorldCoords(), point, "no selection through a failed panel");
+      panel.canvas.focus();
+      assert.notOk(pressRight(panel.canvas), "a failed panel leaves arrow keys to the host");
+      assert.deepEqual(volume.getWorldCoords(), point, "no keyboard selection through a failed panel");
       panel.startMeasurement();
       assert.strictEqual(panel.anchor, null, "no measurement starts on the blank panel");
       var message = await new Promise(function(resolve) {
@@ -830,7 +927,11 @@
       });
       assert.strictEqual(message, "Unable to update volume slice.", "implicit redraw reports a safe error");
       viewer.setVolumeColorMap(0, good);
-      await new Promise(function(resolve) { panel.updateSlice(resolve); });
+      var linked = await new Promise(function(resolve) { viewer.loadVolume(scan(false), resolve); });
+      linked.position.zspace = 1;
+      viewer.syncPosition(linked.display.getPanel("zspace"), linked, "zspace");
+      await new Promise(function(resolve) { setTimeout(resolve, 0); });
+      assert.notOk(panel.slice_unavailable, "linking the same plane retries a failed redraw");
       assert.strictEqual(panel.slice.data[0], 70, "z=1, y=2, x=0");
       assert.notStrictEqual(panel.slice_image, image);
       assert.deepEqual(pixel(), [70, 0, 0, 255], "only the recovered z=1 plane is visible");

@@ -329,7 +329,7 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
   *   will be passed after loading.
   *
   * @description
-  * Create an overlay of the currently loaded volumes.
+  * Create an overlay of the currently loaded scans, excluding other overlays.
   * ```js
   * viewer.createOverlay({
   *   template: {
@@ -344,7 +344,9 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
     description = description || {};
 
     viewer.loadVolume({
-        volumes: viewer.volumes,
+        // Keep the viewer's stable IDs out of the blend denominator. Cancelled
+        // requests can leave gaps between scans, and overlays reuse those scans.
+        volumes: viewer.volumes.filter(function(volume) { return volume.type !== "overlay"; }),
         type: "overlay",
         template: description.template
       },
@@ -380,7 +382,7 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
         // Different origins or orientations can change even the same axis.
         var current = synced_volume.type === "overlay" ? wc[axis_name[0]] : synced_volume.position[axis_name];
         synced_volume.display.forEach(function(panel) {
-          if (panel !== synced_panel || current !== previous) {
+          if (panel !== synced_panel || current !== previous || panel.slice_unavailable) {
             panel.updateSlice();
           } else {
             panel.updated = true;
