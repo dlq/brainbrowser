@@ -68,7 +68,7 @@ $(function() {
   /////////////////////////////////////
   window.viewer = BrainBrowser.SurfaceViewer.start("brainbrowser", function(viewer) {
 
-    var picked_object = null;
+    var picked_model = null;
 
     // Add the three.js 3D anaglyph effect to the viewer.
     viewer.addEffect("AnaglyphEffect");
@@ -84,6 +84,7 @@ $(function() {
     // When a new model is added to the viewer, create a transparancy slider
     // for each shape that makes up the model.
     viewer.addEventListener("displaymodel", function(event) {
+      if (picked_model && picked_model !== viewer.model_data.get(picked_model.name)) clearSelection();
       var slider, slider_div;
       var children = event.model.children;
       var current_count = $("#shapes").children().length;
@@ -127,6 +128,12 @@ $(function() {
       $("#vertex-data-wrapper").hide();
       $("#pick-value-wrapper").hide();
       $("#pick-label-wrapper").hide();
+      $("#intensity-data-export").hide();
+      clearSelection();
+    });
+
+    function clearSelection() {
+      picked_model = null;
       $("#pick-x").html("");
       $("#pick-y").html("");
       $("#pick-z").html("");
@@ -134,13 +141,10 @@ $(function() {
       $("#pick-value").val("");
       $("#pick-color").css("background-color", "transparent");
       $("#pick-label").html("");
-      $("#intensity-data-export").hide();
       $("#annotation-media").html("");
       $("#annotation-display").hide();
       $("#annotation-wrapper").hide();
-      viewer.annotations.reset();
-      picked_object = null;
-    });
+    }
 
     // When the intensity range changes, adjust the displayed spectrum.
     viewer.addEventListener("changeintensityrange", function(event) {
@@ -521,7 +525,7 @@ $(function() {
       if (viewer.model.children.length === 0) return;
 
       var pick_info          = viewer.pick();
-      var model_data, intensity_data;
+      var intensity_data;
       var annotation_info;
       var value;
 
@@ -532,9 +536,8 @@ $(function() {
         $("#pick-index").html(pick_info.index);
         $("#annotation-wrapper").show();
 
-        picked_object  = pick_info.object;
-        model_data     = viewer.model_data.get(picked_object.userData.model_name);
-        intensity_data = model_data.intensity_data[0];
+        picked_model = viewer.model_data.get(pick_info.object.userData.model_name);
+        intensity_data = picked_model.intensity_data[0];
 
         if (intensity_data) {
           if (event.ctrlKey) {
@@ -560,15 +563,9 @@ $(function() {
           setCenterRotation();
         }
 
-        annotation_info = pick_info.object.userData.annotation_info;
-
-        if (annotation_info) {
-          viewer.annotations.activate(annotation_info.vertex, {
-            model_name: annotation_info.model_name
-          });
-        } else {
-          annotation_info = { data : {} };
-        }
+        annotation_info = viewer.annotations.get(pick_info.index, {
+          model_name: picked_model.name
+        }) || { data: {} };
 
         $("#annotation-image").val(annotation_info.data.image);
         $("#annotation-url").val(annotation_info.data.url);
@@ -576,11 +573,7 @@ $(function() {
 
         window.SurfaceDemoUI.showAnnotation(annotation_info.data);
       } else {
-        $("#pick-x").html("");
-        $("#pick-y").html("");
-        $("#pick-z").html("");
-        $("#pick-index").html("");
-        $("#annotation-wrapper").hide();
+        clearSelection();
       }
 
     });
@@ -595,18 +588,18 @@ $(function() {
     $("#pick-value").change(function() {
       var index = parseInt($("#pick-index").html(), 10);
       var value = parseFloat(this.value);
-      var intensity_data = viewer.model_data.getDefaultIntensityData();
+      var intensity_data = picked_model && picked_model.intensity_data[0];
 
-      if (BrainBrowser.utils.isNumeric(index) && BrainBrowser.utils.isNumeric(value)) {
+      if (intensity_data && BrainBrowser.utils.isNumeric(index) && BrainBrowser.utils.isNumeric(value)) {
         viewer.setIntensity(intensity_data, index, value);
       }
     });
 
     $("#paint-value").change(function() {
       var value = parseFloat(this.value);
-      var intensity_data = viewer.model_data.getDefaultIntensityData();
+      var intensity_data = viewer.model_data.getDefaultIntensityData(picked_model && picked_model.name);
 
-      if (BrainBrowser.utils.isNumeric(value)) {
+      if (intensity_data && BrainBrowser.utils.isNumeric(value)) {
         $("#paint-color").css("background-color", "#" + viewer.color_map.colorFromValue(value, {
           hex: true,
           min: intensity_data.range_min,
@@ -616,33 +609,16 @@ $(function() {
     });
 
     $("#annotation-save").click(function() {
-      var vertex_num         = parseInt($("#pick-index").html(), 10);
-
-      var annotation, annotation_data;
-      var vertex;
-
-      if (BrainBrowser.utils.isNumeric(vertex_num)) {
-        annotation = viewer.annotations.get(vertex_num, {
-          model_name: picked_object.model_name
-        });
-
-        if (annotation) {
-          annotation_data = annotation.annotation_info.data;
-        } else {
-          annotation_data = {};
-          viewer.annotations.add(vertex_num, annotation_data, {
-            model_name: picked_object.model_name
-          });
-        }
-
-        vertex = viewer.getVertex(vertex_num);
-
-        annotation_data.image = $("#annotation-image").val();
-        annotation_data.url   = $("#annotation-url").val();
-        annotation_data.text  = $("#annotation-text").val();
-
-        window.SurfaceDemoUI.showAnnotation(annotation_data);
-      }
+      var vertex = parseInt($("#pick-index").html(), 10);
+      if (!picked_model || !BrainBrowser.utils.isNumeric(vertex)) return;
+      var options = { model_name: picked_model.name };
+      var annotation = viewer.annotations.get(vertex, options);
+      var data = annotation ? annotation.data : {};
+      data.image = $("#annotation-image").val();
+      data.url = $("#annotation-url").val();
+      data.text = $("#annotation-text").val();
+      if (!annotation) viewer.annotations.add(vertex, data, options);
+      window.SurfaceDemoUI.showAnnotation(data);
     });
 
     // Load demo models.
@@ -875,7 +851,6 @@ $(function() {
     $("#obj_file_submit").click(function() {
       var format = $(this).closest(".file-select").find("option:selected").val();
       $('#centric_rotation').prop('checked', false);
-      viewer.model.userData.model_center_offset = undefined;
       showLoading();
       viewer.loadModelFromFile(document.getElementById("objfile"), {
         format: format,

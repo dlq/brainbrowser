@@ -79,6 +79,44 @@ async function volume(page) {
   }
 }
 
+async function editAnnotations(page) {
+  await page.evaluate(() => viewer.clearScreen());
+  await page.locator("#obj_file_format").selectOption("json");
+  // Both meshes put vertex 0 at the center of the canvas. A ray should hit
+  // the second mesh first, even though the default model is the rear one.
+  for (const [name, z] of [["rear.json", -40], ["front.json", 0]]) {
+    const mesh = { type: "polygon", vertices: [0, 0, z, -32, -32, z, 32, -32, z, 32, 32, z, -32, 32, z],
+      shapes: [{ indices: [0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 1], color: [0.5, 0.5, 0.5, 1] }] };
+    await page.locator("#objfile").setInputFiles({
+      name, mimeType: "application/json", buffer: Buffer.from(JSON.stringify(mesh))
+    });
+    await page.locator("#obj_file_submit").click();
+    await page.waitForFunction(name => viewer.model_data.get(name) !== null, name);
+  }
+  await page.evaluate(() => { viewer.resetView(); viewer.canvasDataURL(); });
+  const canvas = page.locator("#brainbrowser canvas").first();
+  const text = page.locator("#annotation-text");
+  await canvas.click({ modifiers: ["Shift"] });
+  assert.equal(await page.locator("#pick-index").textContent(), "0");
+  for (const value of ["Initial note", "Edited note"]) {
+    await text.fill(value);
+    await page.locator("#annotation-save").click();
+    assert.deepEqual(await page.evaluate(() => ["rear.json", "front.json"].map(model_name =>
+      viewer.annotations.get(0, { model_name, activate: false })?.data.text ?? null)), [null, value]);
+    assert.equal(await page.locator("#annotation-media").textContent(), value);
+  }
+  assert.deepEqual(await page.evaluate(() => {
+    viewer.canvasDataURL();
+    const pick = viewer.pick(viewer.dom_element.offsetWidth / 2, viewer.dom_element.offsetHeight / 2);
+    const note = pick.object.userData.annotation_info;
+    pick.point.x += 10;
+    return [note.model_name, note.position.x];
+  }), ["front.json", 0], "picking the marker returns a copy of the source point");
+  await text.fill("Unsaved");
+  await canvas.click({ modifiers: ["Shift"] });
+  assert.equal(await text.inputValue(), "Edited note");
+}
+
 async function surface(page, demo) {
   const name = "a & b ' <b>quoted</b>";
   await page.evaluate(name => {
@@ -97,6 +135,7 @@ async function surface(page, demo) {
   if (demo === "surface") {
     await page.locator("#data-range-multiple .ui-tabs-tab").first().waitFor({ state: "attached" });
     assert.equal(await page.evaluate(() => $("#data-range-multiple").tabs("option", "active")), 0);
+    await editAnnotations(page);
     await page.locator('label[for="autorotateX"]').click();
     assert.equal(await page.locator("#autorotateX").isChecked(), true);
     return;
@@ -136,7 +175,7 @@ export async function verifyClassic(browser) {
       }
     }
     assert.deepEqual(errors, []);
-    console.log("Classic demo controls, playback disposal and literal labels passed");
+    console.log("Classic demo controls, annotations, playback disposal and literal labels passed");
   } finally {
     server.closeAllConnections();
     server.close();
