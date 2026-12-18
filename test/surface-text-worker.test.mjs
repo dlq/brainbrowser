@@ -45,9 +45,46 @@ test("JSON validates indices before unsigned conversion for lines and one-based 
   await invalid("json", "private");
 });
 
+test("Deindex preserves zero extrema, shared vertex normals and vertex or corner RGBA", async () => {
+  const vertices = [[4,-2,3], [6,-8,2], [0,0,0], [3,-1,7]];
+  const normals = [[1,0,0], [0,-1,0], [0,0,1], [-1,0,0]];
+  const colors = [[1,0,0,1], [0,1,0,.5], [0,0,1,.25], [1,1,0,0]];
+  const indices = [2,0,1, 2,1,3];
+  const corners = [3,0,2];
+  const mesh = await parse("json", JSON.stringify({ vertices, normals, colors, shapes: [
+    { indices }, { indices: corners, color: colors.slice(0, 3) },
+    { indices: corners, color: colors }, { indices: corners, color: colors[1] }
+  ] }));
+  const { shapes, deindexed } = await parse("deindex", mesh);
+  const expanded = (ids, values) => Float32Array.from(ids.flatMap(id => values[id]));
+  assert.equal(deindexed, true);
+  assert.deepEqual(shapes[0].indices, Uint32Array.from(indices));
+  assert.deepEqual(shapes[0].unindexed, { position: expanded(indices, vertices),
+    normal: expanded(indices, normals), color: expanded(indices, colors) });
+  assert.deepEqual(shapes[0].centroid, { x: 3, y: -4, z: 3.5 });
+  assert.deepEqual(shapes[1].unindexed.color, expanded([0,1,2], colors));
+  assert.deepEqual(shapes[2].unindexed.color, expanded(corners, colors));
+  assert.deepEqual(shapes[3].unindexed.color, expanded([1,1,1], colors));
+  // With equal counts only shape-local colours are in corner order.
+  const lines = { type: "line", vertices: mesh.vertices, colors: mesh.colors,
+    shapes: [{ indices: Uint32Array.of(2,1,1,3) }, { indices: Uint32Array.of(2,1,1,3), color: mesh.colors }] };
+  const [global, local] = (await parse("deindex", lines)).shapes;
+  assert.equal(global.unindexed.normal, null);
+  assert.deepEqual(global.unindexed.color, expanded([2,1,1,3], colors));
+  assert.deepEqual(local.unindexed.color, mesh.colors);
+  await invalid("deindex", { ...mesh, colors: Float32Array.of(1,2,3) });
+  await invalid("deindex", { ...mesh, normals: Float32Array.of(1,2,3) });
+  await invalid("deindex", { ...mesh, shapes: [{ indices: Uint32Array.of(0,1) }] });
+  await invalid("deindex", { ...mesh, shapes: [{ indices: Int32Array.of(0,1,-1) }] });
+  await invalid("deindex", { ...mesh, shapes: [{ indices: Uint32Array.of(0,1,4) }] });
+});
+
 test("Wavefront checks vertex, texture and normal references and preserves face winding", async () => {
   const obj = "v 0 0 0\nv 2 0 0\nv 2 1 0\nv 0 1 0\nvt 0 0\nvt 1 1\nvn 0 0 1\ng private\n";
   const mesh = await parse("wavefrontobj", obj + "f -4/1/1 -3/2/1 -2/1/1 -1/2/1 # quad\nv 0 0 2");
+  const expanded = await parse("deindex", { ...mesh, colors: Float32Array.of(1,0,0,1) });
+  assert.equal(expanded.shapes[0].indices.length, 0);
+  assert.equal(expanded.shapes[1].unindexed.position.length, 18);
   assert.deepEqual([...mesh.shapes[1].indices], [0,1,2, 0,2,3]);
   assert.deepEqual([...mesh.shapes[1].texture_indices], [0,1,0, 0,0,1]);
   assert.deepEqual([...mesh.normals], [0,0,1, 0,0,1, 0,0,1, 0,0,1, 0,0,0]);

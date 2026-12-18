@@ -869,6 +869,9 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
     }
 
     var mono_color = shape_colors.length === 4;
+    // Shape palettes matching the corner count are already in face order.
+    // A full vertex palette otherwise uses the model's original vertex IDs.
+    var by_corner = shape_colors.length === indices.length * 4;
     var r, g, b, a;
     var i, ic, count;
 
@@ -879,7 +882,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
 
     for (i = 0, count = indices.length; i < count; i++) {
       if (!mono_color) {
-        ic = i * 4;
+        ic = (by_corner ? i : indices[i]) * 4;
         r = shape_colors[ic];
         g = shape_colors[ic + 1];
         b = shape_colors[ic + 2];

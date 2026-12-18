@@ -8,6 +8,7 @@ const workers = ["../src/brainbrowser/workers/", `../build/brainbrowser-${versio
   const directory = new URL(path, import.meta.url);
   const script = file => new Script(readFileSync(new URL(file, directory), "utf8"), { filename: file });
   return {
+    deindex: script("deindex.worker.js"),
     freesurferasc: script("freesurferasc.worker.js"),
     ascIntensity: script("freesurferasc.intensity.worker.js"),
     textIntensity: script("text.intensity.worker.js"),
@@ -43,7 +44,9 @@ async function run(build, format, data, options) {
   });
   port.self = port;
   build[format].runInContext(port);
-  await receive({ data: { data, options, url: "workers/" } });
+  // The second worker receives the parsed model directly and transfers
+  // its buffers back. Each build must own an independent copy.
+  await receive({ data: format === "deindex" ? structuredClone(data) : { data, options, url: "workers/" } });
   assert.ok(result);
   return result;
 }

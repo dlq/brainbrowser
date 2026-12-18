@@ -9,6 +9,9 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- The classic surface worker preserves zero-valued bounds when centering
+  a mesh. Indexed and expanded shapes now use the same vertex and corner
+  order for [colour palettes](docs/guides/classic.md#surface-input-limits).
 - Classic volume clicks and touch gestures now select the painted sample
   on scaled canvases. Synchronized views refresh at the same world point
   even when their slice indices differ.

@@ -107,6 +107,12 @@ is 100 units. Register each effect by name with `addEffect()`.
 Repeating a name reuses the effect. `canvasDataURL()` draws pending
 edits before exporting, even between animation frames.
 
+Global mesh colours and normals follow the original vertex IDs. A JSON
+shape can also supply one RGBA tuple per face corner, in index order.
+When the corner count equals the vertex count, shape-local colours use
+corner order. Use distinct vertex IDs for conflicting colours on a shared
+vertex, since the indexed renderer stores only one colour per ID.
+
 Load the mesh before applying a dense scalar overlay. Each original vertex
 needs one value, including vertices shared by several faces. Splitting
 hemispheres or expanding a mesh for rendering does not change that count.

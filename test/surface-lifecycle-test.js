@@ -223,6 +223,23 @@
     assert.strictEqual(v.model_data.count(), 2);
   });
 
+  QUnit.test("indexed shape colours use corner order or a full vertex palette", function(assert) {
+    var v = mount();
+    var rgba = [1,0,0,1, 0,1,0,0.5, 0,0,1,0.25, 1,1,0,1];
+    BrainBrowser.WEBGL_UINT_INDEX_ENABLED = true;
+    [3, 4].forEach(function(count, i) {
+      v.loadModelFromURL("patch.json", { name: "patch" + i, format: "json" });
+      respond(requests[i]);
+      workers[i].onmessage({ data: {
+        vertices: new Float32Array([0,0,0, 1,0,0, 0,1,0, 1,1,0].slice(0, count * 3)),
+        shapes: [{ indices: new Uint32Array([2,0,1]), color: new Float32Array(rgba.slice(0, count * 4)) }]
+      } });
+      var actual = v.model.children[i].geometry.attributes.color.array;
+      assert.deepEqual(Array.from(actual.slice(0, 12)), count === 3 ?
+        [0,1,0,0.5, 0,0,1,0.25, 1,0,0,1] : rgba.slice(0, 12));
+    });
+  });
+
   function loadSurface(viewer, name, x, split) {
     BrainBrowser.WEBGL_UINT_INDEX_ENABLED = true;
     viewer.loadModelFromURL("scan.obj", { name: name });
