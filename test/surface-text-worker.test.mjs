@@ -125,6 +125,7 @@ test("Wavefront checks vertex, texture and normal references and preserves face 
   assert.deepEqual([...mesh.shapes[1].indices], [0,1,2, 0,2,3]);
   assert.deepEqual([...mesh.shapes[1].texture_indices], [0,1,0, 0,0,1]);
   assert.deepEqual([...mesh.normals], [0,0,1, 0,0,1, 0,0,1, 0,0,1, 0,0,0]);
+  assert.equal(mesh.shapes[1].cornerNormals, undefined);
   const bare = await parse("wavefrontobj", obj + "f 1//1 2//1 3//1");
   assert.deepEqual([...bare.shapes[1].indices], [0,1,2]);
   assert.equal(bare.shapes[1].texture_indices, undefined);
@@ -132,4 +133,22 @@ test("Wavefront checks vertex, texture and normal references and preserves face 
     await invalid("wavefrontobj", obj + "f 1 2 " + corner);
   }
   for (const x of ["1e80", "0x2"]) await invalid("wavefrontobj", obj + "v 0 0 " + x + "\nf 1 2 5");
+});
+
+test("Wavefront hard edges preserve face normals and the original vertex IDs", async () => {
+  const obj = "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\nvn 0 0 1\nvn 0 1 0\n";
+  const colors = Float32Array.of(1,1,1,1);
+  for (const separator of ["", "g second\n"]) {
+    const mesh = await parse("wavefrontobj", obj + "f 1//1 2//1 3//1\n" + separator + "f 1//-1 4//2 2//2");
+    const expanded = await parse("deindex", { ...mesh, colors });
+    const ids = expanded.shapes.flatMap(shape => [...shape.indices]);
+    const normals = expanded.shapes.flatMap(shape => [...shape.unindexed.normal]);
+    assert.equal(mesh.vertices.length, 12);
+    assert.deepEqual(ids, [0,1,2, 0,3,1]);
+    assert.deepEqual(normals, [0,0,1, 0,0,1, 0,0,1, 0,1,0, 0,1,0, 0,1,0]);
+    const first = mesh.shapes[0];
+    for (const damaged of [new Float32Array(3), new Float32Array(first.indices.length * 3).fill(NaN)]) {
+      await invalid("deindex", { ...mesh, colors, shapes: [{ ...first, cornerNormals: damaged }] });
+    }
+  }
 });

@@ -479,6 +479,38 @@
     assert.deepEqual(mesh.userData.original_data.indices, shape.indices);
   });
 
+  QUnit.test("Wavefront hard edges retain the file IDs through expansion and recolouring", async function(assert) {
+    var v = mount();
+    BrainBrowser.WEBGL_UINT_INDEX_ENABLED = true;
+    var normals = Float32Array.of(1,0,0, 0,0,1, 1,0,0, 1,0,0);
+    var corners = Float32Array.of(0,0,1, 0,0,1, 0,0,1, 1,0,0, 1,0,0, 1,0,0);
+    var shape = { indices: Uint32Array.of(0,1,2, 0,2,3), cornerNormals: corners };
+    v.loadModelFromURL("seam.obj", { format: "wavefrontobj" });
+    respond(requests[0]);
+    workers[0].onmessage({ data: {
+      vertices: Float32Array.of(0,0,0, 1,0,0, 1,1,0, 0,1,0), normals: normals, shapes: [shape]
+    } });
+    assert.strictEqual(workers[1].url, "local/workers/deindex.worker.js");
+    shape.unindexed = {
+      position: Float32Array.of(0,0,0, 1,0,0, 1,1,0, 0,0,0, 1,1,0, 0,1,0),
+      normal: corners, color: new Float32Array(24)
+    };
+    workers[1].onmessage({ data: Object.assign(workers[1].message, { deindexed: true }) });
+    var hit = v.pickByVertex(3);
+    assert.deepEqual(hit.point.toArray(), [0,1,0]);
+    assert.strictEqual(v.pickByVertex(5), null, "a corner number is not a new file vertex");
+    var attributes = hit.object.geometry.attributes;
+    assert.deepEqual(attributes.normal.array, corners);
+    v.color_map = BrainBrowser.createColorMap("1 0 0\n0 1 0");
+    v.loadIntensityDataFromURL("values.txt");
+    respond(requests[1]);
+    workers[2].onmessage({ data: { values: Float32Array.of(0,0,1,0), min: 0, max: 1 } });
+    await nextTurn();
+    assert.deepEqual([0,1,2,3,4,5].map(function(i) { return attributes.color.array[i * 4 + 1]; }),
+      [0,0,1,0,1,0], "both copies of vertex 2 receive the same colour");
+    assert.deepEqual(attributes.normal.array, corners);
+  });
+
   function loadSurface(viewer, name, x, split) {
     BrainBrowser.WEBGL_UINT_INDEX_ENABLED = true;
     viewer.loadModelFromURL("scan.obj", { name: name });
@@ -512,6 +544,8 @@
     }
     var invalid = [
       { normals: new Float32Array(6) },
+      { shapes: [{ indices: [0,1,2], cornerNormals: new Float32Array(3) }] },
+      { shapes: [{ indices: [0,1,2], cornerNormals: new Float32Array(9).fill(NaN) }] },
       { shapes: [] },
       { shapes: [null] },
       { shapes: [{ indices: [] }] },
@@ -603,6 +637,60 @@
     reply(9);
     assert.notStrictEqual(v.model_data.get("scan"), original);
     assert.strictEqual(v.model.children[0].geometry.attributes.normal.array.length, 9);
+  });
+
+  QUnit.test("expanded replies must preserve the parsed normals, groups and vertex IDs", function(assert) {
+    var v = mount();
+    loadSurface(v, "scan", 20, false);
+    intensity(v)(0.75);
+    var layer = v.model_data.getDefaultIntensityData();
+    var old = v.model.children[0], errors = 0;
+    v.addEventListener("error", function() { errors++; });
+    BrainBrowser.WEBGL_UINT_INDEX_ENABLED = false;
+    function reply(change) {
+      v.loadModelFromURL("scan.obj", { name: "scan", recenter: true });
+      respond(requests[requests.length - 1]);
+      var mesh = {
+        vertices: Float32Array.of(0,0,0, 1,0,0, 0,1,0, 0,0,1),
+        normals: Float32Array.of(1,0,0, 0,1,0, 0,0,1, -1,0,0),
+        shapes: [{ indices: Uint32Array.of(2,0,1) }, { indices: Uint32Array.of(0,3,1) }]
+      };
+      workers[workers.length - 1].onmessage({ data: mesh });
+      var worker = workers[workers.length - 1];
+      var result = structuredClone(worker.message);
+      result.deindexed = true;
+      result.shapes[0].unindexed = {
+        position: Float32Array.of(0,1,0, 0,0,0, 1,0,0),
+        normal: Float32Array.of(0,0,1, 1,0,0, 0,1,0),
+        color: new Float32Array(12)
+      };
+      result.shapes[1].unindexed = {
+        position: Float32Array.of(0,0,0, 0,0,1, 1,0,0),
+        normal: Float32Array.of(1,0,0, -1,0,0, 0,1,0),
+        color: new Float32Array(12)
+      };
+      if (change) change(result);
+      worker.onmessage({ data: result });
+    }
+    [
+      function(result) {
+        delete result.normals;
+        result.shapes.forEach(function(shape) { delete shape.unindexed.normal; });
+      },
+      function(result) { result.shapes.pop(); },
+      function(result) { result.shapes[1].indices = new Uint32Array(); },
+      function(result) { result.shapes[1].unindexed.normal[3] = 1; }
+    ].forEach(function(change, index) {
+      reply(change);
+      assert.strictEqual(errors, index + 1, "reject a malformed replacement");
+      assert.strictEqual(v.model_data.getDefaultIntensityData(), layer);
+      assert.strictEqual(v.pickByVertex(1).object, old);
+    });
+    reply();
+    var hit = v.pickByVertex(3);
+    assert.strictEqual(hit.object, v.model.children[1]);
+    assert.deepEqual(hit.point.toArray(), [0,0,1]);
+    assert.deepEqual(hit.object.geometry.attributes.normal.array, Float32Array.of(1,0,0, -1,0,0, 0,1,0));
   });
 
   QUnit.test("model replacement and cleanup also work without the annotations module", function(assert) {

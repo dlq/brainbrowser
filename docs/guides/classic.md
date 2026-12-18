@@ -90,8 +90,12 @@ tables are transparent unless the caller supplies `default_colors`, such
 as the original vertex colours of a surface. Single-value lookups use
 the same flip and clamp settings as the image.
 
-Use `viewer.createOverlay()` to blend the loaded source scans. Cancelled
-slots and previous overlays do not count as layers. When calling the
+Use `viewer.createOverlay()` to blend the loaded source scans. A scan still
+drawing its first panels contributes only after it succeeds. Cancelled
+slots and previous overlays do not count as layers. Pass `signal` or
+`onError` in the overlay options as for `loadVolume()`. After changing a
+source's `current_time`, call `viewer.redrawVolume(id)` to refresh that
+scan and the overlays that use it. When calling the
 low-level overlay loader directly, pass a dense array of source volumes.
 Picks during a pending zoom use the scale of the image still on screen.
 
@@ -175,6 +179,12 @@ This preserves the colours and independent shape centres at the cost of
 extra memory for positions, colours and any normals. Picks still refer to
 the original vertex IDs. Malformed indices, normals or expanded coordinates
 leave the previous model and its annotations in place.
+
+Wavefront OBJ files can name a different normal at each triangle corner.
+The worker supplies `shape.cornerNormals` in index order when shared
+vertices need different directions on adjacent faces. The classic
+loader expands these triangles even on devices with indexed rendering.
+Update the parser, deindex worker and viewer together.
 
 Load the mesh before applying a dense scalar overlay. Each original vertex
 needs one value, including vertices shared by several faces. Splitting

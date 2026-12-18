@@ -511,11 +511,11 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
 
   // Picks refer to the original vertex IDs. Do not draw a different point
   // at an expanded corner even if the attribute has the right length.
-  function matchesCorners(values, source, ids) {
+  function matchesCorners(values, source, ids, by_corner) {
     if (!numericArray(values) || values.length !== ids.length * 3) return false;
     for (var i = 0; i < ids.length; i++) {
       for (var j = 0; j < 3; j++) {
-        if (values[i * 3 + j] !== Math.fround(source[ids[i] * 3 + j])) return false;
+        if (values[i * 3 + j] !== Math.fround(source[(by_corner ? i : ids[i]) * 3 + j])) return false;
       }
     }
     return true;
@@ -524,11 +524,14 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
   // Check the complete worker reply before retiring a displayed model.
   // Indexed groups share their position and colour buffers. Overlapping
   // groups need independent copies of shared vertices for local transforms.
-  function meshLayout(data, expanded) {
+  function meshLayout(data, parsed) {
+    var expanded = !!parsed;
     var vertices = data.vertices;
     if (!vertices || !vertices.length || vertices.length % 3 || !floats(vertices, vertices.length) ||
         !Array.isArray(data.shapes) || !!data.deindexed !== expanded) return;
     var count = vertices.length / 3;
+    if (parsed && (count !== parsed.count || !!data.normals !== parsed.normals ||
+        parsed.groups.length !== data.shapes.length)) return;
     if (data.normals != null && !floats(data.normals, vertices.length)) return;
     if (data.colors != null && !floats(data.colors, 4, 4 * count)) return;
     var owners;
@@ -537,6 +540,12 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
       var shape = data.shapes[g];
       var ids = shape && shape.indices;
       if (!numericArray(ids) || ids.length % (data.type === "line" ? 2 : 3)) return;
+      if (parsed && (ids.length !== parsed.groups[g].count ||
+          !!shape.cornerNormals !== parsed.groups[g].corners)) return;
+      if (shape.cornerNormals != null) {
+        if (data.type === "line" || !floats(shape.cornerNormals, 3 * ids.length)) return;
+        shared = true;
+      }
       // Wavefront meshes can have an empty default group.
       if (!ids.length) continue;
       drawable = true;
@@ -557,10 +566,17 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
       if (expanded) {
         var group = shape.unindexed;
         if (!group || !matchesCorners(group.position, vertices, ids) || !floats(group.color, 4 * ids.length)) return;
-        if (data.normals ? !matchesCorners(group.normal, data.normals, ids) : group.normal != null) return;
+        var normals = shape.cornerNormals || data.normals;
+        if (normals ? !matchesCorners(group.normal, normals, ids, shape.cornerNormals) : group.normal != null) return;
       }
     }
-    if (drawable) return { shared: shared };
+    if (!drawable) return;
+    if (expanded) return true;
+    // Transfer detaches the input buffers. Keep just their layout so a
+    // partial reply cannot silently remove a shape or its custom normals.
+    return { shared: shared, count: count, normals: !!data.normals, groups: data.shapes.map(function(shape) {
+      return { count: shape.indices.length, corners: !!shape.cornerNormals };
+    }) };
   }
 
   function invalidModel() {
@@ -584,7 +600,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
     viewer.runWorker(worker_url_type, {
       data: data, options: options, url: viewer.worker_import_url
     }, function(model_data) {
-      var layout = meshLayout(model_data, false);
+      var layout = meshLayout(model_data);
       if (!layout) return invalidModel();
 
       model_data.colors = model_data.colors || new Float32Array([0.7, 0.7, 0.7, 1.0]);
@@ -607,10 +623,11 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
         collect(model_data, "colors", Float32Array);
         model_data.shapes.forEach(function(shape) {
           collect(shape, "indices", Uint32Array);
+          if (shape.cornerNormals) collect(shape, "cornerNormals", Float32Array);
         });
 
         viewer.runWorker("deindex", model_data, function(result) {
-          if (!meshLayout(result, true)) return invalidModel();
+          if (!meshLayout(result, layout)) return invalidModel();
           ready(result);
         }, { signal: signal, transfer: Array.from(transfer) });
       }

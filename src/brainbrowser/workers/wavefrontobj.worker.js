@@ -162,6 +162,26 @@
     });
 
     if (normals) {
+      // OBJ positions and normals have independent indices. Keep the usual
+      // vertex array when it represents every corner. On a hard edge, carry
+      // the affected shape's own normals without changing any vertex IDs.
+      wavefront_shapes.forEach(function(group, g) {
+        var seam = group.normal_indices.some(function(id, corner) {
+          if (id === null) return false;
+          var v = group.indices[corner] * 3, n = id * 3;
+          return normals[v] !== wavefront_normals[n] || normals[v + 1] !== wavefront_normals[n + 1] ||
+            normals[v + 2] !== wavefront_normals[n + 2];
+        });
+        if (!seam) return;
+        var corners = new Float32Array(group.indices.length * 3);
+        group.normal_indices.forEach(function(id, corner) {
+          var source = id === null ? normals : wavefront_normals;
+          var start = (id === null ? group.indices[corner] : id) * 3;
+          for (var c = 0; c < 3; c++) corners[3 * corner + c] = source[start + c];
+        });
+        result.shapes[g].cornerNormals = corners;
+        transfer.push(corners.buffer);
+      });
       result.normals = normals;
       transfer.push(result.normals.buffer);
     }

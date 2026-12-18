@@ -70,6 +70,7 @@
     var verts = data.vertices;
     var norms = data.normals;
     var colors = shape.color || data.colors;
+    var corners = shape.cornerNormals;
     var count = indices.length;
     var vertices = verts.length / 3;
     var by_corner = shape.color && colors.length === count * 4;
@@ -79,13 +80,14 @@
 
     if (!Number.isInteger(vertices) || count % (data.type === "line" ? 2 : 3) ||
         (norms && norms.length && norms.length !== verts.length) ||
+        (corners && (!ArrayBuffer.isView(corners) || corners.length !== count * 3 || !corners.every(Number.isFinite))) ||
         (!by_corner && colors.length !== 4 && colors.length !== vertices * 4)) {
       throw new Error("Invalid mesh attribute count.");
     }
 
     var result = {
       position: new Float32Array(count * 3),
-      normal: norms && norms.length ? new Float32Array(count * 3) : null,
+      normal: corners || (norms && norms.length ? new Float32Array(count * 3) : null),
       color: new Float32Array(count * 4)
     };
 
@@ -101,7 +103,7 @@
         min[c] = Math.min(min[c], value);
         max[c] = Math.max(max[c], value);
         result.position[i * 3 + c] = value;
-        if (result.normal) result.normal[i * 3 + c] = norms[vertex * 3 + c];
+        if (result.normal && !corners) result.normal[i * 3 + c] = norms[vertex * 3 + c];
       }
       color = colors.length === 4 ? 0 : (by_corner ? i : vertex) * 4;
       for (c = 0; c < 4; c++) result.color[i * 4 + c] = colors[color + c];
