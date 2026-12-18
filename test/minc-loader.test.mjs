@@ -423,6 +423,50 @@ for (const [name, files] of Object.entries({ source, bundle })) {
     assert.throws(() => decode(file), /HDF5 tree level/);
   });
 
+  test(name + " rejects a MINC 2 chunk index that silently drops a leaf", () => {
+    const { decode } = load(files);
+    const file = read("./formats/tree2.mnc");
+    const root = file.indexOf("TREE\x01\x01");
+    assert.equal(file.readUInt16LE(root + 6), 3);
+    const broken = Buffer.from(file);
+    broken.writeBigUInt64LE(0n, file.indexOf("TREE\x01\x00") + 8); // left sibling
+    assert.throws(() => decode(broken), /HDF5 tree sibling/);
+    // The second leaf still points to a third. Treating those seven chunks
+    // as unwritten would change the last voxel from 240 to the fill value.
+    file.writeUInt16LE(2, root + 6);
+    assert.throws(() => decode(file), /HDF5 tree sibling/);
+    file.writeUInt16LE(0, root + 6);
+    assert.throws(() => decode(file), /HDF5 tree node/);
+  });
+
+  test(name + " never substitutes default calibration for duplicate MINC 2 symbols", () => {
+    const { decode } = load(files);
+    const file = read("./formats/limits2.mnc");
+    const first = file.lastIndexOf("SNOD") + 8;
+    // The last symbol table contains image, image-max and image-min.
+    // Alias both table names to image without changing their datasets.
+    assert.deepEqual([0, 40, 80].map(i => file.readBigUInt64LE(first + i)), [8n, 32n, 16n]);
+    file.writeBigUInt64LE(8n, first + 40);
+    file.writeBigUInt64LE(8n, first + 80);
+    assert.throws(() => decode(file), /Duplicate HDF5 link/);
+  });
+
+  test(name + " rejects damaged MINC 2 heap and index signatures", () => {
+    const { decode } = load(files);
+    for (const [fixture, signature, reason] of [
+      ["limits2", "HEAP", /HEAP signature/], ["limits2", "SNOD", /SNOD signature/],
+      ["chunks2", "TREE\x01", /HDF5 tree type/], ["attributes2", "FRHP", /FRHP signature/],
+      ["attributes2", "BTHD", /BTHD signature/], ["attributes2", "BTIN", /index signature/],
+      ["attributes2", "BTLF\x00\x08", /index signature/]
+    ]) {
+      const file = read("./formats/" + fixture + ".mnc");
+      const start = file.lastIndexOf(signature);
+      assert.ok(start > 0);
+      file[start] = 0;
+      assert.throws(() => decode(file), reason);
+    }
+  });
+
   test(name + " verifies MINC 2 subtree counts separately from internal record counts", () => {
     const { decode } = load(files);
     const file = read("./formats/deep2.mnc");
@@ -455,6 +499,62 @@ for (const [name, files] of Object.entries({ source, bundle })) {
     assert.ok(start > 0);
     floating[start + 2] = 62;
     assert.throws(() => decode(floating), /floating-point type/);
+  });
+
+  test(name + " never publishes a MINC 2 image after a calibration datatype error", () => {
+    const { context } = load(files);
+    const file = read("./formats/attributes2.mnc");
+    const maximum = Number(file.readBigUInt64LE(file.indexOf("image-max") + 9));
+    const type = file.indexOf(Buffer.from("11203f0008000000", "hex"), maximum);
+    assert.ok(type > maximum);
+    const browser = context.BrainBrowser;
+    context.bytes = file;
+    browser.loader.loadFromFile = (_, callback) => callback(runInContext("Uint8Array.from(bytes).buffer", context));
+    const volumes = [];
+    const open = () => browser.VolumeViewer.volume_loaders.minc({ raw_data_file: file }, v => volumes.push(v));
+    for (const [tag, reason] of [
+      [0x01, /datatype version/], [0x16, /datatype class/], [0x13, /numeric MINC dataset/]
+    ]) {
+      file[type] = tag;
+      assert.throws(open, reason);
+    }
+    assert.equal(volumes.length, 0);
+    file[type] = 0x11;
+    open();
+    assert.equal(volumes.length, 1);
+    assert.equal(volumes[0].data[23], 2 ** 30 + 4);
+  });
+
+  test(name + " distinguishes scalar MINC 2 calibration from null or missing dataspaces", () => {
+    const { decode } = load(files);
+    const file = read("./formats/tree2.mnc");
+    const minimum = Number(file.readBigUInt64LE(file.indexOf("image-min") + 9));
+    const space = minimum + 8;
+    assert.deepEqual([...file.subarray(space, space + 8)], [1, 4, 0, 0, 2, 0, 0, 0]);
+    const missing = Buffer.from(file);
+    missing[space] = 0; // Replace the dataspace message with a no-op.
+    assert.throws(() => decode(missing), /dataspace/);
+    file[space + 7] = 2; // A null dataspace has no values, unlike a scalar.
+    assert.throws(() => decode(file), /dataspace/);
+    const image = read("./formats/attributes2.mnc");
+    const shape = image.indexOf(Buffer.from([2, 3, 1, 1, 2, 0, 0, 0]));
+    assert.ok(shape > 0);
+    image[shape + 3] = 0; // A three-dimensional image cannot be scalar.
+    assert.throws(() => decode(image), /dataspace/);
+  });
+
+  test(name + " requires the MINC 2 image and all its named dimensions", () => {
+    const { decode } = load(files);
+    for (const [field, reason] of [
+      ["image", /image dataset/], ["dimorder", /dimension order/],
+      ["xspace", /dimension variable/], ["length", /dimension length/]
+    ]) {
+      const file = read("./formats/limits2.mnc");
+      const start = file.indexOf(field);
+      assert.ok(start > 0);
+      file[start] = 0x5f;
+      assert.throws(() => decode(file), reason);
+    }
   });
 
   test(name + " rejects shifted or duplicate MINC 2 blocks before they overwrite samples", () => {

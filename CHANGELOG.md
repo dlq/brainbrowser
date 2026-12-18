@@ -9,6 +9,9 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- The classic MINC 2 reader rejects inconsistent chunk index links,
+  duplicate dataset names and missing or invalid dataspaces. These
+  errors could change a voxel or calibration without a warning.
 - Viewer dev.31 releases stalled MGH, MGZ, compressed NIfTI and indexed
   gzip readers on cancellation, even when the host never responds.
 - Viewer dev.30 stabilizes the number of samples along oblique rays.

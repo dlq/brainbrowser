@@ -71,7 +71,7 @@
         sym_lheap: 0,
         inflate: false,
         type: null,
-        dims: []
+        dims: null
       };
     }
 
@@ -417,8 +417,9 @@
     // to another level of the same type of tree.
     function hdf5V1Btree(link, heap) {
       var seen = new Set();
+      var siblings = [];
       var previous;
-      var rank = link.dims.length;
+      var rank = heap ? 0 : link.dims.length;
       function readChunk() {
         var chunk = { chunk_size: getU32(), filter_mask: getU32(), chunk_offsets: [] };
         var order = 0;
@@ -445,7 +446,15 @@
         var level = getU8();
         if (defined(expected) && level !== expected) throw new Error("Invalid HDF5 tree level");
         var count = getU16();
-        skip(2 * superblk.offsz); // sibling addresses
+        if (level && !count) throw new Error("Empty internal HDF5 tree node");
+        // A truncated child list can silently turn stored chunks into fill
+        // values. Check the independent sibling chain at each tree level.
+        var prior = siblings[level];
+        var left = getOffset();
+        if (left !== (prior ? prior.address : Infinity) || (prior && prior.right !== address)) {
+          throw new Error("Invalid HDF5 tree sibling");
+        }
+        siblings[level] = { address: address, right: getOffset() };
         for (var i = 0; i < count; i++) {
           var chunk;
           if (heap) {
@@ -469,6 +478,9 @@
         }
       }
       visit(heap ? link.sym_btree : link.data_offset);
+      siblings.forEach(function(last) {
+        if (last.right !== Infinity) throw new Error("Missing HDF5 tree sibling");
+      });
     }
 
     function hdf5GroupSymbolTable(lh, link) {
@@ -523,6 +535,16 @@
       var prefix = version === 1 ? 8 : 4;
       var arrays = 1 + (flags & 1) + ((flags >> 1) & 1);
       if (prefix + rank * superblk.lensz * arrays > sz) throw new Error("Incomplete HDF5 dataspace");
+      if (version === 2) {
+        var kind = getU8();
+        // A null dataspace has no elements. A scalar has one, even though
+        // both have rank zero. Only simple dataspaces carry dimensions.
+        if (kind === 2 && !rank) {
+          seek(start + sz);
+          return 0;
+        }
+        if (kind !== (rank ? 1 : 0)) throw new Error("Invalid HDF5 dataspace class");
+      }
       seek(start + prefix);
       var count = 1;
       var dims = [];
@@ -586,7 +608,10 @@
     // MINC uses full-width integers, IEEE floats and fixed strings.
     function hdf5MsgDatatype(size) {
       var end = tell() + size;
-      var kind = getU8() & 15;
+      var tag = getU8();
+      var version = tag >> 4;
+      if (!version || version > 4) throw new Error("Unsupported HDF5 datatype version");
+      var kind = tag & 15;
       var flags = getU8();
       var sign = getU8();
       skip(1); // reserved
@@ -952,6 +977,7 @@
 
     function loadData(link) {
       if (!link.type || !link.type.Type) throw new Error("Expected a numeric MINC dataset");
+      if (!link.dims) throw new Error("Missing or null MINC dataset dataspace");
       var stored = link.data_offset !== Infinity;
       if (stored && (!link.data_offset || link.data_offset >= superblk.eof_addr)) {
         throw new RangeError("Invalid HDF5 dataset address");
@@ -995,7 +1021,12 @@
       ancestors.add(link.hdr_offset);
       seek(link.hdr_offset);
       hdf5ObjectHeader(link);
-      link.children.forEach(readObject);
+      var names = new Set();
+      link.children.forEach(function(child) {
+        if (names.has(child.name)) throw new Error("Duplicate HDF5 link name");
+        names.add(child.name);
+        readObject(child);
+      });
       ancestors.delete(link.hdr_offset);
     }
 
