@@ -9,6 +9,9 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- At fractional zoom, classic overlay picks now keep the exact world
+  point until each layer selects its nearest voxel. The readout matches
+  the displayed pixel even between points on the overlay grid.
 - Classic surface setup falls back to the configured worker path if blob
   URL creation fails. Extension checks return false if the browser refuses
   a WebGL context. Root-relative worker imports resolve from the site root.

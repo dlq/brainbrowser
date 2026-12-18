@@ -374,11 +374,13 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
     viewer.volumes.forEach(function(synced_volume) {
       if (synced_volume !== volume) {
         var synced_panel = synced_volume.display.getPanel(axis_name);
-        var previous = synced_volume.position[axis_name];
+        var previous = synced_volume.type === "overlay" ?
+          synced_volume.getWorldCoords()[axis_name[0]] : synced_volume.position[axis_name];
         synced_volume.setWorldCoords(wc.x, wc.y, wc.z);
         // Different origins or orientations can change even the same axis.
+        var current = synced_volume.type === "overlay" ? wc[axis_name[0]] : synced_volume.position[axis_name];
         synced_volume.display.forEach(function(panel) {
-          if (panel !== synced_panel || synced_volume.position[axis_name] !== previous) {
+          if (panel !== synced_panel || current !== previous) {
             panel.updateSlice();
           } else {
             panel.updated = true;

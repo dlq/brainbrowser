@@ -313,15 +313,15 @@
         var origin = getDrawingOrigin(panel);
         var width = slice.width_space.space_length;
         var height = slice.height_space.space_length;
-        var x = volume.position[slice.width_space.name];
-        var y = volume.position[slice.height_space.name];
-
         if (volume.type === "overlay") {
+          var world = volume.getWorldCoords();
           return {
-            x: origin.x + image.width / 2 + (x - width / 2) * panel.zoom,
-            y: origin.y + image.height / 2 - (y - height / 2) * panel.zoom
+            x: origin.x + Math.round(image.width / 2 + world[slice.width_space.name[0]] * panel.zoom),
+            y: origin.y + Math.round(image.height / 2 - world[slice.height_space.name[0]] * panel.zoom)
           };
         }
+        var x = volume.position[slice.width_space.name];
+        var y = volume.position[slice.height_space.name];
         return {
           x: origin.x + voxelCenter(x, width, image.width),
           y: origin.y + voxelCenter(height - y - 1, height, image.height)
@@ -356,9 +356,11 @@
         var row = Math.floor(y) - origin.y;
 
         if (volume.type === "overlay") {
-          // Overlay pixels sample world coordinates around the image center.
-          volume.position[slice.width_space.name] = Math.round(width / 2 + (col - image.width / 2) / panel.zoom);
-          volume.position[slice.height_space.name] = Math.round(height / 2 - (row - image.height / 2) / panel.zoom);
+          // Match the overlay sampler. Only each native layer rounds a voxel.
+          var world = volume.getWorldCoords();
+          world[slice.width_space.name[0]] = (col - image.width / 2) / panel.zoom;
+          world[slice.height_space.name[0]] = (image.height / 2 - row) / panel.zoom;
+          volume.setWorldCoords(world.x, world.y, world.z);
         } else {
           // Match nearestNeighbor's sampling of the actual integer raster.
           volume.position[slice.width_space.name] = Math.floor(col * (width / image.width));

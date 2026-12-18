@@ -86,14 +86,33 @@
 
     overlay_volume.saveOriginAndTransform(header);
 
+    // The virtual grid has integer indices, but a display pixel may sample
+    // between them. Keep one world point. Direct voxel and keyboard edits
+    // replace only the corresponding coordinate with a grid location.
+    var cursor = { x: 0, y: 0, z: 0 };
+    order.forEach(function(axis) {
+      var key = axis[0];
+      Object.defineProperty(overlay_volume.position, axis, {
+        enumerable: true,
+        get: function() { return Math.round(cursor[key] + SIZE / 2); },
+        set: function(index) { cursor[key] = index - SIZE / 2; }
+      });
+    });
+    overlay_volume.getWorldCoords = function() {
+      return { x: cursor.x, y: cursor.y, z: cursor.z };
+    };
+    overlay_volume.setWorldCoords = function(x, y, z) {
+      // Match the numeric conversion in the native world-to-voxel transform.
+      cursor = { x: Number(x), y: Number(y), z: Number(z) };
+    };
+
     // Snapshot the plane and frames at slice creation. A later cursor or
     // playback update must not change an already requested image.
     overlay_volume.slice = function(axis, slice_num, time) {
-      slice_num = slice_num === undefined ? this.position[axis] : slice_num;
       time = time === undefined ? this.current_time : time;
 
       var centre = { x: 0, y: 0, z: 0 };
-      centre[axis[0]] = header[axis].start + slice_num * header[axis].step;
+      centre[axis[0]] = slice_num === undefined ? cursor[axis[0]] : slice_num - SIZE / 2;
       var frames = [];
       var slices = this.volumes.map(function(volume) {
         // Keep the native layer slices for callers. For an oblique layer
@@ -166,12 +185,12 @@
      * volume intensities, weighted by the blend values.
      */
     overlay_volume.getIntensityValue = function(i, j, k, time) {
-      var vc = overlay_volume.getVoxelCoords();
-      i = i === undefined ? vc.i : i;
-      j = j === undefined ? vc.j : j;
-      k = k === undefined ? vc.k : k;
       time = time === undefined ? this.current_time : time;
-      var world = overlay_volume.voxelToWorld(i, j, k);
+      var world = {
+        x: i === undefined ? cursor.x : i - SIZE / 2,
+        y: j === undefined ? cursor.y : j - SIZE / 2,
+        z: k === undefined ? cursor.z : k - SIZE / 2
+      };
       return this.volumes.reduce(function(intensity, volume, index) {
         return intensity + sample(volume, world, layerFrame(volume, time)) * overlay_volume.blend_ratios[index];
       }, 0);

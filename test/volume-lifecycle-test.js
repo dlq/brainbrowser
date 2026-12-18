@@ -152,7 +152,7 @@
       // Overlay row 107 samples world Y = 128 - 107, unlike a stored row.
       v.setDefaultPanelSize(256, 256);
       var overlay = await new Promise(function(resolve) {
-        v.loadVolume({ type: "overlay", views: ["zspace"], volumes: v.volumes.slice() }, resolve);
+        v.loadVolume({ type: "overlay", views: ["zspace", "xspace"], volumes: v.volumes.slice() }, resolve);
       });
       var panel = overlay.display.getPanel("zspace");
       canvas = panel.canvas;
@@ -166,6 +166,37 @@
       assert.strictEqual(overlay.getIntensityValue(), 87, "overlay intensity matches the touched pixel");
       assert.deepEqual(panel.getCursorPosition(), { x: 140, y: 107 });
       await check(48, 48);
+
+      // At 1.05x a 269-pixel raster starts at (-6, -6). Rounding world
+      // X = 13.5 / 1.05 to 13 before sampling would pick 112 instead of 111.
+      overlay.blend_ratios = [1, 0];
+      overlay.setWorldCoords(0, 0, 32);
+      panel.zoom = 1.05;
+      await new Promise(function(resolve) { panel.updateSlice(resolve); });
+      v.draw();
+      assert.strictEqual(panel.context.getImageData(142, 106, 1, 1).data[0], 111);
+      mouse("mousedown", 142, 106);
+      mouse("mouseup", 142, 106);
+      await new Promise(function(resolve) { setTimeout(resolve, 0); });
+      var selected = { x: 13.5 / 1.05, y: 22.5 / 1.05, z: 32 };
+      assert.deepEqual(overlay.getWorldCoords(), selected, "no intermediate rounding on a virtual plane");
+      assert.deepEqual(overlay.getVoxelCoords(), { i: 141, j: 149, k: 160 });
+      assert.deepEqual(panel.getCursorPosition(), { x: 142, y: 106 });
+      assert.strictEqual(overlay.getIntensityValue(), 111);
+      assert.strictEqual(v.volumes[0].getIntensityValue(), 111, "linked native sample");
+      assert.strictEqual(overlay.display.getPanel("xspace").slice.position, selected.x);
+      assert.ok(pressRight(canvas));
+      assert.deepEqual(overlay.getWorldCoords(), { x: 14, y: selected.y, z: 32 }, "arrow changes only X");
+      assert.strictEqual(overlay.getIntensityValue(), 112);
+      overlay.position.xspace = 141;
+      assert.strictEqual(overlay.getIntensityValue(), 112, "returning to the same integer does not revive the old point");
+      overlay.setWorldCoords("14", "21", "32.4");
+      assert.deepEqual(overlay.getVoxelCoords(), { i: 142, j: 149, k: 160 }, "numeric input from host fields");
+      await new Promise(function(resolve) { panel.updateSlice(resolve); });
+      assert.strictEqual(panel.slice.position, 32.4);
+      v.syncPosition(panels[0], v.volumes[0], "zspace");
+      await new Promise(function(resolve) { setTimeout(resolve, 0); });
+      assert.strictEqual(panel.slice.position, 32, "sync refreshes a plane even within the same virtual voxel");
     } finally {
       v.dispose();
     }

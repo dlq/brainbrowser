@@ -64,7 +64,11 @@ selects the sample that the nearest-neighbor scaler drew at that pixel.
 
 Classic overlays sample the requested plane in world coordinates. They
 choose the nearest source voxel for each pixel and apply each layer's
-weight once. Use registered inputs with compatible units. The viewer
+weight once. `overlay.getWorldCoords()` keeps the exact picked point, even
+between cells of the virtual overlay grid. `overlay.getIntensityValue()`
+samples that point. `overlay.getVoxelCoords()` returns the nearest integer
+grid position. A keyboard step changes only its own axis.
+Use registered inputs with compatible units. The viewer
 cannot infer a registration from matching image dimensions.
 
 `BrainBrowser.loader.loadFromURL` uses the supplied URL for the request and
