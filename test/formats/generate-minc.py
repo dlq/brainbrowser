@@ -44,9 +44,15 @@ def image_group(f, big_start=False):
     return root.create_group("image/0")
 
 
-def minc2(path, samples, calibrated, *, chunked=False):
-    with h5py.File(path, "w", libver="earliest") as f:
+def minc2(path, samples, calibrated, *, chunked=False, dense=False):
+    with h5py.File(path, "w", libver="v108" if dense else "earliest") as f:
         group = image_group(f, big_start=chunked)
+        if dense:
+            # 25 links fit the first heap block, leaving 16 zero bytes.
+            # The final link starts a second block.
+            info = f["minc-2.0/info"]
+            for j in range(26):
+                info.create_dataset(f"entry{j:03}", data=np.int32(j), track_times=False)
         # Vary the byte order independently of the container and test
         # two int16 bounds followed by four bytes of attribute padding.
         if chunked:
@@ -157,7 +163,7 @@ for name, dtype, version in [("signed32", np.int32, 1), ("unsigned32", np.uint32
                              ("float32", np.float32, 1), ("records", np.uint16, 1),
                              ("double1", np.float64, 1), ("double2", np.float64, 2),
                              ("limits1", np.int32, 1), ("limits2", np.int32, 2),
-                             ("chunks2", np.int32, 2)]:
+                             ("chunks2", np.int32, 2), ("dense2", np.uint32, 2)]:
     path = ROOT / (name + ".mnc")
     calibrated = name.startswith("limits") or name == "chunks2"
     if version == 2:
@@ -167,7 +173,7 @@ for name, dtype, version in [("signed32", np.int32, 1), ("unsigned32", np.uint32
             samples = DOUBLES
         else:
             samples = raw(dtype)
-        minc2(path, samples, calibrated, chunked=name == "chunks2")
+        minc2(path, samples, calibrated, chunked=name == "chunks2", dense=name == "dense2")
     else:
         minc1(path, dtype, calibrated, records=name == 'records')
     read = nib.load(path)

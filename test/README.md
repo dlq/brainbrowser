@@ -154,13 +154,16 @@ The [shared volume tests](volume-coordinates-test.js) also verify cursor
 placement and intensity lookup using all six MINC axis orders, a two-layer
 overlay, a big-endian MGH image with Y varying fastest and a single-slice
 PNG. Some MINC inputs use JSON headers and raw bytes. A second
-[format check](verify-formats.mjs) exercises 360 samples on each of two
-reads of fourteen [independently generated files](formats/generate-minc.py)
-through HDF5 and NetCDF. NiBabel verifies nine files' affines and values,
+[format check](verify-formats.mjs) exercises 384 samples on each of two
+reads of fifteen [independently generated files](formats/generate-minc.py)
+through HDF5 and NetCDF. NiBabel verifies ten files' affines and values,
 including adjacent doubles separated by 2⁻⁴⁰, a finite value above the
 Float32 range and clipped integer codes with distinct per-slice offsets.
 One MINC 2 image mixes raw and DEFLATE chunks, padded edges, big-endian
 data and an integer range attribute followed by alignment padding.
+Another stores 26 metadata entries across two HDF5 heap blocks. The
+reader must skip the first block's 16 zero bytes and still reject a
+missing link or damaged padding.
 Two sparse images match NiBabel for NaN and signed fill values, including
 calibration using unwritten minimum and maximum tables.
 The other three files encode integer bounds in the image storage type.

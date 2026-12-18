@@ -901,18 +901,25 @@
          */
         var fh = hdf5FractalHeapHeader();
         var n_msg = 0;
-        hdf5FractalHeapEnumerate( fh, function(row, address, block_offset, block_length) {
-          /* Avoid errors caused by extra alignment bytes by
-           * ignoring the last few bytes in the block, if
-           * present.
-           */
-          var end_address = address + block_length - 4;
-          while (n_msg < fh.heap_nobj && tell() < end_address) {
+        hdf5FractalHeapEnumerate(fh, function(row, address, block_offset, block_length) {
+          var end = address + block_length;
+          if (end > dv.byteLength || end < tell()) throw new Error("Invalid HDF5 link block");
+          while (n_msg < fh.heap_nobj && tell() < end) {
+            // Links never straddle blocks. Unused space after the last
+            // link can exceed four bytes, depending on the next name.
+            if (dv.getUint8(tell()) === 0) {
+              while (tell() < end) {
+                if (getU8() !== 0) throw new Error("Invalid HDF5 link padding");
+              }
+              break;
+            }
             hdf5MsgLink(link);
+            if (tell() > end) throw new Error("HDF5 link crosses block boundary");
             n_msg += 1;
           }
           return true;          // continue with enumeration.
         });
+        if (n_msg !== fh.heap_nobj) throw new Error("Missing HDF5 links");
       }
       seek(spp);
     }

@@ -19,8 +19,8 @@ function load(files) {
   runInContext("this.window = this; delete Array.prototype.find", context);
   for (const file of files) runInContext(read(file).toString(), context, { filename: file });
   const utils = context.BrainBrowser.VolumeViewer.utils;
-  function decode(name, limit) {
-    context.bytes = read("./formats/" + name + ".mnc");
+  function decode(fixture, limit) {
+    context.bytes = typeof fixture === "string" ? read("./formats/" + fixture + ".mnc") : fixture;
     const input = runInContext("Uint8Array.from(bytes).buffer", context);
     const result = utils.hdf5Loader(input, limit);
     assert.deepEqual(Buffer.from(input), context.bytes, "preserve original bytes");
@@ -30,6 +30,23 @@ function load(files) {
 }
 
 for (const [name, files] of Object.entries({ source, bundle })) {
+  test(name + " reads past dense MINC 2 link padding and rejects damaged metadata", () => {
+    const { decode } = load(files);
+    const file = read("./formats/dense2.mnc");
+    assert.deepEqual(decode(file).raw_data, decode("unsigned32").raw_data);
+
+    // Each link has a three-byte prefix, eight-byte name and eight-byte address.
+    const padding = file.indexOf("entry024") + 16;
+    const last = file.indexOf("entry025") - 3;
+    assert.equal(file.subarray(padding, padding + 16).equals(Buffer.alloc(16)), true);
+    assert.deepEqual([...file.subarray(last, last + 3)], [1, 0, 8]);
+    file[padding + 8] = 1;
+    assert.throws(() => decode(file), /link padding/);
+    file[padding + 8] = 0;
+    file.fill(0, last, last + 19);
+    assert.throws(() => decode(file), /Missing HDF5 links/);
+  });
+
   test(name + " places padded big-endian MINC 2 blocks before applying per-slice calibration", () => {
     const { context, decode } = load(files);
     const { header_text, raw_data } = decode("chunks2");

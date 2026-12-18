@@ -62,9 +62,9 @@ export async function verifyFormats(page) {
     }
   }
   for (const name of ["signed32", "unsigned32", "float32", "records", "sparse2", "missing2",
-                      "double1", "double2", "limits1", "limits2", "chunks2", "byte", "ushort", "uint"]) {
+                      "double1", "double2", "limits1", "limits2", "chunks2", "dense2", "byte", "ushort", "uint"]) {
     const file = await readFile(new URL("./formats/" + name + ".mnc", import.meta.url));
     await page.evaluate(verifyMinc, { name, bytes: Array.from(file) });
   }
-  console.log("MINC 1 and 2: 360 analytical samples on each of two reads");
+  console.log("MINC 1 and 2: 384 analytical samples on each of two reads");
 }

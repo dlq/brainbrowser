@@ -9,6 +9,9 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- The classic MINC 2 loader accepts dense metadata groups with zero
+  padding between HDF5 link blocks. It rejects missing links and
+  nonzero bytes inside that padding.
 - Geometry dev.22 and viewer dev.24 propagate series cancellation to
   [paged reads](docs/formats/progressive.md#pin-a-remote-scan-and-read-its-signal)
   with separate native request signals. A stalled HTTP range releases
