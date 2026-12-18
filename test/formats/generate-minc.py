@@ -177,6 +177,41 @@ indexed_minc2(ROOT / "symbols2.mnc", False)
 indexed_minc2(ROOT / "deep2.mnc", True)
 
 
+def chunk_tree_minc2(path):
+    # One raw-data leaf holds 64 chunks. Write 72 in reverse frame
+    # order so the reader must follow multiple leaf nodes and their keys.
+    frames = np.stack([VALUES + 100 * t for t in range(3)])
+    with h5py.File(path, "w", libver="v108") as f:
+        group = image_group(f)
+        time = f["minc-2.0/dimensions"].create_dataset("time", data=np.int32(0))
+        time.attrs["length"] = np.uint32(3)
+        time.attrs["start"] = np.float64(0)
+        time.attrs["step"] = np.float64(1.5)
+        image = group.create_dataset("image", frames.shape, dtype=">f4",
+                                     chunks=(1, 1, 1, 1), compression="gzip")
+        image.attrs["dimorder"] = np.bytes_("time,zspace,yspace,xspace")
+        for t in reversed(range(3)):
+            image[t] = frames[t]
+            image.flush()
+        assert image.id.get_num_chunks() == 72
+        offsets = [image.id.get_chunk_info_by_coord((t, 0, 0, 0)).byte_offset for t in range(3)]
+        assert offsets[0] > offsets[1] > offsets[2]
+        group.create_dataset("image-min", data=np.float64(frames.min()))
+        group.create_dataset("image-max", data=np.float64(frames.max()))
+    # Read zooms in MINC storage order. NiBabel's generic image
+    # header replaces its first three zooms with spatial spacing.
+    with h5py.File(path, "r") as f:
+        scan = nib.minc2.Minc2File(f)
+        np.testing.assert_array_equal(scan.get_scaled_data(), frames)
+        np.testing.assert_array_equal(scan.get_zooms(), (1.5, 4, 3, 2))
+        np.testing.assert_array_equal(scan.get_affine(), [
+            [0, 0, -2, 11], [0, 3, 0, -20], [4, 0, 0, 30], [0, 0, 0, 1]
+        ])
+
+
+chunk_tree_minc2(ROOT / "tree2.mnc")
+
+
 def minc1(path, dtype, calibrated, *, records=False, stored_range=False):
     with netcdf_file(path, "w", version=1) as f:
         if records:

@@ -72,6 +72,33 @@ for (const [name, files] of Object.entries({ source, bundle })) {
     });
   }
 
+  test(name + " reconstructs three MINC 2 frames from a split raw chunk index", () => {
+    const { context, decode } = load(files);
+    const file = read("./formats/tree2.mnc");
+    // Type 1, level 1 identifies the parent of the raw chunk leaves.
+    const root = file.indexOf("TREE\x01\x01");
+    assert.ok(root > 0 && file.readUInt16LE(root + 6) > 1);
+    const { header_text, raw_data } = decode(file);
+    let volume;
+    context.BrainBrowser.VolumeViewer.volume_loaders.minc(
+      { header_source: header_text, raw_data_source: raw_data }, result => { volume = result; });
+    assert.equal(volume.header.datatype, "float32");
+    assert.equal(volume.header.time.space_length, 3);
+    assert.equal(volume.header.time.step, 1.5);
+    assert.equal(volume.data.length, 72);
+    for (let t = 0; t < 3; t++) {
+      volume.current_time = t;
+      for (let n = 0; n < 24; n++) {
+        const x = n % 4, y = Math.floor(n / 4) % 3, z = Math.floor(n / 12);
+        const ramp = n % 12 === 11 ? 15 : n % 12;
+        const expected = (z ? 10 + 2 * ramp : ramp - 5) + 100 * t;
+        volume.setWorldCoords(11 - 2 * x, -20 + 3 * y, 30 + 4 * z);
+        assert.deepEqual({ ...volume.getVoxelCoords() }, { i: z, j: y, k: x });
+        assert.equal(volume.getIntensityValue(), expected, "frame " + t + " sample " + n);
+      }
+    }
+  });
+
   test(name + " checks the level and identity of each MINC 2 symbol tree node", () => {
     const { decode } = load(files);
     const file = read("./formats/symbols2.mnc");
