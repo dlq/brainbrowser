@@ -9,7 +9,8 @@ import coverage from "istanbul-lib-coverage";
 import instrument from "istanbul-lib-instrument";
 import report from "istanbul-lib-report";
 import reports from "istanbul-reports";
-import { report as summarizeCoverage, uncovered, verifyLcov } from "./report.mjs";
+import { locations, report as summarizeCoverage, trend, verifyLcov } from "./report.mjs";
+import { changes } from "./changes.mjs";
 
 const root = resolve(import.meta.dirname, "../..");
 const output = join(root, "build/coverage");
@@ -82,8 +83,10 @@ function summarize() {
   const read = file => readFileSync(file, "utf8");
   const counts = JSON.parse(read(join(output, "coverage-summary.json")));
   verifyLcov(read(join(output, "lcov.info")), counts);
-  const base = process.env.BB_COVERAGE_BASE;
-  const { failures, markdown } = summarizeCoverage(counts, base && JSON.parse(read(base)));
+  const saved = path => path && JSON.parse(read(path));
+  const base = saved(process.env.BB_COVERAGE_BASE);
+  const baseRevision = process.env.BB_COVERAGE_REVISION;
+  const { failures, markdown } = summarizeCoverage(counts, base);
   for (const channel of ["node", "page", "worker"]) {
     if (!files.some(file => file.startsWith(channel + "-"))) failures.push("Missing " + channel + " coverage");
   }
@@ -92,17 +95,24 @@ function summarize() {
   const dirty = git("status", "--porcelain", "--", "src", "test", "scripts", "package*.json");
   const repo = process.env.GITHUB_REPOSITORY;
   const links = repo && !dirty ? "https://github.com/" + repo + "/blob/" + revision + "/" : "../../";
+  const diff = process.env.BB_COVERAGE_DIFF || (dirty && "HEAD");
+  const comparison = diff && changes(root, diff);
+  const { uncovered, patch } = locations(map, sourceMaps, links, comparison?.lines);
+  const recent = dirty ? { history: [] } :
+    trend(counts, revision, base, baseRevision, saved(process.env.BB_COVERAGE_HISTORY));
+  const patchReport = patch ? "### Source changes since " + comparison.revision + "\n\n" + patch : "";
   const versions = JSON.parse(read(join(temp, "test/package.json"))).devDependencies;
   const summary = [
     "## Runtime coverage at " + revision + (dirty ? " (local edits)" : ""),
     "Node " + process.version + ", Chromium " + read(join(temp, "chromium-version")) +
       ", Playwright " + versions.playwright + ", TypeScript " + versions.typescript +
       ", istanbul-lib-instrument " + versions["istanbul-lib-instrument"],
-    base ? "Compared with " + (process.env.BB_COVERAGE_REVISION || "local baseline") + "." :
+    base ? "Compared with " + (baseRevision || "local baseline") + "." :
       "No base report available.",
-    markdown
-  ].join("\n\n");
-  writeFileSync(join(output, "uncovered.md"), uncovered(map, sourceMaps, links));
+    markdown, recent.markdown, patchReport
+  ].filter(Boolean).join("\n\n") + "\n";
+  writeFileSync(join(output, "uncovered.md"), uncovered);
+  writeFileSync(join(output, "history.json"), JSON.stringify(recent.history, null, 2) + "\n");
   writeFileSync(join(output, "report.md"), summary);
   console.log(summary);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);

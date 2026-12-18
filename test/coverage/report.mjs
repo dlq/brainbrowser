@@ -50,6 +50,7 @@ function row(label, now, before) {
     if (!now) return "removed";
     const metric = now[key];
     if (!metric.total) return "–";
+    assert(Number.isFinite(metric.pct) && metric.pct >= 0 && metric.pct <= 100);
     let cell = metric.pct + "%";
     if (before?.[key].total) {
       const difference = Number((metric.pct - before[key].pct).toFixed(2));
@@ -86,40 +87,86 @@ export function report(summary, base) {
   return { markdown: rows.join("\n") + "\n", failures };
 }
 
-// Preserve emitted-JS denominators. Map each missed location separately,
-// including unexecuted alternatives on otherwise covered source lines.
-export function uncovered(map, sourceMaps, root) {
+// Carry a short history inside the existing report artifact. Never import
+// another branch's series or print arbitrary text from a downloaded report.
+export function trend(current, revision, base, baseRevision, previous = []) {
+  const valid = point => /^[a-f0-9]{40}$/.test(point?.revision) &&
+    metrics.every(key => Number.isFinite(point[key]) && point[key] >= 0 && point[key] <= 100);
+  const point = (summary, revision) => ({ revision, ...Object.fromEntries(
+    metrics.map(key => [key, summary.total[key].pct])) });
+  const points = [];
+  if (base && baseRevision) {
+    const last = point(base, baseRevision);
+    if (valid(last)) {
+      if (Array.isArray(previous) && previous.at(-1)?.revision === baseRevision) {
+        points.push(...previous.slice(-9, -1).filter(valid));
+      }
+      points.push(last);
+    }
+  }
+  const history = points.filter(item => item.revision !== revision);
+  history.push(point(current, revision));
+  const markdown = history.length > 1 ? [...table("Recent revisions"), ...history.map(item =>
+    "| `" + item.revision.slice(0, 10) + "` | " + metrics.map(key => item[key] + "%").join(" | ") + " |"
+  )].join("\n") : "";
+  return { history, markdown };
+}
+
+// Keep emitted-JS totals, but use the same source mappings for the complete
+// list of misses and for the review of changed lines.
+export function locations(map, sourceMaps, root, changed) {
   const rows = ["# Uncovered runtime locations", "",
     "Links point to source lines. Multiple runtime locations can share one source line.", ""];
+  const review = [];
+  let total = 0, missed = 0;
   for (const file of map.files().sort()) {
     const fc = map.fileCoverageFor(file);
-    const missed = fc.getUncoveredLines();
-    const locations = { Lines: [], Branches: [], Functions: [] };
+    const misses = { Lines: [], Branches: [], Functions: [] };
     const sourceMap = sourceMaps.has(file) && new SourceMap(sourceMaps.get(file));
     const source = sourceMap ? posix.join(posix.dirname(file), sourceMap.payload.sources[0]) : file;
-    function link(kind, start) {
+    const changedLines = changed?.get(source);
+    const lines = new Map();
+    const link = line => "[" + line + "](" + root + source + "#L" + line + ")";
+    function sourceLine(start) {
       const entry = sourceMap && sourceMap.findEntry(start.line - 1, start.column);
       const line = sourceMap ? entry.originalLine + 1 : start.line;
       assert(Number.isInteger(line) && line > 0, "Unmapped location in " + file + " at " + start.line);
-      locations[kind].push("[" + line + "](" + root + source + "#L" + line + ")");
+      return line;
     }
-    const statements = new Map(Object.values(fc.statementMap).map(({ start }) => [String(start.line), start]));
-    for (const line of missed) link("Lines", statements.get(line));
-    for (const [id, count] of Object.entries(fc.f)) {
-      if (!count) link("Functions", fc.fnMap[id].decl.start);
+    function inspect(kind, start, hits) {
+      if (!changedLines && hits) return;
+      const line = sourceLine(start);
+      if (!hits && kind !== "Statements") misses[kind].push(link(line));
+      if (kind === "Lines" || !changedLines?.(line)) return;
+      if (!lines.has(line)) lines.set(line, new Set());
+      if (!hits) lines.get(line).add(kind.toLowerCase());
     }
+    const statements = new Map();
+    for (const [id, { start }] of Object.entries(fc.statementMap)) {
+      statements.set(String(start.line), start);
+      if (changedLines) inspect("Statements", start, fc.s[id]);
+    }
+    for (const line of fc.getUncoveredLines()) inspect("Lines", statements.get(line), 0);
+    for (const [id, count] of Object.entries(fc.f)) inspect("Functions", fc.fnMap[id].decl.start, count);
     for (const [id, counts] of Object.entries(fc.b)) {
       const branch = fc.branchMap[id];
       counts.forEach((count, i) => {
         const start = branch.locations[i].start;
-        if (!count) link("Branches", start.line ? start : branch.loc.start);
+        inspect("Branches", start.line ? start : branch.loc.start, count);
       });
     }
-    const entries = Object.entries(locations).filter(([, links]) => links.length);
+    total += lines.size;
+    const partial = [...lines].filter(([, kinds]) => kinds.size).sort(([a], [b]) => a - b);
+    missed += partial.length;
+    if (partial.length) review.push("- `" + source + "` " + partial.map(([line, kinds]) =>
+      link(line) + " (" + [...kinds].join(", ") + ")").join(", "));
+    const entries = Object.entries(misses).filter(([, links]) => links.length);
     if (!entries.length) continue;
     rows.push("## [" + source + "](" + file + ".html)", "");
     for (const [kind, links] of entries) rows.push("- " + kind + " (" + links.length + ") " + links.join(", "));
     rows.push("");
   }
-  return rows.join("\n");
+  const message = total ? missed + " of " + total + " changed source lines with runtime counters have untested statements, branches or functions." :
+    "No runtime counters start on changed source lines.";
+  return { uncovered: rows.join("\n"), patch: changed ? [message, "", ...review].join("\n") : "" };
 }
