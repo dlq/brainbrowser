@@ -13,6 +13,7 @@ const { values } = parseArgs({ options: {
   "large-series": { type: "boolean" },
   paged: { type: "boolean", default: false },
   overlay: { type: "boolean", default: false },
+  cycles: { type: "string" },
   browser: { type: "string", default: process.env.BROWSER_ENGINE ?? "chromium" }
 } });
 const engine = values.browser;
@@ -21,7 +22,8 @@ const viewport = { width: 1600, height: 900 };
 const largeSeries = values["large-series"];
 assert.ok(!values.volume || (!largeSeries && !values.paged), "--volume is a single sequential frame");
 const dimensions = values.volume ? [256, 256, 256, 1] : largeSeries ? [128, 128, 64, 120] : [32, 40, 24, 8];
-const cycles = values.volume || largeSeries ? 20 : 100;
+const cycles = values.cycles === undefined ? (values.volume || largeSeries ? 20 : 100) : Number(values.cycles);
+assert.ok(Number.isSafeInteger(cycles) && cycles >= 20, "Use at least 20 measured cycles for p95");
 const display = { layout: "three", cursor: false, window: [-10000, 10000],
   convention: "neurological", colorMap: "gray", zoom: 1 };
 const chunkBytes = 256 * 1024;

@@ -19,6 +19,19 @@ npm run benchmark:viewer --prefix test --silent -- --large-series --paged > /tmp
 
 The default run uses 100 warm cycles of a 32 × 40 × 24 × 8 series. The
 optional volume run uses 20 warm cycles of a 256³ image with a 32 MiB payload.
+For a longer retention check, pass `--cycles` with a count of at least 20
+so the runner can still report p95. For example, compare the same paged
+fixture with and without a label layer.
+
+```sh
+npm run benchmark:viewer --prefix test --silent -- --paged --cycles 1000 > /tmp/long-paged.json
+npm run benchmark:viewer --prefix test --silent -- --paged --overlay --cycles 1000 > /tmp/long-mask.json
+```
+
+In Chromium, group the post-collection `disposed` samples by cycle number.
+Compare equal-sized early and late batches to distinguish initial heap
+growth from continued retention. Check `samples[].live` on every cycle.
+
 Allow space for both the source and decoded volume plus canvas and browser
 overhead. Run one browser at a time. After installing the corresponding
 Playwright browser, pass `-- --browser webkit` or `-- --browser firefox` to

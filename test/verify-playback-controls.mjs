@@ -51,16 +51,19 @@ export async function verifyPlaybackControls(page) {
       try {
         await viewer.load(source, { mode: "paged", maxBytes: 422, chunkBytes: 70 });
         viewer.on("selection", event => frames.push(event.frame));
-        if (!manual) viewer.play(5);
+        if (!manual) viewer.play(5, "every-frame");
         const pending = manual ? viewer.setFrame(2).catch(error => error.message) : tick(220);
         const signal = await started.promise;
-        viewer.play(manual ? 5 : 10);
         if (manual) {
+          viewer.play(); // Default to 5 fps starting when the seek settles.
           // The clock must not preempt the requested frame or count read time.
           await tick(1500);
           check(!signal.aborted && viewer.playing && !tasks.size, "preempted pending seek");
           if (action === "pause") viewer.pause();
-        } else check(signal.aborted, "old playback request still active");
+        } else {
+          viewer.play(10);
+          check(signal.aborted, "old playback request still active");
+        }
         gate.resolve();
         const result = await pending;
         await replacement;
