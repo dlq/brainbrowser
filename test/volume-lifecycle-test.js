@@ -111,6 +111,124 @@
     });
   }
 
+  function temporalScan(first) {
+    var scan = fixture();
+    var header = JSON.parse(scan.header_source);
+    header.order.unshift("time");
+    header.time = { space_length: 2, start: 0, step: 1 };
+    scan.header_source = JSON.stringify(header);
+    scan.raw_data_source = new Uint8Array(128).fill(first).fill(first + 10, 64).buffer;
+    return scan;
+  }
+
+  QUnit.test("an overlay waits for initial slices and excludes cancelled scans", async function(assert) {
+    var viewer = mount(null, redChannel);
+    try {
+      var cancel = new AbortController();
+      var second = temporalScan(100);
+      second.signal = cancel.signal;
+      viewer.loadVolume(temporalScan(10));
+      viewer.loadVolume(second);
+      var blend = new Promise(function(resolve) { viewer.createOverlay({}, resolve); });
+      viewer.loadVolume(temporalScan(200));
+      cancel.abort();
+      var overlay = await blend;
+      assert.strictEqual(viewer.volumes[2], overlay, "the overlay keeps its original slot");
+      assert.strictEqual(viewer.volumes[3].getIntensityValue(), 200, "later scans stay separate");
+      assert.strictEqual(overlay.volumes.length, 1);
+      assert.strictEqual(overlay.volumes[0], viewer.volumes[0]);
+      assert.deepEqual(overlay.blend_ratios, [1]);
+      assert.strictEqual(overlay.getIntensityValue(), 10, "the cancelled scan contributes no signal");
+      var panel = overlay.display.getPanel("zspace");
+      assert.strictEqual(panel.slice_image.data[4 * (16 * 32 + 16)], 10);
+
+      panel.updateSlice(function() { assert.ok(false, "retired panel callback"); });
+      var fresh = await new Promise(function(resolve) {
+        viewer.loadVolumes({ volumes: [temporalScan(40)], complete: function() { resolve(viewer.volumes[0]); } });
+      });
+      viewer.syncPosition(panel, overlay, "zspace");
+      assert.deepEqual(fresh.getWorldCoords(), { x: 2, y: 2, z: 2 }, "late sync cannot move a replacement");
+    } finally {
+      viewer.dispose();
+    }
+  });
+
+  QUnit.test("linked overlays follow native frames on redraw and same-plane synchronization", async function(assert) {
+    var viewer = mount(null, redChannel);
+    try {
+      var native = await new Promise(function(resolve) { viewer.loadVolume(temporalScan(20), resolve); });
+      var overlay = await new Promise(function(resolve) { viewer.createOverlay({}, resolve); });
+      var panel = overlay.display.getPanel("zspace");
+      native.setWorldCoords(0, 0, 0);
+      function verify(frame) {
+        assert.deepEqual(panel.slice.frames, [frame]);
+        assert.strictEqual(panel.slice_image.data[4 * (16 * 32 + 16)], 20 + 10 * frame);
+        assert.strictEqual(overlay.getIntensityValue(), 20 + 10 * frame);
+      }
+      verify(0);
+      native.current_time = 1;
+      viewer.redrawVolume(0);
+      await new Promise(function(resolve) { setTimeout(resolve, 0); });
+      verify(1);
+      native.current_time = 0;
+      viewer.syncPosition(native.display.getPanel("zspace"), native, "zspace");
+      await new Promise(function(resolve) { setTimeout(resolve, 0); });
+      verify(0);
+      overlay.current_time = 1;
+      viewer.syncPosition(native.display.getPanel("zspace"), native, "zspace");
+      await new Promise(function(resolve) { setTimeout(resolve, 0); });
+      verify(1);
+      viewer.syncPosition(panel, overlay, "zspace");
+      await new Promise(function(resolve) { setTimeout(resolve, 0); });
+      var source = native.display.getPanel("zspace");
+      assert.strictEqual(source.slice.data[0], 20, "the linked native plane also checks its actual frame");
+      native.current_time = 1;
+      viewer.syncPosition(panel, overlay, "zspace");
+      await new Promise(function(resolve) { setTimeout(resolve, 0); });
+      assert.strictEqual(source.slice.data[0], 30);
+      var image = panel.slice_image;
+      viewer.syncPosition(source, native, "zspace");
+      await new Promise(function(resolve) { setTimeout(resolve, 0); });
+      assert.strictEqual(panel.slice_image, image, "a matching plane and frame only move the cursor");
+    } finally {
+      viewer.dispose();
+    }
+  });
+
+  QUnit.test("an interrupted overlay cannot publish an empty or retired display", async function(assert) {
+    var viewer = mount(null, redChannel);
+    try {
+      var published = 0;
+      function stale() { published++; }
+      var cancel = new AbortController();
+      var scan = temporalScan(10);
+      scan.signal = cancel.signal;
+      viewer.loadVolume(scan);
+      viewer.createOverlay({}, stale);
+      cancel.abort();
+      await new Promise(function(resolve) { setTimeout(resolve, 0); });
+      assert.strictEqual(viewer.dom_element.childElementCount, 0, "no display after the only layer was discarded");
+      viewer.clearVolumes();
+
+      cancel = new AbortController();
+      var loaded = new Promise(function(resolve) { viewer.loadVolume(temporalScan(30), resolve); });
+      viewer.createOverlay({ signal: cancel.signal }, stale);
+      cancel.abort();
+      await loaded;
+      await new Promise(function(resolve) { setTimeout(resolve, 0); });
+      assert.strictEqual(viewer.dom_element.childElementCount, 1, "cancelling a blend leaves its source intact");
+
+      viewer.loadVolume(temporalScan(40));
+      viewer.createOverlay({}, stale);
+      viewer.clearVolumes();
+      await new Promise(function(resolve) { setTimeout(resolve, 0); });
+      assert.strictEqual(viewer.dom_element.childElementCount, 0, "batch replacement cancels a waiting blend");
+      assert.strictEqual(published, 0);
+    } finally {
+      viewer.dispose();
+    }
+  });
+
   QUnit.test("overlay picks use the displayed raster and only live scan layers", async function(assert) {
     var viewer = mount(null, redChannel);
     try {

@@ -85,7 +85,7 @@ BrainBrowser.VolumeViewer.modules.rendering = function(viewer) {
   * @param {number} vol_id The id of the volume to be redrawn.
   *
   * @description
-  * Redraw a single volume at its current position.
+  * Redraw a volume and any overlays sampling it at their current positions.
   * ```js
   * viewer.redrawVolume(vol_id);
   * ```
@@ -94,8 +94,10 @@ BrainBrowser.VolumeViewer.modules.rendering = function(viewer) {
     var volume = viewer.volumes[vol_id];
     if (!volume) return;
 
-    volume.display.forEach(function(panel) {
-      panel.updateSlice();
+    viewer.volumes.forEach(function(item) {
+      if (item === volume || (item.type === "overlay" && item.volumes.includes(volume))) {
+        item.display.refreshPanels();
+      }
     });
   };
 
@@ -110,8 +112,8 @@ BrainBrowser.VolumeViewer.modules.rendering = function(viewer) {
   * ```
   */
   viewer.redrawVolumes = function() {
-    viewer.volumes.forEach(function(volume, vol_id) {
-      viewer.redrawVolume(vol_id);
+    viewer.volumes.forEach(function(volume) {
+      volume.display.refreshPanels();
     });
   };
 

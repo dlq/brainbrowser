@@ -142,6 +142,13 @@
       header: header,
       intensity_min: 0,
       intensity_max: 255,
+      // Compare against the cached native plane without fetching another
+      // slice. Position and playback may already be ahead of the raster.
+      matchesSlice: function(slice) {
+        var frames = cached_slices[slice.axis];
+        var planes = frames && frames[volume.current_time || 0];
+        return !!planes && planes[volume.position[slice.axis]] === slice;
+      },
       slice: function(axis, slice_num, time) {
         slice_num = slice_num === undefined ? volume.position[axis] : slice_num;
         time = time === undefined ? volume.current_time : time;

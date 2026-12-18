@@ -106,6 +106,13 @@
       cursor = { x: Number(x), y: Number(y), z: Number(z) };
     };
 
+    overlay_volume.matchesSlice = function(slice) {
+      if (slice.position !== cursor[slice.axis[0]] || slice.frames.length !== this.volumes.length) return false;
+      return this.volumes.every(function(volume, i) {
+        return layerFrame(volume, overlay_volume.current_time) === slice.frames[i];
+      });
+    };
+
     // Snapshot the plane and frames at slice creation. A later cursor or
     // playback update must not change an already requested image.
     overlay_volume.slice = function(axis, slice_num, time) {

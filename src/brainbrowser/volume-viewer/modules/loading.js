@@ -33,6 +33,7 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
   var default_panel_height = 256;
   var axes = ["xspace", "yspace", "zspace"];
   var maps = Object.create(null);
+  var installing = new WeakMap();
   var batch = newBatch();
 
   function newBatch() {
@@ -323,13 +324,14 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
   /**
   * @doc function
   * @name viewer.loading:createOverlay
-  * @param {object} volume_description Will contain at most a **template**
-  *   property indicating the template to use for the UI.
+  * @param {object} volume_description Optional **template**, cancellation
+  *   **signal** and **onError** callback as for loadVolume().
   * @param {function} callback Callback to which the new overlay volume object
   *   will be passed after loading.
   *
   * @description
   * Create an overlay of the currently loaded scans, excluding other overlays.
+  * Scans in their initial draw contribute only if that draw succeeds.
   * ```js
   * viewer.createOverlay({
   *   template: {
@@ -348,6 +350,8 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
         // requests can leave gaps between scans, and overlays reuse those scans.
         volumes: viewer.volumes.filter(function(volume) { return volume.type !== "overlay"; }),
         type: "overlay",
+        signal: description.signal,
+        onError: description.onError,
         template: description.template
       },
       callback
@@ -372,17 +376,17 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
   };
 
   viewer.syncPosition = function(panel, volume, axis_name) {
+    // A host can hold a panel reference across a batch or panel replacement.
+    if (!viewer.volumes.includes(volume) || (panel && volume.display.getPanel(axis_name) !== panel)) return;
     var wc = volume.getWorldCoords();
     viewer.volumes.forEach(function(synced_volume) {
       if (synced_volume !== volume) {
         var synced_panel = synced_volume.display.getPanel(axis_name);
-        var previous = synced_volume.type === "overlay" ?
-          synced_volume.getWorldCoords()[axis_name[0]] : synced_volume.position[axis_name];
         synced_volume.setWorldCoords(wc.x, wc.y, wc.z);
-        // Different origins or orientations can change even the same axis.
-        var current = synced_volume.type === "overlay" ? wc[axis_name[0]] : synced_volume.position[axis_name];
+        // Even on the same axis a different origin or frame can change the raster.
         synced_volume.display.forEach(function(panel) {
-          if (panel !== synced_panel || current !== previous || panel.slice_unavailable) {
+          if (panel !== synced_panel || panel.slice_unavailable ||
+              !synced_volume.matchesSlice || !synced_volume.matchesSlice(panel.slice)) {
             panel.updateSlice();
           } else {
             panel.updated = true;
@@ -444,9 +448,22 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
     var vol_id = request.next++;
     var pending = true;
     var starting = true;
+    var finishDisplay;
     if (signal) signal.addEventListener("abort", discard);
     try {
-      loader(options, loaded);
+      // A decoded scan is present in viewer.volumes during its first draw.
+      // Reserve the overlay's slot now, but only blend scans that finish.
+      var layers = options.type === "overlay" && options.volumes;
+      if (layers && layers.some(function(layer) { return installing.has(layer); })) {
+        Promise.all(layers.map(function(layer) { return installing.get(layer) || layer; })).then(function(scans) {
+          if (!awaitingReply()) return;
+          options.volumes = scans.filter(Boolean);
+          if (!options.volumes.length) return discard();
+          loader(options, loaded);
+        }).catch(failed);
+      } else {
+        loader(options, loaded);
+      }
     } catch (error) {
       discard();
       throw error;
@@ -454,8 +471,13 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
       starting = false;
     }
 
-    function settle() {
+    function settle(volume) {
       pending = false;
+      if (volume) installing.delete(volume);
+      if (finishDisplay) {
+        finishDisplay(volume);
+        finishDisplay = null;
+      }
       if (signal) signal.removeEventListener("abort", discard);
       if (forwardAbort) {
         caller.removeEventListener("abort", forwardAbort);
@@ -530,6 +552,7 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
       volume.propagateEventTo("*", viewer);
       volume.display.propagateEventTo("*", volume);
       viewer.volumes[vol_id] = volume;
+      installing.set(volume, new Promise(function(resolve) { finishDisplay = resolve; }));
       volume.color_map = default_color_map;
 
       axes.forEach(function(axis) {
@@ -543,7 +566,7 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
       volume.display.forEach(function(panel) {
         panel.updateSlice(function() {
           if (current() && ++slices_loaded === views.length) {
-            settle();
+            settle(volume);
             viewer.triggerEvent("volumeloaded", { volume: volume });
             if (batch === request && BrainBrowser.utils.isFunction(callback)) {
               callback(volume);
