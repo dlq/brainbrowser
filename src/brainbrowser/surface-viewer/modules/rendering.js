@@ -61,16 +61,34 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
     owned.add(shape.material);
   };
 
-  function release(resource) {
-    if (owned.delete(resource)) resource.dispose();
-  }
+  // Snapshot the subtree before invoking synchronous Three.js listeners.
+  // One failing host callback must not strand the remaining GPU resources.
+  viewer.removeShape = function(shape) {
+    var resources = [];
+    shape.traverse(function(node) {
+      resources.push(node.geometry, node.material);
+    });
+    try {
+      // A "removed" listener can clear the scene before r69 finishes removal.
+      if (shape.parent === viewer.model) viewer.model.remove(shape);
+    } catch (error) {
+      // r69 dispatches "removed" before splicing its children array.
+      var index = viewer.model.children.indexOf(shape);
+      if (index !== -1) viewer.model.children.splice(index, 1);
+      console.error("Surface removal listener failed.");
+    }
+    resources.forEach(function(resource) {
+      if (!owned.delete(resource)) return;
+      try {
+        resource.dispose();
+      } catch (error) {
+        console.error("Surface disposal listener failed.");
+      }
+    });
+  };
 
   function clearModel() {
-    viewer.model.traverse(function(shape) {
-      release(shape.geometry);
-      release(shape.material);
-    });
-    while (viewer.model.children.length) viewer.model.remove(viewer.model.children[0]);
+    viewer.model.children.slice().forEach(viewer.removeShape);
     delete viewer.model.userData.model_center;
     delete viewer.model.userData.model_center_offset;
   }

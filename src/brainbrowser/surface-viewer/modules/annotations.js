@@ -158,10 +158,8 @@ BrainBrowser.SurfaceViewer.modules.annotations = function(viewer) {
       if (model_name) {
         annotation = annotations.remove(model_name, vertex);
         if (!annotation) return null;
-        viewer.model.remove(annotation.marker);
         delete annotation.marker.userData.annotation_info;
-        annotation.marker.geometry.dispose();
-        annotation.marker.material.dispose();
+        viewer.removeShape(annotation.marker);
         annotation.marker = null;
         viewer.updated = true;
 
@@ -305,15 +303,10 @@ BrainBrowser.SurfaceViewer.modules.annotations = function(viewer) {
   // Private functions
 
   function getModelName(options) {
-    options = options || {};
-
-    var model_name = options.model_name || null;
-
-    if (!model_name && viewer.model.children[0]) {
-      model_name = viewer.model.children[0].userData.model_name;
-    }
-
-    return model_name;
+    if (options && options.model_name) return options.model_name;
+    // Replacing a model changes the scene order. Follow getVertex instead.
+    var model = viewer.model_data.get();
+    return model && model.name;
   }
 
 };

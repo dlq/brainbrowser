@@ -35,10 +35,7 @@ BrainBrowser.SurfaceViewer.modules.views = function(viewer) {
       var model = viewer.model;
 
       if(model_data.split) {
-        model.getObjectByName("left").position.x -= 100;
-        model.getObjectByName("left").rotation.z -= Math.PI / 2;
-        model.getObjectByName("right").position.x += 100;
-        model.getObjectByName("right").rotation.z += Math.PI / 2;
+        moveHalves(model_data, 100, Math.PI / 2);
         model.rotation.x -= Math.PI / 2;
       }
       else {
@@ -50,16 +47,8 @@ BrainBrowser.SurfaceViewer.modules.views = function(viewer) {
 
     lateralView: function(model_data) {
       var model = viewer.model;
-      var left_child, right_child;
-
       if(model_data.split) {
-        left_child = model.getObjectByName("left");
-        right_child = model.getObjectByName("right");
-
-        left_child.position.x -= 100;
-        left_child.rotation.z -= Math.PI / 2;
-        right_child.position.x += 100;
-        right_child.rotation.z += Math.PI / 2;
+        moveHalves(model_data, 100, Math.PI / 2);
         model.rotation.x += Math.PI / 2;
         model.rotation.y += Math.PI;
       }
@@ -222,11 +211,9 @@ BrainBrowser.SurfaceViewer.modules.views = function(viewer) {
   viewer.separateHalves = function(increment, options) {
     increment = increment || 1;
     options = options || {};
+    var model_data = viewer.model_data.get(options.model_name);
 
-    if(viewer.model_data.get(options.model_name).split ) {
-      viewer.model.children[0].position.x -= increment;
-      viewer.model.children[1].position.x += increment;
-    }
+    if (model_data && model_data.split) moveHalves(model_data, increment, 0);
 
     viewer.updated = true;
   };
@@ -235,14 +222,29 @@ BrainBrowser.SurfaceViewer.modules.views = function(viewer) {
   // PRIVATE FUNCTIONS
   ////////////////////////////////////
 
+  function moveHalves(model_data, distance, angle) {
+    viewer.model.children.forEach(function(shape) {
+      if (shape.userData.model_name !== model_data.name) return;
+      if (shape.name !== "left" && shape.name !== "right") return;
+      var sign = shape.name === "left" ? -1 : 1;
+      shape.position.x += sign * distance;
+      shape.rotation.z += sign * angle;
+    });
+  }
+
   function createWireframe(shape) {
     var geometry = shape.geometry.attributes;
     var index = shape.geometry.index || geometry.index;
     var message = index ?
       { indices: index.array } :
       { positions: geometry.position.array, colors: geometry.color.array };
+    // A replacement may remove this shape without clearing other models.
+    var lifetime = new window.AbortController();
+    function cancel() { lifetime.abort(); }
+    shape.addEventListener("removed", cancel);
     shape.userData.creating_wireframe = true;
     viewer.runWorker("wireframe", message, function(data) {
+      if (shape.parent !== viewer.model) return;
       var wire_geometry = new THREE.BufferGeometry();
       var material, wireframe;
       var position_buffer, color_buffer;
@@ -277,8 +279,11 @@ BrainBrowser.SurfaceViewer.modules.views = function(viewer) {
       shape.add(wireframe);
       toggleWireframe(shape, wireframe, shape.userData.wireframe_visible, shape.userData.keep_surface);
     }, {
-      signal: viewer.model_signal,
-      release: function() { shape.userData.creating_wireframe = false; }
+      signal: window.AbortSignal.any([viewer.model_signal, lifetime.signal]),
+      release: function() {
+        shape.removeEventListener("removed", cancel);
+        shape.userData.creating_wireframe = false;
+      }
     });
   }
 

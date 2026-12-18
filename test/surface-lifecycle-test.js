@@ -223,6 +223,121 @@
     assert.strictEqual(v.model_data.count(), 2);
   });
 
+  function loadSurface(viewer, name, x, split) {
+    BrainBrowser.WEBGL_UINT_INDEX_ENABLED = true;
+    viewer.loadModelFromURL("scan.obj", { name: name });
+    respond(requests[requests.length - 1]);
+    workers[workers.length - 1].onmessage({ data: {
+      split: split,
+      vertices: new Float32Array([x - 4, 0, 0, x - 2, 0, 0, x - 4, 1, 0,
+        x + 2, 0, 0, x + 4, 0, 0, x + 4, 1, 0]),
+      shapes: split ? [{ indices: new Uint32Array([0, 1, 2]) }, { indices: new Uint32Array([3, 4, 5]) }] :
+        [{ indices: new Uint32Array([0, 1, 2, 3, 4, 5]) }]
+    } });
+  }
+
+  QUnit.test("a late model cannot replace a newer mesh with the same name", function(assert) {
+    var v = mount();
+    var shown = [];
+    v.addEventListener("displaymodel", function(event) { shown.push(event.model_data.name); });
+    v.loadModelFromURL("old.obj", { name: "scan" });
+    v.loadModelFromURL("slow.obj", { name: "scan" });
+    respond(requests[1]);
+    var late = workers[0].onmessage;
+    v.loadModelFromURL("unknown.obj");
+    respond(requests[2]);
+    loadSurface(v, "scan", 50, false);
+    assert.ok(requests[0].aborted, "superseded download stopped");
+    assert.strictEqual(workers[0].stops, 1, "superseded parser stopped");
+    assert.strictEqual(workers[1].stops, 0, "an embedded name is unknown until parsing");
+    var old = { name: "scan", vertices: new Float32Array(9), shapes: [] };
+    late({ data: old });
+    workers[1].onmessage({ data: old });
+    assert.deepEqual(shown, ["scan"]);
+    assert.strictEqual(v.model_data.get("scan").vertices[0], 46);
+  });
+
+  QUnit.test("hemisphere names and motion belong to the requested model", function(assert) {
+    var v = mount();
+    function positions() { return v.model.children.map(function(shape) { return shape.position.x; }); }
+    loadSurface(v, "whole", 0, false);
+    loadSurface(v, "first", 50, true);
+    loadSurface(v, "second", 100, true);
+    assert.deepEqual(v.model.children.map(function(shape) { return shape.name; }),
+      ["whole_1", "left", "right", "left", "right"]);
+    v.separateHalves(5, { model_name: "second" });
+    assert.deepEqual(positions(), [0, 47, 53, 92, 108]);
+    ["medial", "lateral"].forEach(function(view) {
+      v.setView(view, "second");
+      assert.deepEqual(positions(), [0, 47, 53, -3, 203], view);
+      assert.deepEqual(v.model.children.map(function(shape) { return shape.rotation.z; }),
+        [0, 0, 0, -Math.PI / 2, Math.PI / 2]);
+    });
+  });
+
+  QUnit.test("reloading a model name retires its shapes, wires and notes together", function(assert) {
+    var v = mount();
+    var options = { model_name: "scan" };
+    var released = 0;
+    loadSurface(v, "scan", 0, true);
+    var left = v.model.children[0], right = v.model.children[1];
+    v.setWireframe(true);
+    workers[1].onmessage({ data: { indices: new Uint32Array([0, 1, 1, 2, 2, 0]) } });
+    var late = workers[2].onmessage;
+    v.annotations.add(0, "old", options);
+    var marker = v.annotations.get(0, options).marker;
+    [left, right, left.children[0], marker].forEach(function(shape) {
+      shape.geometry.addEventListener("dispose", function() { released++; });
+      shape.material.addEventListener("dispose", function() { released++; });
+    });
+    loadSurface(v, "other", 100, false);
+    v.annotations.add(0, "other", { model_name: "other" });
+    loadSurface(v, "scan", 50, false);
+    assert.strictEqual(workers[2].stops, 1, "pending wireframe cancelled");
+    late({ data: { indices: new Uint32Array([3, 4]) } });
+    assert.strictEqual(right.children.length, 0, "late wireframe ignored");
+    assert.strictEqual(released, 8);
+    assert.strictEqual(v.model.children.length, 3, "other mesh, its note and the replacement");
+    assert.strictEqual(v.annotations.get(0, options), null);
+    assert.strictEqual(v.annotations.get(0, { model_name: "other" }).data, "other");
+    var pick = v.pickByVertex(0, options);
+    assert.strictEqual(pick.point.x, 46);
+    assert.strictEqual(pick.object.userData.original_data.vertices[0], 46);
+    v.annotations.add(0, "new");
+    assert.strictEqual(v.annotations.get(0).position.x, 46, "default annotation follows the default model");
+    assert.strictEqual(v.annotations.get(0, { model_name: "other" }).data, "other");
+    v.dispose();
+    assert.strictEqual(released, 8, "released only once");
+  });
+
+  QUnit.test("clearing from a disposal callback cancels the incoming model", function(assert) {
+    var v = mount();
+    loadSurface(v, "scan", 0, true);
+    v.model.children[0].geometry.addEventListener("dispose", function() { v.clearScreen(); });
+    v.addEventListener("displaymodel", function() { assert.ok(false, "stale display event"); });
+    loadSurface(v, "scan", 50, false);
+    assert.strictEqual(v.model_data.count(), 0);
+    assert.strictEqual(v.model.children.length, 0);
+  });
+
+  QUnit.test("throwing host listeners cannot strand the rest of the scene", function(assert) {
+    var v = mount();
+    var released = 0;
+    var borrowed = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial());
+    loadSurface(v, "scan", 0, true);
+    v.model.children.forEach(function(shape) {
+      shape.geometry.addEventListener("dispose", function() { released++; });
+      shape.material.addEventListener("dispose", function() { released++; });
+    });
+    v.model.children[0].geometry.addEventListener("dispose", function() { throw new Error("host listener"); });
+    v.model.children[1].addEventListener("removed", function() { throw new Error("host listener"); });
+    borrowed.geometry.addEventListener("dispose", function() { assert.ok(false, "borrowed geometry"); });
+    v.model.add(borrowed);
+    v.dispose();
+    assert.strictEqual(released, 4);
+    assert.strictEqual(v.model.children.length, 0);
+  });
+
   function coloredModel(viewer, name, value) {
     BrainBrowser.WEBGL_UINT_INDEX_ENABLED = true;
     viewer.loadModelFromURL("scan.obj", { name: name });

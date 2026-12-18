@@ -33,6 +33,8 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
   var loader = BrainBrowser.loader;
 
   var model_data_store = Object.create(null);
+  var model_requests = Object.create(null);
+  var sequence = 0;
   var model_loads = new window.AbortController();
   viewer.model_signal = model_loads.signal;
   viewer.addEventListener("eventmodelcleanup", function() {
@@ -62,8 +64,21 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
     * ```
     */
     add: function(name, data) {
+      var previous = model_data_store[name];
       model_data_store[name] = data;
       data.intensity_data = [];
+      if (previous && previous !== data) {
+        // Vertex IDs and annotations belong to one instance of a model.
+        var shapes = viewer.model.children.filter(function(shape) {
+          return shape.userData.original_data && shape.userData.model_name === name;
+        });
+        if (viewer.annotations) {
+          viewer.annotations.forEach(function(note) {
+            if (note.model_name === name) viewer.annotations.remove(note.vertex, { model_name: name });
+          });
+        }
+        shapes.forEach(viewer.removeShape);
+      }
     },
 
     /**
@@ -158,6 +173,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
     */
     clear: function() {
       model_data_store = Object.create(null);
+      model_requests = Object.create(null);
     },
 
     /**
@@ -359,6 +375,17 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
   // PRIVATE FUNCTIONS
   ////////////////////////////////////
 
+  // Explicit names are known before download. Embedded names are known
+  // only after parsing, when a newer model may already own the same name.
+  function claimModel(name, options) {
+    var previous = model_requests[name];
+    var current = options.model_request;
+    if (previous && previous.order > current.order) return false;
+    model_requests[name] = current;
+    if (previous && previous !== current) previous.controller.abort();
+    return !options.signal.aborted;
+  }
+
   function loadModel(data, filename, options) {
     options           = options        || {};
     var type          = options.format || "mniobj";
@@ -366,7 +393,8 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
 
     // Parse model info based on the given file type.
     parseModel(data, type, parse_options, options.signal, function(model_data) {
-      if (!BrainBrowser.loader.checkCancel(options.cancel)) {
+      model_data.name = options.name || model_data.name || filename;
+      if (!BrainBrowser.loader.checkCancel(options.cancel) && claimModel(model_data.name, options)) {
         displayModel(model_data, filename, options);
       }
     });
@@ -565,6 +593,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
     var complete = options.complete;
 
     var new_shapes = createModel(model_data, filename, options);
+    if (!new_shapes) return;
 
     viewer.triggerEvent("displaymodel", {
       model:      viewer.model,
@@ -605,9 +634,9 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
       }
     }
 
-    model_data.name = options.name || model_data.name || filename;
-
     viewer.model_data.add(model_data.name, model_data);
+    // A disposal listener on the previous model may have cleared the viewer.
+    if (viewer.model_data.get(model_data.name) !== model_data) return;
 
     if (shapes) {
       for (i = 0, count = shapes.length; i < count; i++) {
@@ -656,6 +685,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
         shape      = createShape(object_description);
         viewer.trackShape(shape);
         shape.name = shape_data.name || (options.name || filename) + "_" + (i + 1);
+        if (model_data.split) shape.name = i === 0 ? "left" : "right";
 
         shape.userData.model_name = model_data.name;
 
@@ -675,11 +705,6 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
 
         new_shapes.push(shape);
         model.add(shape);
-      }
-
-      if (model_data.split) {
-        model.children[0].name = "left";
-        model.children[1].name = "right";
       }
     }
 
@@ -887,6 +912,12 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
     }
 
     if (options.signal.aborted) return;
+    if (config_base === "model_types") {
+      var request = { order: ++sequence, controller: new window.AbortController() };
+      options.model_request = request;
+      options.signal = window.AbortSignal.any([options.signal, request.controller.signal]);
+      if (options.name && !claimModel(options.name, options)) return;
+    }
     read.call(loader, source, function(data, filename) {
       if (!options.signal.aborted) callback(data, filename, options);
     }, options);

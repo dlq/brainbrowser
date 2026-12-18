@@ -84,6 +84,15 @@ settings and supports linked voxel volume rendering.
 
 ## Surface input limits
 
+Give each simultaneous model a distinct `name` in `loadModelFromURL` or
+`loadModelFromFile`. Starting a second request with the same explicit
+name cancels the first download or parser. When the name comes from the
+file, a late response cannot replace a newer model already displayed
+under that name. A successful replacement removes the old meshes,
+wireframes and annotations together. Save notes in the host before
+replacing a model. Pass `model_name` to target a particular model when
+separating hemispheres, picking vertices or adding annotations.
+
 Load the mesh before applying a dense scalar overlay. Each original vertex
 needs one value, including vertices shared by several faces. Splitting
 hemispheres or expanding a mesh for rendering does not change that count.
