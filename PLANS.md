@@ -76,30 +76,38 @@ observations separately in the [host trial results](docs/research/host-trials.md
 
 ### Library candidate checks
 
-At [`111c7b2`](https://github.com/dlq/brainbrowser/tree/111c7b2727795a38cb1b66faae3c34609ca3683d),
-[Windows and Ubuntu](https://github.com/dlq/brainbrowser/actions/runs/50354372914)
-and macOS produced identical archive and inventory hashes.
+For viewer dev.26 and geometry dev.24 at
+[`03cb86e`](https://github.com/dlq/brainbrowser/tree/03cb86efbcd3d8e7d97e2e3eef1b112089ef46e2),
+[Windows and Ubuntu](https://github.com/dlq/brainbrowser/actions/runs/50362516760)
+and macOS produced identical archive and inventory hashes. The Linux job
+also verified conversion with the MINC command-line tools.
 The [upgrade checks](test/verify-upgrade.mjs) compare sessions and 81
 reference tiles with eighteen earlier builds. Check [boundary samples](test/verify-slices.mjs)
 separately and reverify prior [paired findings](docs/guides/review.md#save-and-verify-the-pair).
 
-On an Apple M3, Safari 27.3 passed the five-voxel WebGL2 ray, registered
-picks, PNG and finding checks on a local synthetic page. Chromium on Metal
-passed the [MGZ and surface checks](test/registration/README.md), including
-512 volume and cutaway rays and 12 cortical picks. Grouped annotations
-failed on dev.20 and passed on dev.21 at the same landmarks.
-The [macOS accessibility probe](docs/guides/embedding.md) covers the
-native accessibility tree. Human speech and focus trials remain open.
+On an Apple M3, Chromium on Metal passed the [MGZ and surface checks](test/registration/README.md),
+including 512 volume and cutaway rays and 12 cortical picks. Chromium and
+WebKit also verified [five label samples](test/registration/README.md#reproduce-the-label-checks-by-hand)
+through the demo in both display conventions. The [macOS accessibility
+probe](docs/guides/embedding.md) passed in WKWebView. Human speech and
+focus trials remain open.
+
+[Hosted Safari 27.2](https://github.com/dlq/brainbrowser/actions/runs/50362517305/job/155367979345)
+passed registered picks, PNG, paged findings, disposal and slice fallback.
+Its WebGL2 control lost context. An earlier local Safari 27.3 run passed the
+five-voxel WebGL2 ray on the M3. Local Safari automation was disabled for
+dev.26, so that result still needs a repeat on this candidate.
 
 ### Coverage reporting and test gaps
 
 Run [`npm run test:coverage`](test/README.md#runtime-coverage) for the
 annotated HTML, JSON and LCOV reports. The [Chromium job](.github/workflows/browser-tests.yml)
 checks minimum line and branch coverage per component and summarizes the
-results. At [`11f76cc`](https://github.com/dlq/brainbrowser/tree/11f76cc3dd0bc63e2de4577f779462337d8dacaa)
-Node and Chromium on macOS exercised **93.57% of lines, 89.31% of
-branches and 96.46% of functions** across 82 runtime files. The earlier `9b89f97`
-baseline measured 90.6%, 86.5% and 94.2%. Both the tests and runtime changed.
+results. At [`3dd560a`](https://github.com/dlq/brainbrowser/tree/3dd560a309fbedafba131d328a9d4c69a00e5732)
+Node and Chromium on macOS exercised **95.77% of lines, 91.42% of
+branches and 97.66% of functions** across 82 runtime files. At `11f76cc`
+the figures were 93.57%, 89.31% and 96.46%. The HDF5 reader shrank by
+822 lines as well as gaining new tests. Both changes affect the percentages.
 
 CI keeps reports for 30 days. [Source links and comparisons](test/coverage/report.mjs)
 connect missed locations to the original source, verify totals against LCOV
@@ -116,18 +124,18 @@ workflow reaches that branch. Raise component minimums as repeatable tests
 land. Keep hardware, accessibility and independent image checks visible.
 
 **Test priorities** start with incorrect measurements, stale results and
-resource leaks. The table accounts for all 596 missed lines, 751 missed branch
-outcomes and 50 uncalled functions at `11f76cc`. Use `build/coverage/uncovered.md`
+resource leaks. The table accounts for all 381 missed lines, 601 missed branch
+outcomes and 33 uncalled functions at `3dd560a`. Use `build/coverage/uncovered.md`
 for the individual source locations.
 
 | Area | Lines missed | Branches missed | Functions missed | Next checks |
 | --- | ---: | ---: | ---: | --- |
-| [MINC 2 and HDF5](test/minc-loader.test.mjs) | 195 | 177 | 7 | Extend the mixed-width, nested tree and reversed-frame tests to further numeric representations. Separate diagnostic code from supported reader paths. |
+| [MINC 2 and HDF5](test/minc-loader.test.mjs) | 27 | 69 | 0 | Check legacy contiguous storage, attribute bounds, fill widths and explicit rejection of unsupported nested heaps. |
 | [Other classic volume code](test/volume-lifecycle-test.js) | 78 | 144 | 11 | Test linked panel failures, replacement during error handling and fractional picks on oblique layers. |
-| [Geometry and progressive access](test/nifti-codec.test.mjs) | 45 | 61 | 2 | Interrupt cache fills and probes at each asynchronous boundary. Check invalid transforms, reslicing, temporal data and finding replay against known values. |
+| [Geometry and progressive access](test/nifti-codec.test.mjs) | 45 | 58 | 0 | Interrupt cache fills and probes at each asynchronous boundary. Check invalid transforms, reslicing, temporal data and finding replay against known values. |
 | [DICOM](test/dicom/README.md) | 0 | 5 | 0 | Extend input and cancellation checks to borrowed image objects, sampler misuse and cancellation just before success. Keep the regular-stack limits explicit. |
-| [Typed viewer](src/viewer/README.md) | 103 | 128 | 4 | Interrupt playback and restore. Check invalid camera and surface inputs, empty frames, focus and export after recovery. |
-| [Classic surfaces and workers](test/surface-lifecycle-test.js) | 141 | 181 | 20 | Check local files, colour edits on shared vertices, multi-model intensity selection, annotations and malformed worker replies. |
+| [Typed viewer](src/viewer/README.md) | 99 | 123 | 4 | Check invalid camera and surface inputs, empty frames, focus and export after recovery. |
+| [Classic surfaces and workers](test/surface-lifecycle-test.js) | 98 | 147 | 12 | Check colour edits on shared vertices, annotation cleanup and malformed worker replies. |
 | [Shared classic utilities](src/brainbrowser/lib) | 34 | 55 | 6 | Check failed file reads, numeric arrays and event cleanup. Assert fallback and successful retry. |
 
 For each group, review the remaining uncovered functions and branches after
@@ -156,7 +164,7 @@ to compare the same scans, builds and hardware under matched conditions.
 ## Next decisions
 
 1. Use the [MGZ browser check](test/registration/README.md#open-the-same-mgz-in-the-browser) and [upgrade rehearsal](docs/guides/migration.md#rehearse-an-upgrade-and-rollback) on each candidate. Validate target hardware using the [benchmark protocol](docs/design/acceptance.md#testing-and-benchmarking). Keep synthetic numerical regressions mandatory.
-2. Run the [screen-reader trial](docs/guides/embedding.md) and compare classic and modern scenes in the library examples.
+2. Run the [screen-reader trial](docs/guides/embedding.md) and [independent landmark review](test/registration/README.md#reproduce-the-label-checks-by-hand). Compare classic and modern scenes in the library examples.
 3. Repeat the [compatibility checks](#compatibility-with-host-applications) on candidate changes. Publish supported capabilities, limitations and migration steps with the candidate evidence.
 
 ## Upstream contributions
