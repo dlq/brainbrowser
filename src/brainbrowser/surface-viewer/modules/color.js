@@ -113,14 +113,18 @@ BrainBrowser.SurfaceViewer.modules.color = function(viewer) {
       var color_array;
       if (scoped) {
         color_array = new Float32Array(model_data.vertices.length / 3 * 4);
-        shapes = shapes.filter(function(shape) {
-          return shapeColors(model_data, shape, color_array);
-        });
+        // Events use original vertex IDs. Paint each group before another
+        // group's palette can overwrite a shared ID in the event array.
+        for (var shape of shapes) {
+          if (!shapeColors(model_data, shape, color_array)) continue;
+          if (!current()) return;
+          colorModel(color_array, [shape], false);
+        }
       } else {
         color_array = mapColors(model_data, layers);
+        if (!current()) return;
+        colorModel(color_array, shapes, all);
       }
-      if (!current()) return;
-      colorModel(color_array, shapes, all && !scoped);
       job.callbacks.forEach(function(entry) {
         if (current() && layers.includes(entry.layer)) entry.complete();
       });

@@ -523,7 +523,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
     var count = vertices.length / 3;
     if (data.normals != null && !floats(data.normals, vertices.length)) return;
     if (data.colors != null && !floats(data.colors, 4, 4 * count)) return;
-    var owners = !expanded && data.shapes.length > 1 && new Uint32Array(count);
+    var owners;
     var shared = false, drawable = false;
     for (var g = 0; g < data.shapes.length; g++) {
       var shape = data.shapes[g];
@@ -534,11 +534,15 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
       drawable = true;
       var color = shape.color;
       if (color != null && !floats(color, 4, 4 * count, 4 * ids.length)) return;
+      // A corner palette can give one vertex different colours even in
+      // a single group. An indexed buffer would keep only the last one.
+      var by_corner = color && color.length === 4 * ids.length;
+      if (!expanded && !owners && (by_corner || data.shapes.length > 1)) owners = new Uint32Array(count);
       for (var i = 0; i < ids.length; i++) {
         var id = ids[i];
         if (!Number.isSafeInteger(id) || id < 0 || id >= count) return;
         if (owners) {
-          if (owners[id] && owners[id] !== g + 1) shared = true;
+          if (owners[id] && (by_corner || owners[id] !== g + 1)) shared = true;
           owners[id] = g + 1;
         }
       }

@@ -362,6 +362,28 @@
     });
   });
 
+  QUnit.test("a seam within one shape keeps each corner's colour and source ID", function(assert) {
+    var v = mount();
+    BrainBrowser.WEBGL_UINT_INDEX_ENABLED = true;
+    v.loadModelFromURL("seam.json", { format: "json" });
+    respond(requests[0]);
+    var red = [1,0,0,1], blue = [0,0,1,1];
+    var shape = { indices: Uint32Array.of(0,1,2, 0,2,3),
+      color: new Float32Array([red,red,red, blue,blue,blue].flat()) };
+    workers[0].onmessage({ data: {
+      vertices: Float32Array.of(0,0,0, 1,0,0, 1,1,0, 0,1,0), shapes: [shape]
+    } });
+    assert.strictEqual(workers[1].url, "local/workers/deindex.worker.js");
+    shape.unindexed = {
+      position: Float32Array.of(0,0,0, 1,0,0, 1,1,0, 0,0,0, 1,1,0, 0,1,0),
+      color: shape.color.slice()
+    };
+    workers[1].onmessage({ data: Object.assign(workers[1].message, { deindexed: true }) });
+    var mesh = v.model.children[0];
+    assert.deepEqual(mesh.geometry.attributes.color.array, shape.color);
+    assert.deepEqual(mesh.userData.original_data.indices, shape.indices);
+  });
+
   function loadSurface(viewer, name, x, split) {
     BrainBrowser.WEBGL_UINT_INDEX_ENABLED = true;
     viewer.loadModelFromURL("scan.obj", { name: name });
@@ -423,22 +445,27 @@
     assert.strictEqual(note.marker, null);
   });
 
-  QUnit.test("recentered groups preserve shared vertices in both local frames", function(assert) {
-    var v = mount();
+  function loadSharedGroups(v) {
     BrainBrowser.WEBGL_UINT_INDEX_ENABLED = true;
     v.loadModelFromURL("groups.obj", { recenter: true });
     respond(requests[0]);
     var source = Float32Array.of(1,0,0, 3,0,0, 1,2,0, 1,-4,0, 9,0,0);
     var ids = Uint32Array.of(0,1,2, 0,3,4);
-    var groups = [{ indices: ids.subarray(0, 3) }, { indices: ids.subarray(3) }];
+    var groups = [{ name: "a", indices: ids.subarray(0, 3) }, { name: "b", indices: ids.subarray(3) }];
     workers[0].onmessage({ data: { vertices: source, shapes: groups } });
-    assert.strictEqual(workers[1].url, "local/workers/deindex.worker.js");
-    assert.notStrictEqual(groups[0].indices.buffer, groups[1].indices.buffer, "the worker can transfer both groups back");
     groups[0].centroid = { x: 2, y: 1, z: 0 };
     groups[1].centroid = { x: 5, y: -2, z: 0 };
     groups[0].unindexed = { position: source.slice(0, 9), color: new Float32Array(12) };
     groups[1].unindexed = { position: Float32Array.of(1,0,0, 1,-4,0, 9,0,0), color: new Float32Array(12) };
     workers[1].onmessage({ data: Object.assign(workers[1].message, { deindexed: true }) });
+    return groups;
+  }
+
+  QUnit.test("recentered groups preserve shared vertices in both local frames", function(assert) {
+    var v = mount();
+    var groups = loadSharedGroups(v);
+    assert.strictEqual(workers[1].url, "local/workers/deindex.worker.js");
+    assert.notStrictEqual(groups[0].indices.buffer, groups[1].indices.buffer, "the worker can transfer both groups back");
     assert.strictEqual(v.model.children.length, 2);
     v.model.children.forEach(function(shape) {
       var point = new THREE.Vector3().fromArray(shape.geometry.attributes.position.array, 0);
@@ -896,11 +923,12 @@
   }
 
   function intensity(viewer, options) {
+    var count = viewer.model_data.get(options && options.model_name).vertices.length / 3;
     viewer.loadIntensityDataFromURL("overlay.txt", options);
     respond(requests[requests.length - 1]);
     var reply = workers[workers.length - 1].onmessage;
     return function(value, colors) {
-      reply({ data: { min: 0, max: 1, values: new Float32Array(6).fill(value), colors: colors } });
+      reply({ data: { min: 0, max: 1, values: new Float32Array(count).fill(value), colors: colors } });
     };
   }
 
@@ -1112,6 +1140,24 @@
     await nextTurn();
     assert.deepEqual(Array.from(colors.slice(0, 4)), [0.25, 0, 0.75, 1], "left retains its pixels");
     assert.deepEqual(Array.from(colors.slice(12, 16)), [0.5, 0, 0.5, 1]);
+  });
+
+  QUnit.test("a shared vertex takes its own overlay colour in each group and wireframe", async function(assert) {
+    var v = mount();
+    var groups = loadSharedGroups(v);
+    v.setWireframe(true);
+    v.color_map = BrainBrowser.createColorMap("1 0 0\n0 0 1");
+    groups.forEach(function(group, i) {
+      workers[i + 2].onmessage({ data: { positions: new Float32Array(18), colors: new Float32Array(24) } });
+      intensity(v, { shape_name: group.name, blend: i === 1 })(i);
+    });
+    await nextTurn();
+    v.model.children.forEach(function(shape, i) {
+      var rgba = i ? [0,0,1,1] : [1,0,0,1];
+      var triangle = [rgba,rgba,rgba].flat();
+      assert.deepEqual(Array.from(shape.geometry.attributes.color.array), triangle);
+      assert.deepEqual(Array.from(shape.children[0].geometry.attributes.color.array), triangle.concat(triangle));
+    });
   });
 
   QUnit.test("invalid scalar payloads cannot replace a working palette or intensity", async function(assert) {

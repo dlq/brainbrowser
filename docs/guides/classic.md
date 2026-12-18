@@ -160,11 +160,11 @@ threes or line indices in pairs. Set `one_indexed` to a boolean or numeric
 Global mesh colours and normals follow the original vertex IDs. A JSON
 shape can also supply one RGBA tuple per face corner, in index order.
 When the corner count equals the vertex count, shape-local colours use
-corner order. If separate shapes share vertex IDs, the classic viewer
-expands their corners before centering each shape. This uses extra memory
-for positions, colours and any normals. Picks still refer to the original
-vertex IDs. Within one indexed shape, use distinct vertex IDs for
-conflicting colours. Malformed indices, normals or expanded coordinates
+corner order. The classic viewer expands corners when separate shapes
+share vertex IDs or a corner palette repeats a vertex in one shape.
+This preserves the colours and independent shape centres at the cost of
+extra memory for positions, colours and any normals. Picks still refer to
+the original vertex IDs. Malformed indices, normals or expanded coordinates
 leave the previous model and its annotations in place.
 
 Load the mesh before applying a dense scalar overlay. Each original vertex
@@ -181,7 +181,10 @@ blend weights and fixed ranges follow request order even if workers finish
 out of order. A shape-specific update changes only its vertices. A blend
 combines global layers with those targeting that shape, normalizing their
 relative weights. With zero total weight it uses equal weights. Discard
-old intensity handles when replacing a model or overlay.
+old intensity handles when replacing a model or overlay. Each shape and
+its wireframe retain their own overlay colour. The `updatecolors` event
+has one colour per original vertex. At shared IDs it reports the last
+shape painted in that update.
 
 [Text and FreeSurfer ASCII overlays](../../test/worker-intensity.test.mjs)
 accept finite Float32 values. Plain text follows vertex order. FreeSurfer
