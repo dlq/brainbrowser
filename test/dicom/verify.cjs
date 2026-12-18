@@ -181,6 +181,14 @@ async function verifyInputs(buffers) {
   await reject({ dicom_source: unsupported }, "DICOM_UNSUPPORTED");
   await reject({ dicom_source: shifted }, "DICOM_UNSUPPORTED");
   await reject({ dicom_source: [a, timed] }, "DICOM_SERIES");
+  await reject({ dicom_source: a, maxBytes: 0 }, "DICOM_LIMIT");
+  const noStudy = daikon.Series.parseImage(new DataView(a));
+  delete noStudy.tags["0020000D"];
+  await reject({ dicom_source: { images: [noStudy] } }, "DICOM_SERIES");
+  // A long parse must yield before sorting, even for in-memory files.
+  const parsing = new AbortController();
+  setTimeout(() => parsing.abort(), 0);
+  await reject({ dicom_source: Array(33).fill(a), signal: parsing.signal }, "DICOM_ABORTED");
   // Daikon exposes prior attributes through getters when a current tag is absent.
   const parsed = Object.freeze(daikon.Series.parseImage(new DataView(historical)));
   const current = await loader({ dicom_source: { images: [parsed] } });
@@ -219,20 +227,29 @@ async function verifyInputs(buffers) {
     const root = document.body.appendChild(document.createElement("div"));
     const viewer = await new Promise(resolve => BrainBrowser.VolumeViewer.start(root, resolve));
     const map = new File(["0 0 0\n1 1 1\n"], "grey.txt");
-    const volume = await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error("Viewer load timed out")), 5000);
-      viewer.loadDefaultColorMapFromFile({ value: map.name, files: [map] }, "#ff0000", () => {
-        viewer.loadVolume({ type: "dicom", dicom_source: a }, volume => {
-          clearTimeout(timer);
-          resolve(volume);
+    let timer;
+    try {
+      const volume = await new Promise((resolve, reject) => {
+        timer = setTimeout(() => reject(new Error("DICOM viewer retry timed out")), 5000);
+        viewer.loadDefaultColorMapFromFile({ value: map.name, files: [map] }, "#ff0000", () => {
+          viewer.loadVolume({
+            type: "dicom", dicom_source: [a, b],
+            onError(error) {
+              if (error.code !== "DICOM_SERIES") return reject(error);
+              viewer.loadVolume({ type: "dicom", dicom_source: a, onError: reject }, resolve);
+            }
+          }, () => reject(new Error("Mixed DICOM series loaded without selection")));
         });
       });
-    });
-    if (root.querySelectorAll("canvas").length !== 3 || volume.getIntensityValue() !== 1032) {
-      throw new Error("DICOM viewer panels or initial cursor incorrect");
+      if (viewer.volumes.length !== 1 || viewer.volumes[0] !== volume ||
+          root.querySelectorAll("canvas").length !== 3 || volume.getIntensityValue() !== 1032) {
+        throw new Error("DICOM retry lost its slot, panels or initial cursor");
+      }
+    } finally {
+      clearTimeout(timer);
+      viewer.dispose();
+      root.remove();
     }
-    viewer.clearVolumes();
-    root.remove();
   }
 }
 

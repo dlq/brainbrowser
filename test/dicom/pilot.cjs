@@ -172,6 +172,7 @@ async function pilot({ generated, padding, invalidPixels, threshold, fractional,
       }
     }
     check(sample.sample({ space: "storedVoxel", xyz: [1, 1, 0] }, 1) === null, "accepted extra frame");
+    check(sample.sample({ space: "storedVoxel", xyz: [-1, 1, 0] }) === null, "sample outside the image");
   }
   // The first four words are 0xfffd through 0x0000. Interpret the middle
   // pair as padding before applying the slope of 2 and intercept of -7.
@@ -334,11 +335,33 @@ async function pilot({ generated, padding, invalidPixels, threshold, fractional,
       queueMicrotask(() => waiting.abort("TESTONLY-cancel"));
       return new Promise(() => {});
     } }, () => completed++);
+    // A selection hook can cancel the request before returning its promise.
+    // A signal aborted before registration never fires a second time.
+    const during = new AbortController();
+    const add = during.signal.addEventListener.bind(during.signal);
+    let stale = 0;
+    during.signal.addEventListener = (...args) => {
+      if (during.signal.aborted) stale++;
+      return add(...args);
+    };
+    await reject({ ...options, signal: during.signal, selectSeries() {
+      during.abort();
+      return new Promise(() => {});
+    } }, "DICOM_ABORTED");
+    check(stale === 0, "registered an abort handler after cancellation");
     const superseded = new AbortController();
     const pending = loader({ dicom_source: [], signal: superseded.signal }, () => completed++);
     superseded.abort();
     await pending;
     check(!completed && events.length === 1, "callback or error after cancellation");
+    const replacement = new AbortController();
+    const replace = BrainBrowser.events.addEventListener("error", () => replacement.abort());
+    try {
+      await loader({ dicom_source: [], signal: replacement.signal, onError: () => completed++ }, () => completed++);
+      check(!completed && events.length === 2, "stale DICOM retry after a global error listener replaced the load");
+    } finally {
+      replace();
+    }
   } finally {
     release();
   }

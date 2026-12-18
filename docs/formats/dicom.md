@@ -57,8 +57,10 @@ the host is responsible for checking the original encoding.
 
 Call `controller.abort()` to interrupt local file reads, pending selection or
 pixel conversion. The promise rejects with `AbortError` and code
-`DICOM_ABORTED`. In callback mode cancellation suppresses both the success
-callback and error event. A single synchronous Daikon parse cannot be
+`DICOM_ABORTED`. With `viewer.loadVolume`, use the description's `onError`
+callback for retries. A failed load releases its slot before this callback.
+Cancellation suppresses success and error callbacks and the error event.
+A single synchronous Daikon parse cannot be
 interrupted. Processing yields between batches of 32 inputs and after
 524,288 samples when a signal is supplied.
 

@@ -78,9 +78,11 @@
         reject(cancelled());
         cancel?.();
       }
-      signal.addEventListener("abort", abort, { once: true });
-      promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+      // A host can synchronously abort inside selectSeries, then return
+      // a promise that never settles. Do not register a listener in that case.
       if (signal.aborted) abort();
+      else signal.addEventListener("abort", abort, { once: true });
+      promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
     });
   }
 
@@ -598,6 +600,10 @@
     }, error => {
       if (!description?.signal?.aborted && error.code !== "DICOM_ABORTED") {
         BrainBrowser.events.triggerEvent("error", { code: error.code, message: error.message });
+        // An error listener may already have replaced the viewer's batch.
+        if (!description?.signal?.aborted && typeof description?.onError === "function") {
+          description.onError(error);
+        }
       }
     });
   };

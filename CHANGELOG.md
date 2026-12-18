@@ -9,6 +9,8 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Failed DICOM loads release their classic viewer slot before calling
+  `onError`. Cancellation inside the series chooser leaves no abort listener.
 - A failed classic slice redraw clears stale pixels and disables picking
   until a successful retry. An unhandled redraw failure emits an error event.
 - Constant intensity windows use the middle colour. Missing samples and
