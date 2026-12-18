@@ -223,6 +223,73 @@
     assert.strictEqual(v.model_data.count(), 2);
   });
 
+  function coloredModel(viewer, name, value) {
+    BrainBrowser.WEBGL_UINT_INDEX_ENABLED = true;
+    viewer.loadModelFromURL("scan.obj", { name: name });
+    respond(requests[requests.length - 1]);
+    workers[workers.length - 1].onmessage({ data: {
+      vertices: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+      shapes: [{ name: "cortex", indices: new Uint32Array([0, 1, 2]) }]
+    } });
+    viewer.model_data.get(name).intensity_data.push({ values: new Float32Array(3).fill(value) });
+    viewer.color_map = { mapColors: function(values) { return new Float32Array(12).fill(values[0]); } };
+    return viewer.model.children[viewer.model.children.length - 1].geometry.attributes.color.array;
+  }
+
+  function nextTurn() {
+    return new Promise(function(resolve) { setTimeout(resolve, 0); });
+  }
+
+  QUnit.test("same-named shapes in different models have independent colour updates and blends", async function(assert) {
+    var v = mount();
+    var a = coloredModel(v, "baseline", 0.25);
+    var b = coloredModel(v, "followup", 0.5);
+    var updates = [];
+    v.addEventListener("updatecolors", function(event) { updates.push(event.model_data.name); });
+    v.updateColors({ model_name: "baseline" });
+    v.updateColors({ model_name: "followup", shape_name: "cortex" });
+    await nextTurn();
+    assert.deepEqual([a[0], b[0]], [0.25, 0.5], "both models painted independently");
+    assert.deepEqual(updates, ["baseline", "followup"]);
+
+    v.loadIntensityDataFromURL("second.txt", { model_name: "followup", blend: true });
+    respond(requests[2]);
+    workers[2].onmessage({ data: { values: new Float32Array([1, 1, 1]), min: 0, max: 1 } });
+    await nextTurn();
+    assert.deepEqual([a[0], b[0]], [0.25, 0.75], "blend affects only the requested model");
+    assert.strictEqual(updates[2], "followup");
+  });
+
+  QUnit.test("colour callbacks respect replacement, reentrant updates, clear and disposal", async function(assert) {
+    var v = mount();
+    var calls = [];
+    function stale() { calls.push("stale"); }
+    v.addEventListener("updatecolors", function() { calls.push("update"); });
+    var original = coloredModel(v, "scan", 0.25);
+    var before = original[0];
+    v.updateColors({ complete: stale });
+    var colors = coloredModel(v, "scan", 0.5);
+    v.updateColors({ complete: function() {
+      calls.push("first");
+      v.updateColors({ complete: function() { calls.push("nested"); } });
+    } });
+    await nextTurn();
+    await nextTurn();
+    assert.strictEqual(original[0], before, "the stale mesh received neither update");
+    assert.strictEqual(colors[0], 0.5);
+    assert.deepEqual(calls, ["first", "update", "nested", "update"]);
+    calls.length = 0;
+    v.updateColors({ complete: function() { v.clearScreen(); } });
+    v.updateColors({ complete: stale });
+    await nextTurn();
+    assert.deepEqual(calls, [], "clear during completion stops remaining callbacks and events");
+    coloredModel(v, "scan", 0.25);
+    v.updateColors({ complete: stale });
+    v.dispose();
+    await nextTurn();
+    assert.deepEqual(calls, []);
+  });
+
   QUnit.test("dense overlays must match the original model before changing colours", function(assert) {
     var v = mount();
     var errors = [], loaded = 0, applied = 0;

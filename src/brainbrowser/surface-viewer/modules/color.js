@@ -49,63 +49,65 @@ BrainBrowser.SurfaceViewer.modules.color = function(viewer) {
   * });
   * ```
   */
-  var timeout = null;
-
-  // Because color updates can be interrupted, keep
-  // callbacks in an array to be executed at the end.
-  var complete_callbacks = [];
-  function cancelUpdate() {
-    clearTimeout(timeout);
-    complete_callbacks.length = 0;
+  // Coalesce edits to the same model. A color map change can queue
+  // several independent models, including shapes with identical names.
+  var pending = new Map();
+  function cancelUpdates() {
+    pending.forEach(function(job) { clearTimeout(job.timeout); });
+    pending.clear();
   }
-  viewer.addEventListener("clearscreen", cancelUpdate);
-  viewer.addEventListener("eventmodelcleanup", cancelUpdate);
+  viewer.addEventListener("clearscreen", cancelUpdates);
+  viewer.addEventListener("eventmodelcleanup", cancelUpdates);
 
   viewer.updateColors = function(options) {
     if (viewer.disposed) return;
     options = options || {};
-    var complete = options.complete;
-    var model_name = options.model_name;
-    var shape_name = options.shape_name || model_name + "_1";
-    var model_data = viewer.model_data.get(model_name);
-    var intensity_data, blend;
+    var model_data = viewer.model_data.get(options.model_name);
+    if (!model_data || !model_data.intensity_data.length) return;
+    var model_name = options.model_name || model_data.name;
+    var signal = viewer.model_signal;
+    var job = pending.get(model_data);
 
-    if (BrainBrowser.utils.isFunction(complete)) {
-      complete_callbacks.push(complete);
+    if (!job) {
+      job = { shapes: new Set(), callbacks: [], timeout: setTimeout(update, 0) };
+      pending.set(model_data, job);
+    }
+    job.shapes.add(options.shape_name || null);
+    if (BrainBrowser.utils.isFunction(options.complete)) job.callbacks.push(options.complete);
+
+    function current() {
+      return !signal.aborted && viewer.model_data.get(model_name) === model_data;
     }
 
-    if (model_data.intensity_data.length > 1) {
-      intensity_data = model_data.intensity_data;
-      blend = true;
-    } else {
-      intensity_data = model_data.intensity_data[0];
-      blend = false;
-    }
-
-    function applyColorArray(color_array) {
-      var shapes;
-      var shape = viewer.model.getObjectByName(shape_name, true);
-
-      if (shape) {
-        shapes = [shape];
-      } else {
-        // 'original_data' indicates that it's a loaded model
-        shapes = viewer.model.children.filter(function(child) { return !!child.userData.original_data; });
-      }
-
-      colorModel(color_array, shapes);
-      complete_callbacks.forEach(function(complete) {
-        complete();
+    function update() {
+      // A completion callback can start another update or clear the scene.
+      pending.delete(model_data);
+      if (!current()) return;
+      var blend = model_data.intensity_data.length > 1;
+      var intensity_data = blend ? model_data.intensity_data : model_data.intensity_data[0];
+      var color_array = blend ? blendColors(model_data) : viewer.color_map.mapColors(intensity_data.values, {
+        min: intensity_data.range_min,
+        max: intensity_data.range_max,
+        default_colors: model_data.colors
       });
-      complete_callbacks.length = 0;
 
+      if (!current()) return;
+      colorModel(color_array, viewer.model.children.filter(function(shape) {
+        var original = shape.userData.original_data;
+        return shape.userData.model_name === model_name && original && original.vertices === model_data.vertices &&
+          (job.shapes.has(null) || job.shapes.has(shape.name));
+      }));
+      job.callbacks.forEach(function(complete) {
+        if (current()) complete();
+      });
+      if (!current()) return;
       viewer.triggerEvent("updatecolors", {
         model_data: model_data,
         intensity_data: intensity_data,
         colors: color_array,
         blend: blend
       });
-      if (blend) {
+      if (blend && current()) {
         viewer.triggerEvent("blendcolors", {
           model_data: model_data,
           intensity_data: intensity_data,
@@ -113,22 +115,6 @@ BrainBrowser.SurfaceViewer.modules.color = function(viewer) {
         });
       }
     }
-
-    // Color updates will be asynchronous because they take a while.
-    // New requests for color updates will replace old ones.
-    clearTimeout(timeout);
-
-    timeout = setTimeout(function() {
-      if (blend) {
-        applyColorArray(blendColors(intensity_data, options.model_name));
-      } else {
-        applyColorArray(viewer.color_map.mapColors(intensity_data.values, {
-          min: intensity_data.range_min,
-          max: intensity_data.range_max,
-          default_colors: viewer.model_data.get(options.model_name).colors
-        }));
-      }
-    }, 0);
   };
 
   /**
@@ -299,6 +285,8 @@ BrainBrowser.SurfaceViewer.modules.color = function(viewer) {
 
   // Apply a color array to a model.
   function colorModel(color_array, shapes) {
+    // Indexed shapes in one model share their color buffer.
+    var colored = new Set();
     shapes.forEach(function(shape) {
       var original = shape.userData.original_data;
       var wire = shape.getObjectByName("__WIREFRAME__");
@@ -308,6 +296,8 @@ BrainBrowser.SurfaceViewer.modules.color = function(viewer) {
       var i, c;
 
       if (!original.deindexed) {
+        if (colored.has(overlay)) return;
+        colored.add(overlay);
         // Indexed wireframes share the surface color attribute.
         for (i = 0; i < values.length; i++) values[i] = color_array[i];
       } else {
@@ -335,15 +325,14 @@ BrainBrowser.SurfaceViewer.modules.color = function(viewer) {
   }
 
   // Blend a set of colors.
-  function blendColors(intensity_data, model_name) {
-    var model_data = viewer.model_data.get(model_name);
+  function blendColors(model_data) {
     var color_arrays = [];
     var alphas = [];
     var blended_color;
     var i, j, ci, num_arrays, num_colors;
     var alpha;
 
-    intensity_data.forEach(function(intensity_data) {
+    model_data.intensity_data.forEach(function(intensity_data) {
       color_arrays.push(viewer.color_map.mapColors(intensity_data.values, {
         min: intensity_data.range_min,
         max: intensity_data.range_max,

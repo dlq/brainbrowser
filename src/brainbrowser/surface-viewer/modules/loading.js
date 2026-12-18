@@ -416,6 +416,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
 
       if (intensity_data.colors) {
         loadColorMap(BrainBrowser.createColorMap(intensity_data.colors));
+        if (options.signal.aborted || viewer.model_data.get(model_name) !== model_data) return;
       }
 
       if (viewer.getAttribute("fix_color_range") &&
@@ -440,7 +441,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
       intensity_data.range_max = max;
 
       if (model_data.intensity_data.length > 1) {
-        viewer.blend(options.complete);
+        viewer.blend(model_name, options.complete);
       } else {
         viewer.updateColors({
           model_name: model_name,
