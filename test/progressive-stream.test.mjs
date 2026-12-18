@@ -72,6 +72,50 @@ test("snapshot requests reject weak validators, invalid ranges and ambiguous res
   }
 });
 
+test("snapshot failures before headers preserve the provider error and allow retry", async () => {
+  const { signal } = new AbortController();
+  const setup = new Error("request setup failed"), network = new Error("unavailable");
+  let attempts = 0;
+  const snapshot = createSnapshotReader({
+    size: 1, etag, request() {
+      if (++attempts === 1) throw setup;
+      if (attempts === 2) return Promise.reject(network);
+      return Promise.resolve(new Response(Uint8Array.of(47), {
+        status: 206, headers: { ETag: etag, "Content-Range": "bytes 0-0/1" }
+      }));
+    }
+  });
+  for (const expected of [setup, network]) {
+    await assert.rejects(snapshot.read(0, 1, signal), error => error === expected);
+    assert.equal(getEventListeners(signal, "abort").length, 0);
+  }
+  assert.deepEqual(await snapshot.read(0, 1, signal), Uint8Array.of(47));
+  assert.equal(attempts, 3);
+  assert.equal(getEventListeners(signal, "abort").length, 0);
+});
+
+test("synchronous cancellation inside a snapshot request wins over setup and transport failures",
+  { timeout: 3000 }, async () => {
+    for (const synchronous of [true, false]) {
+      const controller = new AbortController();
+      const reason = new Error("superseded request"), failure = new Error("transport failed");
+      const pending = Promise.withResolvers();
+      const snapshot = createSnapshotReader({
+        size: 1, etag, request() {
+          controller.abort(reason);
+          if (synchronous) throw failure;
+          return pending.promise;
+        }
+      });
+      await assert.rejects(snapshot.read(0, 1, controller.signal), error => error === reason);
+      assert.equal(getEventListeners(controller.signal, "abort").length, 0);
+      if (!synchronous) {
+        pending.reject(failure);
+        await new Promise(resolve => setImmediate(resolve));
+      }
+    }
+  });
+
 test("snapshot cancellation closes a stalled body even if the host ignores the signal",
   { timeout: 3000 }, async () => {
     const controller = new AbortController();

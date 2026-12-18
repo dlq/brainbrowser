@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from "node:assert/strict";
+import { getEventListeners } from "node:events";
 import { open as openFile } from "node:fs/promises";
 import test from "node:test";
 import { openNiftiSeries } from "../build/geometry/progressive.mjs";
@@ -182,6 +183,32 @@ test("series abort reaches a stalled frame, slice or probe with its own signal",
     assert.equal(child.signal.aborted, false);
     assert.equal(series.cachedBytes, 0);
   }
+});
+
+test("a seek cancelled as its range resolves preserves the displayed frame", async () => {
+  const { open, reader, requests } = fixture();
+  const series = await open({ maxBytes: 704 });
+  await series.loadFrame(0);
+  requests.length = 0;
+  const read = reader.read;
+  const completed = Promise.withResolvers();
+  reader.read = (offset, length) => {
+    const result = read(offset, length);
+    completed.resolve(result);
+    return result;
+  };
+  const seek = new AbortController();
+  const reason = new Error("changed frame");
+  const interrupted = series.loadFrame(1, seek.signal);
+  const next = series.loadFrame(0);
+  await completed.promise;
+  seek.abort(reason);
+  await assert.rejects(interrupted, error => error === reason);
+  await next;
+  assert.deepEqual(requests, [[632, 280]], "the displayed frame should not need recovery");
+  assert.equal(series.sample(point, 0), 321);
+  assert.equal(series.sample(point, 1), null);
+  series.dispose();
 });
 
 test("seek cancellation skips blocked and queued frames without poisoning the series", { timeout: 3000 }, async () => {
@@ -369,6 +396,47 @@ test("a structural cancellation signal reaches the provider unchanged", async ()
   await series.loadFrame(1, signal);
   assert.equal(series.sample(point, 1), 1321);
   series.dispose();
+});
+
+test("series abort interrupts a host signal that cannot be joined with AbortSignal.any", { timeout: 3000 }, async () => {
+  const { open, reader, controller } = fixture();
+  const series = await open();
+  const signal = Object.assign(new EventTarget(), { aborted: false });
+  const started = Promise.withResolvers();
+  reader.read = (_offset, _length, request) => {
+    started.resolve(request);
+    return new Promise(() => {});
+  };
+  const probe = series.sampleSignal(point, { maxSamples: 1, signal });
+  assert.equal(await started.promise, signal);
+  const reason = new Error("closing scan");
+  controller.abort(reason);
+  await assert.rejects(probe, error => error === reason);
+  assert.equal(signal.aborted, false);
+  assert.equal(getEventListeners(signal, "abort").length, 0);
+  assert.equal(series.cachedBytes, 0);
+});
+
+test("closing the series at queue handoff suppresses even a resident probe result", async () => {
+  const { open, requests, controller } = fixture();
+  const series = await open();
+  await series.loadFrame(0);
+  requests.length = 0;
+  const reason = new Error("closed during queue handoff");
+  // A host can tear down the scan synchronously as the next request
+  // releases its queue listener. Neither call should outlive that scan.
+  class HostSignal extends EventTarget {
+    aborted = false;
+    removeEventListener(...args) {
+      super.removeEventListener(...args);
+      controller.abort(reason);
+    }
+  }
+  const probe = series.sampleSignal(point, { maxSamples: 1 });
+  const queued = series.loadFrame(1, new HostSignal());
+  await Promise.all([probe, queued].map(task => assert.rejects(task, error => error === reason)));
+  assert.deepEqual(requests, []);
+  assert.equal(series.cachedBytes, 0);
 });
 
 test("cancelling a queued signal never waits for or interrupts active navigation", { timeout: 3000 }, async () => {

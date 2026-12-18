@@ -9,6 +9,8 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Viewer dev.26 and geometry dev.24 keep the caller's abort reason when
+  a snapshot provider aborts and then throws before returning a promise.
 - Viewer dev.25 uses one immutable measurement per published selection.
   Cancelling a finding during verification or drawing preserves the previous
   view or a newer edit. A new signal probe leaves completed reads alone.

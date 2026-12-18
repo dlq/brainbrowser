@@ -169,9 +169,13 @@ the same handle fail as disposed. Open a new series to retry. Read
 for a fresh decoder read. A cancelled finding restore leaves the previous
 view or a newer cursor edit in place.
 
+Viewer dev.26 includes geometry dev.24. A snapshot provider that aborts
+and then fails before returning its response now preserves the caller's
+abort reason for both synchronous throws and promise rejections.
+
 After setup in a full checkout of the fork, compare the candidate with
-all seventeen previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
-through [dev.24](https://github.com/dlq/brainbrowser/commit/c9bf3a0010a3a1509b3c78c6f48669787a767c12).
+all eighteen previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
+through [dev.25](https://github.com/dlq/brainbrowser/commit/7e235e22844a4da24bdd731a3a286f5182a0d566).
 The [upgrade script](../../test/verify-upgrade.mjs) rebuilds each revision
 from local Git objects in a temporary directory, verifies its archive
 SHA-256 and packs the current viewer. This requires `tar` and the installed
@@ -186,8 +190,8 @@ inventory before running the [rollback test](../../test/verify-rollback.mjs).
 
 ```sh
 node test/verify-rollback.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.24.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.25.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.25.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.26.tgz
 ```
 
 The check installs each archive offline, runs three isolated pages in
@@ -208,8 +212,8 @@ read individual modules from each archive.
 
 ```sh
 node test/verify-raster.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.24.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.25.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.25.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.26.tgz
 ```
 
 Both versions draw in the same browser with identical fonts, inputs

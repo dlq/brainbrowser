@@ -36,8 +36,12 @@ export function createSnapshotReader<S extends CancellationSignal = Cancellation
         offset < 0 || length < 1 || offset > size - length) throw new RangeError("Invalid snapshot range");
     if (signal.aborted) throw abortReason(signal);
     const span = offset + "-" + (offset + length - 1);
-    const pending = request({ Range: "bytes=" + span, "If-Match": etag }, signal);
-    const response = await waitForHeaders(Promise.resolve(pending), signal);
+    // A provider can abort and then throw before returning a promise.
+    // Give the caller's cancellation the same precedence as for a rejection.
+    const pending = new Promise<SnapshotResponse>(resolve => {
+      resolve(request({ Range: "bytes=" + span, "If-Match": etag }, signal));
+    });
+    const response = await waitForHeaders(pending, signal);
     if (!response.body) throw new Error("Missing snapshot response body");
     const reader = openChunks(response.body);
     const turns = hostTurns();
