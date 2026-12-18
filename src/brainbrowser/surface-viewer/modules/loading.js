@@ -489,6 +489,72 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
   // PARSE LOADED MODELS
   ///////////////////////////////////////////
 
+  function numericArray(values) {
+    return Array.isArray(values) || (ArrayBuffer.isView(values) && values.length !== undefined);
+  }
+
+  function floats(values, ...lengths) {
+    if (!numericArray(values) || !lengths.includes(values.length)) return false;
+    for (var i = 0; i < values.length; i++) {
+      if (!Number.isFinite(values[i]) || !Number.isFinite(Math.fround(values[i]))) return false;
+    }
+    return true;
+  }
+
+  // Picks refer to the original vertex IDs. Do not draw a different point
+  // at an expanded corner even if the attribute has the right length.
+  function matchesCorners(values, source, ids) {
+    if (!numericArray(values) || values.length !== ids.length * 3) return false;
+    for (var i = 0; i < ids.length; i++) {
+      for (var j = 0; j < 3; j++) {
+        if (values[i * 3 + j] !== Math.fround(source[ids[i] * 3 + j])) return false;
+      }
+    }
+    return true;
+  }
+
+  // Check the complete worker reply before retiring a displayed model.
+  // Indexed groups share their position and colour buffers. Overlapping
+  // groups need independent copies of shared vertices for local transforms.
+  function meshLayout(data, expanded) {
+    var vertices = data.vertices;
+    if (!vertices || !vertices.length || vertices.length % 3 || !floats(vertices, vertices.length) ||
+        !Array.isArray(data.shapes) || !!data.deindexed !== expanded) return;
+    var count = vertices.length / 3;
+    if (data.normals != null && !floats(data.normals, vertices.length)) return;
+    if (data.colors != null && !floats(data.colors, 4, 4 * count)) return;
+    var owners = !expanded && data.shapes.length > 1 && new Uint32Array(count);
+    var shared = false, drawable = false;
+    for (var g = 0; g < data.shapes.length; g++) {
+      var shape = data.shapes[g];
+      var ids = shape && shape.indices;
+      if (!numericArray(ids) || ids.length % (data.type === "line" ? 2 : 3)) return;
+      // Wavefront meshes can have an empty default group.
+      if (!ids.length) continue;
+      drawable = true;
+      var color = shape.color;
+      if (color != null && !floats(color, 4, 4 * count, 4 * ids.length)) return;
+      for (var i = 0; i < ids.length; i++) {
+        var id = ids[i];
+        if (!Number.isSafeInteger(id) || id < 0 || id >= count) return;
+        if (owners) {
+          if (owners[id] && owners[id] !== g + 1) shared = true;
+          owners[id] = g + 1;
+        }
+      }
+      if (expanded) {
+        var group = shape.unindexed;
+        if (!group || !matchesCorners(group.position, vertices, ids) || !floats(group.color, 4 * ids.length)) return;
+        if (data.normals ? !matchesCorners(group.normal, data.normals, ids) : group.normal != null) return;
+      }
+    }
+    if (drawable) return { shared: shared };
+  }
+
+  function invalidModel() {
+    viewer.triggerEvent("error", { message: "Invalid surface geometry or vertex attributes." });
+  }
+
   function parseModel(data, type, options, signal, callback) {
     var error_message;
 
@@ -506,42 +572,42 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
     viewer.runWorker(worker_url_type, {
       data: data, options: options, url: viewer.worker_import_url
     }, function(model_data) {
-      var transfer;
+      var layout = meshLayout(model_data, false);
+      if (!layout) return invalidModel();
 
       model_data.colors = model_data.colors || new Float32Array([0.7, 0.7, 0.7, 1.0]);
 
-      if (BrainBrowser.WEBGL_UINT_INDEX_ENABLED) {
-        loadIndexedModel(model_data, callback);
+      if (BrainBrowser.WEBGL_UINT_INDEX_ENABLED && !layout.shared) {
+        if (model_data.colors.length === 4) {
+          model_data.colors = unrollColors(model_data.colors, model_data.vertices.length / 3);
+        }
+        ready(model_data);
       } else {
-        transfer = [model_data.vertices.buffer];
-
-        if (model_data.normals) {
-          transfer.push(model_data.normals.buffer);
+        // Each buffer must be transferable independently in both directions.
+        var transfer = new Set();
+        function collect(owner, key, Type) {
+          var buffer = owner[key].buffer;
+          if (!(buffer instanceof ArrayBuffer) || transfer.has(buffer)) owner[key] = new Type(owner[key]);
+          transfer.add(owner[key].buffer);
         }
-
-        if (model_data.colors) {
-          transfer.push(model_data.colors.buffer);
-        }
-
+        collect(model_data, "vertices", Float32Array);
+        if (model_data.normals) collect(model_data, "normals", Float32Array);
+        collect(model_data, "colors", Float32Array);
         model_data.shapes.forEach(function(shape) {
-          transfer.push(shape.indices.buffer);
+          collect(shape, "indices", Uint32Array);
         });
 
-        viewer.runWorker("deindex", model_data, callback, { signal: signal, transfer: transfer });
+        viewer.runWorker("deindex", model_data, function(result) {
+          if (!meshLayout(result, true)) return invalidModel();
+          ready(result);
+        }, { signal: signal, transfer: Array.from(transfer) });
       }
     }, { signal: signal });
-  }
 
-  function loadIndexedModel(model_data, callback) {
-    var verts = model_data.vertices;
-
-    if(model_data.colors.length === 4) {
-      model_data.colors = unrollColors(model_data.colors, verts.length / 3);
+    function ready(result) {
+      findCentroid(result);
+      callback(result);
     }
-
-    findCentroid(model_data);
-
-    callback(model_data);
   }
 
   function unrollColors(color, num_verts) {
@@ -636,6 +702,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
 
           object_description = {
             position: position_buffer,
+            source:   model_data.vertices,
             normal:   normal_buffer,
             color:    color_buffer,
             index:    new THREE.BufferAttribute(new Uint32Array(shape_data.indices), 1),
@@ -710,7 +777,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
     var recenter       = object_description.recenter;
 
     var geometry = new THREE.BufferGeometry();
-    var index_array, tmp_position_array, position_index;
+    var index_array, source, position_index;
     var material, shape;
     var i, count;
 
@@ -719,13 +786,13 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
     if (recenter) {
       if (index) {
         index_array = index.array;
-        // tmp_position_array used because there will be repeats in the index array.
-        tmp_position_array = new Float32Array(position_array);
+        // Repeated corners must always use the untouched source coordinates.
+        source = object_description.source;
         for (i = 0, count = index_array.length; i < count; i++) {
           position_index = index_array[i] * 3;
-          position_array[position_index]     = tmp_position_array[position_index]     - centroid.x;
-          position_array[position_index + 1] = tmp_position_array[position_index + 1] - centroid.y;
-          position_array[position_index + 2] = tmp_position_array[position_index + 2] - centroid.z;
+          position_array[position_index]     = source[position_index]     - centroid.x;
+          position_array[position_index + 1] = source[position_index + 1] - centroid.y;
+          position_array[position_index + 2] = source[position_index + 2] - centroid.z;
         }
       } else {
         for (i = 0, count = position_array.length; i < count; i += 3) {
@@ -771,81 +838,32 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
     return shape;
   }
 
-  // Find centroid and bounding box of a shape.
+  // Both rendering paths expose bounds in the original coordinate system.
   function findCentroid(model_data) {
-    var verts = model_data.vertices;
-
-    // Global bounding box.
-    var global_min_x, global_max_x, global_min_y, global_max_y, global_min_z, global_max_z;
-    global_min_x = global_min_y = global_min_z = Number.POSITIVE_INFINITY;
-    global_max_x = global_max_y = global_max_z = Number.NEGATIVE_INFINITY;
-
+    function bounds(box) {
+      return {
+        min_x: box.min.x, min_y: box.min.y, min_z: box.min.z,
+        max_x: box.max.x, max_y: box.max.y, max_z: box.max.z
+      };
+    }
+    var model = new THREE.Box3();
+    var point = new THREE.Vector3();
     model_data.shapes.forEach(function(shape) {
-      var indices = shape.indices;
-      var index;
-      var x, y, z;
-      var i, count;
-
-      // Shape bounding box
-      var min_x, max_x, min_y, max_y, min_z, max_z;
-      min_x = min_y = min_z = Number.POSITIVE_INFINITY;
-      max_x = max_y = max_z = Number.NEGATIVE_INFINITY;
-
-      for (i = 0, count = indices.length; i < count; i++) {
-        index = indices[i];
-        x = verts[index * 3];
-        y = verts[index * 3 + 1];
-        z = verts[index * 3 + 2];
-
-        min_x = Math.min(min_x, x);
-        min_y = Math.min(min_y, y);
-        min_z = Math.min(min_z, z);
-        max_x = Math.max(max_x, x);
-        max_y = Math.max(max_y, y);
-        max_z = Math.max(max_z, z);
+      var ids = shape.indices;
+      if (!ids.length) return;
+      var group = new THREE.Box3();
+      for (var i = 0; i < ids.length; i++) {
+        group.expandByPoint(point.fromArray(model_data.vertices, ids[i] * 3));
       }
-
-      shape.bounding_box = {
-        min_x: min_x,
-        min_y: min_y,
-        min_z: min_z,
-        max_x: max_x,
-        max_y: max_y,
-        max_z: max_z
-      };
-
-      shape.centroid = {
-        x: min_x + (max_x - min_x) / 2,
-        y: min_y + (max_y - min_y) / 2,
-        z: min_z + (max_z - min_z) / 2
-      };
-
-      // Find global min for bounding box
-      global_min_x = Math.min(global_min_x, min_x);
-      global_min_y = Math.min(global_min_y, min_y);
-      global_min_z = Math.min(global_min_z, min_z);
-      // Find global max for bounding box
-      global_max_x = Math.max(global_max_x, max_x);
-      global_max_y = Math.max(global_max_y, max_y);
-      global_max_z = Math.max(global_max_z, max_z);
+      var center = group.center();
+      shape.centroid = { x: center.x, y: center.y, z: center.z };
+      shape.bounding_box = bounds(group);
+      model.expandByPoint(group.min);
+      model.expandByPoint(group.max);
     });
-
-    // Set the bounding box
-    model_data.bounding_box = {
-        min_x: global_min_x,
-        min_y: global_min_y,
-        min_z: global_min_z,
-        max_x: global_max_x,
-        max_y: global_max_y,
-        max_z: global_max_z
-      };
-
-    // Set size of the model in x, y and z
-    model_data.size = {
-        x: global_max_x - global_min_x,
-        y: global_max_y - global_min_y,
-        z: global_max_z - global_min_z,
-      };
+    var size = model.size();
+    model_data.bounding_box = bounds(model);
+    model_data.size = { x: size.x, y: size.y, z: size.z };
   }
 
   // Used for indexed models.

@@ -309,7 +309,7 @@
     assert.strictEqual(errors, 1);
     v.loadModelFromURL("c.obj");
     respond(requests[2]);
-    workers[1].onmessage({ data: { vertices: new Float32Array(9), shapes: [] } });
+    workers[1].onmessage({ data: { vertices: new Float32Array(9), shapes: [{ indices: Uint32Array.of(0,1,2) }] } });
     assert.strictEqual(workers[2].url, "local/workers/deindex.worker.js");
     var late = workers[2].onmessage;
     v.clearScreen();
@@ -375,6 +375,109 @@
     } });
   }
 
+  QUnit.test("an invalid model reply keeps the displayed surface, overlays and annotations intact", function(assert) {
+    var v = mount();
+    loadSurface(v, "scan", 10, false);
+    var old = v.model_data.get("scan"), shown = v.model.children[0];
+    v.annotations.add(0, "first");
+    var note = v.annotations.get(0);
+    v.loadIntensityDataFromURL("pending.txt");
+    var overlay = requests[requests.length - 1], errors = [], displays = 0;
+    v.addEventListener("error", function(event) { errors.push(event.message); });
+    v.addEventListener("displaymodel", function() { displays++; });
+    function reply(changes) {
+      v.loadModelFromURL("private.obj", { name: "scan", complete: function() { displays++; } });
+      respond(requests[requests.length - 1]);
+      workers[workers.length - 1].onmessage({ data: Object.assign({
+        vertices: Float32Array.of(0,0,0, 1,0,0, 0,1,0),
+        shapes: [{ indices: Uint32Array.of(0,1,2) }]
+      }, changes) });
+    }
+    var invalid = [
+      { normals: new Float32Array(6) },
+      { shapes: [] },
+      { shapes: [null] },
+      { shapes: [{ indices: [] }] },
+      { vertices: new Float32Array(8) },
+      { vertices: [1e100,0,0, 1,0,0, 0,1,0] },
+      { shapes: [{ indices: Uint32Array.of(0,1,2) }, { indices: Uint32Array.of(0,1,3) }] },
+      { shapes: [{ indices: [0,1,1.5] }] },
+      { shapes: [{ indices: [0,1] }] },
+      { vertices: Float32Array.of(0,0,0, 1,0,0, 0,NaN,0) },
+      { colors: new Float32Array(8) },
+      { shapes: [{ indices: [0,1,2], color: [1,0] }] }
+    ];
+    invalid.forEach(reply);
+    assert.strictEqual(errors.length, invalid.length, "one error per rejected model");
+    assert.ok(errors.every(function(message) { return !message.includes("private"); }));
+    assert.strictEqual(displays, 0);
+    assert.strictEqual(v.model_data.get("scan"), old);
+    assert.strictEqual(v.model.children[0], shown);
+    assert.strictEqual(v.annotations.get(0), note);
+    assert.notOk(overlay.aborted);
+    var normals = Float32Array.of(0,0,1, 0,0,1, 0,0,1);
+    reply({ normals: normals });
+    assert.deepEqual(v.model.children[0].geometry.attributes.normal.array, normals);
+    assert.strictEqual(displays, 2, "valid retry displayed and completed once");
+    assert.ok(overlay.aborted);
+    assert.strictEqual(note.marker, null);
+  });
+
+  QUnit.test("recentered groups preserve shared vertices in both local frames", function(assert) {
+    var v = mount();
+    BrainBrowser.WEBGL_UINT_INDEX_ENABLED = true;
+    v.loadModelFromURL("groups.obj", { recenter: true });
+    respond(requests[0]);
+    var source = Float32Array.of(1,0,0, 3,0,0, 1,2,0, 1,-4,0, 9,0,0);
+    var ids = Uint32Array.of(0,1,2, 0,3,4);
+    var groups = [{ indices: ids.subarray(0, 3) }, { indices: ids.subarray(3) }];
+    workers[0].onmessage({ data: { vertices: source, shapes: groups } });
+    assert.strictEqual(workers[1].url, "local/workers/deindex.worker.js");
+    assert.notStrictEqual(groups[0].indices.buffer, groups[1].indices.buffer, "the worker can transfer both groups back");
+    groups[0].centroid = { x: 2, y: 1, z: 0 };
+    groups[1].centroid = { x: 5, y: -2, z: 0 };
+    groups[0].unindexed = { position: source.slice(0, 9), color: new Float32Array(12) };
+    groups[1].unindexed = { position: Float32Array.of(1,0,0, 1,-4,0, 9,0,0), color: new Float32Array(12) };
+    workers[1].onmessage({ data: Object.assign(workers[1].message, { deindexed: true }) });
+    assert.strictEqual(v.model.children.length, 2);
+    v.model.children.forEach(function(shape) {
+      var point = new THREE.Vector3().fromArray(shape.geometry.attributes.position.array, 0);
+      assert.deepEqual(point.add(shape.position).toArray(), [1,0,0], "same original vertex after recentering");
+    });
+    v.findUserDataCentroid(v.model);
+    assert.deepEqual(v.model.userData.model_center.toArray(), [5,-1,0], "model bounds include both groups after expansion");
+  });
+
+  QUnit.test("a truncated expansion cannot retire a working model", function(assert) {
+    var v = mount();
+    loadSurface(v, "scan", 20, false);
+    var original = v.model_data.get("scan"), errors = 0;
+    v.addEventListener("error", function() { errors++; });
+    BrainBrowser.WEBGL_UINT_INDEX_ENABLED = false;
+    function reply(length, shifted) {
+      v.loadModelFromURL("scan.obj", { name: "scan" });
+      respond(requests[requests.length - 1]);
+      var triangle = Float32Array.of(0,0,0, 1,0,0, 0,1,0);
+      var normals = Float32Array.of(0,0,1, 0,0,1, 0,0,1);
+      var shape = { indices: Uint32Array.of(0,1,2) };
+      workers[workers.length - 1].onmessage({ data: {
+        vertices: triangle, normals: normals, shapes: [shape]
+      } });
+      var expand = workers[workers.length - 1];
+      shape.centroid = { x: 0.5, y: 0.5, z: 0 };
+      shape.unindexed = { position: triangle.slice(), normal: normals.slice(0, length), color: new Float32Array(12) };
+      if (shifted) shape.unindexed.position[0] = 12;
+      expand.onmessage({ data: Object.assign(expand.message, { deindexed: true }) });
+    }
+    reply(6);
+    reply(9, true);
+    assert.strictEqual(errors, 2);
+    assert.strictEqual(v.model_data.get("scan"), original);
+    reply(9);
+    assert.notStrictEqual(v.model_data.get("scan"), original);
+    assert.strictEqual(v.model.children[0].geometry.attributes.normal.array.length, 9);
+  });
+
   QUnit.test("model replacement and cleanup also work without the annotations module", function(assert) {
     var annotations = surface.modules.annotations;
     var v;
@@ -409,7 +512,7 @@
     assert.ok(requests[0].aborted, "superseded download stopped");
     assert.strictEqual(workers[0].stops, 1, "superseded parser stopped");
     assert.strictEqual(workers[1].stops, 0, "an embedded name is unknown until parsing");
-    var old = { name: "scan", vertices: new Float32Array(9), shapes: [] };
+    var old = { name: "scan", vertices: new Float32Array(9), shapes: [{ indices: Uint32Array.of(0,1,2) }] };
     late({ data: old });
     workers[1].onmessage({ data: old });
     assert.deepEqual(shown, ["scan"]);
