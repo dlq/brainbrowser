@@ -102,6 +102,15 @@ async function serve(request, response) {
     if (record.cancelled) current.closed.resolve();
   });
   response.writeHead(ranged ? 206 : 200, { "Content-Type": ranged ? "application/octet-stream" : "application/gzip" });
+  // Hold the second nonresident scalar halfway through its int16 value.
+  // A retry must issue a fresh request and never splice in a stale byte.
+  if (mode === "trace" && record.requested === 2 && requests.filter(r => r.requested === 2).length === 2) {
+    response.write(Uint8Array.of(raw[start] ^ 255));
+    record.sent = 1;
+    current.blocked.resolve();
+    await Promise.race([current.release.promise, current.closed.promise]);
+    return response.destroy();
+  }
   for (let offset = start; offset < end; offset += network.chunkBytes) {
     await delay(network.delayMS);
     if (response.destroyed) return;
@@ -274,9 +283,22 @@ async function prepare(fixture) {
       }
       check(ready && ms.header !== undefined && Number.isFinite(ms.click), "Missing load milestones");
       if (probe) await window.snapshot("loaded");
-      let playback;
+      let playback, trace;
       if (mode === "playback") {
         playback = await play(viewer, fps);
+      } else if (mode === "trace") {
+        const pending = viewer.sampleSeries({ maxSamples: 4 });
+        await Promise.race([window.waitBlocked(), pending.then(() => { throw Error("Trace finished before seek"); })]);
+        marker(viewer, 0);
+        const seek = now();
+        await viewer.setFrame(last);
+        await raf();
+        marker(viewer, last);
+        ms.seek = now() - seek;
+        trace = await pending;
+        const expected = large ? [0, 40, 79, 119] : [0, 2, 5, 7];
+        check(trace.length === expected.length && trace.every(({ frame, value }, i) =>
+          frame === expected[i] && value === intensity(frame)), "Wrong trace after interrupted scalar");
       } else {
         const seek = now();
         await viewer.setFrame(last);
@@ -301,7 +323,7 @@ async function prepare(fixture) {
       }
       const longTasksMS = observer ? [...longTasks, ...observer.takeRecords()]
         .filter(e => e.startTime >= start).map(e => e.duration) : null;
-      return { ms, playback, longTasksMS };
+      return { ms, playback, trace, longTasksMS };
     } finally {
       if (ms.dispose === undefined) dispose();
     }
@@ -330,6 +352,20 @@ function verifyRanges(requests) {
   assert.equal(requests.filter(r => r.cancelled).length, 1);
   assert.equal(requests.reduce((n, r) => n + r.sent, 0),
     352 + 3 * frameBytes + (stallAt - frameOffset(frames - 2)) + network.chunkBytes);
+}
+
+function verifyTrace(requests) {
+  const [nx, ny] = dimensions;
+  const [x,y,z] = large ? [32,32,32] : [8,10,12];
+  const scalar = frame => frameOffset(frame) + 2 * (x + nx * (y + ny * z));
+  const [first, second] = large ? [40,79] : [2,5];
+  const pages = frame => Array.from({ length: Math.ceil(frameBytes / rangeBytes) },
+    (_, i) => frameOffset(frame) + i * rangeBytes);
+  assert.deepEqual(requests.map(r => r.start),
+    [0, ...pages(0), scalar(first), scalar(second), ...pages(frames - 1), scalar(second)]);
+  assert.deepEqual(requests.filter(r => r.requested === 2).map(r => [r.sent, r.cancelled]),
+    [[2, false], [1, true], [2, false]]);
+  assert.equal(requests.reduce((sum, r) => sum + r.sent, 0), 352 + 2 * frameBytes + 5);
 }
 
 async function run(browser, url) {
@@ -376,9 +412,10 @@ async function run(browser, url) {
       if (probe) await snapshot("start");
       const result = await page.evaluate(args => window.runTrial(args), request);
       if (result.ms) assert.ok(Number.isFinite(result.ms.dispose) && result.ms.dispose >= 0, "Missing disposal time");
-      if (mode === "paged" || mode === "abort") {
+      if (mode === "paged" || mode === "abort" || mode === "trace") {
         await Promise.race([trial.closed.promise, delay(5000, null, { ref: false })]);
         if (mode === "paged") verifyRanges(requests);
+        else if (mode === "trace") verifyTrace(requests);
         else assert.ok(requests[0]?.cancelled && requests[0].sent === network.holdGzipAt, "Gzip response still open");
       }
       if (probe) await snapshot("disposed");
@@ -394,7 +431,7 @@ async function run(browser, url) {
     }
   }
   for (const [mode, compressed] of [["integrity", false], ["integrity", true], ["revision", false],
-    ["corrupt", true], ["abort", true], ["paged", false], ["gzip", true]]) {
+    ["corrupt", true], ["abort", true], ["paged", false], ["gzip", true], ["trace", false]]) {
     const probe = !!cdp && ["abort", "paged", "gzip"].includes(mode);
     report.correctness[mode + (mode === "integrity" && compressed ? "Gzip" : "")] =
       await measure(mode, compressed, undefined, probe);

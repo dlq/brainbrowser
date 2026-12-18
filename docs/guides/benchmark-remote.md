@@ -105,6 +105,14 @@ and framing. Loopback transport cannot reproduce wide-area latency or loss.
 | --- | --- |
 | `paged` | The host supplies a known length and strong ETag to `createSnapshotReader`. Every read uses a single byte range and `If-Match`. The viewer budget allows one cached frame plus one staging range. After visiting frame seven, the server holds frame six after 16 KiB. Seeking to frame one must reject the interrupted operation, close its response and display frame one. |
 | `gzip` | A single chunked HTTP response supplies `.nii.gz` bytes through the stream opener. The server omits HTTP content encoding and length. It holds the tail after 128 KiB until the first frame and click are verified. The viewer must validate the trailer before full readiness. |
+| `trace` | Start a four-point voxel trace on frame zero. Interrupt a two-byte scalar read by seeking to the last frame. Check that the server sees cancellation, the final frame is visible and the trace resumes with the original values and frame indices. |
+
+The trace trial sends one deliberately incorrect byte of the second remote
+sample and holds back the other byte. Only a fresh request can supply the
+correct value. Both endpoint frames are resident when sampled. The server
+must see two complete scalar reads and one interrupted byte, for exactly
+five bytes beyond the header and two frames. The eight-frame fixture checks
+indices 0, 2, 5 and 7. The large fixture checks 0, 40, 79 and 119.
 
 ## Large series
 

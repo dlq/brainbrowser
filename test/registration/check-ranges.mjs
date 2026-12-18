@@ -76,12 +76,12 @@ async function inspect({ endpoint, index, frameBytes }) {
   const viewer = createViewer(host, { display: { layout: "axial", cursor: false, window: [0,255] } });
   const frames = [];
   viewer.on("selection", selection => { if (selection.origin === "frame") frames.push(selection.frame); });
-  const held = Promise.withResolvers();
+  const held = { seek: Promise.withResolvers(), trace: Promise.withResolvers() };
   const deadline = AbortSignal.timeout(20000);
   const source = createSnapshotReader({ ...index, async request(headers, signal) {
     const response = await fetch(endpoint, { headers, credentials: "omit", redirect: "error", cache: "no-store",
       signal: AbortSignal.any([deadline, signal]) });
-    if (response.headers.has("X-Held")) held.resolve(signal);
+    if (response.headers.has("X-Held")) held[response.headers.get("X-Held")].resolve(signal);
     return response;
   } });
   const decoded = createIndexedGzipReader(source, index.members, { chunkBytes: frameBytes });
@@ -102,7 +102,7 @@ async function inspect({ endpoint, index, frameBytes }) {
     // The server sends headers and a prefix only. Supersede the in-flight
     // request after the browser receives the response, without a sleep.
     const cancelled = viewer.setFrame(35).then(() => "unexpected success", error => error.name);
-    const signal = await Promise.race([held.promise, cancelled.then(reason => { throw Error(reason); })]);
+    const signal = await Promise.race([held.seek.promise, cancelled.then(reason => { throw Error(reason); })]);
     await viewer.setFrame(2);
     check(await cancelled === "AbortError" && signal.aborted, "Seek remained active");
     landmark(2, 55);
@@ -111,7 +111,18 @@ async function inspect({ endpoint, index, frameBytes }) {
       check(error?.message.includes("changed snapshot revision"), "Revision was not rejected");
       landmark(2, 55);
     }
-    return frames;
+    // Each scalar miss decompresses a complete member. Start at frame 2
+    // so both endpoints are initially absent. Navigate while the first
+    // endpoint is stalled. The last endpoint should now be a cache hit.
+    const trace = viewer.sampleSeries({ maxSamples: 2 });
+    const reading = await Promise.race([held.trace.promise, trace.then(() => { throw Error("Trace not held"); })]);
+    landmark(2, 55);
+    await viewer.setFrame(71);
+    check(reading.aborted, "Stalled member still active");
+    landmark(71, 109);
+    const samples = await trace;
+    landmark(71, 109);
+    return { frames, samples };
   } finally {
     viewer.dispose();
     check(!host.childElementCount, "Incomplete disposal");
@@ -120,7 +131,7 @@ async function inspect({ endpoint, index, frameBytes }) {
 
 async function run(engine, { spans, index }) {
   const requests = [];
-  const closed = Promise.withResolvers();
+  const closed = { seek: Promise.withResolvers(), trace: Promise.withResolvers() };
   let accepted = 0;
   let preflights = 0;
   const app = createServer(async (req, res) => {
@@ -150,16 +161,17 @@ async function run(engine, { spans, index }) {
     if (req.headers["if-match"] !== index.etag) return res.writeHead(412).end("Unpinned");
     const { frame, span, bytes } = part;
     requests.push(frame);
+    const hold = frame === 35 ? "seek" : frame === 0 && requests.filter(f => f === 0).length === 2 ? "trace" : null;
     // Test both an honest precondition failure and a 206 with the wrong revision.
     if (frame === 40) return res.writeHead(412).end("Changed");
     res.writeHead(206, {
       "Access-Control-Expose-Headers": "ETag, Content-Range, Content-Encoding, X-Held",
       "Content-Range": "bytes " + span + "/" + index.size, "Content-Length": bytes.length,
       "Content-Type": "application/octet-stream", "Cache-Control": "no-store",
-      ETag: frame === 21 ? '"other"' : index.etag, ...(frame === 35 && { "X-Held": "1" })
+      ETag: frame === 21 ? '"other"' : index.etag, ...(hold && { "X-Held": hold })
     });
-    if (frame === 35) {
-      res.once("close", () => closed.resolve(!res.writableFinished));
+    if (hold) {
+      res.once("close", () => closed[hold].resolve(!res.writableFinished));
       res.write(bytes.subarray(0, 64));
       return;
     }
@@ -176,15 +188,18 @@ async function run(engine, { spans, index }) {
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(origin);
-    const frames = await page.evaluate(inspect, { endpoint, index, frameBytes });
+    const { frames, samples } = await page.evaluate(inspect, { endpoint, index, frameBytes });
     assert.ok(preflights > 0);
-    assert.deepEqual(frames, [71, 2]);
-    assert.deepEqual(requests, [-1, 0, 71, 35, 2, 21, 40]);
+    assert.deepEqual(frames, [71, 2, 71]);
+    assert.deepEqual(samples, [{ frame: 0, value: 108 }, { frame: 71, value: 109 }]);
+    assert.deepEqual(requests, [-1, 0, 71, 35, 2, 21, 40, 0, 71, 0]);
     assert.deepEqual(errors, []);
     const timer = AbortSignal.timeout(5000);
-    assert.ok(await Promise.race([closed.promise, once(timer, "abort").then(() => false)]), "Interrupted response still open");
-    console.log(JSON.stringify({ engine, version: browser.version(), frames, requests, preflights,
-      acceptedCompressedBytes: accepted, indexedBytes: index.size, cancelled: 35, rejected: [21, 40] }));
+    for (const [operation, gate] of Object.entries(closed)) {
+      assert.ok(await Promise.race([gate.promise, once(timer, "abort").then(() => false)]), operation + " still open");
+    }
+    console.log(JSON.stringify({ engine, version: browser.version(), frames, samples, requests, preflights,
+      acceptedCompressedBytes: accepted, indexedBytes: index.size, cancelled: [35, 0], rejected: [21, 40] }));
   } finally {
     await browser?.close();
     server.closeAllConnections();

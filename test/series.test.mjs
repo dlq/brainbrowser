@@ -463,6 +463,52 @@ test("series abort interrupts a host signal that cannot be joined with AbortSign
   assert.equal(series.cachedBytes, 0);
 });
 
+test("resident scalar reads still yield to cancellation without requesting remote data", { timeout: 3000 }, async () => {
+  const { open, requests } = fixture();
+  const series = await open();
+  await series.loadFrame(0);
+  requests.length = 0;
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), 0);
+  let returned = 0;
+  try {
+    await assert.rejects((async () => {
+      for (; returned < 2048; returned++) {
+        assert.equal(await series.readVoxel(point, 0, stop.signal), 321);
+      }
+    })(), { name: "AbortError" });
+    assert.ok(returned > 0 && returned <= 1024);
+    assert.deepEqual(requests, []);
+    assert.equal(series.sample(point, 0), 321);
+  } finally {
+    clearTimeout(timer);
+    series.dispose();
+  }
+});
+
+test("cancelling a resident lookup at queue handoff does not cancel the next frame", async () => {
+  const { open, requests } = fixture();
+  const series = await open();
+  await series.loadFrame(0);
+  requests.length = 0;
+  const stop = new AbortController();
+  const reason = Error("trace superseded");
+  class HostSignal extends EventTarget {
+    aborted = false;
+    removeEventListener(...args) {
+      super.removeEventListener(...args);
+      stop.abort(reason);
+    }
+  }
+  const probe = series.readVoxel(point, 0, stop.signal);
+  const queued = series.loadFrame(1, new HostSignal());
+  await assert.rejects(probe, error => error === reason);
+  await queued;
+  assert.deepEqual(requests, [[632, 280]]);
+  assert.equal(series.sample(point, 1), 1321);
+  series.dispose();
+});
+
 test("closing the series at queue handoff suppresses even a resident probe result", async () => {
   const { open, requests, controller } = fixture();
   const series = await open();

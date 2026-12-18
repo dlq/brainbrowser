@@ -148,6 +148,31 @@ for (const version of [1, 2]) {
   }
 }
 
+test("single-voxel reads preserve scaled zero and report nonfinite measurements as missing", async t => {
+  for (const version of [1, 2]) for (const little of [true, false]) {
+    const { bytes, view, offset } = fixture({ version, little, code: 16, bits: 32, shape: [3, 1, 1] });
+    const start = version === 1 ? 112 : 176;
+    const put = version === 1 ? "setFloat32" : "setFloat64";
+    view[put](start, 2, little);
+    view[put](start + (version === 1 ? 4 : 8), -3, little);
+    [1.5, NaN, Infinity].forEach((v, i) => view.setFloat32(offset + 4 * i, v, little));
+    const series = await openNiftiSeries({
+      size: bytes.length, async read(at, n) { return bytes.slice(at, at + n); }
+    }, { signal: t.signal, maxBytes: 1024, chunkBytes: 3 });
+    try {
+      for (const resident of [false, true]) {
+        if (resident) await series.loadFrame(0);
+        assert.equal(await series.readVoxel(stored(0, 0, 0), 0), 0);
+        assert.equal(await series.readVoxel(stored(1, 0, 0), 0), null);
+        assert.equal(await series.readVoxel(stored(2, 0, 0), 0), null);
+        assert.equal(series.cachedBytes, resident ? 12 : 0);
+      }
+    } finally {
+      series.dispose();
+    }
+  }
+});
+
 test("a page is borrowed and indexed locally, including when the backing offset is unaligned", () => {
   const { bytes, offset, view } = fixture({ code: 768, bits: 32 });
   view.setFloat32(112, 2, true);
