@@ -373,6 +373,121 @@
     assert.strictEqual(v.model.children.length, 0);
   });
 
+  QUnit.test("grids, axes and lines release their own resources on clear", function(assert) {
+    var v = mount(), released = 0;
+    var axes = v.drawAxes(5, { center: new THREE.Vector3(1, 2, 3), complete: true, x_color: 0 });
+    assert.strictEqual(axes.children.length, 6);
+    assert.strictEqual(axes.children[0].material.color.getHex(), 0);
+    assert.deepEqual(axes.children[1].geometry.vertices[1].toArray(), [-4, 2, 3]);
+    assert.ok(axes.children[1].material instanceof THREE.LineDashedMaterial);
+    assert.deepEqual(axes.children[1].geometry.lineDistances, [0, 5]);
+    var start = new THREE.Vector3(1, 2, 3);
+    var line = v.drawLine(start, new THREE.Vector3(4, 6, 3));
+    start.x = 100;
+    assert.strictEqual(line.geometry.vertices[0].x, 1);
+    var grid = v.drawGrid(2, 1, { x: 4, name: "axial", euler_rotation: new THREE.Euler(Math.PI / 2, 0, 0) });
+    assert.strictEqual(grid.position.x, 4);
+    assert.strictEqual(grid.geometry.vertices.length, 20);
+    var color = new THREE.Color(0x123456);
+    assert.throws(function() { v.drawGrid(2, NaN); }, RangeError);
+    assert.throws(function() { v.gridHelper(1, -1, -2, 2, color, 2, -2, 1, -1, color, 0); }, RangeError);
+    var custom = v.gridHelper(-1, 1, -2, 2, color, -2, 2, 1, -1, color, 1);
+    v.model.add(custom);
+    assert.strictEqual(custom.geometry.vertices.length, 16);
+    custom.setColors(0xff0000, 0x0000ff);
+    assert.strictEqual(custom.geometry.colors[0].getHex(), 0xff0000);
+    assert.strictEqual(custom.geometry.colors[6].getHex(), 0x0000ff);
+    assert.strictEqual(color.getHex(), 0x123456, "the caller's shared colour is unchanged");
+    v.model.traverse(function(shape) {
+      if (!shape.geometry) return;
+      shape.geometry.addEventListener("dispose", function() { released++; });
+      shape.material.addEventListener("dispose", function() { released++; });
+    });
+    v.clearScreen();
+    v.dispose();
+    assert.strictEqual(released, 18, "nine geometries and materials released once");
+    v.drawAxes(10);
+    v.drawGrid(10, 1);
+    v.drawLine(start, start);
+    v.drawDot(0, 0, 0);
+    assert.strictEqual(v.model.children.length, 0, "late helpers cannot repopulate a disposed scene");
+  });
+
+  QUnit.test("centering follows source geometry across helpers, reset and replacement", function(assert) {
+    var v = mount();
+    v.drawGrid(100, 10);
+    var helper = v.drawAxes();
+    assert.ok(helper.children[0].geometry.vertices[1].x > 0, "axes work before a model loads");
+    v.removeShape(helper);
+    v.modelCentric();
+    assert.notOk(v.model.userData.model_center, "helpers alone have no anatomical center");
+    loadSurface(v, "scan", 50, true);
+    var axes = v.drawAxes();
+    assert.strictEqual(axes.children[0].geometry.vertices[1].x, 4.8);
+    var left = v.model.children[1];
+    v.modelCentric();
+    v.modelCentric();
+    assert.deepEqual(v.model.userData.model_center.toArray(), [50, 0.5, 0]);
+    assert.deepEqual(left.position.toArray(), [-3, 0, 0], "centering twice does not move the mesh again");
+    v.annotations.add(0, "vertex");
+    var marker = v.annotations.get(0).marker;
+    assert.deepEqual(marker.position.toArray(), [-4, -0.5, 0]);
+    v.resetView();
+    assert.deepEqual(left.position.toArray(), [-3, 0, 0], "reset keeps annotations aligned");
+    loadSurface(v, "scan", 75, false);
+    var mesh = v.model.children[2];
+    assert.strictEqual(mesh.position.x + v.model.parent.position.x, 0, "replacement uses the active pivot");
+    v.modelCentric();
+    assert.deepEqual(v.model.userData.model_center.toArray(), [75, 0.5, 0]);
+    assert.deepEqual(mesh.position.toArray(), [-75, -0.5, 0]);
+    v.clearScreen();
+    assert.deepEqual(v.model.parent.position.toArray(), [0, 0, 0], "the next surface starts unshifted");
+  });
+
+  QUnit.test("a screenshot captures pending edits and effect failures cannot strand the renderer", function(assert) {
+    var v = mount(), created = 0, disposed = 0, released = 0, lost = 0;
+    THREE.TestEffect = function(renderer) {
+      created++;
+      var canvas = renderer.domElement;
+      var context = canvas.getContext("2d");
+      renderer.dispose = function() { released++; };
+      renderer.getContext = function() {
+        return { getExtension: function() { return { loseContext: function() { lost++; } }; } };
+      };
+      this.setSize = function() {};
+      this.render = function() {
+        context.fillStyle = v.model.children.length ? "red" : "blue";
+        context.fillRect(0, 0, canvas.width, canvas.height);
+      };
+      this.dispose = function() { disposed++; throw new Error("effect teardown"); };
+    };
+    try {
+      v.render();
+      v.addEffect("TestEffect");
+      v.setEffect("TestEffect");
+      v.addEffect("TestEffect");
+      var empty = v.canvasDataURL();
+      v.drawAxes(10);
+      var axes = v.canvasDataURL();
+      assert.ok(axes.startsWith("data:image/png"));
+      assert.notStrictEqual(axes, empty, "export sees the new axes before the next animation frame");
+      v.clearScreen();
+      assert.strictEqual(v.canvasDataURL(), empty, "export also sees a pending clear");
+      assert.strictEqual(Object.keys(frames).length, 1);
+      v.dispose();
+      v.dispose();
+      v.addEffect("TestEffect");
+      v.setEffect("TestEffect");
+      v.updateViewport();
+      assert.strictEqual(disposed, created, "all registered effects released once");
+      assert.strictEqual(released, 1);
+      assert.strictEqual(lost, 1);
+      assert.strictEqual(Object.keys(frames).length, 0);
+    } finally {
+      delete THREE.TestEffect;
+    }
+  });
+
   function coloredModel(viewer, name, value) {
     BrainBrowser.WEBGL_UINT_INDEX_ENABLED = true;
     viewer.loadModelFromURL("scan.obj", { name: name });

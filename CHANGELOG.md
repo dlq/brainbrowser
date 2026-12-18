@@ -9,6 +9,9 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Classic surface centering now handles split meshes, replacement and
+  repeated resets. Grid recoloring and screenshots reflect immediate edits.
+  An effect that fails during disposal no longer interrupts renderer cleanup.
 - The [MINC 2 loader](docs/guides/classic.md#read-minc-values) now reads
   dimension order, spacing and calibration from split HDF5 attribute
   indexes, including images that track attribute creation order.

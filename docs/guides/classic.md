@@ -93,6 +93,13 @@ wireframes and annotations together. Save notes in the host before
 replacing a model. Pass `model_name` to target a particular model when
 separating hemispheres, picking vertices or adding annotations.
 
+`modelCentric()` uses the bounds of the loaded shapes, including split
+hemispheres. Grids, dots and axes stay out of the calculation. Call
+`drawAxes(size)` for a fixed length. Before a model loads the default
+is 100 units. Register each effect by name with `addEffect()`.
+Repeating a name reuses the effect. `canvasDataURL()` draws pending
+edits before exporting, even between animation frames.
+
 Load the mesh before applying a dense scalar overlay. Each original vertex
 needs one value, including vertices shared by several faces. Splitting
 hemispheres or expanding a mesh for rendering does not change that count.
