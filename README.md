@@ -19,8 +19,10 @@ npm run review
 ```
 
 Open [the volume viewer](http://127.0.0.1:8011/viewer/). Pick the bright
-sphere, play the series or try another cutaway. **Open NIfTI** reads a local
-file in the tab. If WebGL2 is unavailable the slices remain interactive.
+sphere, play the series or try another cutaway. **Open volume** reads local
+`.nii`, `.nii.gz`, `.mgh` and `.mgz` files directly in the tab. Use
+**Open labels** to add a single-frame label map. If WebGL2 is unavailable
+the slices remain interactive.
 
 Open [the local review example](http://127.0.0.1:8011/). Select **Difference**
 at the initial point. The two synthetic scans should differ by 80 on frame
@@ -43,7 +45,7 @@ on frame zero and 3321 on frame three.
 | Inspect a large scan | [Read selected slices or preview a stream](docs/formats/progressive.md). |
 | Evaluate other formats or registered data | See [formats, workflows and limitations](docs/README.md). |
 | Review compatibility or prepare a local build | See the [changelog](CHANGELOG.md), [migration guide](docs/guides/migration.md) and [private candidate inventory](docs/guides/candidate-inventory.md). |
-| Run the tests or propose a change | Read [Contributing](CONTRIBUTING.md), the [current audit](docs/audit.md) and [roadmap](PLANS.md). |
+| Run the tests or propose a change | Read [Contributing](CONTRIBUTING.md), the [roadmap](PLANS.md) and the [original fork audit](docs/audit.md). |
 
 The [BrainBrowser project website](https://brainbrowser.cbrain.mcgill.ca/)
 hosts the original demonstrations and API documentation. See the repository

@@ -133,6 +133,15 @@ test("invalid decoding options leave the source available for a corrected reques
   await assert.rejects(read(gzipSync(mghFixture()), { ...mgh, maxBytes: 295 }), /staging/);
 });
 
+test("explicit byte-array encoding overrides detection without charging raw images for stream buffers", async () => {
+  const raw = await readScalarImage(bytes, { compression: "none", maxBytes: bytes.length });
+  const compressed = await readScalarImage(gzip, { ...config, compression: "gzip" });
+  assert.equal(raw.sample(point, 3), 3321);
+  assert.equal(compressed.sample(point, 3), 3321);
+  await assert.rejects(readScalarImage(gzip, { compression: "none" }), RangeError);
+  await assert.rejects(readScalarImage(bytes, { compression: "gzip" }));
+});
+
 test("a failed first frame can be retried without reusing a partial page", async t => {
   let reads = 0;
   const source = { size: bytes.length, async read(offset, length) {

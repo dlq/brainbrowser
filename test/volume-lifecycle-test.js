@@ -195,6 +195,36 @@
     }
   });
 
+  QUnit.test("a single redraw refreshes only the requested scan and its own overlays", async function(assert) {
+    var viewer = mount(null, redChannel);
+    function load(description) {
+      return new Promise(function(resolve) { viewer.loadVolume(description, resolve); });
+    }
+    try {
+      var first = await load(temporalScan(20));
+      var second = await load(temporalScan(80));
+      var linked = await load({ type: "overlay", views: ["zspace"], volumes: [first] });
+      var other = await load({ type: "overlay", views: ["zspace"], volumes: [second] });
+      var updates = [];
+      viewer.addEventListener("sliceupdate", function(event) {
+        updates.push(viewer.volumes.indexOf(event.volume));
+      });
+      viewer.redrawVolume(99);
+      await new Promise(function(resolve) { setTimeout(resolve, 0); });
+      assert.deepEqual(updates, [], "an unknown ID cannot trigger a full redraw");
+
+      first.current_time = 1;
+      viewer.redrawVolume(0);
+      await new Promise(function(resolve) { setTimeout(resolve, 0); });
+      assert.deepEqual(updates.sort(), [0, 2], "one update for each affected panel");
+      var center = 4 * (16 * 32 + 16);
+      assert.strictEqual(linked.display.getPanel("zspace").slice_image.data[center], 30);
+      assert.strictEqual(other.display.getPanel("zspace").slice_image.data[center], 80);
+    } finally {
+      viewer.dispose();
+    }
+  });
+
   QUnit.test("an interrupted overlay cannot publish an empty or retired display", async function(assert) {
     var viewer = mount(null, redChannel);
     try {
@@ -581,6 +611,15 @@
         });
       }, /setup interrupted/);
       assert.deepEqual(cancelled, [0, 1]);
+
+      var interrupted = mount();
+      interrupted.draw = function() { draws++; };
+      interrupted.addEventListener("rendering", function() { interrupted.dispose(); });
+      interrupted.render();
+      assert.deepEqual(cancelled, [0, 1, 2], "disposal in the rendering event cancels the queued frame");
+      frames[2]();
+      assert.strictEqual(draws, 1, "neither the initial draw nor a late frame runs after disposal");
+      assert.strictEqual(frames.length, 3, "no new frame was scheduled");
     } finally {
       window.requestAnimationFrame = request;
       window.cancelAnimationFrame = cancel;

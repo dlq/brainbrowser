@@ -298,14 +298,19 @@ async function demo(page, url) {
   await page.selectOption("#layout", "axial");
   await page.setViewportSize({ width: 390, height: 844 });
   assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
-  await page.setInputFiles("#local", {
-    name: "private-synthetic.nii", mimeType: "application/octet-stream", buffer: Buffer.from(reportFixture())
-  });
-  await page.waitForFunction(() => document.getElementById("frame-number").textContent === "1 / 4");
-  assert(!(await page.textContent("body")).includes("private-synthetic"));
-  await page.fill("#point", "1, 2, 3");
-  await page.press("#point", "Enter");
-  assert.equal(await page.textContent("#scalar"), "Value 321");
+  const nifti = Buffer.from(reportFixture());
+  for (const [name, buffer] of [["private-synthetic.nii", nifti], ["private-synthetic.nii.gz", gzipSync(nifti)]]) {
+    await page.setInputFiles("#local", { name, mimeType: "application/octet-stream", buffer });
+    await page.waitForFunction(() => document.getElementById("frame-number").textContent === "1 / 4" &&
+      !document.getElementById("snapshot").disabled);
+    assert.equal(await page.textContent("#dataset"), "Local NIfTI");
+    assert(!(await page.textContent("body")).includes("private-synthetic"));
+    await page.fill("#point", "1, 2, 3");
+    await page.press("#point", "Enter");
+    assert.equal(await page.textContent("#scalar"), "Value 321");
+    await page.locator("#time").press("End");
+    await page.waitForFunction(() => document.getElementById("scalar").textContent === "Value 3321");
+  }
   const scan = Buffer.from(mghFixture());
   for (const [name, buffer] of [["scan.mgh", scan], ["scan.MGZ", gzipSync(scan)]]) {
     await page.setInputFiles("#local", { name, mimeType: "application/octet-stream", buffer });

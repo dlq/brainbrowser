@@ -101,6 +101,12 @@ export async function verifyVolumeFailures(page) {
     canvas.getContext = function(type, options) {
       if (type !== "webgl2") return getContext.call(this, type, options);
       attempts++;
+      if (fault === "cancel during creation") {
+        // The host can switch back to slices while handling a synchronous
+        // context creation failure. Do not report a second, stale error.
+        void viewer.setVolume("off");
+        return null;
+      }
       if (fault === "context") return null;
       const gl = getContext.call(this, type, options);
       let textures = 0;
@@ -151,6 +157,12 @@ export async function verifyVolumeFailures(page) {
       await viewer.setVolume("off");
       if (await pending || attempts || errors.length || document.activeElement !== slice || slice.toDataURL() !== first) {
         throw Error("Cancelled startup requested WebGL or replaced the active slice");
+      }
+      fault = "cancel during creation";
+      if (await viewer.setVolume("only") || attempts !== 1 || errors.length || viewer.volumeMode !== "off" ||
+          host.querySelector(".brainbrowser-volume canvas") || document.activeElement !== slice ||
+          slice.toDataURL() !== first) {
+        throw Error("A superseded context failure changed the current slice or reported an error");
       }
       function fallback(message, frame, tinted) {
         const [error] = errors;
