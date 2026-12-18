@@ -49,6 +49,12 @@ Attributes Sequence cannot fill a missing current tag. For example, a
 slice with only a historical position fails with `DICOM_GEOMETRY`.
 This applies to raw files and borrowed Daikon images.
 
+For Part 10 inputs the plugin also checks the original numeric strings for
+frame count, patient geometry, windowing and rescaling. A malformed slope
+such as `2X` can otherwise be read as 2 and double every measurement. The
+selected series must have valid values. When supplying pre-parsed images,
+the host is responsible for checking the original encoding.
+
 Call `controller.abort()` to interrupt local file reads, pending selection or
 pixel conversion. The promise rejects with `AbortError` and code
 `DICOM_ABORTED`. In callback mode cancellation suppresses both the success
@@ -61,11 +67,16 @@ interrupted. Processing yields between batches of 32 inputs and after
 Indices use zero-based column, row and slice order. Increasing slice index
 follows the normal from Image Orientation (Patient). The loader sorts by
 projected Image Position (Patient), independent of names and Instance Number.
+The first physical slice supplies the orientation and in-plane spacing so
+small rounding differences on other slices cannot make the patient transform
+depend on file order.
 The flat offset is `i + columns * (j + rows * k)`. Pixel Spacing supplies
 row spacing first. World positions are in RAS millimetres, with both the
 origin and direction vectors converted from DICOM LPS. Negative steps reverse
 the displayed cursor and pixels without changing sample order. For a single
 slice, spacing between slices, thickness or 1 mm sets display depth only.
+The fallback applies to missing fields. A zero or malformed depth fails
+with `DICOM_GEOMETRY`.
 
 The loader masks unused bits, sign extends signed data and checks the
 inclusive [pixel padding range](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.7.5.html)
@@ -115,8 +126,10 @@ Keep source selection, file reads and de-identification policy in the host.
 
 ## Display
 
-The first common [LINEAR window](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.11.2.html)
-sets `volume.intensity_min` and `volume.intensity_max`. A width of one
+When every slice has the same first [LINEAR window](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.11.2.html),
+it sets `volume.intensity_min` and `volume.intensity_max`. Additional pairs
+may differ. Unpaired centres and widths or an invalid pair fail with
+`DICOM_PIXELS`. A width of one
 acts as a threshold at the centre minus 0.5, including fractional centres.
 When the first window is absent or differs across
 slices, the display uses the full non-padding range. The initial preset

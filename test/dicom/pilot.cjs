@@ -3,7 +3,8 @@ const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const phantom = require("./phantom.cjs");
 
-async function pilot({ generated, padding, invalidPixels, threshold, fractional, compressed, enhanced, stack, gap }) {
+async function pilot({ generated, padding, invalidPixels, threshold, fractional, compressed, enhanced, stack, gap,
+  windows, invalidGeometry, unsupported, depth }) {
   const { createVoxelGeometry } = await import("https://geometry.test/geometry/voxel-geometry.mjs");
   const { createClassicImage } = await import("https://geometry.test/geometry/classic.mjs");
   const { captureViewerState } = await import("https://geometry.test/geometry/viewer-state.mjs");
@@ -183,7 +184,51 @@ async function pilot({ generated, padding, invalidPixels, threshold, fractional,
       check(image.sample({ space: "storedVoxel", xyz: [i, 0, 0] }) === value, "typed padding or scaling");
     }
   }
+  // Slices 1 and 2 round the in-plane geometry slightly differently from
+  // slice 0. File order must never choose the patient transform or preset.
+  for (const { shared, planes } of windows) {
+    const inputs = planes.map(buffer);
+    for (const order of [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]) {
+      const volume = await loader({ dicom_source: order.map(i => inputs[i]) });
+      const image = createClassicImage(volume, { units: "mm" });
+      const [low, high] = shared ? [1100, 1300] : [1000, 2321];
+      check((volume.dicom.window !== null) === shared && image.presentation.inverted &&
+        volume.intensity_min === low && volume.intensity_max === high &&
+        image.presentation.window.join() === [low, high].join(), "inconsistent stack window");
+      for (let n = 0; n < 105; n++) {
+        const i = n % 5, j = Math.floor(n / 5) % 7, k = Math.floor(n / 35);
+        const raw = 1000 + 100*k + 10*j + i;
+        const value = k === 1 ? 2*raw - 7 : raw;
+        const { x, y, z } = volume.voxelToWorld(i, j, k);
+        const xyz = [-10 - 2*i, -20 - 3*j, 30 + 4*k];
+        check(x === xyz[0] && y === xyz[1] && z === xyz[2], "geometry changed with file order " + order);
+        check(volume.data[n] === value && image.sample({ space: "worldMM", xyz }) === value,
+          "window or ordering changed a quantitative sample");
+        const level = 1 - Math.max(0, Math.min(1, (value - low) / (high - low)));
+        check(volume.displayValue(value) === level, "wrong MONOCHROME1 stack level");
+      }
+    }
+    check(inputs.every((bytes, k) => new Uint8Array(bytes).every((byte, i) => byte === planes[k][i])),
+      "source bytes changed");
+  }
+  for (const [bytes, step] of depth) {
+    const volume = await loader({ dicom_source: buffer(bytes) });
+    check(volume.header.zspace.step === step, "single-slice display spacing");
+  }
+  for (const bytes of invalidGeometry) await reject({ dicom_source: buffer(bytes) }, "DICOM_GEOMETRY");
   for (const bytes of invalidPixels) await reject({ dicom_source: buffer(bytes) }, "DICOM_PIXELS");
+  // The first series has a malformed slope. A different selected series
+  // must still load with its own values.
+  const selection = { dicom_source: [buffer(invalidPixels[0]), buffer(stack[1])] };
+  await reject({ ...selection, selectSeries: () => 0 }, "DICOM_PIXELS");
+  check((await loader({ ...selection, selectSeries: () => 1 })).data[0] === 1000, "unselected malformed series");
+  for (const bytes of unsupported) await reject({ dicom_source: buffer(bytes) }, "DICOM_UNSUPPORTED");
+  await reject({ dicom_source: [buffer(stack[0]), buffer(windows[0].planes[0])] }, "DICOM_UNSUPPORTED");
+  await reject({ dicom_source: [null] }, "DICOM_INPUT");
+  // Truncate the preamble or metadata, or remove the whole Pixel Data tag.
+  for (const length of [128, 150, 172, stack[0].length - 12 - 70]) {
+    await reject({ dicom_source: buffer(stack[0]).slice(0, length) }, "DICOM_INPUT");
+  }
   const scaled = await loader({ dicom_source: stack.map(buffer) });
   check(createClassicImage(scaled, { units: "mm" }).presentation.window.join() === "1000,2321",
     "no preset should use the whole series range");
@@ -219,6 +264,19 @@ async function pilot({ generated, padding, invalidPixels, threshold, fractional,
   await reject({ dicom_source: buffer(enhanced) }, "DICOM_UNSUPPORTED");
   await reject({ dicom_source: gap.map(buffer) }, "DICOM_GEOMETRY");
 
+  // Missing or verbose parsers fail before touching patient metadata.
+  const dependency = window.daikon;
+  const verbose = dependency.Parser.verbose;
+  try {
+    window.daikon = undefined;
+    await reject({ dicom_file: files[0] }, "DICOM_DEPENDENCY");
+    window.daikon = dependency;
+    dependency.Parser.verbose = true;
+    await reject({ dicom_file: files[0] }, "DICOM_INPUT");
+  } finally {
+    window.daikon = dependency;
+    dependency.Parser.verbose = verbose;
+  }
   // Daikon can inflate deflated datasets inside parse(). Reject them earlier.
   const parse = daikon.Parser.prototype.parse;
   let calls = 0;
@@ -306,12 +364,33 @@ module.exports = async function verifyPilot(page) {
   try {
     const implicit = { transferSyntax: "1.2.840.10008.1.2" };
     const high = { unsigned: true, base: 65533, padding: [65534, 65535], scaled: true };
+    const preset = [1200.5, 201];
+    const mono = { photometric: "MONOCHROME1", shape: "INVERSE", voi: "LINEAR", window: preset };
     rays = await page.evaluate(pilot, {
       generated: [1, 2].map(n => Array.from(readFileSync(join(__dirname, "mono" + n + ".dcm")))),
       padding: [{ ...high, ...implicit }, high, { ...implicit, base: -3, padding: [-2, -1], scaled: true }]
         .map(options => ({ bytes: Array.from(phantom(0, options)), first: options.unsigned ? 131059 : -13 })),
-      invalidPixels: [{ ...high, ...implicit, bits: 12 }, { ...high, ...implicit, padding: [65535, 65534] },
+      windows: [["1200.5\\1100", "201\\51"], [1200.5, 199], [1201.5, 201], null].map((window, n) => ({
+        shared: n === 0, planes: [
+          Array.from(phantom(0, { ...mono, slope: "+1.0E+0", spacing: ["3.", ".2e1"] })),
+          Array.from(phantom(1, { ...mono, window, scaled: true, spacing: [3, 2.00008] })),
+          Array.from(phantom(2, { ...mono, orientation: [1, 0.00004, 0, -0.00004, 1, 0] }))
+        ]
+      })),
+      depth: [[{ gap: null, thickness: 2.5 }, 2.5], [{ gap: null, thickness: null }, 1]]
+        .map(([options, step]) => [Array.from(phantom(0, options)), step]),
+      invalidGeometry: [{ rows: 0 }, { columns: 0 }, { frames: 0 }, { frames: "1.9" },
+        { ...implicit, position: [10, 20, "30X"] }, { spacing: ["3mm", 2] },
+        { gap: "bad" }, { gap: null, thickness: "bad" }, { spacing: [3, 1e-15] },
+        { orientation: [1, 0, 0, 0, "1.0X", 0] }, { gap: 0 }]
+        .map(options => Array.from(phantom(0, options))),
+      unsupported: [{ voi: "SIGMOID" }, { voi: "LINEAR_EXACT" }, { shape: "INVERSE" },
+        { ...mono, shape: "IDENTITY" }].map(options => Array.from(phantom(0, options))),
+      invalidPixels: [{ series: 2, slope: "2X" }, { ...high, ...implicit, bits: 12 },
+        { ...high, ...implicit, padding: [65535, 65534] },
         { ...high, paddingVR: "SS", padding: [-2, -1] }, { padding: [1000, 1064] },
+        { window: ["40\\60", 10] }, { window: ["40\\60", "10\\0"] }, { window: [41, "10mm"] },
+        { intercept: "1\\2" }, { ...implicit, slope: "1.5x" },
         { window: [10, 0] }, { window: [1e20, 2] }, { slope: 0 }, { slope: 1e308 }, { pixelBytes: 68 }]
         .map(options => Array.from(phantom(0, options))),
       stack: [Array.from(phantom(1, { scaled: true })), Array.from(phantom(0))],

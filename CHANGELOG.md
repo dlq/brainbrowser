@@ -9,6 +9,9 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- DICOM stacks use the first physical plane for spacing and orientation.
+  Part 10 reads reject malformed numeric values and mismatched window
+  pairs. When valid presets differ, the viewer uses the non-padding range.
 - The classic MINC 2 reader handles nested HDF5 symbol tables and files
   with different widths for addresses and lengths. It rejects circular
   links, duplicate chunks and truncated floating-point samples.

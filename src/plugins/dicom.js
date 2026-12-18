@@ -169,37 +169,51 @@
   }
 
   function patientGeometry(images) {
-    var first = images[0];
+    var slices = images.map(function(image) {
+      if (image.getNumberOfFrames() !== 1) {
+        throw geometryError("Expected single-frame DICOM geometry");
+      }
+      var position = ras(vector(image.getImagePosition(), 3, "Image Position Patient"));
+      return { image: image, position: position, basis: imageBasis(image) };
+    });
+    // Scanner rounding can vary across slices. Use a reproducible position
+    // to choose the sorting normal, then take the grid from physical slice 0.
+    var reference = slices.reduce(function(a, b) {
+      var d = difference(a.position, b.position);
+      return (d[0] || d[1] || d[2]) < 0 ? a : b;
+    });
+    slices.sort(function(a, b) {
+      return dot(difference(a.position, b.position), reference.basis[2]);
+    });
+    var first = slices[0].image;
     var width = first.getCols();
     var height = first.getRows();
     if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) {
       throw geometryError("Invalid DICOM dimensions");
     }
 
-    var basis = imageBasis(first);
+    var origin = slices[0].position;
+    var basis = slices[0].basis;
     var normal = basis[2];
     var spacing = pixelSpacing(first);
-    var slices = images.map(function(image) {
-      if (image.getNumberOfFrames() !== 1) {
-        throw geometryError("Multi-frame DICOM geometry is unsupported");
-      }
-      var directions = imageBasis(image);
+    slices.forEach(function(slice) {
+      var image = slice.image;
+      var directions = slice.basis;
       if (image.getCols() !== width || image.getRows() !== height ||
           magnitude(difference(pixelSpacing(image), spacing)) > 0.0001 ||
           magnitude(difference(directions[0], basis[0])) > 0.0001 ||
           magnitude(difference(directions[1], basis[1])) > 0.0001) {
         throw geometryError("Inconsistent DICOM slice geometry");
       }
-      var position = ras(vector(image.getImagePosition(), 3, "Image Position Patient"));
-      return { image: image, position: position, distance: dot(position, normal) };
+      slice.distance = dot(difference(slice.position, origin), normal);
     });
-    slices.sort(function(a, b) { return a.distance - b.distance; });
 
-    var origin = slices[0].position;
     // For a single image the through-plane step only sizes the display.
-    var step = Math.abs(first.getSliceGap() || first.getSliceThickness() || 1);
-    if (slices.length > 1) {
-      step = (slices[slices.length - 1].distance - slices[0].distance) / (slices.length - 1);
+    var step;
+    if (slices.length === 1) {
+      step = Math.abs(first.getSliceGap() ?? first.getSliceThickness() ?? 1);
+    } else {
+      step = slices[slices.length - 1].distance / (slices.length - 1);
       // This representation supports a regular orthogonal grid. Reject
       // coincident positions, missing internal slices and gantry tilt.
       var tolerance = Math.max(0.001, step * 0.001);
@@ -307,13 +321,17 @@
       }
       // The first LINEAR window is a display preset only. If slices disagree,
       // use the whole series' non-padding range instead of choosing one slice.
-      const center = tag(image, 0x0028, 0x1050);
-      const width = tag(image, 0x0028, 0x1051);
-      if (center === undefined && width === undefined) {
+      const centers = image.getTag(0x0028, 0x1050)?.value;
+      const widths = image.getTag(0x0028, 0x1051)?.value;
+      if (!centers && !widths) {
         preset = null;
         continue;
       }
-      windowBounds(center, width);
+      if (!centers?.length || centers.length !== widths?.length) {
+        fail("DICOM_PIXELS", "Unpaired DICOM display windows");
+      }
+      centers.forEach((center, i) => windowBounds(center, widths[i]));
+      const center = centers[0], width = widths[0];
       if (preset === undefined) {
         preset = Object.freeze({ center, width });
       } else if (preset?.center !== center || preset?.width !== width) {
@@ -440,6 +458,35 @@
     };
   }
 
+  // Daikon's parseFloat and parseInt accept numeric prefixes, so "2X" can
+  // silently double every measurement. Mark malformed numeric fields on
+  // parser-owned images while we have the bytes. The ordinary checks will
+  // reject them if selected. Borrowed images never pass through here.
+  function checkNumbers(image, buffer) {
+    const decoder = new TextDecoder();
+    const integer = /^[+-]?\d+$/;
+    const decimal = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?$/;
+    function checkField(key, count, pattern = decimal) {
+      const field = image.tags[key];
+      if (!field?.value) return;
+      const bytes = new Uint8Array(buffer, field.offsetValue, field.offsetEnd - field.offsetValue);
+      const parts = decoder.decode(bytes).split("\\");
+      if ((count && parts.length !== count) || !parts.every(part => pattern.test(part.trim()))) {
+        field.value = [NaN];
+      }
+    }
+    checkField("00280008", 1, integer); // frame count
+    checkField("00180050", 1); // slice thickness
+    checkField("00180088", 1); // slice spacing
+    checkField("00200032", 3); // position
+    checkField("00200037", 6); // orientation
+    checkField("00280030", 2); // pixel spacing
+    checkField("00281050");    // window centres
+    checkField("00281051");    // window widths
+    checkField("00281052", 1); // rescale intercept
+    checkField("00281053", 1); // rescale slope
+  }
+
   // Daikon can inflate a deflated dataset during parsing. Check the explicit
   // little-endian Part 10 meta header before handing it any dataset bytes.
   function parseFile(buffer) {
@@ -469,6 +516,7 @@
     const parser = new window.daikon.Parser();
     const image = parser.parse(bytes);
     if (parser.hasError() || !image?.hasPixelData()) fail("DICOM_INPUT", "Invalid DICOM image");
+    checkNumbers(image, buffer);
     return image;
   }
 
@@ -528,7 +576,12 @@
     check(signal);
     const volume = VolumeViewer.createVolume(sorted.header, data);
     volume.type = "dicom";
-    volume.saveOriginAndTransform(sorted.header);
+    try {
+      volume.saveOriginAndTransform(sorted.header);
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      throw geometryError("Invalid DICOM patient transform");
+    }
     configureDisplay(volume, display, limit);
     return volume;
   }

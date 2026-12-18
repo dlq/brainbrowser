@@ -43,6 +43,8 @@ const invalid = {
   duplicate: { position: [10, 20, 30] },
   irregular: { position: [10, 20, 36] },
   tilted: { position: [11, 20, 34] },
+  rows: { rows: 5 },
+  columns: { columns: 7 },
   rowSpacing: { spacing: [4, 2] },
   columnSpacing: { spacing: [3, 5] },
   zeroSpacing: { spacing: [0, 2] },
@@ -161,7 +163,7 @@ async function verifyVolume({ name, input, axes, signs, invalid }) {
 }
 
 async function verifyInputs(buffers) {
-  const [a, b, scaled, unsupported, shifted, timed, unsignedByte, signedByte, historical] =
+  const [a, b, scaled, unsupported, shifted, timed, unsignedByte, signedByte, historical, unsignedWord] =
     buffers.map(bytes => new Uint8Array(bytes).buffer);
   const loader = BrainBrowser.VolumeViewer.volume_loaders.dicom;
   async function reject(description, code) {
@@ -192,6 +194,13 @@ async function verifyInputs(buffers) {
         volume.getIntensityValue(4, 6, 0) !== base + 64) {
       throw new Error("Incorrect 8-bit samples or odd-length padding");
     }
+  }
+  // A signed byte and an unsigned 16-bit plane cannot share either
+  // signed or unsigned 16-bit output without wrapping at one end.
+  const mixed = await loader({ dicom_source: [unsignedWord, signedByte] });
+  if (!(mixed.data instanceof Int32Array) || mixed.getIntensityValue(0, 0, 0) !== -40 ||
+      mixed.getIntensityValue(4, 6, 1) !== 65164) {
+    throw new Error("Mixed DICOM pixel representations lost their range");
   }
   await reject({ dicom_source: a, maxBytes: a.byteLength - 1 }, "DICOM_LIMIT");
   const images = [daikon.Series.parseImage(new DataView(scaled))];
@@ -236,7 +245,8 @@ module.exports = async function verifyDicom(page) {
       phantom(0, { photometric: "RGB" }), phantom(0, { bits: 12, highBit: 15 }),
       phantom(1, { time: 2 }), phantom(0, { allocated: 8, unsigned: true, base: 180 }),
       phantom(0, { allocated: 8, base: -40 }),
-      phantom(0, { mr: true, history, transferSyntax: "1.2.840.10008.1.2" })].map(bytes => Array.from(bytes)));
+      phantom(0, { mr: true, history, transferSyntax: "1.2.840.10008.1.2" }),
+      phantom(1, { unsigned: true, base: 65000 })].map(bytes => Array.from(bytes)));
   let points = 0, comparisons = 0;
   for (const [name, config] of Object.entries(cases)) {
     // Shuffle files and reverse Instance Numbers to test physical ordering.

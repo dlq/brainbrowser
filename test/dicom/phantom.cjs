@@ -63,8 +63,8 @@ function phantom(slice, options = {}) {
     element(8, 0x16, "UI", sopClass),
     element(8, 0x18, "UI", sop),
     element(8, 0x60, "CS", options.mr ? "MR" : "CT"),
-    element(0x18, 0x50, "DS", 4),
-    element(0x18, 0x88, "DS", 4),
+    ...(options.thickness === null ? [] : [element(0x18, 0x50, "DS", options.thickness ?? 4)]),
+    ...(options.gap === null ? [] : [element(0x18, 0x88, "DS", options.gap ?? 4)]),
     element(0x20, 0x0d, "UI", uid + ".3"),
     element(0x20, 0x0e, "UI", uid + ".4." + series),
     element(0x20, 0x11, "IS", series),
@@ -75,9 +75,9 @@ function phantom(slice, options = {}) {
     ...(options.time ? [element(0x20, 0x100, "IS", options.time)] : []),
     element(0x28, 2, "US", 1),
     element(0x28, 4, "CS", options.photometric ?? "MONOCHROME2"),
-    ...(options.frames ? [element(0x28, 8, "IS", options.frames)] : []),
-    element(0x28, 0x10, "US", 7),
-    element(0x28, 0x11, "US", 5),
+    ...(options.frames === undefined ? [] : [element(0x28, 8, "IS", options.frames)]),
+    element(0x28, 0x10, "US", options.rows ?? 7),
+    element(0x28, 0x11, "US", options.columns ?? 5),
     element(0x28, 0x30, "DS", (options.spacing ?? [3, 2]).join("\\")),
     element(0x28, 0x100, "US", allocated),
     element(0x28, 0x101, "US", bits),
@@ -89,6 +89,7 @@ function phantom(slice, options = {}) {
       element(0x28, 0x1051, "DS", options.window[1])] : []),
     ...(options.mr ? [] : [element(0x28, 0x1052, "DS", options.intercept ?? (scaled ? -7 : 0)),
       element(0x28, 0x1053, "DS", options.slope ?? (scaled ? 2 : 1))]),
+    ...(options.voi ? [element(0x28, 0x1056, "CS", options.voi)] : []),
     // Original Attributes Sequence records a previous version of the image.
     ...(options.history ? [sequence(0x0561,
       sequence(0x0550, ...options.history.map(field => element(...field))),
@@ -96,6 +97,7 @@ function phantom(slice, options = {}) {
       element(0x0400, 0x0563, "LO", "TESTONLY"),
       element(0x0400, 0x0564, "LO", "TESTONLY"),
       element(0x0400, 0x0565, "CS", "CORRECT"))] : []),
+    ...(options.shape ? [element(0x2050, 0x20, "CS", options.shape)] : []),
     element(0x7fe0, 0x10, allocated === 8 ? "OB" : "OW", pixels.subarray(0, options.pixelBytes))
   ]);
 }
