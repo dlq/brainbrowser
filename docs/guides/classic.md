@@ -143,6 +143,12 @@ replaces an earlier overlay. A successful replacement aborts the old
 model's pending overlay downloads and stops its parser workers. A failed
 replacement leaves the displayed model and its overlays active.
 
+Use `model_name` when loading local labels onto a specific mesh. Scalar
+data can arrive before the colour map. Painting waits for the map, and
+blend weights follow the order of the requests even if workers finish
+out of order. A shape-specific update changes only its vertices. Discard
+old intensity handles when replacing a model or overlay.
+
 [Text and FreeSurfer ASCII overlays](../../test/worker-intensity.test.mjs)
 accept finite Float32 values. Plain text follows vertex order. FreeSurfer
 rows supply the zero-based vertex ID, three coordinates and one value.
@@ -204,12 +210,17 @@ The loader then applies `image-min` and `image-max` for the matching block
 of voxels. A missing pair defaults to 0 and 1. Incomplete or inconsistent
 tables raise an error.
 
+For multi-resolution MINC 2 scans, the reader uses the full-resolution
+image and calibration from `/minc-2.0/image/0` regardless of group order.
+
 MINC 2 attributes such as dimension order and axis spacing can occupy
 several HDF5 index nodes. The loader follows nested symbol tables and the
 name index even when the file also tracks attribute creation order. File
 addresses and lengths can each occupy four or eight bytes. Circular group
 references, duplicate attributes, damaged indexes and integers packed
 into only part of a storage word are rejected.
+The reader supports direct heap blocks and one level of indirect blocks.
+It rejects deeper indirect tables.
 
 For RGB data the last, fastest dimension must be `vector_dimension`
 with three unsigned bytes per voxel. The classic loader displays those

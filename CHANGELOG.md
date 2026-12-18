@@ -9,6 +9,17 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Viewer dev.25 uses one immutable measurement per published selection.
+  Cancelling a finding during verification or drawing preserves the previous
+  view or a newer edit. A new signal probe leaves completed reads alone.
+- Geometry dev.23 releases the host scan on disposal and cancellation even
+  when a provider stalls. Pending reads keep the abort reason. Later calls
+  on the same series fail as disposed.
+- MINC 2 now reads the full-resolution image and its calibration even when
+  a thumbnail appears first. Older chunk layouts use the correct byte count.
+- Classic surface overlays follow request order and stay with the intended
+  model and hemisphere. Loading labels before the palette is supported.
+  Retired overlays can no longer repaint a replacement.
 - Failed DICOM loads release their classic viewer slot before calling
   `onError`. Cancellation inside the series chooser leaves no abort listener.
 - A failed classic slice redraw clears stale pixels and disables picking
