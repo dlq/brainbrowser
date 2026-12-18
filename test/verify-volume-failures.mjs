@@ -1,4 +1,56 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { reportFixture } from "./report.mjs";
+
+// The first import must finish between eviction of a displayed page and
+// completion of its replacement. No browser or network timing assumptions.
+export async function verifyVolumeStartup(page) {
+  let intercepted = false;
+  await page.route("**/viewer/volume3d.mjs", async route => {
+    await page.evaluate(() => window.frameEvicted);
+    intercepted = true;
+    await route.continue();
+  }, { times: 1 });
+  await page.evaluate(async raw => {
+    const { createViewer } = await import("/viewer/index.mjs");
+    const host = document.body.appendChild(document.createElement("div"));
+    const viewer = createViewer(host, { display: { layout: "axial", window: [0, 1400] } });
+    const bytes = Uint8Array.from(raw), events = [];
+    const evicted = Promise.withResolvers(), finish = Promise.withResolvers();
+    window.frameEvicted = evicted.promise;
+    try {
+      await viewer.load({ size: bytes.length, async read(offset, length) {
+        // Five 70-byte slots. Frame one's third page starts after eviction.
+        if (offset === 772) { evicted.resolve(); await finish.promise; }
+        return bytes.slice(offset, offset + length);
+      } }, { mode: "paged", maxBytes: 422, chunkBytes: 70 });
+      viewer.on("error", event => events.push(event.stage));
+      viewer.on("selection", point => events.push(point.value));
+      const slice = host.querySelector("canvas"), pixels = slice.toDataURL();
+      slice.focus();
+      const starting = viewer.setVolume("only");
+      const seek = viewer.setFrame(1);
+      await Promise.race([evicted.promise, seek]);
+      if (viewer.selection.frame !== 0 || await starting || events.length ||
+          viewer.volumeMode !== "off" || document.activeElement !== slice || slice.toDataURL() !== pixels ||
+          viewer.selection.value !== 232 || host.querySelector(".brainbrowser-volume canvas")) {
+        throw Error("Nonresident 3D startup replaced the visible frame");
+      }
+      finish.resolve();
+      await seek;
+      if (events.join() !== "1232" || viewer.selection.value !== 1232 || slice.toDataURL() === pixels) {
+        throw Error("3D startup interrupted the pending frame");
+      }
+    } finally {
+      evicted.resolve();
+      finish.resolve();
+      delete window.frameEvicted;
+      viewer.dispose();
+      host.remove();
+    }
+  }, Array.from(reportFixture()));
+  if (!intercepted) throw Error("Expected an uncached 3D module request during the seek");
+}
+
 // Fail one WebGL operation at a time on a real context. Keep the same viewer
 // so a leaked panel, stale frame or unusable retry affects the next attempt.
 export async function verifyVolumeFailures(page) {
@@ -13,15 +65,18 @@ export async function verifyVolumeFailures(page) {
     const canvas = HTMLCanvasElement.prototype;
     const getContext = canvas.getContext;
     const live = new Set();
-    let fault;
+    let fault, attempts = 0;
     canvas.getContext = function(type, options) {
       if (type !== "webgl2") return getContext.call(this, type, options);
+      attempts++;
       if (fault === "context") return null;
       const gl = getContext.call(this, type, options);
+      let textures = 0;
       for (const kind of ["Program", "Shader", "Texture"]) {
         const create = gl["create" + kind].bind(gl), remove = gl["delete" + kind].bind(gl);
         gl["create" + kind] = (...args) => {
           if (fault === kind && (kind !== "Shader" || args[0] === gl.FRAGMENT_SHADER)) return null;
+          if (kind === "Texture" && ++textures === 2 && fault === "tint allocation") return null;
           const item = create(...args);
           if (item) live.add(item);
           return item;
@@ -39,7 +94,7 @@ export async function verifyVolumeFailures(page) {
       };
       const upload = gl.texImage3D.bind(gl);
       gl.texImage3D = (...args) => {
-        if (fault === "upload") args[3] = -1; // INVALID_VALUE, no JS exception
+        if (fault === "upload" || (fault === "tint upload" && args[2] === gl.R8)) args[3] = -1; // INVALID_VALUE
         upload(...args);
       };
       return gl;
@@ -55,7 +110,12 @@ export async function verifyVolumeFailures(page) {
       if (first === second) throw Error("Fixture must distinguish the two frames");
       await viewer.setFrame(0);
       slice.focus();
-      function fallback(message, frame) {
+      const pending = viewer.setVolume("only");
+      await viewer.setVolume("off");
+      if (await pending || attempts || errors.length || document.activeElement !== slice || slice.toDataURL() !== first) {
+        throw Error("Cancelled startup requested WebGL or replaced the active slice");
+      }
+      function fallback(message, frame, tinted) {
         const [error] = errors;
         if (errors.length !== 1 || error.stage !== "volume" || !message.test(error.cause.message)) {
           throw Error(fault + " failure reported as " + error?.cause);
@@ -63,7 +123,8 @@ export async function verifyVolumeFailures(page) {
         errors.length = 0;
         if (live.size || host.querySelector(".brainbrowser-volume canvas") || viewer.volumeMode !== "off" ||
             document.activeElement !== slice || !slice.clientWidth || viewer.selection.frame !== frame ||
-            viewer.selection.value !== 13 + 27 * frame || slice.toDataURL() !== (frame ? second : first)) {
+            viewer.selection.value !== 13 + 27 * frame || slice.toDataURL() !== (tinted ?? (frame ? second : first)) ||
+            (tinted && viewer.selection.overlay?.value !== 15 + 27 * frame)) {
           throw Error(fault + " failure leaked graphics or lost the active slice");
         }
       }
@@ -81,11 +142,39 @@ export async function verifyVolumeFailures(page) {
       fault = "upload";
       await viewer.setFrame(1);
       fallback(/upload.*texture/, 1);
+
+      // The base centre [1,1,1] maps to [2,1,1] in the translated mask.
+      const image = createScalarImage({ dimensions: [3,3,3], frames: 2,
+        affineMM: [[1,0,0,-1],[0,1,0,0],[0,0,1,0]], read: i => i % 27 === 14 ? i + 1 : 0 });
+      viewer.setOverlay({ image, source: { id: "mask", revision: "1" }, registration: "same-world",
+        style: { kind: "labels", color: [255,0,0] }, frame: "linked", opacity: 1, volume: "tint" });
+      const tintedSecond = slice.toDataURL();
+      await viewer.setFrame(0);
+      const tintedFirst = slice.toDataURL();
+      if (tintedFirst === first || tintedSecond === second) throw Error("Fixture must show its registered layer");
+      fault = "tint allocation";
+      if (await viewer.setVolume("only")) throw Error("Missed registered texture allocation failure");
+      fallback(/allocate the registered/, 0, tintedFirst);
+      fault = null;
+      if (!await viewer.setVolume("only")) throw Error("Registered texture allocation retry failed");
+      fault = "tint upload";
+      await viewer.setFrame(1);
+      fallback(/upload.*texture/, 1, tintedSecond);
+      fault = null;
+      if (!await viewer.setVolume("only") || viewer.selection.overlay.value !== 42) throw Error("Lost tint on retry");
+      const png = await createImageBitmap(await viewer.exportPNG({ panels: "visible" }));
+      const ctx = document.createElement("canvas").getContext("2d");
+      ctx.drawImage(png, png.width >> 1, png.height >> 1, 1, 1, 0, 0, 1, 1);
+      png.close();
+      const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+      if (r <= g || g !== b) throw Error("Retry exported the base without the red mask");
+      await viewer.setVolume("off");
+      if (live.size || errors.length || document.activeElement !== slice) throw Error("Incomplete retry cleanup");
     } finally {
       canvas.getContext = getContext;
       viewer.dispose();
       host.remove();
     }
   });
-  console.log("WebGL2 allocation, compile, link and upload failures preserved slices and released resources.");
+  console.log("WebGL2 startup, shader and texture failures preserved slices, released resources and retried with tint.");
 }

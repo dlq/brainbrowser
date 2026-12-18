@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { verifyTextureUpload } from "./verify-texture-upload.mjs";
 import { verifyTint } from "./verify-tint.mjs";
-import { verifyVolumeFailures } from "./verify-volume-failures.mjs";
+import { verifyVolumeFailures, verifyVolumeStartup } from "./verify-volume-failures.mjs";
 
 async function verifyEmbeddedFocus(page) {
   await page.evaluate(async () => {
@@ -124,6 +124,8 @@ async function verifyFocus(page) {
 // Run on a blank page served under the same origin as the compiled modules.
 // If a machine has no WebGL2 context, require the explicit slice fallback.
 export async function verifyVolume3d(page) {
+  const scaleOne = await page.evaluate(() => devicePixelRatio === 1);
+  if (scaleOne) await verifyVolumeStartup(page);
   const stats = await page.evaluate(async () => {
     const { createNiftiGeometry, createScalarImage } = await import("/geometry/index.mjs");
     const { createVolumeView, faceOctant } = await import("/viewer/volume3d.mjs");
@@ -490,7 +492,7 @@ export async function verifyVolume3d(page) {
   await verifyFocus(page);
   await verifyEmbeddedFocus(page);
   await verifyTint(page);
-  if (await page.evaluate(() => devicePixelRatio === 1)) {
+  if (scaleOne) {
     await verifyVolumeFailures(page);
     await verifyTextureUpload(page);
   }
