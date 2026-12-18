@@ -242,8 +242,11 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
   * ```
   */
   viewer.setCameraPosition = function(x, y, z) {
+    if (viewer.disposed) return;
     camera.position.set(x, y, z);
     light.position.set(x, y, z);
+    // drawScene derives depth from zoom on every redraw.
+    if (z > camera.near && z < 0.9 * camera.far) viewer.zoom = default_camera_distance / z;
 
     viewer.updated = true;
   };
@@ -778,7 +781,7 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
     viewer.findUserDataCentroid(model);
     var center = model.userData.model_center;
     if (!center) return;
-    viewer.setCameraPosition(center.x, center.y, center.z);
+    viewer.setCameraPosition(center.x, center.y, default_camera_distance / viewer.zoom);
     // changeCenterRotation takes a displacement from the current pivot.
     var offset = model.userData.model_center_offset;
     viewer.changeCenterRotation(offset ? center.clone().sub(offset) : center);
@@ -851,10 +854,11 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
 
     frame = window.requestAnimationFrame(renderFrame);
 
-    last_frame = current_frame || timestamp;
+    last_frame = current_frame;
     current_frame = timestamp;
 
-    delta = current_frame - last_frame;
+    // render() draws synchronously, before the first animation timestamp.
+    delta = last_frame === undefined ? 0 : current_frame - last_frame;
     rotation = delta * 0.00015;
 
     if (viewer.autorotate.x) {
@@ -899,8 +903,8 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
 
     function drag(pointer, multiplier) {
       var inverse = new THREE.Matrix4();
-      var x       = pointer.x;
-      var y       = pointer.y;
+      var x       = pointer.pageX;
+      var y       = pointer.pageY;
       var dx, dy;
 
 
@@ -943,33 +947,24 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
       viewer.updated = true;
     }
 
-    function touchZoom() {
-      var dx = viewer.touches[0].x - viewer.touches[1].x;
-      var dy = viewer.touches[0].y - viewer.touches[1].y;
-
-      var distance = Math.sqrt(dx * dx + dy * dy);
-      var delta;
-
-      if (last_touch_distance !== null) {
-        delta = distance - last_touch_distance;
-
-        viewer.zoom *= 1.0 + 0.01 * delta;
-      }
-
-      last_touch_distance = distance;
+    function distance(touches) {
+      return Math.hypot(touches[0].pageX - touches[1].pageX, touches[0].pageY - touches[1].pageY);
     }
 
     function mouseDrag(event) {
       event.preventDefault();
-      drag(viewer.mouse, 1.1);
+      drag(event, 1.1);
     }
 
     function touchDrag(event) {
       event.preventDefault();
       if (movement === "zoom") {
-        touchZoom();
-      } else {
-        drag(viewer.touches[0], 2);
+        if (event.touches.length !== 2) return;
+        var current = distance(event.touches);
+        if (current && last_touch_distance) viewer.zoom *= current / last_touch_distance;
+        last_touch_distance = current;
+      } else if (event.touches.length) {
+        drag(event.touches[0], 2);
       }
     }
 
@@ -989,14 +984,6 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
       last_touch_distance = null;
     }
 
-    function wheelHandler(event) {
-      var delta = Math.max(-1, Math.min(1, (event.wheelDelta || -event.detail)));
-
-      event.preventDefault();
-
-      viewer.zoom *= 1.0 + 0.05 * delta;
-    }
-
     viewer.addEventListener("eventmodelcleanup", mouseDragEnd);
     viewer.addEventListener("eventmodelcleanup", touchDragEnd);
     var listen = BrainBrowser.utils.listen;
@@ -1004,21 +991,28 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
       document.addEventListener("mousemove", mouseDrag, false);
       document.addEventListener("mouseup", mouseDragEnd, false);
 
-      movement = event.which === 1 ? "rotate" : "translate" ;
+      movement = event.button === 0 ? "rotate" : "translate";
+      last_x = event.pageX;
+      last_y = event.pageY;
     }, false);
 
     listen(viewer, canvas, "touchstart", function(event) {
-      document.addEventListener("touchmove", touchDrag, false);
+      if (!event.touches.length) return;
+      document.addEventListener("touchmove", touchDrag, { passive: false });
       document.addEventListener("touchend", touchDragEnd, false);
       document.addEventListener("touchcancel", touchDragEnd, false);
 
       movement = event.touches.length === 1 ? "rotate" :
                  event.touches.length === 2 ? "zoom" :
                  "translate";
+      last_x = event.touches[0].pageX;
+      last_y = event.touches[0].pageY;
+      if (movement === "zoom") last_touch_distance = distance(event.touches);
     }, false);
 
-    listen(viewer, canvas, "mousewheel", wheelHandler, false);
-    listen(viewer, canvas, "DOMMouseScroll", wheelHandler, false);
+    BrainBrowser.utils.listenForZoom(viewer, canvas, function(direction) {
+      viewer.zoom *= 1.0 + 0.05 * direction;
+    });
 
     listen(viewer, canvas, "contextmenu", function(event) {
       event.preventDefault();

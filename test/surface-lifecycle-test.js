@@ -117,9 +117,88 @@
     assert.strictEqual(Object.keys(frames).length, 0, "last remount also stopped");
   });
 
+  QUnit.test("camera and background edits survive rendering and automatic rotation", function(assert) {
+    var v = mount(), colors = [];
+    v.addEventListener("draw", function(event) {
+      event.renderer.setClearColor = function(color, alpha) { colors.push([color, alpha]); };
+    });
+    v.autorotate = { x: true, y: true, z: true };
+    v.render();
+    v.setCameraPosition(10, 25, 250);
+    v.setClearColor(0x123456);
+    v.setClearColor(0, 0);
+    v.canvasDataURL();
+    frames[0](10);
+    frames[1](110);
+    assert.deepEqual(v.getCameraPosition().toArray(), [10, 25, 250], "draws respect all three coordinates");
+    assert.deepEqual(v.model.rotation.toArray().slice(0, 3), [0.015, 0.015, 0.015]);
+    v.dispose();
+    v.setClearColor(0xffffff);
+    assert.deepEqual(colors, [[0x123456, 1], [0, 0]]);
+  });
+
+  QUnit.test("the first drag moves the scene and wheel zoom stops on disposal", function(assert) {
+    var v = mount(), related = new THREE.Object3D();
+    v.model_data.related_models = [related];
+    v.render();
+    var canvas = v.dom_element.firstChild;
+    function mouse(type, button, x, y) {
+      return canvas.dispatchEvent(new MouseEvent(type, {
+        bubbles: true, cancelable: true, button: button, clientX: x, clientY: y
+      }));
+    }
+    mouse("mousedown", 0, 10, 10);
+    mouse("mousemove", 0, 40, 10);
+    mouse("mouseup", 0, 40, 10);
+    assert.ok(v.model.rotation.y > 0, "primary drag rotates");
+    assert.deepEqual(related.rotation.toArray(), v.model.rotation.toArray());
+    assert.notOk(mouse("contextmenu", 2, 10, 10));
+    mouse("mousedown", 2, 10, 10);
+    mouse("mousemove", 2, 30, 30);
+    var camera = v.getCameraPosition();
+    assert.ok(camera.x < 0 && camera.y > 0, "secondary drag pans");
+    function wheel() {
+      return canvas.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, cancelable: true }));
+    }
+    assert.notOk(wheel(), "zoom consumes the wheel event");
+    assert.strictEqual(v.zoom, 1.05);
+    v.dispose();
+    assert.ok(wheel(), "a detached canvas leaves scrolling to the host");
+    assert.strictEqual(v.zoom, 1.05);
+  });
+
+  QUnit.test("one, two and three fingers rotate, zoom and pan until cancellation or disposal", function(assert) {
+    var v = mount();
+    v.render();
+    var canvas = v.dom_element.firstChild;
+    function touch(type, xs) {
+      var event = new Event(type, { bubbles: true, cancelable: true });
+      event.touches = xs.map(function(x) { return { pageX: x, pageY: 10 }; });
+      return canvas.dispatchEvent(event);
+    }
+    touch("touchstart", [10]);
+    touch("touchmove", [40]);
+    touch("touchend", []);
+    assert.ok(v.model.rotation.y > 0);
+    touch("touchstart", [10, 210]);
+    assert.notOk(touch("touchmove", [10, 230]), "pinching prevents page scrolling");
+    assert.ok(v.zoom > 1, "first pinch movement counts");
+    touch("touchmove", [10, 60]);
+    assert.ok(v.zoom > 0 && v.zoom < 1, "a large inward pinch cannot invert zoom");
+    touch("touchcancel", []);
+    assert.ok(touch("touchmove", [10, 45]), "cancelled gestures release the page");
+    touch("touchstart", [10, 30, 50]);
+    touch("touchmove", [30, 50, 70]);
+    assert.ok(v.getCameraPosition().x < 0);
+    v.dispose();
+    assert.ok(document.dispatchEvent(new Event("touchmove", { cancelable: true })));
+  });
+
   QUnit.test("replacing a note releases only the previous marker at that model and vertex", function(assert) {
     var viewer = mount();
     var notes = viewer.annotations;
+    notes.setMarkerOnColor(0x123456);
+    notes.setMarkerOffColor(0);
     var left = { model_name: "left" }, right = { model_name: "right" };
     viewer.model_data.add("left", { vertices: new Float32Array([1, 2, 3]) });
     viewer.model_data.add("right", { vertices: new Float32Array([4, 5, 6]) });
@@ -133,6 +212,8 @@
     }
     var original = add(left, "old");
     var other = add(right, "other");
+    assert.strictEqual(original.material.color.getHex(), 0);
+    assert.strictEqual(other.material.color.getHex(), 0x123456);
     var replacement = add(left, "new");
     assert.strictEqual(viewer.model.children.length, 2);
     assert.strictEqual(original.parent, undefined);
