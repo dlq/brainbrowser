@@ -53,6 +53,9 @@ One slice and a transfer must fit. Use `loadFrame(t)` when a whole frame
 fits in `capacityBytes`. To abandon a single seek, pass an optional
 signal to `loadFrame(t, signal)` or `loadSlice(t, k, signal)`. A seek
 uses the same cancellation rules as a [voxel trace](#pin-a-remote-scan-and-read-its-signal).
+Cancellation still takes effect when the next queued read starts, before
+the current request settles. A host can pass any abort reason, including
+`null`. Check `signal.aborted` before relying on an error's properties.
 Requests run one at a time. Explicit loads refresh
 the least-recently-used page order. Sampling is synchronous and never starts
 I/O. A missing page or an outside point returns `null`. Use
