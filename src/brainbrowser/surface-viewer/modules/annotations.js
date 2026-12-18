@@ -27,9 +27,9 @@
 BrainBrowser.SurfaceViewer.modules.annotations = function(viewer) {
   "use strict";
 
-  var annotations = BrainBrowser.createTreeStore();
-  viewer.addEventListener("clearscreen", function() { annotations.reset(); });
-  viewer.addEventListener("eventmodelcleanup", function() { annotations.reset(); });
+  // Model identifiers are arbitrary strings. Keep one entry per original
+  // vertex, independent of display names and object property names.
+  var annotations = new Map();
   var marker_radius = 0.5;
   var marker_on_color = 0x00FF00;
   var marker_off_color = 0xFF0000;
@@ -58,32 +58,30 @@ BrainBrowser.SurfaceViewer.modules.annotations = function(viewer) {
     * ```
     */
     add: function(vertex, data, options) {
-      options = options || {};
-
-      var model_name = getModelName(options);
-      var annotation, position;
-
-      if (model_name) {
-        position = viewer.getVertex(vertex, { model_name: model_name });
-        // Overwriting the store alone leaves the original sphere pickable.
-        viewer.annotations.remove(vertex, { model_name: model_name });
-
-        annotation = {
-          data: data,
-          model_name: model_name,
-          vertex: vertex,
-          position: position,
-          marker: viewer.drawDot(position.x, position.y, position.z, marker_radius, marker_off_color)
-        };
-
-        annotation.marker.userData.annotation_info = annotation;
-
-        annotations.set(model_name, vertex, annotation);
-
-        if (options.activate !== false) {
-          viewer.annotations.activate(vertex, options);
-        }
-      }
+      var model = viewer.model_data.get(options && options.model_name);
+      var vertices = model && model.vertices;
+      vertex = vertexIndex(vertex);
+      if (viewer.disposed || !vertices || vertex === null) return;
+      // Three.js r69 silently turns missing or NaN coordinates into zero.
+      var start = vertex * 3;
+      if (!Number.isFinite(vertices[start]) || !Number.isFinite(vertices[start + 1]) ||
+          !Number.isFinite(vertices[start + 2])) return;
+      var name = model.name;
+      var position = viewer.getVertex(vertex, { model_name: name });
+      var pick = model.split && viewer.pickByVertex(vertex, { model_name: name });
+      var marker = viewer.drawDot(position.x, position.y, position.z, marker_radius, marker_off_color);
+      var note = { data: data, model_name: name, vertex: vertex, position: position, marker: marker };
+      marker.userData.model_name = name;
+      marker.userData.annotation_info = note;
+      var notes = annotations.get(name);
+      if (!notes) annotations.set(name, notes = new Map());
+      var previous = notes.get(vertex);
+      var entry = { note: note, shape: pick && pick.object };
+      align(entry);
+      notes.set(vertex, entry);
+      if (!options || options.activate !== false) activate(note);
+      // A disposal listener may edit this vertex again or clear the scene.
+      if (previous) release(previous);
     },
 
     /**
@@ -109,22 +107,11 @@ BrainBrowser.SurfaceViewer.modules.annotations = function(viewer) {
     * ```
     */
     get: function(vertex, options) {
-      options = options || {};
-
-      var model_name = getModelName(options);
-      var annotation;
-
-      if (model_name) {
-        annotation = annotations.get(model_name, vertex);
-        
-        if (options.activate !== false) {
-          viewer.annotations.activate(vertex, options);
-        }
-        
-        return annotation;
-      } else {
-        return null;
-      }
+      var notes = annotations.get(getModelName(options));
+      var entry = notes && notes.get(vertexIndex(vertex));
+      if (!entry) return null;
+      if (!options || options.activate !== false) activate(entry.note);
+      return entry.note;
     },
 
     /**
@@ -150,23 +137,15 @@ BrainBrowser.SurfaceViewer.modules.annotations = function(viewer) {
     * ```
     */
     remove: function(vertex, options) {
-      options = options || {};
-
-      var model_name = getModelName(options);
-      var annotation;
-
-      if (model_name) {
-        annotation = annotations.remove(model_name, vertex);
-        if (!annotation) return null;
-        delete annotation.marker.userData.annotation_info;
-        viewer.removeShape(annotation.marker);
-        annotation.marker = null;
-        viewer.updated = true;
-
-        return annotation;
-      } else {
-        return null;
-      }
+      var name = getModelName(options);
+      var notes = annotations.get(name);
+      vertex = vertexIndex(vertex);
+      var entry = notes && notes.get(vertex);
+      if (!entry) return null;
+      notes.delete(vertex);
+      if (!notes.size) annotations.delete(name);
+      release(entry);
+      return entry.note;
     },
 
     /**
@@ -174,16 +153,27 @@ BrainBrowser.SurfaceViewer.modules.annotations = function(viewer) {
     * @name viewer.annotations:reset
     *
     * @description
-    * Remove all previously added annotations.
+    * Remove all previously added annotations, optionally limited to a model_name.
     * ```js
     * viewer.annotations.reset();
     * ```
     */
-    reset: function() {
-      viewer.annotations.forEach(function(annotation) {
-        viewer.annotations.remove(annotation.vertex, { model_name: annotation.model_name });
-      });
-      annotations.reset();
+    reset: function(options) {
+      if (options && options.model_name) {
+        var notes = annotations.get(options.model_name);
+        annotations.delete(options.model_name);
+        if (notes) notes.forEach(release);
+      } else {
+        var old = annotations;
+        annotations = new Map();
+        old.forEach(function(entries) { entries.forEach(release); });
+      }
+    },
+
+    // Split views rotate each hemisphere around its own centroid.
+    reposition: function(model_name) {
+      var notes = annotations.get(model_name);
+      if (notes) notes.forEach(align);
     },
 
     /**
@@ -208,26 +198,9 @@ BrainBrowser.SurfaceViewer.modules.annotations = function(viewer) {
     * ```
     */
     activate: function(vertex, options) {
-      options = options || {};
-
-      var active_annotation = viewer.annotations.get(vertex, {
-        model_name: options.model_name,
-        activate: false
-      });
-
-      if (!active_annotation) {
-        return;
-      }
-
-      viewer.annotations.forEach(function(annotation) {
-        if (annotation === active_annotation) {
-          annotation.marker.material.color.setHex(marker_on_color);
-        } else {
-          annotation.marker.material.color.setHex(marker_off_color);
-        }
-      });
-
-      viewer.updated = true;
+      var notes = annotations.get(getModelName(options));
+      var entry = notes && notes.get(vertexIndex(vertex));
+      if (entry) activate(entry.note);
     },
 
     /**
@@ -245,10 +218,13 @@ BrainBrowser.SurfaceViewer.modules.annotations = function(viewer) {
     * ```
     */
     forEach: function(callback) {
-      // TreeStore.remove leaves an undefined leaf until the next reset.
-      annotations.forEach(2, function(annotation) {
-        if (annotation) callback(annotation);
+      // Visit a snapshot so replacing a note in the callback cannot extend
+      // the iteration indefinitely.
+      var snapshot = [];
+      annotations.forEach(function(notes) {
+        notes.forEach(function(entry) { snapshot.push(entry.note); });
       });
+      snapshot.forEach(function(note) { if (note.marker) callback(note); });
     },
 
     /**
@@ -301,6 +277,35 @@ BrainBrowser.SurfaceViewer.modules.annotations = function(viewer) {
   };
 
   // Private functions
+
+  function vertexIndex(value) {
+    if (typeof value === "string" && /^\d+$/.test(value)) value = Number(value);
+    return Number.isSafeInteger(value) && value >= 0 ? value : null;
+  }
+
+  function align(entry) {
+    var shape = entry.shape;
+    var note = entry.note;
+    if (shape) {
+      note.marker.position.copy(note.position).sub(shape.userData.centroid)
+        .applyQuaternion(shape.quaternion).add(shape.position);
+    }
+  }
+
+  function release(entry) {
+    var marker = entry.note.marker;
+    entry.note.marker = null;
+    delete marker.userData.annotation_info;
+    viewer.removeShape(marker);
+    viewer.updated = true;
+  }
+
+  function activate(active) {
+    viewer.annotations.forEach(function(note) {
+      note.marker.material.color.setHex(note === active ? marker_on_color : marker_off_color);
+    });
+    viewer.updated = true;
+  }
 
   function getModelName(options) {
     if (options && options.model_name) return options.model_name;

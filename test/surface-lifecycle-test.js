@@ -28,7 +28,7 @@
     request.readyState = 4;
     request.status = 200;
     request.response = data || "fixture";
-    request.onreadystatechange();
+    if (request.onreadystatechange) request.onreadystatechange();
     request.dispatchEvent(new Event("loadend"));
   }
 
@@ -331,6 +331,106 @@
       assert.deepEqual(v.model.children.map(function(shape) { return shape.rotation.z; }),
         [0, 0, 0, -Math.PI / 2, Math.PI / 2]);
     });
+  });
+
+  QUnit.test("notes follow the chosen hemisphere without changing their source coordinates", function(assert) {
+    var v = mount();
+    loadSurface(v, "first", 50, true);
+    loadSurface(v, "second", 100, true);
+    var first = { model_name: "first" }, second = { model_name: "second" };
+    v.annotations.add(0, "stationary", first);
+    v.annotations.add(0, "left", second);
+    v.separateHalves(7, second);
+    v.annotations.add(3, "right", second);
+    var left = v.annotations.get(0, second), right = v.annotations.get(3, second);
+    function check(note) {
+      var owner = v.pickByVertex(note.vertex, second).object;
+      var source = owner.userData.original_data.vertices;
+      var original = new THREE.Vector3().fromArray(source, note.vertex * 3);
+      assert.deepEqual(note.position.toArray(), original.toArray(), "the source point stays put");
+      assert.strictEqual(note.marker.userData.model_name, "second");
+      var point = new THREE.Vector3().fromArray(owner.geometry.attributes.position.array, note.vertex * 3);
+      owner.updateMatrix();
+      assert.ok(point.applyMatrix4(owner.matrix).distanceTo(note.marker.position) < 1e-5,
+        "the displayed dot stays on the correct surface vertex");
+    }
+    check(left);
+    check(right);
+    assert.deepEqual(v.annotations.get(0, first).marker.position.toArray(), [46, 0, 0]);
+    v.setView("medial", "second");
+    check(left);
+    function displayedPoint() {
+      v.model.parent.updateMatrixWorld(true);
+      return new THREE.Vector3().setFromMatrixPosition(left.marker.matrixWorld);
+    }
+    var before = displayedPoint();
+    v.changeCenterRotation({ x: 3, y: 2, z: 1 });
+    assert.ok(displayedPoint().distanceTo(before) < 1e-5, "changing pivot preserves the visible point");
+    check(left);
+    check(right);
+    v.resetView();
+    check(left);
+    check(right);
+  });
+
+  QUnit.test("invalid note anchors cannot create an origin marker or alias a valid note", function(assert) {
+    var v = mount();
+    loadSurface(v, "scan", 10, false);
+    var notes = v.annotations;
+    notes.add("0", "valid");
+    var first = notes.get(0);
+    assert.strictEqual(first.vertex, 0);
+    [-1, 0.5, 6, NaN, null, "", "0x0", false].forEach(function(vertex) {
+      notes.add(vertex, "invalid");
+      assert.strictEqual(notes.get(vertex), null);
+    });
+    notes.add(0, "missing", { model_name: "absent" });
+    var malformed = { model_name: "bad" };
+    v.model_data.add("bad", { vertices: [0, NaN, 1, 2, 3] });
+    notes.add(0, "nonfinite", malformed);
+    notes.add(1, "incomplete", malformed);
+    assert.strictEqual(notes.get(0, malformed), null);
+    assert.strictEqual(notes.get(1, malformed), null);
+    assert.strictEqual(notes.get(0), first);
+    assert.strictEqual(v.model.children.length, 2);
+    v.dispose();
+    notes.add(1, "late", { model_name: "scan" });
+    assert.strictEqual(notes.get(1), null);
+  });
+
+  QUnit.test("clearing notes releases retained handles and keeps edits made during disposal", function(assert) {
+    var v = mount();
+    loadSurface(v, "scan", 0, false);
+    var notes = v.annotations;
+    notes.add(0, "before");
+    var first = notes.get(0);
+    first.marker.geometry.addEventListener("dispose", function() { notes.add(0, "newer"); });
+    notes.add(0, "older");
+    var last = notes.get(0);
+    assert.strictEqual(last.data, "newer");
+    assert.strictEqual(v.model.children.length, 2, "there is one surface and one marker");
+    var retained = last.marker;
+    v.clearScreen();
+    assert.strictEqual(last.marker, null);
+    assert.strictEqual(retained.userData.annotation_info, undefined);
+    assert.strictEqual(notes.get(0), null);
+    assert.strictEqual(v.model.children.length, 0);
+  });
+
+  QUnit.test("model names that coincide with object properties remain local to each viewer", function(assert) {
+    var a = mount(), b = mount();
+    var options = { model_name: "constructor" };
+    loadSurface(a, options.model_name, 0, false);
+    loadSurface(b, options.model_name, 10, false);
+    a.annotations.add(2, "a", options);
+    b.annotations.add(2, "b", options);
+    assert.strictEqual(a.annotations.get(2, options).data, "a");
+    a.annotations.reset();
+    assert.strictEqual(a.model.children.length, 1);
+    assert.strictEqual(b.annotations.get(2, options).data, "b");
+    b.model_data.clear();
+    assert.strictEqual(b.annotations.get(2, options), null);
+    assert.strictEqual(b.model.children.length, 1);
   });
 
   QUnit.test("reloading a model name retires its shapes, wires and notes together", function(assert) {

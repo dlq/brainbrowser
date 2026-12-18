@@ -79,11 +79,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
         var shapes = viewer.model.children.filter(function(shape) {
           return shape.userData.original_data && shape.userData.model_name === name;
         });
-        if (viewer.annotations) {
-          viewer.annotations.forEach(function(note) {
-            if (note.model_name === name) viewer.annotations.remove(note.vertex, { model_name: name });
-          });
-        }
+        if (viewer.annotations) viewer.annotations.reset({ model_name: name });
         shapes.forEach(viewer.removeShape);
       }
     },
@@ -167,6 +163,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
     */
     clear: function() {
       model_data_store.clear();
+      if (viewer.annotations) viewer.annotations.reset();
       model_requests = Object.create(null);
       Object.keys(intensity_loads).forEach(cancelIntensityLoads);
     },

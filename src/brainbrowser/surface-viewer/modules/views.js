@@ -230,6 +230,7 @@ BrainBrowser.SurfaceViewer.modules.views = function(viewer) {
       shape.position.x += sign * distance;
       shape.rotation.z += sign * angle;
     });
+    if (viewer.annotations) viewer.annotations.reposition(model_data.name);
   }
 
   function createWireframe(shape) {

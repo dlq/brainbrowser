@@ -293,6 +293,8 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
         shape.position.sub(offset);
         shape.rotation.set(0, 0, 0);
         shape.material.opacity = 1;
+      } else if (shape.userData.annotation_info) {
+        shape.position.copy(shape.userData.annotation_info.position).sub(offset);
       }
     });
 
@@ -659,7 +661,7 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
       var hit = hits[i];
       var shape = hit.object;
       var marker = shape.userData.annotation_info;
-      if (marker) return { index: marker.vertex, point: marker.position, object: shape };
+      if (marker) return { index: marker.vertex, point: marker.position.clone(), object: shape };
       if (hit.face) return nearestVertex(shape, hit.face, hit.point);
     }
     return null;
@@ -744,56 +746,16 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
   */
   viewer.changeCenterRotation = function(center) {
     if (viewer.disposed) return;
-    var offset     = new THREE.Vector3(0 , 0, 0);
-    // Copy the center into offset, in order to keep center intact
-    // we do not want to manipulate center
-    offset.copy(center);
-    var model      = viewer.model;
-
-    // Adjust the offset value if needed (e.g: if the model was already moved)
-    var offset_old = model.userData.model_center_offset || new THREE.Vector3(0,0,0);
-    offset.x       = -offset_old.x - offset.x;
-    offset.y       = -offset_old.y - offset.y;
-    offset.z       = -offset_old.z - offset.z;
-    offset.negate();
-
-    /*
-      Adjsut all the children.
-    */
-
-    // Translate to original place first then translate to new place
-    model.children.forEach(function(children) {
-      // Return if children was not part of the original model (e.g: axes and grid)
-      if (Object.keys(children.userData).length === 0 && children.userData.constructor === Object) { return ; }
-      children.translateX(offset_old.x - offset.x);
-      children.translateY(offset_old.y - offset.y);
-      children.translateZ(offset_old.z - offset.z);
+    var model = viewer.model;
+    var offset = model.userData.model_center_offset || new THREE.Vector3();
+    var displacement = new THREE.Vector3().copy(center);
+    // The displacement is in model space. Translating along each child's
+    // local axes would move two rotated hemispheres in different directions.
+    model.children.forEach(function(shape) {
+      if (shape.userData.original_data || shape.userData.annotation_info) shape.position.sub(displacement);
     });
-
-    /*
-      Adjsut the parent (a.k.a: the scene)
-    */
-
-    // Unapply previous adjustment to scene position due to user manual rotation (this does nothing / has no effect before 1st rotation)
-    var inverse_matrix = new THREE.Matrix4().getInverse(model.matrix);
-    model.parent.position.applyMatrix4(inverse_matrix);
-
-    // Translate the scene to original position
-    model.parent.translateX(-offset_old.x);
-    model.parent.translateY(-offset_old.y);
-    model.parent.translateZ(-offset_old.z);
-
-    // Compensate scene position for all offsets done to model above
-    model.parent.translateX(offset.x);
-    model.parent.translateY(offset.y);
-    model.parent.translateZ(offset.z);
-
-    // Reapply previous adjustment to scene position due to user manual rotation (this does nothing / has no effect before 1st rotation)
-    inverse_matrix = new THREE.Matrix4().getInverse(model.matrix);
-    model.parent.position.applyMatrix4(model.matrix);
-
-    // Save offset information in userData
-    viewer.model.userData.model_center_offset = offset;
+    model.userData.model_center_offset = offset.clone().add(displacement);
+    model.parent.position.add(displacement.applyQuaternion(model.quaternion));
 
     viewer.updated = true;
   };
