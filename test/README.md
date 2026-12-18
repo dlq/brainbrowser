@@ -148,12 +148,22 @@ If compilation or a test fails before the runner prints the report path,
 the local report still describes the previous run.
 
 The Chromium CI job keeps the report as `coverage-<commit>` for 30 days.
-On a push it looks for the previous tip. On a pull request it looks for
-the base commit. If that exact report exists, the summary includes changes
-by component and file in percentage points, including added and removed
-files. Otherwise the job reports current totals alone. To compare locally,
-save the earlier JSON outside the output directory, then run
+On a push it looks for the previous branch tip. On a pull request it looks
+for the base commit on the target branch. If that exact report exists, the
+summary includes changes by component and file in percentage points, including
+added and removed files. Each report carries up to ten revisions in
+`history.json`. A missing or expired report starts a new series. To compare
+locally, save the earlier JSON outside the output directory, then run
 `BB_COVERAGE_BASE=/path/to/coverage-summary.json npm run test:coverage`.
+
+The [patch check](coverage/changes.mjs) works even without a previous
+coverage report. When the base commit is available, `report.md` flags
+changed source lines with any untested statement, branch outcome or
+function. A line counts once even if several counters start there. Lines
+without counters, such as type declarations and comments, do not contribute.
+This check guides review and has no pass threshold. To review a local branch
+run `BB_COVERAGE_DIFF=origin/main npm run test:coverage`. Without an explicit
+base, local edits are compared to HEAD, including new untracked source files.
 
 The [runner](coverage/run.mjs) copies the working files to a temporary
 tree, compiles the TypeScript modules and instruments the emitted JavaScript,
