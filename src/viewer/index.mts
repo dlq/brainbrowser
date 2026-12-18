@@ -351,6 +351,9 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       const stop = run ? AbortSignal.any([job.signal, run]) : job.signal;
       let committed = false;
       try {
+        // Cancelling the trace or prior seek can synchronously retire the
+        // reader. Return the cancellation before touching that reader.
+        stop.throwIfAborted();
         await item.owned.loadFrame(next, stop);
         stop.throwIfAborted();
         applyView();

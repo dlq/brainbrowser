@@ -428,7 +428,7 @@ export async function verifyPlayback(page) {
       const viewer = createViewer(node);
       const blocked = Promise.withResolvers(), release = Promise.withResolvers(), finish = Promise.withResolvers();
       const reads = [];
-      let active = false, held;
+      let active = false, held, reload;
       try {
         await viewer.load({ size: bytes.length, async read(offset, length, signal) {
           if (active && length === 2) {
@@ -436,6 +436,12 @@ export async function verifyPlayback(page) {
             // A host can ignore abort. Its late reply must never enter the trace.
             if (outcome !== "recovery" && offset === 934 && !held) {
               held = signal;
+              if (outcome === "dispose" || outcome === "reload") {
+                signal.addEventListener("abort", () => {
+                  if (outcome === "dispose") viewer.dispose();
+                  else reload = viewer.load(bytes);
+                }, { once: true });
+              }
               blocked.resolve();
               await release.promise;
               return new Uint8Array(2);
@@ -461,7 +467,12 @@ export async function verifyPlayback(page) {
           stop.abort(reason);
           if (await cancelled !== reason) throw Error("Queued trace did not stop with the caller's reason");
           const old = sample();
-          const trace = sample();
+          const close = new AbortController();
+          let trace;
+          close.signal.addEventListener("abort", () => { trace = sample(); }, { once: true });
+          const replaced = viewer.sampleSeries({ signal: close.signal }).then(() => "settled", e => e.name);
+          close.abort();
+          if (await replaced !== "AbortError" || !trace) throw Error("Lost the replacement trace");
           if (await old !== "AbortError" || reads.length) throw Error("Queued trace survived replacement");
           finish.resolve();
           if (await failed !== "failed frame" || viewer.image.sample(point, 0) !== 21) {
@@ -475,10 +486,21 @@ export async function verifyPlayback(page) {
         } else {
           const trace = sample();
           await blocked.promise; // Completed frames 0 and 1, stalled on frame 2.
-          const moved = viewer.setFrame(3).then(() => true, () => false);
+          const moved = viewer.setFrame(3).then(() => "settled", error => error.name);
           if (!held.aborted) throw Error("A stalled scalar read still owns the queue during a seek");
+          if (outcome === "dispose" || outcome === "reload") {
+            const result = await moved;
+            if (await trace !== "AbortError" || result !== "AbortError") {
+              throw Error("Stale seek after trace cancellation and " + outcome + ": " + result);
+            }
+            await reload;
+            if (outcome === "dispose" ? !viewer.disposed || node.firstChild : viewer.selection?.value !== 232) {
+              throw Error("Lost the replacement during scalar cancellation");
+            }
+            return;
+          }
           if (outcome === "cursor") viewer.setPosition({ space: "storedVoxel", xyz: [2, 2, 0] });
-          if (!await moved) throw Error("Interrupted frame navigation");
+          if (await moved !== "settled") throw Error("Interrupted frame navigation");
           if (viewer.selection.value !== (outcome === "cursor" ? 3022 : 3021)) throw Error("Wrong frame after seek");
           const result = await trace;
           if (outcome === "cursor" ? result !== "AbortError" || reads.join() !== "654,934" :
@@ -615,7 +637,7 @@ export async function verifyPlayback(page) {
     await timed("reentrant subscriptions", subscribers);
     await timed("shorter Lightbox stack", shorterStack);
     await timed("decoder failure during navigation", failedDraw);
-    for (const outcome of ["resume", "cursor", "recovery"]) {
+    for (const outcome of ["resume", "cursor", "recovery", "dispose", "reload"]) {
       await timed("trace during seek " + outcome, () => traceDuringSeek(outcome));
     }
     for (const outcome of ["success", "recovered", "failure"]) {

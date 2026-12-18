@@ -9,6 +9,9 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Viewer dev.35 preserves the newest trace when a host starts another
+  measurement inside an abort handler. Closing or replacing the viewer
+  from that handler cancels the old seek before it touches a retired reader.
 - Viewer dev.34 gives frame navigation and recovery priority over a
   pending voxel trace. The trace resumes at the interrupted sample.
   Geometry dev.25 adds `NiftiSeries.readVoxel` for a single remote value.

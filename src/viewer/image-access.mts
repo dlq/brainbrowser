@@ -96,7 +96,8 @@ export function traceReader() {
           await new Promise<void>(resolve => {
             function wake() {
               signal.removeEventListener("abort", wake);
-              release = undefined;
+              // A host abort listener may already have queued a newer trace.
+              if (release === wake) release = undefined;
               resolve();
             }
             release = wake;

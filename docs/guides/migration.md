@@ -215,9 +215,14 @@ bytes from the same revision. The new `NiftiSeries.readVoxel` method
 reads a single scalar without replacing a cache page. Structural mocks
 of `NiftiSeries` must implement this method.
 
+Viewer dev.35 keeps geometry dev.25 and the same session format.
+An abort listener may replace the pending trace while navigation is
+in progress. If the listener closes or reloads the viewer, the old frame
+request rejects with `AbortError`.
+
 After setup in a full checkout of the fork, compare the candidate with
-all twenty-six previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
-through [dev.33](https://github.com/dlq/brainbrowser/commit/5261e53db57c9b12c5cfc0a243ab760b34cffb5d).
+all twenty-seven previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
+through [dev.34](https://github.com/dlq/brainbrowser/commit/a587948de87e51562782edf320b7520c59a48056).
 The [upgrade script](../../test/verify-upgrade.mjs) rebuilds each revision
 from local Git objects in a temporary directory, verifies its archive
 SHA-256 and packs the current viewer. This requires `tar` and the installed
@@ -232,8 +237,8 @@ inventory before running the [rollback test](../../test/verify-rollback.mjs).
 
 ```sh
 node test/verify-rollback.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.33.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.34.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.34.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.35.tgz
 ```
 
 The check installs each archive offline, runs three isolated pages in
@@ -254,8 +259,8 @@ read individual modules from each archive.
 
 ```sh
 node test/verify-raster.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.33.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.34.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.34.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.35.tgz
 ```
 
 Both versions draw in the same browser with identical fonts, inputs
