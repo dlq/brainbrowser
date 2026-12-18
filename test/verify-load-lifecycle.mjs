@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import assert from "node:assert/strict";
+import { reportFixture } from "./report.mjs";
+
+export async function verifyLoadLifecycle(page) {
+  const results = await page.evaluate(async raw => {
+    const { createViewer } = await import("./lib/viewer/index.mjs");
+    const { createScalarImage } = await import("./lib/geometry/index.mjs");
+    const bytes = Uint8Array.from(raw);
+    const scan = createScalarImage({ dimensions: [3, 3, 3], read: i => i,
+      affineMM: [[1,0,0,0], [0,1,0,0], [0,0,1,0]] });
+    const point = { space: "storedVoxel", xyz: [1, 2, 3] };
+    const results = {};
+    for (const action of ["replace", "dispose", "loading", "header", "preempt", "metadata", "centre"]) {
+      const node = document.body.appendChild(document.createElement("div"));
+      const viewer = createViewer(node, { centerSpace: action === "centre" ? "rasVoxel" : "storedVoxel" });
+      const stop = new AbortController();
+      const events = [];
+      const record = results[action] = { events };
+      try {
+        for (const event of ["loading", "header"]) {
+          if (action === event) viewer.on(event, () => stop.abort());
+          viewer.on(event, e => events.push([event, e.id]));
+        }
+        viewer.on("selection", e => events.push(["selection", e.id, e.value]));
+        viewer.on("ready", e => events.push(["ready", e.id]));
+        if (action === "replace" || action === "dispose") {
+          let sampler;
+          const source = { size: bytes.length, async read(start, length, signal) {
+            if (!start) signal.addEventListener("abort", () => {
+              record.detached = !viewer.image && !viewer.selection && !node.querySelector("canvas");
+              try { record.sample = sampler.sample(point); } catch (error) { record.sample = error.name; }
+              if (!viewer.disposed && viewer.image) viewer.setPosition(point);
+            }, { once: true });
+            return bytes.slice(start, start + length);
+          } };
+          await viewer.load(source, { maxPreviewBytes: 0 });
+          sampler = viewer.image;
+          record.initial = sampler.sample(point);
+          events.length = 0;
+          if (action === "replace") await viewer.load(scan);
+          else viewer.dispose();
+        } else {
+          if (action === "preempt") stop.abort();
+          // Decoded images are borrowed. Even metadata access can run host code.
+          const input = action === "metadata" ? {
+            ...scan, get dimensions() { stop.abort(); return scan.dimensions; }
+          } : action === "centre" ? {
+            ...scan, locate(p) { stop.abort(); return scan.locate(p); }
+          } : new Blob([bytes]);
+          record.rejected = await viewer.load(input, { signal: stop.signal }).then(() => null, e => e.name);
+          record.detached = !viewer.image && !viewer.selection && !node.querySelector("canvas");
+        }
+      } finally {
+        viewer.dispose();
+        node.remove();
+      }
+    }
+    return results;
+  }, [...reportFixture()]);
+  const retired = { initial: 321, sample: "InvalidStateError", detached: true };
+  const cancelled = { rejected: "AbortError", detached: true };
+  const started = [["loading", 1]];
+  assert.deepEqual(results, {
+    replace: { ...retired, events: [["loading", 2], ["selection", 2, 13], ["ready", 2]] },
+    dispose: { ...retired, events: [] },
+    loading: { ...cancelled, events: [] },
+    header: { ...cancelled, events: started },
+    preempt: { ...cancelled, events: [] },
+    metadata: { ...cancelled, events: started },
+    centre: { ...cancelled, events: started }
+  });
+  console.log("Load replacement, disposal, subscriber cancellation and borrowed metadata checks passed");
+}

@@ -36,7 +36,8 @@ const references = [
   ["e1ac465551719f2844c0fbf3f09f320405e64c32", "7c6e7ec50ce6d5e125b632926233157e4e892f949113c9c4a022b50bcdba60ef"],
   ["5261e53db57c9b12c5cfc0a243ab760b34cffb5d", "93b5ef3bd72c0f914d5f2252d1c5f9daa689c5d0a004e2402d64b6083a55e5a5"],
   ["a587948de87e51562782edf320b7520c59a48056", "469f70c79ad13fed8201fc0fef561bb55d51f85a9e7cf0d630b9d5cbaed68952"],
-  ["df9ea0d2e7a991d3eec9d6a4dde2bed1c88839a4", "4b1e54a14ecc177c418ecc04dbfcffc22cc389f3a12aceedda965f72faf6a692"]
+  ["df9ea0d2e7a991d3eec9d6a4dde2bed1c88839a4", "4b1e54a14ecc177c418ecc04dbfcffc22cc389f3a12aceedda965f72faf6a692"],
+  ["461a3f98c100bfc7572b12c7f5625fcc27e601a0", "c6a0c83b11d15df0b9a3b56e1b60af9fc914af3b8f7f5022734e9088a37436b6"]
 ];
 const root = resolve(import.meta.dirname, "..");
 const engines = process.argv.slice(2);

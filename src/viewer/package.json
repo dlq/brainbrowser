@@ -1,6 +1,6 @@
 {
   "name": "@brainbrowser/viewer",
-  "version": "0.0.0-dev.36",
+  "version": "0.0.0-dev.37",
   "description": "Embeddable linked slice and WebGL2 volume viewer",
   "private": true,
   "type": "module",

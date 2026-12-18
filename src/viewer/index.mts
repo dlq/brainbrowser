@@ -130,6 +130,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       // An earlier subscriber may have synchronously replaced this image
       // or moved the cursor and published a newer selection.
       if (detail.id !== id || (event === "selection" && detail !== visible) ||
+          ((event === "loading" || event === "header") && !request) ||
           ("playing" in detail && detail.playing !== timer.active) ||
           ((event === "ready" || event === "preview") && !current)) return;
       // Readiness describes the mount. An earlier readiness listener may
@@ -155,8 +156,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     return Object.freeze({ ...copyLocation(image.locate(position)), frame, frames: image.frames, id, origin,
       provisional, timeSeconds, value: Number.isFinite(value) ? value : null, ...(overlay ? { overlay } : {}) });
   }
-  function center(): Position {
-    const { image } = loaded();
+  function center(image = loaded().image): Position {
     const oriented = centerSpace === "rasVoxel" && image.rasDimensions;
     const [x, y, z] = oriented || image.dimensions;
     const xyz = [Math.floor(x / 2), Math.floor(y / 2), Math.floor(z / 2)] as const;
@@ -407,7 +407,8 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
 
   function clear() {
     navigation++;
-    const closing = current, pending = seek, sampling = probe;
+    const closing = current, pending = seek, sampling = probe, previous = request;
+    request = undefined;
     current = undefined;
     seek = undefined;
     probe = undefined;
@@ -424,10 +425,15 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     frame = 0;
     provisional = false;
     // Detach the old state before host cancellation callbacks run.
-    pause();
-    pending?.job.abort();
-    sampling?.abort();
-    closing?.owned?.dispose();
+    try {
+      pause();
+      pending?.job.abort();
+      sampling?.abort();
+      closing?.owned?.dispose();
+    } finally {
+      // A cancellation callback can start another load on this mount.
+      previous?.abort();
+    }
   }
 
   function failLoad(cause: unknown) {
@@ -441,29 +447,30 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   async function load(source: ImageSource, config: LoadOptions = {}) {
     assertLive();
     const ticket = ++id;
-    request?.abort();
-    // Either abort or teardown can start a newer load or dispose the
-    // mount. Never replace its controller with this superseded request.
-    if (id !== ticket) throw cancelled();
     clear();
+    const parent = config.signal;
     if (id !== ticket) throw cancelled();
+    parent?.throwIfAborted();
     const job = request = new AbortController();
-    const signal = config.signal ? AbortSignal.any([job.signal, config.signal]) : job.signal;
+    const signal = parent ? AbortSignal.any([job.signal, parent]) : job.signal;
     function verify() {
       signal.throwIfAborted();
       if (id !== ticket) throw cancelled();
     }
     function show(item: LoadedImage, preview: boolean) {
       verify();
-      const keepSelection = provisional;
+      // Borrowed metadata and coordinate lookups can run host code. Prepare
+      // the new view before committing any part of it to the live mount.
+      const next = imageAccess(item.image);
+      const point = provisional ? position : center(next.image);
+      const settings = provisional ? display : fitDisplay(next.image, display);
+      verify();
       access?.release();
-      access = imageAccess(item.image);
+      access = next;
       current = item;
       provisional = preview;
-      if (!keepSelection) {
-        position = center();
-        display = fitDisplay(item.image, display);
-      }
+      position = point;
+      display = settings;
       changed("load");
       verify();
       emit(preview ? "preview" : "ready", published());
@@ -471,9 +478,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       return published();
     }
     signal.addEventListener("abort", () => {
-      if (id !== ticket) return;
-      request = undefined;
-      clear();
+      if (id === ticket) clear();
     }, { once: true });
     try {
       emit("loading", { id: ticket });
@@ -693,8 +698,6 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       if (lifetime.signal.aborted) return;
       lifetime.abort();
       id++;
-      request?.abort();
-      request = undefined;
       clear();
       root.remove();
     }

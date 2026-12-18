@@ -9,6 +9,15 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Viewer dev.37 revokes the old image before provider cancellation
+  callbacks can publish samples under the next load ID. Cancellation
+  while reading borrowed metadata or notifying subscribers stops the load.
+- Geometry dev.27 checks cancellation at the end of queued frame and
+  slice loads and preserves explicit `null` cancellation reasons.
+- The classic MINC 2 reader rejects shortened chunk indexes and symbol
+  lists that previously hid stored samples or intensity calibration.
+  The classic surface viewer restores the correct canvas when a host
+  exports a temporary zoom and restores the original before the next draw.
 - Viewer dev.36 adds `play(fps, "every-frame")` and an **Every frame**
   control for sequential review. Existing calls follow elapsed time.
   A fatal preview draw cancels its transfer. A failed frame draw or

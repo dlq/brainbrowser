@@ -30,7 +30,7 @@ This example limits local maps to 64 MiB and 256³ voxels.
 `npm run pack:local` produces two tarballs. Install the viewer alone in a host.
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.36.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.37.tgz
 ```
 
 ## Mount and unmount
@@ -95,7 +95,10 @@ order and reports `selection.rasVoxel` as null.
   File, decoded `ScalarImage`, response body, stream opener or host range reader. Keep borrowed bytes
   immutable. Replacing a load stops playback, cancels its owned reads,
   clears the previous image and drops its 3D resources. Display settings
-  persist. A signal supplied at load time governs that image's lifetime.
+  persist. Replacement and disposal revoke the previous sampler and
+  selection before notifying the old provider of cancellation. A signal
+  supplied at load time governs that image's lifetime. Aborting inside
+  a loading or header listener stops delivery to subsequent listeners.
   Forward the signal to your transport. The decoder can release a stalled
   range reader on cancellation, but only the host can stop its own I/O.
 - Byte inputs default to NIfTI. For MGH and MGZ pass `{ format: "mgh" }`.

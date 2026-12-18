@@ -12,6 +12,7 @@ import { verifyVoxelEntry } from "./verify-voxel-entry.mjs";
 import { verifyMaskDemo } from "./verify-mask-demo.mjs";
 import { verifyFindings, verifyFindingFiles } from "./verify-findings.mjs";
 import { verifyPlayback } from "./verify-playback.mjs";
+import { verifyLoadLifecycle } from "./verify-load-lifecycle.mjs";
 import { verifyPlaybackControls } from "./verify-playback-controls.mjs";
 import { verifyDeferredKeys } from "./verify-deferred-keys.mjs";
 import { verifyMesh } from "./verify-mesh.mjs";
@@ -450,6 +451,7 @@ async function verifyScale(browser, url, deviceScaleFactor) {
     console.log("Viewer device scale", deviceScaleFactor);
     if (deviceScaleFactor === 1) {
       await sessions(page);
+      await verifyLoadLifecycle(page);
       await verifyPlayback(page);
       await verifyPlaybackControls(page);
       await verifyDeferredKeys(page);
