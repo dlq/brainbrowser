@@ -162,6 +162,11 @@ The loader then applies `image-min` and `image-max` for the matching block
 of voxels. A missing pair defaults to 0 and 1. Incomplete or inconsistent
 tables raise an error.
 
+MINC 2 attributes such as dimension order and axis spacing can occupy
+several HDF5 index nodes. The loader follows the name index even when
+the file also tracks attribute creation order. It rejects repeated
+nodes, missing blocks and inconsistent record counts.
+
 For chunked MINC 2 the loader places blocks by their stored coordinates,
 including partial rows and planes at the image edges. It accepts unfiltered
 blocks and DEFLATE. Numeric datasets and attributes can have different byte

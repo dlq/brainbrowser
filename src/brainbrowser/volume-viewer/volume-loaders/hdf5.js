@@ -274,12 +274,12 @@
         v = 0;
         if (!little_endian) {
           for (i = 0; i < n; i++) {
-            v = (v << 8) + dv.getUint8(dv_offset + i);
+            v = v * 256 + dv.getUint8(dv_offset + i);
           }
         }
         else {
           for (i = n - 1; i >= 0; i--) {
-            v = (v << 8) + dv.getUint8(dv_offset + i);
+            v = v * 256 + dv.getUint8(dv_offset + i);
           }
         }
       }
@@ -428,159 +428,110 @@
       return bh;
     }
 
-    var huge_id;
+    function hdf5IndexedAttributes(fh, bh, link) {
+      // Type 8 records have an eight-byte heap ID followed by the flags,
+      // creation order and name hash. Only the ID locates the attribute.
+      var offsetBytes = Math.ceil(fh.max_heapsz / 8);
+      if (bh.type !== 8 || fh.idlen !== 8 || offsetBytes < 1 || offsetBytes > 6 ||
+          bh.total_nrec !== fh.heap_nobj + fh.heap_nhuge) {
+        throw new Error("Invalid HDF5 attribute heap");
+      }
 
-    /*
-     * Enumerates btree records in a block. Records are found both in direct
-     * and indirect v2 btree blocks.
-     */
-    function hdf5V2BtreeRecords(fh, bt_type, nrec, link) {
-      var i;
-      var spp;                  // saved position pointer
-      var offset;
-      var length;
-      if (bt_type === 1) {
-        for (i = 0; i < nrec; i++) {
-          offset = getOffset();
-          length = getLength();
-          var id = getLength();
-          if (debug) {
-            console.log("  -> " + offset + " " + length + " " + id + " " + huge_id);
-          }
-          spp = tell();
-          if (id === huge_id) {
-            seek(offset);
-            hdf5MsgAttribute(length, link);
-          }
-          seek(spp);
+      // Huge attributes live outside the managed heap. Read their type 1
+      // index once so each attribute can resolve its ID directly.
+      var huge = new Map();
+      if (fh.heap_nhuge) {
+        seek(fh.objbta);
+        var index = hdf5V2BtreeHeader();
+        if (index.type !== 1 || index.total_nrec !== fh.heap_nhuge) {
+          throw new Error("Invalid HDF5 huge attribute index");
         }
+        hdf5V2Btree(index, superblk.offsz + 2 * superblk.lensz, function() {
+          var address = getOffset(), length = getLength(), id = getLength();
+          if (huge.has(id) || !Number.isSafeInteger(id) || !length || length > dv.byteLength - address) {
+            throw new Error("Invalid HDF5 huge attribute");
+          }
+          huge.set(id, { address: address, length: length });
+        });
       }
-      else if (bt_type === 8) {
-        var cb_offs;
-        var cb_leng;
-        /* maximum heap size is stored in bits! */
-        cb_offs = fh.max_heapsz / 8;
-        var tmp = Math.min(fh.objmax, fh.max_blksz);
-        if (tmp <= 256) {
-          cb_leng = 1;
+      hdf5V2Btree(bh, 17, function() {
+        var type = getU8();
+        if (type === 0) {
+          var offset = getUXX(offsetBytes);
+          var length = getUXX(7 - offsetBytes);
+          seek(hdf5FractalHeapOffset(fh, offset, length));
+          hdf5MsgAttribute(length, link);
+        } else if (type === 0x10) {
+          var id = getUXX(7);
+          var entry = huge.get(id);
+          if (!entry) throw new Error("Missing HDF5 huge attribute");
+          huge.delete(id);
+          seek(entry.address);
+          hdf5MsgAttribute(entry.length, link);
+        } else {
+          throw new Error("Unsupported HDF5 attribute heap ID");
         }
-        else if (tmp <= 65536) {
-          cb_leng = 2;
-        }
-        else {
-          cb_leng = 4;
-        }
-        for (i = 0; i < nrec; i++) {
-          /* Read managed fractal heap ID.
-           */
-          var vt = getU8();
-          if ((vt & 0xc0) !== 0) {
-            throw new Error('Bad Fractal Heap ID version ' + vt);
-          }
-          var id_type = (vt & 0x30);
-          var flags;
-          if (id_type === 0x10) {     // huge!
-            huge_id = getUXX(7);
-          }
-          else if (id_type === 0x00) { // managed.
-            offset = getUXX(cb_offs);
-            length = getUXX(cb_leng);
-          }
-          else {
-            throw new Error("Can't handle this Heap ID: " + vt);
-          }
-          flags = getU8();
-
-          /* Read the rest of the record.
-           */
-          getU32();               // creation order (IGNORE)
-          getU32();               // hash (IGNORE)
-          if (debug) {
-            console.log("  -> " + vt + " " + offset + " " + length + " " + flags);
-          }
-          spp = tell();
-          if (id_type === 0x10) {
-            /* A "huge" object is found by indexing through the btree
-             * present in the header
-             */
-            seek(fh.objbta);
-            var bh = hdf5V2BtreeHeader();
-            if (bh.type === 1) {
-              seek(bh.root_addr);
-              hdf5V2BtreeLeafNode(fh, bh.root_nrec, link);
-            }
-            else {
-              throw new Error("Can only handle type-1 btrees");
-            }
-          }
-          else {
-            /*
-             * A managed object implies that the attribute message is
-             * found in the associated fractal heap at the specified
-             * offset in the heap. We get the actual address
-             * corresponding to the offset here.
-             */
-            var location = hdf5FractalHeapOffset(fh, offset);
-            if (location >= 0) {
-              seek(location);
-              hdf5MsgAttribute(length, link);
-            }
-          }
-          seek(spp);
-        }
-      }
-      else {
-        throw new Error("Unhandled V2 btree type.");
-      }
+      });
     }
 
-    /* read a v2 btree leaf node */
-    function hdf5V2BtreeLeafNode(fh, nrec, link) {
-
-      if (!checkSignature("BTLF")) {
-        throw new Error('Bad or missing BTLF signature');
+    // Dense attributes occupy both internal records and leaves. The child
+    // pointers follow the records, and include a subtree count above level 1.
+    function hdf5V2Btree(bh, recordSize, readRecord) {
+      // A node has a six-byte prefix and a four-byte checksum.
+      var payload = bh.nodesz - 10;
+      if (bh.ver !== 0 || bh.recsz !== recordSize || payload < recordSize ||
+          bh.total_nrec > dv.byteLength / recordSize || bh.depth > Math.log2(bh.total_nrec)) {
+        throw new Error("Invalid HDF5 attribute index");
+      }
+      // Child record counts use the maximum leaf capacity. Subtree totals
+      // use the maximum number of records below each parent level.
+      function width(n) { return Math.ceil(Math.log2(n + 1) / 8); }
+      var capacity = [Math.floor(payload / recordSize)];
+      var countBytes = width(capacity[0]);
+      var totalBytes = [0];
+      var maxTotal = capacity[0];
+      for (var level = 1; level <= bh.depth; level++) {
+        var extra = level === 1 ? 0 : width(maxTotal);
+        var pointer = superblk.offsz + countBytes + extra;
+        var records = Math.floor((payload - pointer) / (recordSize + pointer));
+        if (records < 1 || extra > 8) throw new Error("Invalid HDF5 attribute index depth");
+        capacity.push(records);
+        totalBytes.push(extra);
+        maxTotal = records + (records + 1) * maxTotal;
       }
 
-      var ver = getU8();
-      var typ = getU8();
-
-      if (debug) {
-        console.log("BTLF V" + ver + " T" + typ + " " + tell());
-      }
-      hdf5V2BtreeRecords(fh, typ, nrec, link);
-    }
-
-    /* read the hdf5 v2 btree internal node */
-    function hdf5V2BtreeInternalNode(fh, nrec, depth, link) {
-
-      if (!checkSignature("BTIN")) {
-        throw new Error('Bad or missing BTIN signature');
-      }
-      var ver = getU8();
-      var type = getU8();
-      var i;
-
-      if (debug) {
-        console.log("BTIN V" + ver + " T" + type);
-      }
-      hdf5V2BtreeRecords(fh, type, nrec, link);
-      for (i = 0; i <= nrec; i++) {
-        var child_offset = getOffset();
-        var child_nrec = getUXX(1); // TODO: calculate real size!!
-        var child_total;
-        /* TODO: unfortunately, this field is optional and
-         * variably-sized. Calculating the size is non-trivial, as it
-         * depends on the total depth and size of the tree. For now
-         * we will just assume it is its minimum size, as I've never
-         * encountered a file with depth > 1 anyway.
-         */
-        if (depth > 1) {
-          child_total = getUXX(1);
+      var visited = new Set();
+      function visit(address, depth, count, total) {
+        if (address > dv.byteLength - bh.nodesz || visited.has(address) ||
+            count < 1 || count > capacity[depth] || count > total) {
+          throw new Error("Invalid HDF5 attribute index node");
         }
-        if (debug) {
-          console.log(" child->" + child_offset + " " + child_nrec + " " + child_total);
+        visited.add(address);
+        seek(address);
+        if (!checkSignature(depth ? "BTIN" : "BTLF") || getU8() !== 0 || getU8() !== bh.type) {
+          throw new Error("Invalid HDF5 attribute index signature");
         }
+        for (var i = 0; i < count; i++) {
+          var next = tell() + recordSize;
+          readRecord();
+          seek(next);
+        }
+        var remaining = total - count;
+        if (depth) {
+          for (i = 0; i <= count; i++) {
+            var child = getOffset();
+            var n = getUXX(countBytes);
+            var subtree = depth === 1 ? n : getUXX(totalBytes[depth]);
+            if (subtree > remaining) throw new Error("Invalid HDF5 attribute subtree count");
+            next = tell();
+            visit(child, depth - 1, n, subtree);
+            seek(next);
+            remaining -= subtree;
+          }
+        }
+        if (remaining !== 0) throw new Error("Incomplete HDF5 attribute index");
       }
+      visit(bh.root_addr, bh.depth, bh.root_nrec, bh.total_nrec);
     }
 
     /* Names of the various HDF5 messages.
@@ -1475,24 +1426,22 @@
       }
     }
 
-    function hdf5FractalHeapOffset(fh, offset) {
+    function hdf5FractalHeapOffset(fh, offset, length) {
       var location = -1;
       hdf5FractalHeapEnumerate(fh, function(row, address, block_offset, block_length) {
         if (offset >= block_offset && offset < block_offset + block_length) {
           location = address + (offset - block_offset);
+          if (length < 1 || location < tell() || location + length > address + block_length ||
+              location + length > dv.byteLength) throw new Error("Invalid HDF5 attribute location");
           return false;         // stop enumeration.
         }
         return true;            // continue enumeration.
       });
+      if (location < 0) throw new Error("Missing HDF5 attribute block");
       return location;
     }
 
-    /*
-     * Attribute info messages contain pointers to a fractal heap and a v2 btree.
-     * If these pointers are valid, we must follow them to find more attributes.
-     * The attributes are indexed by records in the "type 8" btree. These btree
-     * records
-     */
+    // Attribute info points to the dense heap and its name index.
     function hdf5MsgAttrInfo(link) {
       var ver = getU8();
       if (ver !== 0) {
@@ -1516,25 +1465,11 @@
       }
 
       var spp = tell();
-      var fh;                   // fractal heap header.
-      if (fh_addr < superblk.eof_addr) {
-        seek(fh_addr);
-        fh = hdf5FractalHeapHeader();
-      }
-      if (bt_addr < superblk.eof_addr) {
-        seek(bt_addr);
-        var bh = hdf5V2BtreeHeader();
-        if (bh.type !== 8) {
-          throw new Error("Can only handle indexed attributes.");
-        }
-        seek(bh.root_addr);
-        if (bh.depth > 0) {
-          hdf5V2BtreeInternalNode(fh, bh.root_nrec, bh.depth, link);
-        }
-        else {
-          hdf5V2BtreeLeafNode(fh, bh.root_nrec, link);
-        }
-      }
+      if (fh_addr === Infinity && bt_addr === Infinity) return;
+      seek(fh_addr);
+      var fh = hdf5FractalHeapHeader();
+      seek(bt_addr);
+      hdf5IndexedAttributes(fh, hdf5V2BtreeHeader(), link);
       seek(spp);
     }
 
@@ -1702,7 +1637,8 @@
           hdf5ProcessMessage(hmsg, link);
           seek(spp + hmsg.hm_size); // skip past message.
 
-          msg_offs += hmsg.hm_size + 4;
+          // Tracked attributes add a two-byte creation index to every prefix.
+          msg_offs += hmsg.hm_size + ((flags & 0x04) ? 6 : 4);
 
           msg_num += 1;
         }

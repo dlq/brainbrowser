@@ -44,10 +44,10 @@ def image_group(f, big_start=False):
     return root.create_group("image/0")
 
 
-def minc2(path, samples, calibrated, *, chunked=False, dense=False):
+def minc2(path, samples, calibrated, *, chunked=False, dense=None):
     with h5py.File(path, "w", libver="v108" if dense else "earliest") as f:
         group = image_group(f, big_start=chunked)
-        if dense:
+        if dense == "links":
             # 25 links fit the first heap block, leaving 16 zero bytes.
             # The final link starts a second block.
             info = f["minc-2.0/info"]
@@ -58,10 +58,17 @@ def minc2(path, samples, calibrated, *, chunked=False, dense=False):
         if chunked:
             samples = samples.astype(">i4")
         layout = {"chunks": (2, 2, 3), "compression": "gzip"} if chunked else {}
-        image = group.create_dataset("image", data=samples, track_times=False, **layout)
+        image = group.create_dataset("image", data=samples, track_times=False,
+                                     track_order=dense == "attributes", **layout)
         image.attrs["dimorder"] = np.bytes_(",".join(AXES))
         if calibrated:
             image.attrs["valid_range"] = np.array([-4, 12], dtype=">i2" if chunked else np.float64)
+        if dense == "attributes":
+            # Each attribute index has room for 29 records per leaf. The
+            # 30th forces a split with critical metadata in the children.
+            for dataset in (f["minc-2.0/dimensions/xspace"], image):
+                for j in range(30 - len(dataset.attrs)):
+                    dataset.attrs[f"entry{j:03}"] = np.int32(j)
         for key, data in scale_tables(calibrated):
             if chunked:
                 data = data.astype(">f8")
@@ -163,9 +170,10 @@ for name, dtype, version in [("signed32", np.int32, 1), ("unsigned32", np.uint32
                              ("float32", np.float32, 1), ("records", np.uint16, 1),
                              ("double1", np.float64, 1), ("double2", np.float64, 2),
                              ("limits1", np.int32, 1), ("limits2", np.int32, 2),
-                             ("chunks2", np.int32, 2), ("dense2", np.uint32, 2)]:
+                             ("chunks2", np.int32, 2), ("dense2", np.uint32, 2),
+                             ("attributes2", np.int32, 2)]:
     path = ROOT / (name + ".mnc")
-    calibrated = name.startswith("limits") or name == "chunks2"
+    calibrated = name.startswith("limits") or name in ("chunks2", "attributes2")
     if version == 2:
         if calibrated:
             samples = CODES
@@ -173,7 +181,8 @@ for name, dtype, version in [("signed32", np.int32, 1), ("unsigned32", np.uint32
             samples = DOUBLES
         else:
             samples = raw(dtype)
-        minc2(path, samples, calibrated, chunked=name == "chunks2", dense=name == "dense2")
+        dense = {"dense2": "links", "attributes2": "attributes"}.get(name)
+        minc2(path, samples, calibrated, chunked=name == "chunks2", dense=dense)
     else:
         minc1(path, dtype, calibrated, records=name == 'records')
     read = nib.load(path)

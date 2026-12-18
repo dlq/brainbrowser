@@ -47,22 +47,44 @@ for (const [name, files] of Object.entries({ source, bundle })) {
     assert.throws(() => decode(file), /Missing HDF5 links/);
   });
 
-  test(name + " places padded big-endian MINC 2 blocks before applying per-slice calibration", () => {
-    const { context, decode } = load(files);
-    const { header_text, raw_data } = decode("chunks2");
-    let volume;
-    context.BrainBrowser.VolumeViewer.volume_loaders.minc(
-      { header_source: header_text, raw_data_source: raw_data }, result => { volume = result; });
-    assert.equal(volume.header.datatype, "float64");
-    assert.equal(volume.data.length, 24);
-    for (let i = 0; i < 24; i++) {
-      const x = i % 4, y = Math.floor(i / 4) % 3, z = Math.floor(i / 12);
-      const minimum = i < 12 ? -(2 ** 30) : 2 ** 30;
-      const expected = minimum + Math.max(0, Math.min(8, i % 12 - 1)) / 2;
-      volume.setWorldCoords(11 - 2 * x, -20 + 3 * y, 30 + 4 * z);
-      assert.deepEqual({ ...volume.getVoxelCoords() }, { i: z, j: y, k: x });
-      assert.equal(volume.getIntensityValue(), expected, "stored sample " + i);
-    }
+  for (const [fixture, layout] of [["chunks2", "padded big-endian blocks"], ["attributes2", "dense attribute indexes"]]) {
+    test(name + " reads MINC 2 geometry and per-slice calibration from " + layout, () => {
+      const { context, decode } = load(files);
+      const { header_text, raw_data } = decode(fixture);
+      let volume;
+      context.BrainBrowser.VolumeViewer.volume_loaders.minc(
+        { header_source: header_text, raw_data_source: raw_data }, result => { volume = result; });
+      assert.equal(volume.header.datatype, "float64");
+      assert.equal(volume.data.length, 24);
+      for (let i = 0; i < 24; i++) {
+        const x = i % 4, y = Math.floor(i / 4) % 3, z = Math.floor(i / 12);
+        const minimum = i < 12 ? -(2 ** 30) : 2 ** 30;
+        const expected = minimum + Math.max(0, Math.min(8, i % 12 - 1)) / 2;
+        volume.setWorldCoords(11 - 2 * x, -20 + 3 * y, 30 + 4 * z);
+        assert.deepEqual({ ...volume.getVoxelCoords() }, { i: z, j: y, k: x });
+        assert.equal(volume.getIntensityValue(), expected, "stored sample " + i);
+      }
+    });
+  }
+
+  test(name + " rejects invalid children in a dense MINC 2 attribute index", () => {
+    const { decode } = load(files);
+    const file = read("./formats/attributes2.mnc");
+    // Six-byte node prefix, one 17-byte attribute record, then two
+    // child pointers with eight-byte addresses and one-byte counts.
+    const first = file.indexOf("BTIN") + 6 + 17;
+    const leaf = Number(file.readBigUInt64LE(first));
+    assert.equal(file.toString("ascii", leaf, leaf + 4), "BTLF");
+    const duplicate = Buffer.from(file);
+    duplicate.writeBigUInt64LE(BigInt(leaf), first + 9);
+    assert.throws(() => decode(duplicate), /attribute index node/);
+    // A managed heap offset occupies five bytes. The high byte must not
+    // be truncated to a valid low address by a 32-bit shift.
+    const outside = Buffer.from(file);
+    outside[leaf + 6 + 5] = 1;
+    assert.throws(() => decode(outside), /Missing HDF5 attribute block/);
+    file[first + 8]--;
+    assert.throws(() => decode(file), /Incomplete HDF5 attribute index/);
   });
 
   test(name + " checks the chunked image size before allocating or inflating", () => {

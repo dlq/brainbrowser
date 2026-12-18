@@ -9,6 +9,9 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- The [MINC 2 loader](docs/guides/classic.md#read-minc-values) now reads
+  dimension order, spacing and calibration from split HDF5 attribute
+  indexes, including images that track attribute creation order.
 - The classic MINC 2 loader accepts dense metadata groups with zero
   padding between HDF5 link blocks. It rejects missing links and
   nonzero bytes inside that padding.
