@@ -450,8 +450,20 @@ export async function verifyPlayback(page) {
         if (!await viewer.setVolume("only")) return; // Headless fallback without WebGL2.
         const canvas = node.querySelector(".brainbrowser-volume canvas");
         await viewer.setFrame(1);
+        // The first page will be gone while frame 2 is in flight.
+        viewer.setPosition({ space: "storedVoxel", xyz: [2, 3, 0] });
         const pending = viewer.setFrame(2);
         await started.promise;
+        const press = key => canvas.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+        press("ArrowRight");
+        press("Enter");
+        if (!canvas.getAttribute("aria-description")?.includes("Frame 1. Value 1032.")) {
+          throw Error("Aiming lost the visible measurement during a seek");
+        }
+        press("Enter");
+        if (node.querySelector(".brainbrowser-volume [role=status]").textContent !== "Waiting for the image frame" ||
+            viewer.selection.value !== 1032) throw Error("Announced a pick before its frame was displayed");
+        viewer.setPosition({ space: "storedVoxel", xyz: [2, 3, 2] });
         if (!await viewer.setVolume("off") || viewer.volumeMode !== "only" || !planes.hidden ||
             document.activeElement !== canvas || viewer.selection.frame !== 1) {
           throw Error("Revealed frame zero while replacing frame one");

@@ -455,7 +455,13 @@ function bindShape<A extends Attribute, O extends Renderable<A>>(BufferAttribute
     // Three dispatches synchronous 'added' events. A listener may dispose
     // the surface before add() returns, so register the cleanup first.
     markers.set(marker, { index, detach });
-    object.add(marker);
+    try {
+      object.add(marker);
+    } catch (error) {
+      // No detach handle reaches the host when an 'added' listener throws.
+      try { detach(); } catch { /* Preserve the original attachment error. */ }
+      throw error;
+    }
     return detach;
   }
 
@@ -467,11 +473,17 @@ function bindShape<A extends Attribute, O extends Renderable<A>>(BufferAttribute
       if (!ancestor.visible) return null;
     }
     for (const hit of hits) {
-      const anchor = markers.get(hit.object);
-      if (anchor && hit.object.visible && hit.object.parent === object) {
-        return { ...vertex(anchor.index)!, annotation: true };
+      if (hit.object !== object) {
+        // Raycaster reports the mesh hit inside a host's marker group.
+        for (let node: Node | null = hit.object; node?.visible; node = node.parent) {
+          if (node.parent !== object) continue;
+          const anchor = markers.get(node);
+          if (anchor) return { ...vertex(anchor.index)!, annotation: true };
+          break;
+        }
+        continue;
       }
-      if (hit.object !== object || materials[0].opacity < minimumOpacity) continue;
+      if (materials[0].opacity < minimumOpacity) continue;
       let candidates: number[];
       let segment: [number, number] | undefined;
       if (size === 2) {

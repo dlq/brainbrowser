@@ -30,7 +30,7 @@ This example limits local maps to 64 MiB and 256³ voxels.
 `npm run pack:local` produces two tarballs. Install the viewer alone in a host.
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.20.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.21.tgz
 ```
 
 ## Mount and unmount
@@ -301,7 +301,9 @@ clears the image and emits a load error. A new load or disposal cancels
 recovery.
 
 If a read has evicted part of the displayed frame, `setVolume()` keeps
-the current mode and returns whether 3D is still active. Check
+the current mode and returns whether 3D is still active. Rotating, resizing
+and aiming preserve the displayed measurement. A keyboard pick indicates
+that the frame is pending. The selection updates once it loads. Check
 `viewer.volumeMode` and retry after navigation settles. Losing the GPU
 context in 3D-only mode during this interval shows a waiting message.
 Once a complete frame is available, focus returns to its slice unless
@@ -453,7 +455,9 @@ argument to `pick` sets a threshold for the shape's `setOpacity` value
 (0–1, threshold 0.25 by default). Line width follows the renderer's
 native line support. The host owns the renderer, scene, lights, camera,
 transforms and marker geometry and materials. `annotate(index, marker)`
-returns a detach function. Each adapter releases its own geometry and
+returns a detach function. A hit on a visible child of a grouped marker
+selects its anchor vertex. Hidden or detached markers are ignored.
+Each adapter releases its own geometry and
 materials on disposal, including the wireframe for triangles. Retaining a
 disposed handle or detach callback is safe. It no longer keeps the vertex,
 index, normal or colour arrays or the detached marker alive. A second model

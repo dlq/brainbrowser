@@ -49,6 +49,42 @@ if (process.argv[2] === "--probe") {
     execFileSync(process.execPath, ["--expose-gc", import.meta.filename, "--probe"]);
   });
 
+  test("picks follow the visible annotation group and a failed attachment leaves no marker", () => {
+    const root = new THREE.Group(), label = new THREE.Group();
+    const marker = new THREE.Mesh(new THREE.SphereGeometry(0.8), new THREE.MeshBasicMaterial());
+    root.add(label);
+    label.add(marker);
+    for (const create of [createSurface, createLineSegments]) {
+      const line = create === createLineSegments;
+      const shape = create(THREE, { vertices: new Float32Array([0,0,0, 10,0,0, 0,10,0]),
+        indices: new Uint16Array(line ? [0,1] : [0,1,2]) });
+      shape.setScalars([71,92,47], () => [1,0,0]);
+      marker.position.set(6, line ? 0 : 1, 2);
+      const detach = shape.annotate(0, root);
+      shape.object.scale.x = 2;
+      shape.object.updateMatrixWorld(true);
+      const origin = marker.getWorldPosition(new THREE.Vector3());
+      origin.z += 3;
+      const hits = new THREE.Raycaster(origin, new THREE.Vector3(0,0,-1)).intersectObject(shape.object, true);
+      assert.deepEqual(shape.pick(hits), { index: 0, point: [0,0,0], scalar: 71, annotation: true });
+      for (const node of [marker, label, root]) {
+        node.visible = false;
+        assert.equal(shape.pick(hits).scalar, 92);
+        node.visible = true;
+      }
+      detach();
+      assert.equal(shape.pick(hits).scalar, 92);
+      const fail = () => { throw new Error("Host rejected marker"); };
+      root.addEventListener("added", fail);
+      assert.throws(() => shape.annotate(0, root), /Host rejected marker/);
+      root.removeEventListener("added", fail);
+      assert.equal(root.parent, null);
+      shape.dispose();
+    }
+    marker.geometry.dispose();
+    marker.material.dispose();
+  });
+
   test("a throwing host listener still releases both hemispheres and reports the first error", () => {
     const data = { vertices: new Float32Array([0,0,0, 1,0,0, 0,1,0]), indices: new Uint16Array([0,1,2]) };
     const model = createSurfaceModel(THREE, { left: data, right: data });

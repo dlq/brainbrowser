@@ -9,6 +9,11 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Viewer dev.21 preserves the displayed value during 3D camera changes
+  while a new frame loads. Picking a grouped surface marker selects its
+  anchor vertex. A failed attachment releases the marker.
+- Classic surface colour updates and blends remain scoped to the target
+  model. Replacing or clearing a model cancels its pending callbacks.
 - Viewer dev.20 keeps the displayed pixels, accessible descriptions and
   saved measurement together after a failed display or overlay edit.
   If the old view cannot be redrawn, the viewer clears the scan.

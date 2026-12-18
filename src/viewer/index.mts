@@ -458,7 +458,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       volumeDisplay = normalizeVolumeDisplay({ ...defaultVolumeDisplay, window: display.window, ...volumeDisplay, ...overrides });
       volume ??= createVolumeView(scene, setPosition, camera => {
         if (volumeDisplay) volumeDisplay = { ...volumeDisplay, camera };
-      }, fallback);
+      }, fallback, frameResident);
       // Keep keyboard focus in this mount only if its focused plane is
       // disappearing. A host toolbar or another viewer keeps its own focus.
       const focused = next === "only" && activeCanvas(planes);

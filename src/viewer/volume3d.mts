@@ -278,6 +278,8 @@ interface Scene {
   display: VolumeDisplay;
   colorMap: ColorMap;
   tint?: VolumeTint;
+  // Keep the measurement with the texture when a paged seek evicts its samples.
+  measurement?: string;
 }
 
 // The base upload has already checked the dimensions and 128 MiB R32F limit.
@@ -478,10 +480,12 @@ function renderer(gl: GL) {
 }
 
 /** Orthographic RAS volume projection. Pointer and keyboard picks select the
- * sample contributing most to a ray. Press Enter to aim or select. */
+ * sample contributing most to a ray. Press Enter to aim or select.
+ * A paged host can defer pick announcements while the displayed frame is evicted. */
 export function createVolumeView(
   element: HTMLElement, select: (position: Position) => void,
-  onCamera?: (camera: VolumeCamera) => void, onError?: (error: Error) => void
+  onCamera?: (camera: VolumeCamera) => void, onError?: (error: Error) => void,
+  frameResident: () => boolean = () => true
 ) {
   const doc = element.ownerDocument;
   const panel = doc.createElement("div");
@@ -535,14 +539,14 @@ export function createVolumeView(
       " degrees, zoom " + Math.round(100 * camera.zoom) + " percent.";
   }
   function describe() {
-    if (!scene) return "";
-    const { position, display: { camera, cutaway, cutawaySpace } } = scene;
+    if (!scene?.measurement) return "";
+    const { measurement, display: { camera, cutaway, cutawaySpace } } = scene;
     const basis = cutawaySpace === "rasVoxel" ? "Native slice cutaway " : "Cutaway ";
     const corner = cutaway ? basis + (cutaway[0] > 0 ? "right" : "left") +
       (cutaway[1] > 0 ? " anterior" : " posterior") + (cutaway[2] > 0 ? " superior." : " inferior.") : "No cutaway.";
     const location = aim ? "Column " + (aim.x + 1) + " of " + canvas.width +
       ", row " + (aim.y + 1) + " of " + canvas.height + "." : cameraInfo(camera);
-    const info = [readout(scene, position), corner, location, aim ? aiming : controls].join(" ");
+    const info = [measurement, corner, location, aim ? aiming : controls].join(" ");
     if (canvas.getAttribute("aria-description") !== info) canvas.setAttribute("aria-description", info);
     return location;
   }
@@ -571,6 +575,7 @@ export function createVolumeView(
     if (canvas.height !== h) canvas.height = h;
     try {
       gpu.draw(next);
+      next.measurement ??= readout(next, next.position);
       scene = next;
       describe();
     } catch (error) {
@@ -608,7 +613,11 @@ export function createVolumeView(
     const picked = scene;
     if (point) select(point);
     if (keyboard && scene?.image === picked.image && scene.frame === picked.frame) {
-      status.textContent = point ? readout(scene, point) : "No visible sample.";
+      // Standalone callers can handle the pick without redrawing. The
+      // embedded viewer redraws synchronously or queues it for a later frame.
+      if (!point) status.textContent = "No visible sample.";
+      else if (!frameResident()) status.textContent = "Waiting for the image frame";
+      else status.textContent = scene === picked ? readout(scene, point) : scene.measurement ?? "";
     }
   }
   function stopAiming() {
