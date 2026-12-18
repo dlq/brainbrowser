@@ -68,7 +68,8 @@ The `overlay` timing includes mask creation, attachment and synchronous
 rendering. `overlayVerified` also includes two animation callbacks and
 pixel readback. The pointer pick must report the original base value
 and the label. The sagittal pixel becomes red after the pick. The axial
-pixel must remain red on the final frame of the series. The test recreates
+marker stays red across both seeks. A second pixel four stored X voxels
+away must show the correct base frame outside the label. The test recreates
 the mask on every cycle and disposes the viewer with the layer attached.
 
 ## Read the report

@@ -62,6 +62,12 @@ async function prepare({ dimensions: [nx, ny, nz, frames], display, chunkBytes, 
     const gray = Math.round((10000 + markerValue(frame)) * 255 / 20000);
     const expected = marked ? [255, 0, 0, 255] : [gray, gray, gray, 255];
     check(rgba.join() === expected.join(), plane + " landmark " + rgba);
+    if (marked && plane === "axial") {
+      // The fixed opaque label hides any stale base frame at the landmark.
+      const neighbour = canvas.getContext("2d").getImageData(pixel(i + 4, nx, ny), y, 1, 1).data;
+      const level = Math.round(((i + 4 + 13 * j + 59 * k + 1501 * frame) % 18000) * 255 / 20000);
+      check(neighbour.join() === [level, level, level, 255].join(), "Unmasked frame " + frame + " pixel " + neighbour);
+    }
     return canvas;
   }
 
