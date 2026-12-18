@@ -9,6 +9,12 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Viewer dev.36 adds `play(fps, "every-frame")` and an **Every frame**
+  control for sequential review. Existing calls follow elapsed time.
+  A fatal preview draw cancels its transfer. A failed frame draw or
+  rejected finding restore preserves a queued cursor on recovery.
+- Geometry dev.26 fixes nearest sampling and linked positions for
+  fractional RAS coordinates next to half ties on reflected grids.
 - Viewer dev.35 preserves the newest trace when a host starts another
   measurement inside an abort handler. Closing or replacing the viewer
   from that handler cancels the old seek before it touches a retired reader.

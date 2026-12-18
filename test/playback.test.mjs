@@ -42,7 +42,51 @@ for (const fps of [1, 2, 5, 10]) {
     await tick(9 * dt);
     assert.equal(frames.length, 4);
   });
+
+  test("every-frame playback at " + fps + " fps holds each completed frame even after a slow read", async () => {
+    const frames = [];
+    const read = Promise.withResolvers();
+    const { control, tick } = fixture(async frame => {
+      if (frame === 2) await read.promise;
+      frames.push(frame);
+    });
+    const dt = 1000 / fps;
+    control.play(1, 5, fps, "every-frame");
+    await tick(dt - 1);
+    const pending = tick(dt);
+    await tick(6 * dt);
+    read.resolve();
+    await pending;
+    await tick(7 * dt - 1);
+    assert.deepEqual(frames, [2]);
+    await tick(7 * dt);
+    await tick(12 * dt);
+    assert.deepEqual(frames, [2, 3, 4]);
+    assert.equal(control.active, false);
+    control.play(4, 5, fps, "every-frame");
+    await tick(15 * dt);
+    await tick(20 * dt);
+    assert.deepEqual(frames, [2, 3, 4, 0, 1]);
+    control.pause();
+  });
 }
+
+test("changing playback mode respects a pending seek and rejects unknown modes without stopping it", async () => {
+  const frames = [];
+  const { control, tick } = fixture(async frame => { frames.push(frame); });
+  control.play(null, 10, 5, "every-frame");
+  assert.throws(() => control.play(0, 10, 5, "fast"), RangeError);
+  await tick(900);
+  control.seekSettled(3);
+  await tick(1099);
+  assert.deepEqual(frames, []);
+  await tick(1900);
+  assert.deepEqual(frames, [4]);
+  control.play(4, 10, 5);
+  await tick(2700);
+  assert.deepEqual(frames, [4, 8]);
+  control.pause();
+});
 
 test("restart reaches frame zero even when the first tick is later than a two-frame study", async () => {
   const frames = [];

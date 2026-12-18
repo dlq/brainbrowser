@@ -30,7 +30,7 @@ This example limits local maps to 64 MiB and 256³ voxels.
 `npm run pack:local` produces two tarballs. Install the viewer alone in a host.
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.35.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.36.tgz
 ```
 
 ## Mount and unmount
@@ -225,7 +225,8 @@ speed has no effect on these measurements.
 | `setDisplay({ layout: "axial", convention: "radiological", zoom: 2 })` | Layouts include three, axial, coronal, sagittal and lightbox. Uses native planes and nearest-neighbour sampling. Orientation follows available transforms. Arrows move the focused slice cursor. |
 | `setDisplay({ colorMap: "hot", cursor: true, window: [0, 500] })` | Gray, hot and a piecewise Viridis approximation apply to slices and 3D. With no explicit or source window, slices use the visible range and 3D uses the full frame range. |
 | `setDisplay({ layout: "lightbox", lightbox: { plane: "axial", first: 0, step: 2, count: 12 } })` | Up to 24 tiles in display order. Use `sliceCounts` for dimensions. A tile click selects its voxel. |
-| `await setFrame(3)`, `play(5)`, `pause()` | Frames start at zero. The clock skips missed frames and stops at the end. Playing again requests frame zero on the first clock tick. Hidden documents pause. |
+| `await setFrame(3)`, `play(5)`, `pause()` | Frames start at zero. Playback stops at the end. Playing again requests frame zero on the first clock tick. Hidden documents pause. |
+| `play(5, "every-frame")` | Draw each frame in order. The default `"elapsed"` mode can skip missed frames. |
 | `await sampleSeries({ maxSamples: 512, signal })` | Returns original frame indices and values. The default cap is 4096. A new probe, cursor change, image replacement or disposal cancels the pending trace, including any scheduled sampling timer. |
 | `await setVolume("only", { camera: { yaw: 35, pitch: 25, zoom: 1 } })` | Modes are off, only and alongside. Returns whether 3D is active. Unsupported images and graphics failures revert to slices. |
 | `await exportPNG(1024)` | Returns a PNG Blob of slice tiles with labels and visible crosshairs. The maximum edge is 2048 pixels. Requires visible slices. Pixels can contain identifying content. |
@@ -296,6 +297,22 @@ Use `capture` and `restore` for full sessions including overlays, colour maps
 and 3D. Use a [paired record](https://github.com/dlq/brainbrowser/blob/bf16f1b5b5ad79597aa200d6b70195a6d39333cd/docs/guides/review.md#save-and-verify-the-pair)
 to preserve a comparison. Verification checks the measurement. The host remains
 responsible for authenticating the author and protecting the record.
+
+### Choose a playback mode
+
+Use `viewer.play(5)` to follow elapsed time. If loading a frame takes
+600 ms, the clock can skip ahead to catch up. For sequential review,
+use `viewer.play(5, "every-frame")` or select **Every frame** in the
+standalone demo. The viewer waits at least 200 ms after drawing each
+frame before requesting the next one. Slow reads extend the review.
+Both modes stop on a failed read. Changing speed or mode starts from
+the current selection and keeps a pending manual seek.
+
+The rate accepts positive values up to 120 fps and defaults to 5.
+Each selection identifies a completed draw. Browser compositing and
+the physical display can still miss an update. Use `await setFrame(i)`
+to control each step yourself. Playback mode is a per-call preference
+and stays outside saved sessions and findings.
 
 ### Keep a Play button in sync
 

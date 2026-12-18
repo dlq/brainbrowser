@@ -27,7 +27,7 @@ const matrix = [[-1, 0, 0, 100], [0, 1, 0, -10], [0, 0, 1, -15]];
 const frameBytes = dimensions.reduce((bytes, n) => bytes * n, 2);
 const rangeBytes = large ? 262144 : 65536;
 const network = { chunkBytes: large ? 65536 : 16384, delayMS: large ? 2 : 8,
-  holdGzipAt: 131072, cache: "no-store" };
+  holdGzipAt: 131072, slowFrameMS: 350, cache: "no-store" };
 const hash = data => createHash("sha256").update(data).digest("hex");
 let seed = 7;
 const raw = Buffer.from(niftiFixture(dimensions, [1, 1, 1], frames, matrix, (x, y, z, t) => {
@@ -102,6 +102,8 @@ async function serve(request, response) {
     if (record.cancelled) current.closed.resolve();
   });
   response.writeHead(ranged ? 206 : 200, { "Content-Type": ranged ? "application/octet-stream" : "application/gzip" });
+  // Make frame one miss several 10 fps deadlines, even on a fast machine.
+  if (mode === "everyFrame" && start === frameOffset(1)) await delay(network.slowFrameMS);
   // Hold the second nonresident scalar halfway through its int16 value.
   // A retry must issue a fresh request and never splice in a stale byte.
   if (mode === "trace" && record.requested === 2 && requests.filter(r => r.requested === 2).length === 2) {
@@ -172,7 +174,7 @@ async function prepare(fixture) {
       point.worldMM.join() === (large ? "68,22,17" : "92,0,-3"), "Wrong landmark");
     raster(frame, true);
   }
-  async function play(viewer, fps) {
+  async function play(viewer, fps, everyFrame) {
     const frames = [];
     const completed = Promise.withResolvers();
     viewer.on("error", e => completed.reject(e.cause));
@@ -182,6 +184,7 @@ async function prepare(fixture) {
       requestAnimationFrame(() => {
         try {
           check(frame > previous && frame <= last, "Out-of-order playback");
+          if (everyFrame) check(frame === previous + 1, "Skipped a frame during sequential review");
           marker(viewer, frame);
           const verifiedMS = now() - start;
           frames.push({ frame, selectedMS, verifiedMS, intervalMS: verifiedMS - lastTime,
@@ -193,7 +196,7 @@ async function prepare(fixture) {
       });
     });
     const start = now();
-    viewer.play(fps);
+    viewer.play(fps, everyFrame ? "every-frame" : "elapsed");
     await completed.promise;
     check(!viewer.playing, "Playback did not stop");
     return frames;
@@ -284,8 +287,8 @@ async function prepare(fixture) {
       check(ready && ms.header !== undefined && Number.isFinite(ms.click), "Missing load milestones");
       if (probe) await window.snapshot("loaded");
       let playback, trace;
-      if (mode === "playback") {
-        playback = await play(viewer, fps);
+      if (mode === "playback" || mode === "everyFrame") {
+        playback = await play(viewer, fps, mode === "everyFrame");
       } else if (mode === "trace") {
         const pending = viewer.sampleSeries({ maxSamples: 4 });
         await Promise.race([window.waitBlocked(), pending.then(() => { throw Error("Trace finished before seek"); })]);
@@ -435,6 +438,15 @@ async function run(browser, url) {
     const probe = !!cdp && ["abort", "paged", "gzip"].includes(mode);
     report.correctness[mode + (mode === "integrity" && compressed ? "Gzip" : "")] =
       await measure(mode, compressed, undefined, probe);
+  }
+  const sequential = report.correctness.everyFrame = await measure("everyFrame", false, 10);
+  assert.equal(sequential.playback.length, frames - 1);
+  assert.ok(sequential.playback[0].selectedMS >= network.slowFrameMS);
+  assert.equal(sequential.sent, fixture.size);
+  let offset = 0;
+  for (const range of sequential.requests) {
+    assert.equal(range.start, offset);
+    offset += range.sent;
   }
   if (values["verify-only"]) return;
   for (let i = 0; i < 20; i++) {

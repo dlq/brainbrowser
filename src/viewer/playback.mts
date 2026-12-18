@@ -5,6 +5,9 @@ export interface PlaybackClock {
   cancel(id: number): void;
 }
 
+/** Follow elapsed time, or give each completed frame a full interval. */
+export type PlaybackMode = "elapsed" | "every-frame";
+
 export function playback(clock: PlaybackClock, move: (frame: number, signal: AbortSignal) => Promise<void>,
   report: (cause: unknown) => void, changed?: (playing: boolean) => void) {
   let pending: number | undefined;
@@ -40,8 +43,9 @@ export function playback(clock: PlaybackClock, move: (frame: number, signal: Abo
     else begin(frame);
   }
 
-  function play(frame: number | null, count: number, fps: number) {
+  function play(frame: number | null, count: number, fps: number, mode: PlaybackMode = "elapsed") {
     if (!Number.isFinite(fps) || fps <= 0 || fps > 120) throw new RangeError("Invalid playback rate");
+    if (mode !== "elapsed" && mode !== "every-frame") throw new RangeError("Invalid playback mode");
     if (count <= 1) return pause();
     const job = new AbortController();
     const { signal } = job;
@@ -68,10 +72,10 @@ export function playback(clock: PlaybackClock, move: (frame: number, signal: Abo
     async function tick() {
       if (signal.aborted) return;
       pending = undefined;
-      // Derive the frame from elapsed time, including time spent on slow IO.
       const now = clock.now();
       start ??= now;
-      const next = Math.min(count - 1, first + Math.floor((now - start) * fps / 1000));
+      const steps = Math.floor((now - start) * fps / 1000);
+      const next = Math.min(count - 1, first + (mode === "every-frame" ? Math.min(steps, 1) : steps));
       if (next !== shown) {
         try {
           await move(next, signal);
@@ -81,6 +85,12 @@ export function playback(clock: PlaybackClock, move: (frame: number, signal: Abo
         }
         if (signal.aborted) return;
         shown = next;
+        // A slow read can span several deadlines. In every-frame mode,
+        // start the next interval only after this frame has been drawn.
+        if (mode === "every-frame") {
+          first = shown;
+          start = clock.now();
+        }
       }
       if (next === count - 1) pause();
       else schedule();

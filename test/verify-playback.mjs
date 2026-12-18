@@ -526,7 +526,7 @@ export async function verifyPlayback(page) {
           if (offset === 772) {
             started.resolve();
             await release.promise;
-            if (outcome !== "success") {
+            if (outcome === "recovered" || outcome === "failure") {
               recovering = true;
               throw Error("seek failed");
             }
@@ -535,7 +535,10 @@ export async function verifyPlayback(page) {
           return bytes.slice(offset, offset + length);
         } }, { mode: "paged", maxBytes: 422, chunkBytes: 70 });
         viewer.setPosition({ space: "storedVoxel", xyz: [1, 2, 0] });
-        const pending = viewer.setFrame(1).then(() => "ready", e => e.message);
+        const finding = viewer.captureFinding(ref);
+        const seen = [];
+        viewer.on("selection", s => seen.push(s.value));
+        const pending = viewer.setFrame(1).then(() => "ready", e => e.name === "AbortError" ? e.name : e.message);
         await started.promise;
         probeReads = 0; // Exclude the short final header read.
         viewer.setPosition({ space: "storedVoxel", xyz: [2, 2, 0] });
@@ -543,19 +546,37 @@ export async function verifyPlayback(page) {
         // The old voxel is still displayed. A probe must not publish its
         // signal for the new cursor or hold up any frame recovery.
         const stale = viewer.sampleSeries().then(() => "published", e => e.name);
+        if (outcome === "paint" || outcome === "edit") {
+          // Reject the draw after the frame has loaded. A newer host edit
+          // during that draw must still take precedence over the queued one.
+          const ctx = node.querySelector("canvas").getContext("2d");
+          const paint = ctx.putImageData;
+          ctx.putImageData = () => {
+            ctx.putImageData = paint;
+            if (outcome === "edit") viewer.setPosition({ space: "storedVoxel", xyz: [3, 2, 0] });
+            throw Error("paint failed");
+          };
+        }
+        // A replacement may have reloaded the whole prior frame before
+        // discovering that the saved finding no longer matches its voxel.
+        const rejection = outcome === "finding" && viewer.restoreFinding(ref, { ...finding, value: 99 })
+          .then(() => "accepted", error => error.name);
         release.resolve();
         const result = await pending;
         if (await stale !== "AbortError" || probeReads) throw Error("Read a stale cursor trace");
+        if (rejection && await rejection !== "RangeError") throw Error("Restored a changed finding");
         if (outcome === "failure") {
           if (result !== "recovery failed" || viewer.selection) throw Error("Retained failed frame");
           return;
         }
-        const frame = outcome === "success" ? 1 : 0;
+        const frame = outcome === "success" || outcome === "edit" ? 1 : 0;
+        const expected = { success: "ready", recovered: "seek failed", paint: "paint failed",
+          edit: "paint failed", finding: "AbortError" };
+        const values = outcome === "edit" ? [23, 1023, 2023, 3023] : [22, 1022, 2022, 3022];
         const trace = await viewer.sampleSeries();
-        if (result !== (frame ? "ready" : "seek failed") || viewer.selection.frame !== frame ||
-            viewer.selection.value !== trace[frame].value ||
-            trace.map(sample => sample.value).join() !== "22,1022,2022,3022") {
-          throw Error("Trace does not match the settled cursor");
+        if (result !== expected[outcome] || viewer.selection.frame !== frame || seen.join() !== String(values[frame]) ||
+            viewer.selection.value !== trace[frame].value || trace.map(sample => sample.value).join() !== values.join()) {
+          throw Error("Trace does not match the settled cursor after " + outcome);
         }
       } finally {
         release.resolve();
@@ -640,7 +661,7 @@ export async function verifyPlayback(page) {
     for (const outcome of ["resume", "cursor", "recovery", "dispose", "reload"]) {
       await timed("trace during seek " + outcome, () => traceDuringSeek(outcome));
     }
-    for (const outcome of ["success", "recovered", "failure"]) {
+    for (const outcome of ["success", "recovered", "failure", "paint", "edit", "finding"]) {
       await timed("pending cursor " + outcome, () => pendingCursor(outcome));
     }
     for (const moveFocus of [false, true]) {

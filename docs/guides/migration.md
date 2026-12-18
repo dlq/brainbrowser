@@ -220,9 +220,17 @@ An abort listener may replace the pending trace while navigation is
 in progress. If the listener closes or reloads the viewer, the old frame
 request rejects with `AbortError`.
 
+Viewer dev.36 includes geometry dev.26. Existing calls to `play(fps)`
+keep elapsed-time playback. Use [every-frame mode](../../src/viewer/README.md#choose-a-playback-mode)
+for sequential review. A fatal preview draw now aborts the pending load.
+After a failed seek, a queued cursor edit applies to the recovered frame.
+Fractional RAS input immediately next to a reflected half-voxel boundary
+can now select a different voxel. Recheck those inputs when comparing
+results. Saved sessions still use the same stored voxel centres.
+
 After setup in a full checkout of the fork, compare the candidate with
-all twenty-seven previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
-through [dev.34](https://github.com/dlq/brainbrowser/commit/a587948de87e51562782edf320b7520c59a48056).
+all twenty-eight previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
+through [dev.35](https://github.com/dlq/brainbrowser/commit/df9ea0d2e7a991d3eec9d6a4dde2bed1c88839a4).
 The [upgrade script](../../test/verify-upgrade.mjs) rebuilds each revision
 from local Git objects in a temporary directory, verifies its archive
 SHA-256 and packs the current viewer. This requires `tar` and the installed
@@ -237,8 +245,8 @@ inventory before running the [rollback test](../../test/verify-rollback.mjs).
 
 ```sh
 node test/verify-rollback.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.34.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.35.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.35.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.36.tgz
 ```
 
 The check installs each archive offline, runs three isolated pages in
@@ -259,8 +267,8 @@ read individual modules from each archive.
 
 ```sh
 node test/verify-raster.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.34.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.35.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.35.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.36.tgz
 ```
 
 Both versions draw in the same browser with identical fonts, inputs

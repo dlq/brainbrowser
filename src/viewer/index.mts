@@ -9,7 +9,7 @@ import { fitDisplay, layoutSlices } from "./slice-layout.mjs";
 import type { VolumeDisplay, createVolumeView } from "./volume3d.mjs";
 import { imageAccess, sampleTrace, traceReader } from "./image-access.mjs";
 import { readImage, type ImageSource, type LoadedImage, type LoadOptions } from "./input.mjs";
-import { playback, type PlaybackClock } from "./playback.mjs";
+import { playback, type PlaybackClock, type PlaybackMode } from "./playback.mjs";
 import { composePNG, type PNGOptions } from "./png.mjs";
 import { activeCanvas } from "./readout.mjs";
 import { prepareOverlay, type PreparedOverlay, type SliceOverlay, type OverlaySource, type OverlaySample } from "./overlay.mjs";
@@ -21,7 +21,7 @@ export type { SessionState } from "./state.mjs";
 export type { OverlaySample, OverlaySource, OverlayState, OverlayStyle, SliceOverlay } from "./overlay.mjs";
 export { createIndexedGzipReader, type GzipMember, type IndexedGzipOptions } from "./indexed-gzip.mjs";
 
-export type { ImageSource, LoadOptions, PlaybackClock, PNGOptions, SliceDisplay, VolumeDisplay };
+export type { ImageSource, LoadOptions, PlaybackClock, PlaybackMode, PNGOptions, SliceDisplay, VolumeDisplay };
 export type { Octant, VolumeCamera } from "./volume3d.mjs";
 export type { SlicePlane } from "./slices.mjs";
 export type { Position, Point } from "../geometry/voxel-geometry.mjs";
@@ -338,7 +338,14 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       }
       const point = pendingPosition;
       pendingPosition = undefined;
-      commit(target?.origin ?? (point ? "position" : "frame"), next, target?.position ?? point ?? position, target, verify);
+      try {
+        commit(target?.origin ?? (point ? "position" : "frame"), next, target?.position ?? point ?? position, target, verify);
+      } catch (error) {
+        // A failed paint rolls back the frame. Carry its queued cursor to
+        // recovery unless a host callback has already made a newer edit.
+        if (point && current === item && visible === before && !pendingPosition) pendingPosition = point;
+        throw error;
+      }
     }
     if (item.owned) {
       // Aborting a provider can synchronously trigger another seek. Give
@@ -360,9 +367,9 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
         committed = true;
       } catch (cause) {
         if (seek?.job === job) seek.target = undefined;
-        // A superseding seek owns the cache now. Only recover a frame when
-        // playback paused or a read failed and the same image is still in use.
-        if (!job.signal.aborted && !frameResident()) {
+        // A superseding seek owns the cache now. A failed restore may
+        // have reloaded every page but still owe the user a cursor edit.
+        if (!job.signal.aborted && (pendingPosition || !frameResident())) {
           try {
             await item.owned.loadFrame(frame, job.signal);
             job.signal.throwIfAborted();
@@ -425,7 +432,9 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
 
   function failLoad(cause: unknown) {
     const failed = id;
-    clear();
+    // A fatal draw can happen while a preview still awaits its tail.
+    // Aborting clears the view and prevents that load publishing ready.
+    request?.abort(cause);
     emit("error", { id: failed, stage: "load", cause });
   }
 
@@ -461,7 +470,11 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       verify();
       return published();
     }
-    signal.addEventListener("abort", () => { if (id === ticket) clear(); }, { once: true });
+    signal.addEventListener("abort", () => {
+      if (id !== ticket) return;
+      request = undefined;
+      clear();
+    }, { once: true });
     try {
       emit("loading", { id: ticket });
       const item = await readImage(source, config, signal, image => { show({ image }, true); },
@@ -625,9 +638,10 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
         changed("overlay");
       });
     },
-    play(fps = 5) {
+    /** Default elapsed playback can skip late frames. Use "every-frame" for sequential review. */
+    play(fps = 5, mode: PlaybackMode = "elapsed") {
       const { image } = loaded();
-      if (!doc.hidden) timer.play(seek ? null : frame, image.frames, fps);
+      if (!doc.hidden) timer.play(seek ? null : frame, image.frames, fps, mode);
     },
     setDisplay(update: Partial<SliceDisplay>) {
       assertLive();

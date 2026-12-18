@@ -175,7 +175,7 @@ function controls() {
   el("cut-space").disabled = el("cut").disabled || !el("cut").value;
   el("finding-toggle").disabled = el("snapshot").disabled = !ready || viewer.selection.provisional;
   el("tiles").hidden = el("layout").value !== "lightbox";
-  for (const id of ["time", "play", "speed", "trace"]) el(id).disabled = !(viewer.selection?.frames > 1);
+  for (const id of ["time", "play", "speed", "every-frame", "trace"]) el(id).disabled = !(viewer.selection?.frames > 1);
   if (!ready) {
     el("point").value = el("world").textContent = el("scalar").textContent = el("frame-number").textContent = "";
     el("time").max = 1;
@@ -608,12 +608,14 @@ el("time").oninput = async () => {
     }
   }
 };
-function play() { viewer.play(parseInt(el("speed").value, 10)); }
+function play() {
+  viewer.play(parseInt(el("speed").value, 10), el("every-frame").checked ? "every-frame" : "elapsed");
+}
 el("play").onclick = () => {
   if (viewer.playing) viewer.pause();
   else play();
 };
-el("speed").onchange = () => { if (viewer.playing) play(); };
+el("speed").onchange = el("every-frame").onchange = () => { if (viewer.playing) play(); };
 window.addEventListener("pagehide", event => {
   if (!event.persisted) { generation++; resetFinding(); stopMaskRead(); viewer.dispose(); }
 });

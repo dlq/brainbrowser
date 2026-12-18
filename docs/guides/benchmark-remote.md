@@ -106,6 +106,7 @@ and framing. Loopback transport cannot reproduce wide-area latency or loss.
 | `paged` | The host supplies a known length and strong ETag to `createSnapshotReader`. Every read uses a single byte range and `If-Match`. The viewer budget allows one cached frame plus one staging range. After visiting frame seven, the server holds frame six after 16 KiB. Seeking to frame one must reject the interrupted operation, close its response and display frame one. |
 | `gzip` | A single chunked HTTP response supplies `.nii.gz` bytes through the stream opener. The server omits HTTP content encoding and length. It holds the tail after 128 KiB until the first frame and click are verified. The viewer must validate the trailer before full readiness. |
 | `trace` | Start a four-point voxel trace on frame zero. Interrupt a two-byte scalar read by seeking to the last frame. Check that the server sees cancellation, the final frame is visible and the trace resumes with the original values and frame indices. |
+| `everyFrame` | Play at 10 fps in [every-frame mode](../../src/viewer/README.md#choose-a-playback-mode). Delay the first range of frame one by 350 ms. Verify every index, sample and linked pixel through the final frame and require one contiguous pass over the source. |
 
 The trace trial sends one deliberately incorrect byte of the second remote
 sample and holds back the other byte. Only a fresh request can supply the
@@ -173,6 +174,10 @@ duration measures garbage collection. Gzip readiness includes the
 deliberate wait for interaction. Paged readiness means frame zero is resident.
 
 ## Playback
+
+The `correctness.everyFrame` trial also runs with `--verify-only`. Its
+interval starts after each draw, so its duration includes the time to
+fetch the next frame. Use `playback` for the separate elapsed-time trials.
 
 Each target rate of 1, 2, 5 and 10 fps gets three independent paged runs
 on the small fixture or one full run on the large fixture. Each starts on

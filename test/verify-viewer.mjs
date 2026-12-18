@@ -34,6 +34,13 @@ async function sessions(page) {
         point.rasVoxel.join() === (ras ? "3,2,1" : "2,2,1") && point.worldMM[0] === (ras ? 16 : 14) &&
         point.value === (ras ? 34 : 38), "reflected center in " + centerSpace);
       verify(await centered.load(reflected));
+      // An exact RAS X tie selects stored j=5. Its next neighbour selects j=4.
+      for (const [x, j] of [[.5, 5], [.5 + 2 ** -53, 4]]) {
+        centered.setPosition({ space: "rasVoxel", xyz: [x, 2, 1] });
+        const point = centered.selection;
+        check(point.storedVoxel.join() === [2, j, 1].join() && point.value === 26 + 4 * j &&
+          point.worldMM[0] === 20 - 2 * j, "reflected RAS neighbour");
+      }
       centered.setPosition({ space: "storedVoxel", xyz: [0,0,0] });
       centered.setDisplay({ convention: "radiological" });
       await centered.reset();
@@ -220,7 +227,35 @@ async function sessions(page) {
     check(await Promise.race([nextTurn, interrupted]) === "AbortError", "disposed signal timer");
     check(gapReads === completedReads, "no further host sampling after disposal");
     const fresh = createViewer(node);
-    await fresh.load(bytes);
+    // The host may edit a preview while the rest of the scan is stalled.
+    // A fatal redraw must retire the load even when the provider ignores abort.
+    const tail = Promise.withResolvers(), release = Promise.withResolvers();
+    const failures = [], ready = [];
+    fresh.on("error", event => failures.push(event));
+    fresh.on("ready", event => ready.push(event.id));
+    const lifetime = new AbortController();
+    const pending = fresh.load({ size: bytes.length, async read(offset, length, signal) {
+      if (offset === 632) {
+        tail.resolve(signal);
+        await release.promise;
+      }
+      return bytes.slice(offset, offset + length);
+    } }, { signal: lifetime.signal }).catch(error => error);
+    const transfer = await Promise.race([tail.promise, pending]);
+    const partial = fresh.image;
+    check(transfer instanceof AbortSignal && fresh.selection?.provisional && fresh.selection.value === 232, "held preview");
+    node.querySelector("canvas").getContext = () => null;
+    let drawError;
+    try { fresh.setDisplay({ zoom: 2 }); } catch (error) { drawError = error; }
+    check(/Canvas 2D/.test(drawError?.message), "display error");
+    check(transfer.aborted && !lifetime.signal.aborted && !fresh.image && expired(partial) &&
+      !fresh.selection && !node.querySelector("canvas"), "failed preview cancels the owned transfer");
+    release.resolve();
+    const cause = await pending;
+    check(failures.length === 1 && failures[0].stage === "load" && failures[0].cause === cause &&
+      !ready.length && !fresh.image && !fresh.selection, "late tail cannot republish a failed preview");
+    const retry = await fresh.load(bytes);
+    check(ready.length === 1 && ready[0] === retry.id && retry.value === 232, "retry after preview failure");
     const unknown = bytes.slice();
     new DataView(unknown.buffer).setInt16(254, 0, true);
     await fresh.load(new Blob([unknown]), { mode: "paged" });
@@ -292,6 +327,35 @@ async function demo(page, url) {
   }
   await page.selectOption("#volume", "off");
   await page.waitForFunction(() => document.getElementById("cut-space").disabled);
+  const every = page.getByRole("checkbox", { name: "Every frame" });
+  assert.equal(await every.isChecked(), false);
+  await every.check();
+  await page.selectOption("#speed", "10 fps");
+  const samples = await page.evaluate(async () => {
+    const play = document.getElementById("play");
+    const frame = document.getElementById("frame-number");
+    const value = document.getElementById("scalar");
+    const samples = [];
+    const done = Promise.withResolvers();
+    const watch = new MutationObserver(() => {
+      samples.push([frame.textContent, value.textContent]);
+      if (frame.textContent === "12 / 12") done.resolve();
+    });
+    watch.observe(frame, { childList: true });
+    const timeout = setTimeout(() => done.reject(Error("Every frame stalled")), 8000);
+    try {
+      play.click();
+      await done.promise;
+      return samples;
+    } finally {
+      clearTimeout(timeout);
+      watch.disconnect();
+    }
+  });
+  assert.deepEqual(samples, Array.from({ length: 11 }, (_, i) => [(i + 2) + " / 12", "Value " + (137 + i)]));
+  await page.waitForFunction(() => document.getElementById("play").textContent === "Play");
+  await every.uncheck();
+  await page.locator("#time").press("Home");
   await page.click("#trace");
   await page.waitForFunction(() => document.getElementById("curve").hasAttribute("d"));
   assert.equal(await page.textContent("#summary"), "Voxel 40, 48, 36 · 12 frames · 1 s per frame · 136 to 147");
@@ -309,6 +373,7 @@ async function demo(page, url) {
   await interruptDraw(page, false);
   assert.equal(await page.locator("#mount canvas").count(), 0);
   assert(await page.isDisabled("#time"));
+  assert(await every.isDisabled());
   assert(await page.isHidden("#signal-panel"));
   for (const id of ["world", "scalar", "frame-number"]) assert.equal(await page.textContent("#" + id), "");
   await page.click("#phantom");
