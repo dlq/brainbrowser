@@ -4,8 +4,10 @@
 
 Use these identifiers to scope changes and choose evidence for review. Some
 checks already run on the fork. Others describe work still needed before a
-release. The [snapshot audit](../audit.md) records the starting gaps. See the [milestone table](../../PLANS.md#milestone-status) for subsequent results. Keep host adoption
-separate from library releases using the [host criteria](../research/README.md#bids-explorer-adoption-criteria).
+release. The [snapshot audit](../audit.md) records the starting gaps. See the [milestone table](../../PLANS.md#milestone-status) for subsequent results.
+BrainBrowser verifies [compatibility](../../PLANS.md#compatibility-with-host-applications)
+with isolated consumers. BIDS Explorer and CBRAIN own their integrations
+and decide independently when to adopt a library build.
 
 ## Research review priorities
 
@@ -153,9 +155,10 @@ jobs use licensed public inputs. The default DICOM suite stays synthetic.
 ## Release gates and project practice
 
 - **Slice pilot** requires P0, P1, relevant P2 input and navigation tasks, documented limitations, correct landmark picks and explicit capability fallback. A pilot may omit 3D. Keep current host defaults.
-- **Replacement candidate** requires all target controls, 4D signal, progressive delivery, export, GPU and octant tests, measured budgets and host acceptance. Ask host maintainers to validate plain embedding, a CBRAIN portal, minimum supported and stable VS Code on macOS/Linux/Windows and one remote session. Preserve a backend fallback until failures can be diagnosed. These are integration checks outside the library.
+- **Library compatibility** requires installed consumer tests for controls, 4D signal, progressive delivery, export, GPU and octant cuts, fallback and disposal. Verify a plain embed, repeated panel replacement and webview messaging. Record measured budgets separately from correctness.
+- **Host adoption** belongs to each application. Its maintainers own package pins, backend fallback, deployment, permissions, usability and rollout. A production installation or default change in either host is outside BrainBrowser's release criteria.
 - **Format protection** applies throughout. Preserve existing script consumers and examples, flag unsupported variants, and block removal until replacements have fixture coverage and a published migration window. Track DICOM separately. Leave archive support and navigation to the host.
 - **Documentation** should include a clean-checkout quickstart with gzip handling, ESM and classic examples, API reference generated from types, a coordinate diagram with worked reflected example, format/datatype table, worker/CSP guide, lifecycle ownership table, compatibility matrix, performance recipes, changelog and migration guide. Record decisions on coordinate spaces, decoder ownership, browser floor, distribution and GPU fallback in short architecture decision records.
-- **Contribution practice** follows [CONTRIBUTING](../../CONTRIBUTING.md) and [STYLE](../../STYLE.md) for existing code. Use focused branches from upstream, push to the personal fork and submit small upstream PRs with fixture, test command and compatibility impact. Agree on typed-code formatting separately. Avoid mass formatting, unrelated vendor updates and generated release churn. Require review of coordinate changes by someone familiar with neuroimaging and renderer changes by a graphics reviewer.
+- **Contribution practice** follows [CONTRIBUTING](../../CONTRIBUTING.md) and [STYLE](../../STYLE.md) for existing code. Keep changes on the personal fork. [Upstream submissions](../../PLANS.md#upstream-contributions) are deferred. Avoid mass formatting, unrelated vendor updates and generated release churn. Require review of coordinate changes by someone familiar with neuroimaging and renderer changes by a graphics reviewer.
 - **License and publishing review.** [LICENSE](../../LICENSE) contains GNU AGPL v3, [source headers](../../src/brainbrowser/brainbrowser.js#L11) include an or-later option and package metadata uses a free-text label. Confirm file-level terms, notices, modified third-party code and example redistribution rights before choosing SPDX metadata. Review source availability, distribution and section 13 network use with maintainers and qualified counsel for each deployment. Do not assume an iframe or optional module settles host obligations. Verify npm control, release signers and source-to-artifact provenance before publication.
 - **Maintenance** needs named owners for geometry, IO, renderers and release/security triage, a supported browser policy and a deprecation process. Prefer upstream releases. If changes cannot land promptly, keep a documented patch series and test rebases against upstream. Consider a separately scoped prerelease only with agreed ownership, license review, CI and a maintenance commitment. Avoid claiming upstream endorsement.

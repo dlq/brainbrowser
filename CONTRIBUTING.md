@@ -53,6 +53,10 @@ Run `npm run pack:local` for private tarballs. See the
 - Follow the [classic style guide](STYLE.md) inside [src/brainbrowser](src/brainbrowser/).
   Keep the callback and script-global APIs working. Optional format plugins
   live in [src/plugins](src/plugins/). Keep host policy in the host.
+- Treat [BIDS Explorer and CBRAIN](PLANS.md#compatibility-with-host-applications)
+  as read-only references. Exercise installed packages with isolated fixtures.
+  Reproduce library bugs with a minimal public API example. Application
+  adapters, controls, deployment and backend selection belong in each host.
 - Prefer small, synthetic, asymmetric fixtures with expected values calculated
   independently. Check forward and inverse landmarks, failure paths and edge
   pixels. Include a failing test before a correction when practical.

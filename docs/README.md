@@ -10,6 +10,7 @@ TypeScript declarations in `build/viewer/api.html`.
 
 - [Mount two viewers, replace a load and dispose under a strict CSP](guides/embedding.md)
 - [Check the installed package in a VS Code webview](guides/webview.md)
+- [Test independent portal panels](guides/portal.md) and [review BIDS Explorer and CBRAIN trial results](research/host-trials.md)
 - [Review compatibility changes](../CHANGELOG.md), [migration and rollback](guides/migration.md) and [verify the private candidate](guides/candidate-inventory.md)
 
 ## Research workflows
