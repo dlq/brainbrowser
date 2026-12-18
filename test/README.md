@@ -177,8 +177,8 @@ unmodified builds.
 | --- | ---: | ---: |
 | Geometry | 96% | 95% |
 | Viewer | 94% | 91% |
-| Classic including workers | 93% | 85% |
-| Plugins | 99% | 97% |
+| Classic including workers | 95% | 88% |
+| Plugins | 99% | 99% |
 
 The runner fails if an entire source of counts goes missing (Node,
 browser pages or workers). Use the analytical fixtures below to judge
@@ -232,7 +232,10 @@ stores 72 compressed chunks in reverse frame order across three leaf nodes.
 Its time step, coordinates and signal must match the acquisition order. The
 [loader tests](minc-loader.test.mjs) corrupt child addresses, record
 counts, five-byte heap offsets and a large external dimension-order attribute.
-Both builds must reject the damaged data. The RGB image splits colour
+Both builds must reject damaged data, including numeric reads beyond the
+declared end of the file and unsupported nested heaps. Four legacy
+contiguous calibration layouts must match all 24 values from MINC 1.
+The RGB image splits colour
 triplets across compressed chunks. All 72 pixels across its three planes
 must match known channel values without a scalar colour map.
 Two sparse images match NiBabel for NaN and signed fill values, including
