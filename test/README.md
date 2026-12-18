@@ -255,6 +255,14 @@ contiguous calibration layouts must match all 24 values from MINC 1.
 The RGB image splits colour
 triplets across compressed chunks. All 72 pixels across its three planes
 must match known channel values without a scalar colour map.
+
+The Linux MINC job also [generates 16 temporary scans](formats/minc-layouts.py)
+with shuffled chunk writes, symbol removal, compression, overwrites and
+resizing. Both classic builds must reproduce all 48,000 values read back
+by h5py, including zeros and unwritten slices. With NumPy and h5py installed,
+run `BB_H5PY=python3 node --test test/minc-loader.test.mjs` from the repository
+root. `BB_H5PY` selects the Python executable. The ordinary Node suite uses
+the checked-in fixtures without requiring those Python packages.
 Two sparse images match NiBabel for NaN and signed fill values, including
 calibration using unwritten minimum and maximum tables.
 The other three files encode integer bounds in the image storage type.

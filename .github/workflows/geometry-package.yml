@@ -64,7 +64,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: test/.nvmrc
-      - run: sudo apt-get update && sudo apt-get install --no-install-recommends -y minc-tools
-      - run: node --test test/minc-converter.test.mjs
+      - run: sudo apt-get update && sudo apt-get install --no-install-recommends -y minc-tools python3-h5py python3-numpy
+      - run: node --test test/minc-converter.test.mjs test/minc-loader.test.mjs
         env:
           BB_REQUIRE_MINC_TOOLS: "1"
+          BB_H5PY: /usr/bin/python3

@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { createContext, runInContext } from "node:vm";
 
@@ -28,6 +31,28 @@ function load(files) {
     return result;
   }
   return { context, utils, decode };
+}
+
+if (process.env.BB_H5PY) {
+  test("h5py edited MINC 2 indexes preserve samples and fill values in both builds", t => {
+    const dir = mkdtempSync(join(tmpdir(), "bb-minc-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    execFileSync(process.env.BB_H5PY, [join(import.meta.dirname, "formats/minc-layouts.py"), dir]);
+    const scans = readdirSync(dir).filter(file => file.endsWith(".mnc"));
+    assert.equal(scans.length, 16);
+    for (const files of [source, bundle]) {
+      const { decode } = load(files);
+      let samples = 0;
+      for (const file of scans) {
+        const { header_text, raw_data } = decode(readFileSync(join(dir, file)));
+        const bits = Number(file.split("-")[1]);
+        assert.equal(JSON.parse(header_text).datatype, "float" + bits);
+        assert.deepEqual(Buffer.from(raw_data), readFileSync(join(dir, file.replace(/\.mnc$/, ".raw"))), file);
+        samples += raw_data.byteLength * 8 / bits;
+      }
+      assert.equal(samples, 48000);
+    }
+  });
 }
 
 for (const [name, files] of Object.entries({ source, bundle })) {
