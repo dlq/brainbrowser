@@ -75,9 +75,9 @@ observations separately in the [host trial results](docs/research/host-trials.md
 
 ### Library candidate checks
 
-At [`645a56a`](https://github.com/dlq/brainbrowser/tree/645a56af32c385beafa73f337d7cbaa680f6cabe),
-[Windows and Ubuntu](https://github.com/dlq/brainbrowser/actions/runs/50353532191)
-and a clean macOS build produced identical archive and inventory hashes.
+At [`111c7b2`](https://github.com/dlq/brainbrowser/tree/111c7b2727795a38cb1b66faae3c34609ca3683d),
+[Windows and Ubuntu](https://github.com/dlq/brainbrowser/actions/runs/50354372914)
+and macOS produced identical archive and inventory hashes.
 The [upgrade checks](test/verify-upgrade.mjs) compare sessions and 81
 reference tiles with sixteen earlier builds. Check [boundary samples](test/verify-slices.mjs)
 separately and reverify prior [paired findings](docs/guides/review.md#save-and-verify-the-pair).
@@ -95,9 +95,9 @@ native accessibility tree. Human speech and focus trials remain open.
 Run [`npm run test:coverage`](test/README.md#runtime-coverage) for the
 annotated HTML, JSON and LCOV reports. The [Chromium job](.github/workflows/browser-tests.yml)
 checks minimum line and branch coverage per component and summarizes the
-results. At [`c516e44`](https://github.com/dlq/brainbrowser/tree/c516e44fec1f6725e2543151f70e20468419a547)
-Node and Chromium on macOS exercised **92.6% of lines, 87.9% of branches
-and 96.0% of functions** across 82 runtime files. The earlier `9b89f97`
+results. At [`111c7b2`](https://github.com/dlq/brainbrowser/actions/runs/50354372884/job/155339689913)
+Node and Chromium on macOS and Linux exercised **92.63% of lines, 87.92% of
+branches and 96.01% of functions** across 82 runtime files. The earlier `9b89f97`
 baseline measured 90.6%, 86.5% and 94.2%. Both the tests and runtime changed.
 
 CI keeps reports for 30 days. [Source links and comparisons](test/coverage/report.mjs)
@@ -114,7 +114,7 @@ visible alongside the coverage report.
 
 **Test priorities** start with incorrect measurements, stale results and
 resource leaks. The table accounts for all 682 missed lines, 833 missed branch
-outcomes and 56 uncalled functions at `c516e44`. Use `build/coverage/uncovered.md`
+outcomes and 56 uncalled functions at `111c7b2`. Use `build/coverage/uncovered.md`
 for the individual source locations.
 
 | Area | Lines missed | Branches missed | Functions missed | Next checks |

@@ -42,8 +42,8 @@ BROWSER_ENGINE=firefox BB_HEADED=1 BB_REQUIRE_WEBGL2=1 LIBGL_ALWAYS_SOFTWARE=1 x
 ```
 
 The [external browser checks](../.github/workflows/reference-browsers.yml)
-run on pushes that change those checks or the viewer manifest, and by manual
-dispatch. They [rehearse an upgrade](../docs/guides/migration.md#rehearse-an-upgrade-and-rollback), replay
+run on pushes that change those checks, the DICOM plugin or the viewer
+manifest, and by manual dispatch. They [rehearse an upgrade](../docs/guides/migration.md#rehearse-an-upgrade-and-rollback), replay
 [pinned CBRAIN scripts](../docs/guides/portal.md) with synthetic responses
 and Rails QC form submissions, [reopen a VS Code finding in Rails](../docs/guides/portal.md#reopen-an-editor-finding-in-rails), run [Explorer controls](explorer/README.md)
 and compare licensed [physical phantoms](dicom/scanner/README.md)
@@ -92,7 +92,9 @@ exercise the historical viewer and the pinned private package versions respectiv
 The runner visits each local *-test.html page in a fresh browser context and
 exits nonzero on failed requests, uncaught page errors, missing results or
 failed assertions. Each volume loader callback has a three-second deadline.
-The two imaging pages each run 1,567 assertions. The runner repeats
+The source and bundle pages run the same [NIfTI tests](nifti1-test.js)
+and [cross-loader checks](volume-coordinates-test.js). The runner prints
+test and assertion counts for each page, then repeats
 loader and lifecycle checks against the generated bundles and verifies
 the [standalone viewer](verify-viewer.mjs), [classic demos](verify-classic.mjs),
 [GPU rays](verify-volume3d.mjs) and [mesh picks](verify-mesh.mjs).
