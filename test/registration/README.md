@@ -115,6 +115,43 @@ grayscale window with the crosshair off makes each RGB channel equal
 to its expected sample. The test records whether the linked 3D canvas
 appeared or the viewer reported its slice fallback.
 
+The same test opens `ribbon.mgz` through the demo's label picker, confirms
+the pairing and checks five samples in both display conventions. Removing
+the labels must restore the underlying grayscale pixel.
+
+#### Reproduce the label checks by hand
+
+1. Start `npm run review` and open the [volume example](http://127.0.0.1:8011/viewer/).
+   Choose **Open volume** and load the verified `brain.mgz`. Select **Three planes**,
+   set 3D to **Off** and set the window to 0–255.
+2. Choose **Segmentation** then **Open labels**. Select the matching
+   `ribbon.mgz` from the same reconstruction. Confirm the shared RAS space
+   for this verified pair. Use **Fill** at 100% opacity.
+3. Enter each zero-based stored voxel and press Enter. Record the value
+   and label. Switch to **RAS voxel** and compare the coordinates. Switch
+   back to **Stored voxel** before entering the next point.
+4. Alternate **Neurological** and **Radiological**. Check that the axial
+   and coronal views mirror horizontally while the selected anatomy, value
+   and label stay fixed. Label zero leaves the underlying image visible.
+   Switch to **Outline**, inspect both hemispheres and remove the layer.
+
+| Stored voxel | RAS voxel | Value | Label |
+| --- | --- | ---: | ---: |
+| 126, 13, 78 | 129, 78, 242 | 15 | 0 |
+| 150, 47, 89 | 105, 89, 208 | 110 | 2 |
+| 157, 122, 124 | 98, 124, 133 | 74 | 3 |
+| 103, 78, 102 | 152, 102, 177 | 110 | 41 |
+| 95, 104, 86 | 160, 86, 151 | 75 | 42 |
+
+These checks use NiBabel values from `cortex.json`. For an independent
+anatomical review, choose additional asymmetric landmarks in a second
+viewer before opening them here. Record the revision, browser, display
+convention, coordinates, observed mismatch and whether it survives
+reopening. Matching the five samples alone cannot establish alignment
+elsewhere in the scan.
+
+#### Check registered overlays through the API
+
 The [registered overlay check](check-mgz-overlay.mjs) then loads the matching
 `ribbon.mgz` through the bounded image reader on a fresh page. NiBabel selects
 five locations with labels 0, 2, 3, 41 and 42. The check verifies the label,

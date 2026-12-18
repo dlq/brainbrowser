@@ -22,6 +22,47 @@ assert.equal(ref.viewer.length, 10);
 assert.equal(new Set(ref.viewer.map(p => p.value)).size, 10);
 assert.ok(ref.viewer.every(p => p.value > 0));
 
+// At 1×, each 256² native plane occupies 448² pixels inside a 32 px margin.
+function pixel(canvas, x, y) {
+  return canvas.evaluate((c, [x, y]) => {
+    const centre = n => Math.floor(32 + (n + 0.5) * 448 / 256);
+    return [...c.getContext("2d").getImageData(centre(x), centre(y), 1, 1).data];
+  }, [x, y]);
+}
+
+async function checkLabelControls(page) {
+  assert.deepEqual(ref.overlay.map(p => p.label), [0, 2, 3, 41, 42]);
+  await page.click("#mask-toggle");
+  await page.setInputFiles("#mask-local", { name: "ribbon.mgz", mimeType: "application/octet-stream", buffer: ribbon });
+  assert.ok(await page.isHidden("#mask-value"));
+  await page.click("#mask-apply");
+  await page.waitForFunction(() => document.getElementById("mask-status").textContent !== "Checking labels…",
+    undefined, { timeout: 90000 });
+  assert.match(await page.textContent("#mask-status"), /^Local labels/);
+  await page.selectOption("#mask-opacity", "1");
+  const axial = page.locator('#mount canvas[data-plane="axial"]');
+  for (const { ijk, value, rasVoxel, label } of ref.overlay) {
+    const [r, a] = rasVoxel;
+    await page.fill("#point", ijk.join(", "));
+    await page.press("#point", "Enter");
+    const expected = label ? [255, 90, 50, 255] : [value, value, value, 255];
+    for (const [convention, column] of [["neurological", r], ["radiological", 255 - r]]) {
+      await page.selectOption("#convention", convention);
+      assert.equal(await page.textContent("#scalar"), "Value " + value);
+      assert.equal(await page.textContent("#mask-value"), "Label " + label);
+      assert.deepEqual(await pixel(axial, column, 255 - a), expected, convention + " label " + label);
+    }
+    await page.selectOption("#space", "rasVoxel");
+    assert.equal(await page.inputValue("#point"), rasVoxel.join(", "));
+    await page.selectOption("#space", "storedVoxel");
+    assert.equal(await page.inputValue("#point"), ijk.join(", "));
+  }
+  await page.click("#mask-remove");
+  assert.ok(await page.isHidden("#mask-value"));
+  const { value, rasVoxel: [r, a] } = ref.overlay.at(-1);
+  assert.deepEqual(await pixel(axial, 255 - r, 255 - a), [value, value, value, 255]);
+}
+
 async function verify(engine, url) {
   const browser = await launchGraphicsBrowser(engine);
   try {
@@ -59,21 +100,19 @@ async function verify(engine, url) {
       await page.press("#point", "Enter");
       assert.equal(await page.textContent("#scalar"), "Value " + value);
       assert.equal(await page.textContent("#world"), "RAS " + ras.map(x => x.toFixed(1)).join(", ") + " mm");
-      // At 1×, each 256² native plane occupies 448² pixels inside a 32 px margin.
       const planes = [["axial", r, 255 - a, s], ["coronal", r, 255 - s, a], ["sagittal", 255 - a, 255 - s, r]];
       for (const [plane, x, y, slice] of planes) {
         const canvas = page.locator(`#mount canvas[data-plane="${plane}"]`);
         assert.ok(await canvas.isVisible());
         assert.equal(await canvas.getAttribute("data-slice"), String(slice));
-        const pixel = await canvas.evaluate((c, [x, y]) => {
-          const centre = n => Math.floor(32 + (n + 0.5) * 448 / 256);
-          return [...c.getContext("2d").getImageData(centre(x), centre(y), 1, 1).data];
-        }, [x, y]);
-        assert.deepEqual(pixel, [value, value, value, 255], plane + " at " + ijk.join(", "));
+        assert.deepEqual(await pixel(canvas, x, y), [value, value, value, 255], plane + " at " + ijk.join(", "));
       }
     }
     assert.deepEqual(errors, []);
     console.log(engine, browser.version(), "verified local MGZ, 10 NiBabel values and RAS positions, 30 slice pixels, 3D", mode);
+    await checkLabelControls(page);
+    assert.deepEqual(errors, []);
+    console.log(engine, "verified local ribbon import, 5 label readouts, mirrored axial pixels and removal");
     await page.goto(url + "test-host/");
     const tinted = await checkMgzOverlay(page, buffer, ribbon, ref, mode !== "off");
     if (mode !== "off") {
