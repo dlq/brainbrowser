@@ -246,10 +246,13 @@ held HTTP response on disposal. The paged sequence loaded frames 0 and
 119, interrupted frame 118 after half the cache had been replaced and
 recovered on frame 1. The server sent 7,405,920 bytes including the header.
 The full gzip response was 5,203,615 bytes for this highly compressible ramp.
-On dev.33, Chromium verified all 119 advances at each requested rate of
-1, 2, 5 and 10 fps. The single 10 fps run delivered 9.93 fps on loopback.
-The check confirms frame order and verified pixels. It cannot measure
-physical display latency or compositor drops.
+In two dev.33 Chromium runs on loopback, all 119 advances passed at 1, 2
+and 5 fps. At 10 fps one run delivered 9.93 fps with no skips. The second
+delivered 9.65 fps and skipped zero-based frames 16, 62 and 114. The
+[playback clock](src/viewer/playback.mts) advances by elapsed time.
+All displayed frames were in order and matched the expected voxel and
+pixels. For exhaustive review, await each `setFrame` and check the sample.
+The test cannot measure physical display latency or compositor drops.
 
 In Chromium, live page backing storage above baseline was about 2 MiB at
 both ends of the paged seek, 10.3 MiB during the held gzip preview and
