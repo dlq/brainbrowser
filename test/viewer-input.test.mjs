@@ -16,6 +16,39 @@ const config = { chunkBytes: 48, maxBytes: 4096, maxCompressedBytes: gzip.length
 
 const mgh = { format: "mgh", chunkBytes: 13, maxBytes: 1024 };
 
+test("invalid decoding options leave the source available for a corrected request", async t => {
+  const body = new Response(bytes).body;
+  const read = (source, options) => readImage(source, options, t.signal, assert.fail, noop);
+  for (const invalid of [{ mode: "other" }, { compression: "zip" }, { chunkBytes: 0 },
+    { maxBytes: Infinity }, { maxCompressedBytes: 1.5 }]) {
+    await assert.rejects(read(body, invalid), RangeError);
+    assert.equal(body.locked, false);
+  }
+  const { image } = await read(body, { maxPreviewBytes: 0 });
+  await assert.rejects(read(image, mgh), /Already decoded/);
+  await assert.rejects(read(image, { compression: "gzip" }), /Already decoded/);
+  assert.equal(image.sample(point, 3), 3321);
+  await assert.rejects(read(gzip, { mode: "paged" }), /sequential/);
+  await assert.rejects(read(gzipSync(mghFixture()), { ...mgh, maxBytes: 295 }), /staging/);
+});
+
+test("a failed first frame can be retried without reusing a partial page", async t => {
+  let reads = 0;
+  const source = { size: bytes.length, async read(offset, length) {
+    if (offset === 352 && ++reads === 1) throw new Error("first frame unavailable");
+    return bytes.slice(offset, offset + length);
+  } };
+  const load = () => readImage(source, { mode: "paged", chunkBytes: 280, maxBytes: 704 },
+    t.signal, assert.fail, noop);
+  await assert.rejects(load(), /first frame unavailable/);
+  const { image, owned } = await load();
+  try {
+    assert.equal(reads, 2);
+    assert.equal(image.sample(point), 321);
+    assert.equal(owned.cachedBytes, 280);
+  } finally { owned.dispose(); }
+});
+
 test("MGH and MGZ accept borrowed arrays, Blob, range and forward inputs without a NIfTI preview", async t => {
   const raw = mghFixture();
   for (const compression of ["none", "gzip"]) {
@@ -182,6 +215,19 @@ test("plain streaming core checks its own bounds even with an oversized host chu
   await assert.rejects(loadNiftiStream(invalid(), options), /chunk/);
   await assert.rejects(loadNiftiStream(invalid(), { ...options, maxDecodedBytes: 351 }), RangeError);
   await assert.rejects(readImage(new Response(bytes).body, { mode: "paged" }, t.signal, noop, noop), /sequential/);
+});
+
+test("a transport cleanup failure preserves the original error and unlocks the body", async t => {
+  for (const options of [config, mgh]) {
+    let cancelled = 0;
+    const body = new ReadableStream({
+      start(controller) { controller.enqueue(new Uint8Array(0)); },
+      async cancel() { cancelled++; throw new Error("cleanup failed"); }
+    });
+    await assert.rejects(readImage(body, options, t.signal, noop, noop), /nonempty byte chunk/);
+    assert.equal(cancelled, 1);
+    assert.equal(body.locked, false);
+  }
 });
 
 test("aborting a stalled single-request response cancels the source and unlocks it", { timeout: 3000 }, async () => {

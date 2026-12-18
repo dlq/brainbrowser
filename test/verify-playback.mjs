@@ -312,6 +312,7 @@ export async function verifyPlayback(page) {
       const started = Promise.withResolvers(), release = Promise.withResolvers();
       const lifetime = new AbortController();
       let failRecovery = false;
+      let failPage = action === "read-error";
       // 280 bytes per frame. With five 70-byte slots, the third page of
       // frame one stalls after only the first page of frame zero was evicted.
       const whole = action === "pause";
@@ -321,6 +322,10 @@ export async function verifyPlayback(page) {
           started.resolve(signal);
           await release.promise;
           if (action === "restore") throw Error("failed restore");
+          if (failPage) {
+            failPage = false;
+            throw Error("failed playback page");
+          }
         } else if (failRecovery && offset === 352) {
           throw Error("failed recovery");
         }
@@ -375,7 +380,17 @@ export async function verifyPlayback(page) {
         else if (action === "dispose") viewer.dispose();
         else if (action === "manual") await viewer.setFrame(3);
         else if (action === "replace") await viewer.load(bytes);
-        else if (action === "restore") {
+        else if (action === "read-error") {
+          release.resolve();
+          await pending;
+          check(!viewer.playing && !tick && transitions.join() === "true,false", "pause after failed page");
+          check(errors.join() === "playback" && !selections.length, "report once without publishing the failed frame");
+          check(viewer.selection.value === 21 && pixels() === before &&
+            viewer.capture(ref).selection.frame === 0, "restore prior measurement and pixels");
+          await viewer.setFrame(1);
+          check(viewer.selection.value === 1021 && selections.join() === "1" && errors.length === 1, "retry failed page");
+          return;
+        } else if (action === "restore") {
           viewer.pause();
           check(!signal.aborted, "pause must not interrupt manual navigation");
           release.resolve();
@@ -521,7 +536,7 @@ export async function verifyPlayback(page) {
       try { await Promise.race([run(), timeout]); }
       finally { clearTimeout(timer); }
     }
-    for (const action of ["pause", "hidden", "pagehide", "manual", "replace", "abort", "dispose", "restore", "failure"]) {
+    for (const action of ["pause", "hidden", "pagehide", "manual", "replace", "abort", "dispose", "restore", "failure", "read-error"]) {
       await timed(action, () => exercise(action));
     }
     for (const action of ["load", "dispose", "seek", "probe"]) {
