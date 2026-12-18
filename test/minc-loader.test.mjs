@@ -13,6 +13,7 @@ const bundle = ["../build/brainbrowser-2.5.6/brainbrowser.volume-viewer.min.js"]
 
 function load(files) {
   const context = createContext({
+    __coverage__: globalThis.__coverage__,
     document: { createElement: () => ({ getContext: () => null }) },
     BrainBrowser: { VolumeViewer: { volume_loaders: {} } }, TextDecoder, TextEncoder
   });

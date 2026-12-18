@@ -41,6 +41,13 @@ jobs:
         env:
           BROWSER_ENGINE: ${{ matrix.engine }}
           BB_REQUIRE_WEBGL2: ${{ matrix.engine != 'firefox' && '1' || '0' }}
+      - name: Measure Node and Chromium runtime coverage
+        if: matrix.engine == 'chromium'
+        working-directory: .
+        timeout-minutes: 8
+        run: |
+          npm ci --ignore-scripts
+          npm run test:coverage
       # Headless Firefox exercises the slice fallback on hosted Linux.
       # Repeat with a virtual display so missing shader coverage fails CI.
       - name: Verify Firefox WebGL2 with software rendering

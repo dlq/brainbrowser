@@ -14,7 +14,7 @@ function parse(worker, data) {
     addEventListener(name, callback) { assert.equal(name, "message"); receive = callback; },
     postMessage(message) { result = message; }
   };
-  runInNewContext(readFileSync(path, "utf8"), { self });
+  runInNewContext(readFileSync(path, "utf8"), { self, __coverage__: globalThis.__coverage__ });
   receive({ data: { data } });
   return result;
 }

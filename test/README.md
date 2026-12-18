@@ -133,6 +133,37 @@ known indices. The [GIFTI reference](gifti-reference/README.md) covers
 mesh, shape and label files. Regeneration needs Python. The normal test
 run uses the recorded references.
 
+## Runtime coverage
+
+From the repository root, run `npm run setup`, `npm run browsers -- chromium`
+and `npm run test:coverage`. Chromium needs WebGL2. Open
+`build/coverage/index.html` to inspect uncovered lines and branches.
+`coverage-summary.json` and `lcov.info` are in the same directory.
+The Chromium CI job also writes a component table to its summary.
+If compilation or a test fails before the runner prints the report path,
+the local report still describes the previous run.
+
+The [runner](coverage/run.mjs) copies the working files to a temporary
+tree, compiles the TypeScript modules and instruments the emitted JavaScript,
+classic scripts, workers and plugins with Istanbul. It rebuilds both classic
+bundles there. The source and bundle tests count each source file once.
+Files with no hits stay in the totals. The Node tests, retention probe and
+Chromium suite contribute counts. CI also runs the ordinary tests on the
+unmodified builds.
+
+| Component | Minimum lines | Minimum branches |
+| --- | ---: | ---: |
+| Geometry | 95% | 93% |
+| Viewer | 92% | 89% |
+| Classic including workers | 80% | 70% |
+| Plugins | 93% | 84% |
+
+The runner fails if an entire source of counts goes missing (Node,
+browser pages or workers). Use the analytical fixtures below to judge
+correctness. The percentages exclude vendored libraries, examples, shaders,
+build scripts and host code. The separate clean package install, network
+benchmark and other browsers contribute no hits.
+
 ## What is checked
 
 The 5 × 7 × 4 × 4 little-endian int16 phantom encodes each stored voxel as

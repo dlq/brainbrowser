@@ -47,6 +47,10 @@ async completion handles. The transition retained all 3,384 assertions
 across 252 tests including repeats. Real HTTP demos use ephemeral loopback
 ports. CI runs each browser in its own job.
 
+The [coverage runner](../../test/README.md#runtime-coverage) uses Istanbul
+from the test lockfile. Instrumented scripts and bundles live in a temporary
+copy. The distributed code and both private packages contain no test tooling.
+
 The [advisory job](../../.github/workflows/geometry-package.yml) queries
 the npm registry for all three lockfiles on pushes and pull requests.
 It checks development tools too. A reported advisory or a registry error

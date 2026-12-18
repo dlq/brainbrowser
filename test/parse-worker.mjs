@@ -29,6 +29,7 @@ export async function parse(format, data, options = {}) {
 async function run(build, format, data, options) {
   let receive, result;
   const port = createContext({
+    __coverage__: globalThis.__coverage__,
     atob, ReadableStream, DecompressionStream,
     addEventListener(name, callback) { assert.equal(name, "message"); receive = callback; },
     importScripts(path) {

@@ -90,6 +90,7 @@ async function main() {
     throw new Error("Unknown browser engine: " + engine);
   }
   const browser = await launchGraphicsBrowser(engine);
+  if (process.env.BB_COVERAGE_DIR) require("./coverage/collect.cjs").capturePages(browser);
   console.log(engine, browser.version());
   try {
     for (const file of files) await run(browser, file);
