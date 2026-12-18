@@ -293,6 +293,24 @@ test("reentrant lifetime abort rejects active and queued loads with the host rea
   await assert.rejects(series.loadFrame(0), /disposed/);
 });
 
+test("an explicit null abort reason survives active and queued reads, an absent reason uses AbortError", async () => {
+  const { open, reader, controller } = fixture();
+  const series = await open();
+  const missing = Object.assign(new EventTarget(), { aborted: true });
+  await assert.rejects(series.loadSlice(0, 0, missing), { name: "AbortError" });
+  const seek = new AbortController();
+  seek.abort(null);
+  await assert.rejects(series.readVoxel(point, 0, seek.signal), error => error === null);
+  reader.read = async () => {
+    controller.abort(null);
+    throw new Error("late response");
+  };
+  const active = series.loadFrame(0);
+  const queued = series.sampleSignal(point, { maxSamples: 1 });
+  await Promise.all([active, queued].map(task => assert.rejects(task, error => error === null)));
+  assert.equal(series.cachedBytes, 0);
+});
+
 test("recovering a partially evicted frame only reads its missing pages", async () => {
   const { open, requests, reader } = fixture();
   const series = await open({ maxBytes: 422, chunkBytes: 70 });
@@ -486,49 +504,61 @@ test("resident scalar reads still yield to cancellation without requesting remot
   }
 });
 
-test("cancelling a resident lookup at queue handoff does not cancel the next frame", async () => {
-  const { open, requests } = fixture();
-  const series = await open();
-  await series.loadFrame(0);
-  requests.length = 0;
-  const stop = new AbortController();
-  const reason = Error("trace superseded");
-  class HostSignal extends EventTarget {
-    aborted = false;
-    removeEventListener(...args) {
-      super.removeEventListener(...args);
-      stop.abort(reason);
-    }
+// A host can retire a request or tear down the whole scan synchronously
+// as the next request releases its queue listener.
+class HandoffSignal extends EventTarget {
+  aborted = false;
+  constructor(handoff) {
+    super();
+    this.handoff = handoff;
   }
-  const probe = series.readVoxel(point, 0, stop.signal);
-  const queued = series.loadFrame(1, new HostSignal());
-  await assert.rejects(probe, error => error === reason);
-  await queued;
-  assert.deepEqual(requests, [[632, 280]]);
-  assert.equal(series.sample(point, 1), 1321);
-  series.dispose();
+  removeEventListener(...args) {
+    super.removeEventListener(...args);
+    this.handoff?.();
+    this.handoff = undefined;
+  }
+}
+
+test("cancelling a resident lookup or slice at queue handoff does not cancel the next frame", async () => {
+  for (const start of [
+    (series, signal) => series.readVoxel(point, 0, signal),
+    (series, signal) => series.loadSlice(0, 3, signal)
+  ]) {
+    const { open, requests } = fixture();
+    const series = await open();
+    await series.loadFrame(0);
+    requests.length = 0;
+    const stop = new AbortController();
+    const reason = Error("request superseded");
+    const active = start(series, stop.signal);
+    const queued = series.loadFrame(1, new HandoffSignal(() => stop.abort(reason)));
+    await assert.rejects(active, error => error === reason);
+    await queued;
+    assert.deepEqual(requests, [[632, 280]]);
+    assert.equal(series.sample(point, 1), 1321);
+    series.dispose();
+  }
 });
 
-test("closing the series at queue handoff suppresses even a resident probe result", async () => {
-  const { open, requests, controller } = fixture();
-  const series = await open();
-  await series.loadFrame(0);
-  requests.length = 0;
-  const reason = new Error("closed during queue handoff");
-  // A host can tear down the scan synchronously as the next request
-  // releases its queue listener. Neither call should outlive that scan.
-  class HostSignal extends EventTarget {
-    aborted = false;
-    removeEventListener(...args) {
-      super.removeEventListener(...args);
-      controller.abort(reason);
+test("closing the series at queue handoff suppresses loaded frames and resident probe results", async () => {
+  for (const abort of [true, false]) {
+    for (const resident of [true, false]) {
+      const { open, requests, controller } = fixture();
+      const series = await open();
+      if (resident) await series.loadFrame(0);
+      requests.length = 0;
+      const reason = new Error("closed during queue handoff");
+      const active = resident ? series.sampleSignal(point, { maxSamples: 1 }) : series.loadFrame(0);
+      const queued = series.loadFrame(1, new HandoffSignal(() => {
+        if (abort) controller.abort(reason);
+        else series.dispose();
+      }));
+      const expected = abort ? error => error === reason : /disposed/;
+      await Promise.all([active, queued].map(task => assert.rejects(task, expected)));
+      assert.deepEqual(requests, resident ? [] : [[352, 280]]);
+      assert.equal(series.cachedBytes, 0);
     }
   }
-  const probe = series.sampleSignal(point, { maxSamples: 1 });
-  const queued = series.loadFrame(1, new HostSignal());
-  await Promise.all([probe, queued].map(task => assert.rejects(task, error => error === reason)));
-  assert.deepEqual(requests, []);
-  assert.equal(series.cachedBytes, 0);
 });
 
 test("cancelling a queued signal never waits for or interrupts active navigation", { timeout: 3000 }, async () => {

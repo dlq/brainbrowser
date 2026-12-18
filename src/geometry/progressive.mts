@@ -75,7 +75,8 @@ export interface NiftiSeries<S extends CancellationSignal = CancellationSignal> 
 
 /** @internal Keep errors consistent for hosts that omit signal.reason. */
 export function abortReason(signal: CancellationSignal) {
-  return signal.reason ?? Object.assign(new Error("NIfTI load cancelled"), { name: "AbortError" });
+  const { reason } = signal;
+  return reason === undefined ? Object.assign(new Error("NIfTI load cancelled"), { name: "AbortError" }) : reason;
 }
 
 // Join once per operation, never once per range. A custom signal may carry
@@ -393,10 +394,7 @@ export async function openNiftiSeries<S extends CancellationSignal>(
     try {
       io.check();
       if (request.aborted) throw abortReason(request);
-      const result = await task();
-      io.check();
-      if (request.aborted) throw abortReason(request);
-      return result;
+      return await task();
     } catch (error) {
       // In-flight and queued calls keep their own signal until settlement.
       if (signal.aborted) throw abortReason(signal);
@@ -409,9 +407,17 @@ export async function openNiftiSeries<S extends CancellationSignal>(
       } else busy = false;
     }
   }
+  // Releasing the next waiter's listener can synchronously close the scan
+  // or cancel this operation. Check after the handoff, before publication.
+  function checkResult(signal: S, request: S) {
+    if (signal.aborted) throw abortReason(signal);
+    io.check();
+    if (request.aborted) throw abortReason(request);
+  }
   async function schedule(frame: number, k?: number, child?: S) {
-    const request = transferSignal(io.check().signal, child);
-    return enqueue(async () => {
+    const { signal } = io.check();
+    const request = transferSignal(signal, child);
+    await enqueue(async () => {
       const page = pageFor(frame, k ?? 0);
       const count = k === undefined ? perFrame : 1;
       if (k === undefined && frameBytes > capacityBytes) {
@@ -427,6 +433,7 @@ export async function openNiftiSeries<S extends CancellationSignal>(
         await ensure(page + n * pageBytes, request);
       }
     }, request);
+    checkResult(signal, request);
   }
   function probeVoxel(position: Position) {
     const voxel = image.locate(position).nearestStoredVoxel;
@@ -460,9 +467,7 @@ export async function openNiftiSeries<S extends CancellationSignal>(
     }, request);
   }
   function checkedSample(value: number, signal: S, request: S) {
-    if (signal.aborted) throw abortReason(signal);
-    io.check();
-    if (request.aborted) throw abortReason(request);
+    checkResult(signal, request);
     return Number.isFinite(value) ? value : null;
   }
   async function readVoxel(position: Position, frame: number, child?: S) {
