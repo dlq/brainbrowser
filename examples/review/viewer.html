@@ -41,9 +41,9 @@
       <button id="phantom" hidden>Use sample</button>
       <div class="layers" id="tiles" hidden>
         <label>Plane <select id="plane"><option value="axial">Axial</option><option value="coronal">Coronal</option><option value="sagittal">Sagittal</option></select></label>
-        <label>First slice <input id="first" type="number" min="0" value="0"></label>
-        <label>Step <input id="step" type="number" min="1" value="1"></label>
-        <label>Tiles <input id="count" type="number" min="1" max="24" value="12"></label>
+        <label>First slice <input id="first" type="number" min="0" value="0" aria-describedby="display-error"></label>
+        <label>Step <input id="step" type="number" min="1" value="1" aria-describedby="display-error"></label>
+        <label>Tiles <input id="count" type="number" min="1" max="24" value="12" aria-describedby="display-error"></label>
       </div>
       <div class="layers">
         <label>Orientation
@@ -54,11 +54,15 @@
         </label>
         <label>Zoom <select id="magnification"><option value="1">1×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="4">4×</option></select></label>
         <label><input type="checkbox" id="crosshair" checked>Crosshair</label>
-        <label>Window <input type="number" id="low" aria-label="Window minimum" placeholder="Auto" step="any"> to <input type="number" id="high" aria-label="Window maximum" placeholder="Auto" step="any"></label>
+        <label>Window
+          <input type="number" id="low" aria-label="Window minimum" aria-describedby="display-error" placeholder="Auto" step="any">
+          to <input type="number" id="high" aria-label="Window maximum" aria-describedby="display-error" placeholder="Auto" step="any">
+        </label>
         <button id="auto">Auto</button>
         <button id="reset">Reset</button>
         <button id="mask-toggle" aria-expanded="false" aria-controls="mask-panel">Segmentation</button>
       </div>
+      <span id="display-error" role="alert"></span>
       <div id="mask-panel" class="layers" role="group" aria-label="Segmentation display" hidden>
         <button id="mask-sample">Moving sphere</button>
         <button id="mask-open" title="Choose a single-frame NIfTI, MGH or MGZ label map">Open labels</button>

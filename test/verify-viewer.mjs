@@ -247,6 +247,39 @@ async function interruptDraw(page, once) {
   await page.locator("#time").press("ArrowRight");
 }
 
+async function lightboxControls(page) {
+  const tiles = page.locator("#mount .brainbrowser-slices canvas");
+  const edit = async (field, value) => {
+    await page.fill(field, value);
+    await page.press(field, "Tab");
+  };
+  await edit("#first", "71");
+  assert.equal(await tiles.count(), 1);
+  assert.equal(await tiles.getAttribute("data-slice"), "71");
+  await tiles.press("PageDown");
+  assert.equal(await page.inputValue("#point"), "56, 36, 71");
+  for (const [field, value] of [["#first", "72"], ["#step", "0"], ["#count", "25"]]) {
+    await edit(field, value);
+    assert.equal(await page.getAttribute(field, "aria-invalid"), "true");
+    assert.equal(await tiles.getAttribute("data-slice"), "71");
+  }
+  assert.match(await page.textContent("#display-error"), /0 to 71/);
+  await page.selectOption("#layout", "axial");
+  assert(await page.isHidden("#tiles"));
+  assert.equal(await page.textContent("#display-error"), "");
+  assert.match(await tiles.getAttribute("aria-label"), /^axial slice 71/);
+
+  await edit("#low", "20");
+  await page.selectOption("#layout", "lightbox");
+  assert.equal(await tiles.count(), 12);
+  assert.equal(await page.inputValue("#count"), "12");
+  assert.equal(await page.inputValue("#low"), "20");
+  assert.equal(await page.getAttribute("#high", "aria-invalid"), "true");
+  await edit("#high", "200");
+  assert.equal(await page.textContent("#display-error"), "");
+  assert.equal(await page.getAttribute("#high", "aria-invalid"), null);
+}
+
 async function demo(page, url) {
   await page.goto(url + "viewer/");
   await page.waitForFunction(() => !document.getElementById("volume").disabled);
@@ -295,7 +328,13 @@ async function demo(page, url) {
   await page.waitForFunction(() => document.getElementById("frame-number").textContent === "12 / 12");
   assert.equal(await page.inputValue("#point"), "56, 36, 36");
   assert.notEqual(await page.textContent("#scalar"), "Value 240");
+  await lightboxControls(page);
   await page.selectOption("#layout", "axial");
+  await page.setViewportSize({ width: 320, height: 680 });
+  assert((await signal.boundingBox()).height >= 80);
+  await signal.press("Home");
+  assert.equal(await page.inputValue("#time"), "1");
+  assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
   await page.setViewportSize({ width: 390, height: 844 });
   assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
   const nifti = Buffer.from(reportFixture());

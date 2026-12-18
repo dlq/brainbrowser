@@ -335,6 +335,8 @@ function settings(display = defaultSliceDisplay) {
   el("first").value = 0;
   el("step").value = 1;
   el("count").value = 12;
+  el("display-error").textContent = "";
+  for (const id of ["first", "step", "count", "low", "high"]) el(id).removeAttribute("aria-invalid");
   status(hint);
 }
 async function open(file) {
@@ -366,20 +368,44 @@ async function open(file) {
 
 function display() {
   if (!viewer.selection) return;
+  const layout = el("layout").value;
   const plane = el("plane").value;
   const slices = viewer.sliceCounts[{ axial: 2, coronal: 1, sagittal: 0 }[plane]];
   el("first").max = slices - 1;
-  const number = id => el(id).valueAsNumber;
+  // Keep incomplete numeric edits local to their control. A bad tile count
+  // must not block leaving Lightbox or applying a new orientation.
+  const errors = [];
+  const lightbox = { ...viewer.display.lightbox, plane };
+  for (const id of ["first", "step", "count"]) {
+    const field = el(id);
+    field.removeAttribute("aria-invalid");
+    if (layout !== "lightbox") continue;
+    if (field.validity.valid && Number.isSafeInteger(field.valueAsNumber)) lightbox[id] = field.valueAsNumber;
+    else {
+      field.setAttribute("aria-invalid", "true");
+      errors.push({ first: "First slice must be 0 to " + (slices - 1) + ".",
+        step: "Step must be a positive integer.", count: "Choose 1 to 24 tiles." }[id]);
+    }
+  }
+  const low = el("low"), high = el("high");
+  const auto = !low.value && !high.value && low.validity.valid && high.validity.valid;
+  const valid = auto || low.valueAsNumber < high.valueAsNumber;
+  for (const field of [low, high]) {
+    if (valid) field.removeAttribute("aria-invalid");
+    else field.setAttribute("aria-invalid", "true");
+  }
+  if (!valid) errors.push("Enter both window limits, minimum below maximum, or select Auto.");
+  el("display-error").textContent = errors.join(" ");
   try {
     viewer.setDisplay({
-      layout: el("layout").value, convention: el("convention").value,
+      layout, convention: el("convention").value,
       colorMap: el("palette").value, zoom: Number(el("magnification").value), cursor: el("crosshair").checked,
-      window: !el("low").value && !el("high").value ? null : [number("low"), number("high")],
-      lightbox: { plane, first: number("first"), count: number("count"), step: number("step") }
+      ...(valid && { window: auto ? null : [low.valueAsNumber, high.valueAsNumber] }),
+      ...(layout === "lightbox" && { lightbox })
     });
     status(hint);
     controls();
-  } catch { status("Check the window and slice range. The minimum must be below the maximum."); }
+  } catch { status("Could not update the display. Try again or reset the view."); }
 }
 for (const id of ["convention", "palette", "magnification", "crosshair", "low", "high", "first", "count", "step"]) {
   el(id).onchange = display;
@@ -390,6 +416,7 @@ el("layout").onchange = () => {
     const step = Math.max(1, Math.floor(viewer.sliceCounts[2] / 12));
     el("first").value = Math.floor(step / 2);
     el("step").value = step;
+    el("count").value = viewer.display.lightbox.count;
     el("plane").value = "axial";
   }
   display();
