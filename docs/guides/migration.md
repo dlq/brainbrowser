@@ -156,9 +156,15 @@ its reader even during a stalled read. A cancelled voxel trace rejects
 without waiting for background timers. Keep handling `AbortError` when
 the user moves the cursor or closes the viewer.
 
+Viewer dev.24 includes geometry dev.22. When a paged operation supplies
+its own native cancellation signal, the provider receives a signal that
+also stops on series abort. Use the signal passed to `read` for transport.
+See [paged cancellation](../formats/progressive.md#pin-a-remote-scan-and-read-its-signal)
+for custom providers and older runtimes.
+
 After setup in a full checkout of the fork, compare the candidate with
-all fifteen previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
-through [dev.22](https://github.com/dlq/brainbrowser/commit/7c5a2a83c5057aae6dfe9c3c50e1559f9344d317).
+all sixteen previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
+through [dev.23](https://github.com/dlq/brainbrowser/commit/efdc97095f6d6159aa3551d940d818400ed37a14).
 The [upgrade script](../../test/verify-upgrade.mjs) rebuilds each revision
 from local Git objects in a temporary directory, verifies its archive
 SHA-256 and packs the current viewer. This requires `tar` and the installed
@@ -173,8 +179,8 @@ inventory before running the [rollback test](../../test/verify-rollback.mjs).
 
 ```sh
 node test/verify-rollback.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.22.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.23.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.23.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.24.tgz
 ```
 
 The check installs each archive offline, runs three isolated pages in
@@ -195,8 +201,8 @@ read individual modules from each archive.
 
 ```sh
 node test/verify-raster.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.22.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.23.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.23.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.24.tgz
 ```
 
 Both versions draw in the same browser with identical fonts, inputs

@@ -159,6 +159,31 @@ test("abort or disposal interrupts a blocked request and invalidates all queued 
   }
 });
 
+test("series abort reaches a stalled frame, slice or probe with its own signal", { timeout: 3000 }, async () => {
+  for (const start of [
+    (series, signal) => series.loadFrame(1, signal),
+    (series, signal) => series.loadSlice(1, 2, signal),
+    (series, signal) => series.sampleSignal(point, { maxSamples: 2, signal })
+  ]) {
+    const { open, reader, controller } = fixture();
+    const series = await open();
+    const child = new AbortController();
+    const started = Promise.withResolvers();
+    reader.read = (_offset, _length, signal) => new Promise((_, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      started.resolve(signal);
+    });
+    const task = start(series, child.signal);
+    const active = await started.promise;
+    const reason = new Error("closed scan");
+    controller.abort(reason);
+    await assert.rejects(task, error => error === reason);
+    assert.equal(active.reason, reason);
+    assert.equal(child.signal.aborted, false);
+    assert.equal(series.cachedBytes, 0);
+  }
+});
+
 test("seek cancellation skips blocked and queued frames without poisoning the series", { timeout: 3000 }, async () => {
   const { open, reader } = fixture();
   const series = await open({ maxBytes: 704 });
@@ -256,10 +281,11 @@ test("a blocked signal can be cancelled without invalidating the series or issui
     const original = reader.read;
     const controller = new AbortController();
     const { promise: started, resolve: start } = Promise.withResolvers();
-    let calls = 0;
+    let calls = 0, active;
     reader.read = (offset, length, signal) => {
       calls++;
-      assert.equal(signal, controller.signal);
+      active ??= signal;
+      assert.equal(signal, active);
       if (calls === 1) return original(offset, length, signal);
       start();
       return new Promise(() => {});
@@ -269,6 +295,7 @@ test("a blocked signal can be cancelled without invalidating the series or issui
     const reason = new Error("superseded probe");
     controller.abort(reason);
     await assert.rejects(work, reason);
+    assert.equal(active.reason, reason);
     await assert.rejects(series.sampleSignal(point, { maxSamples: 4, signal: controller.signal }), reason);
     assert.equal(calls, 2);
     reader.read = original;
@@ -278,6 +305,20 @@ test("a blocked signal can be cancelled without invalidating the series or issui
     assert.equal(series.sample(point, 3), 3321);
     series.dispose();
   });
+
+test("a structural cancellation signal reaches the provider unchanged", async () => {
+  const { open, reader } = fixture();
+  const series = await open();
+  const signal = { aborted: false, addEventListener() {}, removeEventListener() {} };
+  const read = reader.read;
+  reader.read = (offset, length, request) => {
+    assert.equal(request, signal);
+    return read(offset, length);
+  };
+  await series.loadFrame(1, signal);
+  assert.equal(series.sample(point, 1), 1321);
+  series.dispose();
+});
 
 test("cancelling a queued signal never waits for or interrupts active navigation", { timeout: 3000 }, async () => {
   const { open, reader, data } = fixture();

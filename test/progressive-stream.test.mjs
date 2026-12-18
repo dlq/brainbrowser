@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from "node:assert/strict";
+import { getEventListeners } from "node:events";
 import test from "node:test";
 import { constants, createGzip, gzipSync } from "node:zlib";
 import { measureVoxel } from "../build/geometry/measurement.mjs";
@@ -115,6 +116,33 @@ test("snapshot cancellation settles before headers arrive and closes the late re
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(cancelled, true);
   assert.equal(body.locked, false);
+});
+
+test("snapshot abort releases a custom reader even when read and cancel never settle", { timeout: 3000 }, async () => {
+  const controller = new AbortController();
+  const started = Promise.withResolvers();
+  const chunk = Promise.withResolvers();
+  const calls = [];
+  const reader = {
+    read() { started.resolve(); return chunk.promise; },
+    cancel() { calls.push("cancel"); return new Promise(() => {}); },
+    releaseLock() { calls.push("release"); }
+  };
+  const snapshot = createSnapshotReader({
+    size: 1, etag, async request() {
+      const headers = new Headers({ ETag: etag, "Content-Range": "bytes 0-0/1" });
+      return { status: 206, headers, body: { getReader: () => reader } };
+    }
+  });
+  const task = snapshot.read(0, 1, controller.signal);
+  await started.promise;
+  controller.abort();
+  await assert.rejects(task, { name: "AbortError" });
+  assert.deepEqual(calls, ["cancel", "release"]);
+  assert.equal(getEventListeners(controller.signal, "abort").length, 0);
+  chunk.resolve({ done: true });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, ["cancel", "release"]);
 });
 
 function options(signal) {

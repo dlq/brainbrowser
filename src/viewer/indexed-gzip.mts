@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { RangeReader } from "../geometry/progressive.mjs";
-import { gzipDecoder, compressedChunks } from "./input.mjs";
+import { gzipDecoder, readerChunks } from "./byte-stream.mjs";
 
 export interface GzipMember {
   /** Lengths of a complete, independently compressed gzip member including its trailer. */
@@ -65,7 +65,7 @@ export function createIndexedGzipReader(source: RangeReader<AbortSignal>, member
         size: input[n + 1] - input[n],
         read: (at, count, stop) => source.read(input[n] + at, count, stop)
       };
-      const encoded = compressedChunks(member, chunkBytes, signal);
+      const encoded = readerChunks(member, chunkBytes, signal);
       let position = output[n];
       // Drain through EOF including on a partial read. A corrupt trailer
       // invalidates even a requested prefix of this member.

@@ -76,6 +76,20 @@ export function abortReason(signal: CancellationSignal) {
   return signal.reason ?? Object.assign(new Error("NIfTI load cancelled"), { name: "AbortError" });
 }
 
+// Join once per operation, never once per range. A custom signal may carry
+// provider-specific state and cannot be replaced with a native AbortSignal.
+function transferSignal<S extends CancellationSignal>(lifetime: S, request: S = lifetime): S {
+  if (request === lifetime) return lifetime;
+  const { AbortSignal } = globalThis as typeof globalThis & {
+    AbortSignal?: { prototype: S; any?(signals: S[]): S };
+  };
+  if (AbortSignal?.any && Object.getPrototypeOf(request) === AbortSignal.prototype &&
+      Object.getPrototypeOf(lifetime) === AbortSignal.prototype) {
+    return AbortSignal.any([lifetime, request]);
+  }
+  return request;
+}
+
 // One read at a time, with prompt rejection even when a host ignores abort.
 // Scope the live cancel function to the pending operation only.
 function transport<S extends CancellationSignal>(reader: RangeReader<S>, options: SeriesOptions<S>) {
@@ -374,7 +388,8 @@ export async function openNiftiSeries<S extends CancellationSignal>(
       } else busy = false;
     }
   }
-  function schedule(frame: number, k?: number, request = signal) {
+  function schedule(frame: number, k?: number, child?: S) {
+    const request = transferSignal(signal, child);
     return enqueue(async () => {
       const page = pageFor(frame, k ?? 0);
       const count = k === undefined ? perFrame : 1;
@@ -392,11 +407,12 @@ export async function openNiftiSeries<S extends CancellationSignal>(
       }
     }, request);
   }
-  async function sampleSignal(position: Position, { maxSamples, signal: request = signal }: SignalOptions<S>) {
+  async function sampleSignal(position: Position, { maxSamples, signal: child }: SignalOptions<S>) {
     io.check();
     if (!Number.isSafeInteger(maxSamples) || maxSamples < 1) throw new RangeError("Invalid signal sample limit");
     const voxel = image.locate(position).nearestStoredVoxel;
     if (!voxel) throw new RangeError("Signal point outside the image");
+    const request = transferSignal(signal, child);
     const [i, j, k] = voxel;
     const [nx, ny] = image.dimensions;
     const width = header.bytesPerVoxel;

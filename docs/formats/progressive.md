@@ -51,8 +51,8 @@ try {
 Opening reads only the header. Frames and stored Z slices are zero-based.
 One slice and a transfer must fit. Use `loadFrame(t)` when a whole frame
 fits in `capacityBytes`. To abandon a single seek, pass an optional
-signal to `loadFrame(t, signal)` or `loadSlice(t, k, signal)`. Combine it
-with the lifetime signal if the provider must stop on either event.
+signal to `loadFrame(t, signal)` or `loadSlice(t, k, signal)`. A seek
+uses the same cancellation rules as a [voxel trace](#pin-a-remote-scan-and-read-its-signal).
 Requests run one at a time. Explicit loads refresh
 the least-recently-used page order. Sampling is synchronous and never starts
 I/O. A missing page or an outside point returns `null`. Use
@@ -111,9 +111,16 @@ to cancel just the trace, including queued work, without closing the series.
 Aborting a queued frame or probe removes it immediately. Surviving requests
 keep their original order. A snapshot read rejects even if the provider
 has yet to return headers. If a response arrives later the reader cancels
-its body. The host still controls the underlying network request.
-For a transport that must also stop on unmount, pass the union of the probe
-and lifetime signals using `AbortSignal.any`.
+its body. Even a stalled read releases its lock on cancellation.
+
+Forward the signal supplied to `read` to the underlying transport. With
+plain native signals in the same realm and `AbortSignal.any` available,
+each seek or trace gets one signal combining the operation and series
+lifetimes. Aborting the series stops the transfer and leaves the caller’s
+probe controller unchanged. For custom signals, signals from another
+realm or older runtimes, the provider receives the operation signal
+unchanged. In those cases the host must link it to the series lifetime
+to stop the underlying transfer on either event.
 
 In-memory providers can return thousands of already-resolved promises
 without giving a keyboard event or abort timer a chance to run. In hosts

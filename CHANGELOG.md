@@ -9,10 +9,15 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Geometry dev.22 and viewer dev.24 propagate series cancellation to
+  [paged reads](docs/formats/progressive.md#pin-a-remote-scan-and-read-its-signal)
+  with separate native request signals. A stalled HTTP range releases
+  its reader on abort.
 - The [DICOM plugin](docs/formats/dicom.md) ignores historical attributes
   when reading current slice positions, scaling, padding and series identity.
 - The [classic surface viewer](docs/guides/classic.md#surface-input-limits)
-  replaces meshes and annotations together. Give models distinct names
+  replaces meshes and annotations together and stops outstanding overlay
+  downloads and workers on the old mesh. Give models distinct names
   to keep both. Split views and hemisphere separation target the named model.
 - Geometry dev.21 and viewer dev.23 release stalled native stream readers
   on cancellation. The viewer also cancels deferred voxel sampling on

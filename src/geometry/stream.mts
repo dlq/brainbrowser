@@ -51,14 +51,15 @@ export function createSnapshotReader<S extends CancellationSignal = Cancellation
   async function transfer(offset: number, length: number, signal: S) {
     const span = offset + "-" + (offset + length - 1);
     const response = await request({ Range: "bytes=" + span, "If-Match": etag }, signal);
-    const reader = response.body?.getReader();
-    if (!reader) throw new Error("Missing snapshot response body");
+    if (!response.body) throw new Error("Missing snapshot response body");
+    const reader = readerChunks(response.body.getReader());
     const turns = hostTurns();
-    const cancel = () => {
+    const close = () => {
+      signal.removeEventListener("abort", close);
       turns.cancel();
-      void reader.cancel().catch(() => {});
+      void reader.return().catch(() => {});
     };
-    signal.addEventListener("abort", cancel);
+    signal.addEventListener("abort", close);
     try {
       if (signal.aborted) throw abortReason(signal);
       const { status, headers } = response;
@@ -78,7 +79,7 @@ export function createSnapshotReader<S extends CancellationSignal = Cancellation
         const pause = turns.check();
         if (pause) await pause;
         if (signal.aborted) throw abortReason(signal);
-        const { done, value } = await reader.read();
+        const { done, value } = await reader.next();
         if (signal.aborted) throw abortReason(signal);
         if (done) break;
         if (!(value instanceof Uint8Array) || !value.length || value.length > length - cursor) {
@@ -89,12 +90,8 @@ export function createSnapshotReader<S extends CancellationSignal = Cancellation
       }
       if (cursor !== length) throw new RangeError("Truncated snapshot range");
       return bytes;
-    } catch (error) {
-      cancel();
-      throw error;
     } finally {
-      signal.removeEventListener("abort", cancel);
-      reader.releaseLock();
+      close();
     }
   }
   return Object.freeze({ size, read });
@@ -114,9 +111,11 @@ export interface GzipOptions<S extends CancellationSignal = CancellationSignal> 
 // Use the reader directly so abort can cancel that read and release the lock.
 type ByteStream = NonNullable<SnapshotResponse["body"]>;
 function openChunks(source: AsyncIterable<Uint8Array> & Partial<ByteStream>) {
-  if (typeof source.getReader !== "function") return source[Symbol.asyncIterator]();
-  const reader = source.getReader();
-  let ended = false;
+  return typeof source.getReader === "function" ? readerChunks(source.getReader()) : source[Symbol.asyncIterator]();
+}
+
+function readerChunks(reader: ReturnType<ByteStream["getReader"]>) {
+  let ended = false, released = false;
   return {
     async next() {
       const result = await reader.read();
@@ -124,6 +123,8 @@ function openChunks(source: AsyncIterable<Uint8Array> & Partial<ByteStream>) {
       return result;
     },
     async return() {
+      if (released) return;
+      released = true;
       try {
         if (!ended) return reader.cancel();
       } finally {
