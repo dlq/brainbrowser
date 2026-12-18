@@ -1045,11 +1045,66 @@ QUnit.test("Permanent disposal releases local and incoming and outgoing subscrip
   source.triggerEvent("ping");
   middle.disposeEventModel();
   middle.disposeEventModel();
+  source.propagateEventTo("*", middle);
   source.triggerEvent("ping");
   middle.triggerEvent("ping");
   assert.strictEqual(calls, 3);
   assert.deepEqual(source.directPropagationTargets(), []);
   assert.deepEqual(middle.directPropagationTargets(), []);
+});
+
+QUnit.test("A wildcard cannot complete a cycle through a named event", function(assert) {
+  var source = {}, relay = {}, target = {};
+  [source, relay, target].forEach(BrainBrowser.events.addEventModel);
+  source.propagateEventTo("*", relay);
+  relay.propagateEventTo("slice", target);
+  assert.throws(function() { target.propagateEventTo("*", source); }, /cycle/);
+});
+
+QUnit.test("Traversal terminates for loops that carry different events", function(assert) {
+  var source = {}, relay = {}, target = {};
+  [source, relay, target].forEach(BrainBrowser.events.addEventModel);
+  source.propagateEventTo("slice", relay);
+  relay.propagateEventTo("time", target);
+  target.propagateEventTo("*", source);
+  assert.deepEqual(source.allPropagationTargets(), [relay, target]);
+  assert.deepEqual(source.allPropagationTargets("slice"), [relay]);
+});
+
+QUnit.test("Removing a propagation target during dispatch stops pending delivery", function(assert) {
+  var source = {}, target = {};
+  [source, target].forEach(BrainBrowser.events.addEventModel);
+  source.propagateEventTo("slice", target);
+  var calls = 0;
+  source.addEventListener("slice", function() { source.stopPropagatingTo(target); });
+  target.addEventListener("slice", function() { calls++; });
+  source.triggerEvent("slice");
+  assert.strictEqual(calls, 0);
+});
+
+QUnit.test("A listener throwing a null value cannot break cleanup", function(assert) {
+  var source = {}, target = {};
+  [source, target].forEach(BrainBrowser.events.addEventModel);
+  target.addEventListener("eventmodelcleanup", function() { throw null; });
+  source.propagateEventTo("*", target);
+  testException(assert, function() { target.disposeEventModel(); }, true);
+  assert.deepEqual(source.directPropagationTargets(), []);
+});
+
+QUnit.test("Numeric inputs are finite scalars and extrema respect array boundaries", function(assert) {
+  var utils = BrainBrowser.utils;
+  assert.ok(utils.isNumeric(" -2.5e-3 "));
+  assert.ok(utils.isNumeric(0));
+  ["", "1mm", "1e", Infinity, NaN, [1, 2], new Uint8Array([1]), null].forEach(function(value) {
+    assert.notOk(utils.isNumeric(value));
+  });
+  var samples = new Float32Array([-10, 4, -2, 5, 20]).subarray(1, 4);
+  assert.strictEqual(utils.min(samples), -2);
+  assert.strictEqual(utils.max(samples), 5);
+  assert.strictEqual(utils.min(6, -2, 1), -2);
+  assert.strictEqual(utils.max([]), undefined);
+  assert.strictEqual(utils.min("31"), "31");
+  assert.ok(Number.isNaN(utils.max([3, NaN, 2])));
 });
 
 QUnit.test("Pointer trackers and temporary DOM listeners have independent lifetimes", function(assert) {

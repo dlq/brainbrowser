@@ -42,6 +42,18 @@
     };
   }
 
+  function extreme(args, minimum) {
+    var first = args[0];
+    var values = args.length === 1 && (Array.isArray(first) || ArrayBuffer.isView(first)) ? first : args;
+    var best = values[0];
+    for (var i = 1; i < values.length; i++) {
+      var next = values[i];
+      if (Number.isNaN(next)) return NaN;
+      if (minimum ? next < best : next > best) best = next;
+    }
+    return best;
+  }
+
   BrainBrowser.utils = {
     // Unsubscribing early also releases the owner's hook, including for
     // temporary drag handlers whose targets outlive the viewer.
@@ -133,13 +145,13 @@
     * @returns {boolean} Whether or not the object is a number.
     *
     * @description
-    * Test if the passed data is a number.
+    * Test for a finite number or a string containing one.
     * ```js
     * BrainBrowser.utils.isNumeric(n);
     * ```
     */
     isNumeric: function(n) {
-      return !isNaN(parseFloat(n));
+      return Number.isFinite(n) || (typeof n === "string" && n.trim() !== "" && Number.isFinite(Number(n)));
     },
 
     /** 
@@ -175,7 +187,7 @@
     /**
     * @doc function
     * @name BrainBrowser.utils:min
-    * @param {array|multiple} arguments List of items to processed. Can be given 
+    * @param {array|multiple} arguments List of items to process. Can be given
     * as an array or directly as arguments.
     * @returns {any} The smallest element of the given list.
     *
@@ -183,45 +195,29 @@
     * Find the smallest item in a list. List can be passed as an array or 
     * directly as arguments.
     * ```js
-    * BrainBrowser.utils.min(1, 2, 17 143 12 42);
+    * BrainBrowser.utils.min(1, 2, 17, 143, 12, 42);
     * ```
     */
     min: function() {
-      var array = Array.prototype.slice.call(arguments);
-      array = array.length === 1 && BrainBrowser.utils.isNumeric(array[0].length) ? array[0] : array;
-
-      var min = array[0];
-      var i, count;
-      for (i = 1, count = array.length; i < count; i++) {
-        if (array[i] < min) min = array[i];
-      }
-      return min;
+      return extreme(arguments, true);
     },
 
     /**
     * @doc function
     * @name BrainBrowser.utils:max
-    * @param {array|multiple} arguments List of items to processed. Can be given 
+    * @param {array|multiple} arguments List of items to process. Can be given
     * as an array or directly as arguments.
-    * @returns {any} The largenst element of the given list.
+    * @returns {any} The largest element of the given list.
     *
     * @description
     * Find the largest item in a list. List can be passed as an array or 
     * directly as arguments.
     * ```js
-    * BrainBrowser.utils.max(1, 2, 17 143 12 42);
+    * BrainBrowser.utils.max(1, 2, 17, 143, 12, 42);
     * ```
     */
     max: function() {
-      var array = Array.prototype.slice.call(arguments);
-      array = array.length === 1 && BrainBrowser.utils.isNumeric(array[0].length) ? array[0] : array;
-      
-      var max = array[0];
-      var i, count;
-      for (i = 1, count = array.length; i < count; i++) {
-        if (array[i] > max) max = array[i];
-      }
-      return max;
+      return extreme(arguments, false);
     },
 
     /**

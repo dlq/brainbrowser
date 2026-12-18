@@ -28,6 +28,21 @@
   "use strict";
 
   var unpropagated_events = ["eventmodelcleanup"];
+  var outgoing = new WeakMap();
+
+  function reaches(source, target, name) {
+    var path = source.allPropagationTargets(name);
+    if (path.indexOf(target) !== -1) return true;
+    if (name !== "*") return false;
+
+    // A wildcard path can continue through any named edge. From that
+    // point on, only edges for the same event (or "*") can form a cycle.
+    return [source].concat(path).some(function(node) {
+      return Object.keys(outgoing.get(node) || {}).some(function(event) {
+        return event !== "*" && node.allPropagationTargets(event).indexOf(target) !== -1;
+      });
+    });
+  }
 
   BrainBrowser.events = {
     
@@ -66,6 +81,7 @@
       var propagated_events = Object.create(null);
       var detach = new Map();
       var disposed = false;
+      outgoing.set(object, propagated_events);
 
       /**
       * @doc function
@@ -119,6 +135,7 @@
       object.disposeEventModel = function() {
         if (disposed) return;
         disposed = true;
+        outgoing.set(object, null);
         object.triggerEvent("eventmodelcleanup");
         detach.forEach(function(unsubscribe) { unsubscribe(); });
         detach.clear();
@@ -158,7 +175,7 @@
         if (unpropagated_events.indexOf(event_name) === -1) {
 
           propagate_to.forEach(function(other) {
-            other.triggerEvent.call(target, event_name, event);
+            if (detach.has(other)) other.triggerEvent.call(target, event_name, event);
           });
 
           if (propagate_to.length === 0 && object !== BrainBrowser.events) {
@@ -197,8 +214,8 @@
           throw new Error("Propagation target doesn't seem to have an event model.");
         }
 
-        if (disposed) return;
-        if (other === object || object === BrainBrowser.events || other.allPropagationTargets(event_name).indexOf(object) !== -1) {
+        if (disposed || outgoing.get(other) === null) return;
+        if (other === object || object === BrainBrowser.events || reaches(other, object, event_name)) {
           throw new Error("Propagating event '" + event_name + "' would cause a cycle.");
         }
 
@@ -314,18 +331,14 @@
       *
       */
       object.allPropagationTargets = function(event_name) {
-        var direct_targets = object.directPropagationTargets(event_name);
-        var propagation_targets = Array.prototype.slice.call(direct_targets);
-
-        direct_targets.forEach(function(target) {
-          target.allPropagationTargets(event_name).forEach(function(recursive_target) {
-            if (propagation_targets.indexOf(recursive_target) === -1) {
-              propagation_targets.push(recursive_target);
-            }
-          });
+        // Different event names may have reciprocal routes. Visit each
+        // node once even when listing routes for all names together.
+        var seen = new Set([object]);
+        seen.forEach(function(source) {
+          source.directPropagationTargets(event_name).forEach(function(target) { seen.add(target); });
         });
-
-        return propagation_targets;
+        seen.delete(object);
+        return Array.from(seen);
       };
     }
   };
@@ -338,7 +351,7 @@
       callback.call(event.target, event);
     } catch (exception) {
       console.error("Error in event handler for: ", event.name);
-      console.error(exception.stack || exception.message || exception);
+      console.error(exception);
     }
   }
 })();
