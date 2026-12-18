@@ -35,131 +35,46 @@
  */
 (function () {
   'use strict';
-  /* Internal type codes. These have nothing to do with HDF5. */
-  var type_enum = {
-    INT8: 1,
-    UINT8: 2,
-    INT16: 3,
-    UINT16: 4,
-    INT32: 5,
-    UINT32: 6,
-    FLT: 7,
-    DBL: 8,
-    STR: 9
-  };
+
+  var signed_types = { 1: Int8Array, 2: Int16Array, 4: Int32Array };
+  var unsigned_types = { 1: Uint8Array, 2: Uint16Array, 4: Uint32Array };
+  var native_big_endian = new Uint8Array(new Uint16Array([1]).buffer)[0] === 0;
 
   function defined(x) {
     return typeof x !== 'undefined';
   }
 
-  function typeName(x) {
-    if (!defined(x)) {
-      return "undefined";
-    }
-    return x.constructor.name;
-  }
-
-  var array_types = [null, Int8Array, Uint8Array, Int16Array, Uint16Array,
-                     Int32Array, Uint32Array, Float32Array, Float64Array];
-  var native_big_endian = new Uint8Array(new Uint16Array([1]).buffer)[0] === 0;
-
   function typeIsFloat(data) {
     return data instanceof Float32Array || data instanceof Float64Array;
   }
 
-  /**
-   * @doc function
-   * @name hdf5Reader
-   * @param {object} abuf The ArrayBuffer containing the data to be
-   * parsed.
-   * @param {boolean} debug True if we should print debugging information
-   * to the console.
-   * @returns A 'link' object that corresponds to the root group of the HDF5
-   * file structure.
-   * @description Attempts to interpret an ArrayBuffer as an HDF5 file.
-   */
-  function hdf5Reader(abuf, debug, limit) {
+  // Parse the HDF5 metadata first. Only the primary MINC image and
+  // its calibration tables need decoded sample arrays.
+  function hdf5Reader(abuf, limit) {
     var remaining = limit === undefined ? 1024 * 1024 * 1024 : limit;
     if (!Number.isSafeInteger(remaining) || remaining < 0) throw new RangeError("Invalid decoded byte limit");
-    /* 'global' variables. */
     var dv_offset = 0;
-    var align = 8;
-    var continuation_queue, continuations;
     var dv = new DataView(abuf);
     var superblk = {};
-    var start_offset = 0;
 
-    debug = debug || false;
-    /**
-     * @doc object
-     * @name hdf5.link
-     * @property {string} name The name associated with this object.
-     * @property {object} attributes Hash of all of the attributes
-     * associated with this object.
-     * @property {array} children Indexed list of child nodes.
-     * @property {object} array The typed array that contains the actual
-     * data associated with the link.
-     * @property {number} type The type of the data associated with this 
-     * node, one of the type_enum values.
-     * @property {boolean} inflate True if the data needs to be decompressed
-     * during loading.
-     * @property {array} dims The lengths of each dimension in the image.
-     * @description This object is used to represent HDF5 objects such as
-     * groups and datasets, or NetCDF variables.
-     */
-    /**
-     * @doc function
-     * @name hdf5Reader.createLink
-     * @returns {object} One of our internal 'link' objects.
-     * @description
-     * Function to create and initialize one of our internal
-     * 'link' objects,  which represent either an HDF5 group
-     * or dataset here.
-     */
     function createLink() {
-      var r = {};
-      // internal/private
-      r.hdr_offset = 0;         // offset to object header.
-      r.data_offset = 0;        // offset to actual data.
-      r.data_length = 0;        // length of data.
-      r.chunk_size = 0;         // number of bytes per chunk.
-      r.chunk_dims = [];        // dimensions of chunks.
-      r.sym_btree = 0;          // offset of symbol table btree
-      r.sym_lheap = 0;          // offset of symbol table local heap
-      // permanent/global
-      r.name = "";              // name of this group or dataset.
-      r.attributes = Object.create(null);        // indexed by attribute name.
-      r.children = [];          // not associative for now.
-      r.array = undefined;      // actual data, if dataset.
-      r.type = -1;              // type of data.
-      r.inflate = false;        // true if need to inflate (gzip).
-      r.dims = [];              // dimension sizes.
-      return r;
+      return {
+        name: "",
+        attributes: Object.create(null),
+        children: [],
+        hdr_offset: 0,
+        data_offset: 0,
+        data_length: 0,
+        chunk_size: 0,
+        chunk_dims: [],
+        sym_btree: 0,
+        sym_lheap: 0,
+        inflate: false,
+        type: null,
+        dims: []
+      };
     }
 
-    /* Turns out that alignment of the messages in at least the
-     * version 1 object header is actually relative to the start
-     * of the header. So we update the start position of the
-     * header here, so we can refer to it when calculating the
-     * alignment in checkAlignment().
-     */
-    function startAlignment() {
-      start_offset = dv_offset;
-    }
-
-    function checkAlignment() {
-      var tmp = dv_offset - start_offset;
-      if ((tmp % align) !== 0) {
-        var n = align - (tmp % align);
-        dv_offset += n;
-        if (debug) {
-          console.log('skipping ' + n + ' bytes at ' + tmp + ' for alignmnent');
-        }
-      }
-    }
-
-    /* helper functions to manipulate the current DataView offset.
-     */
     function skip(n_bytes) {
       dv_offset += n_bytes;
     }
@@ -227,10 +142,9 @@
 
     // The HDF5 container is little-endian, but each numeric dataset or
     // attribute declares its own byte order. Never swap the caller's bytes.
-    function getArray(typ, n_bytes, swap, offset) {
-      var Type = array_types[typ];
-      if (!Type) throw new Error("Bad type in getArray " + typ);
-      var width = Type.BYTES_PER_ELEMENT;
+    function getArray(type, n_bytes, offset) {
+      var Type = type.Type;
+      var width = type.width;
       if (!defined(offset)) {
         offset = dv_offset;
         dv_offset += n_bytes;
@@ -239,9 +153,9 @@
           n_bytes > abuf.byteLength - offset) {
         throw new RangeError("Invalid HDF5 numeric data length");
       }
-      if (swap || offset % width) {
+      if (type.swap || offset % width) {
         var copy = abuf.slice(offset, offset + n_bytes);
-        if (swap) VolumeViewer.utils.swapn(new Uint8Array(copy), width);
+        if (type.swap) VolumeViewer.utils.swapn(new Uint8Array(copy), width);
         return new Type(copy);
       }
       return new Type(abuf, offset, n_bytes / width);
@@ -283,42 +197,24 @@
       if (sb.sbver > 2) {
         throw new Error('Unsupported HDF5 superblock version ' + sb.sbver);
       }
+      if (sb.sbver <= 1) skip(4); // auxiliary format versions and padding
+      sb.offsz = getU8();
+      sb.lensz = getU8();
+      skip(1); // reserved in v0/v1, file consistency flags in v2
       if (sb.sbver <= 1) {
-        sb.fsver = getU8();
-        sb.rgver = getU8();
-        skip(1);            // reserved
-        sb.shver = getU8();
-        sb.offsz = getU8();
-        sb.lensz = getU8();
-        skip(1);            // reserved
         sb.gln_k = getU16();
-        sb.gin_k = getU16();
-        sb.cflags = getU32();
-        if (sb.sbver === 1) {
-          sb.isin_k = getU16();
-          skip(2);        // reserved
-        }
-        sb.base_addr = getOffset(sb.offsz);
-        sb.gfsi_addr = getOffset(sb.offsz);
-        sb.eof_addr = getOffset(sb.offsz);
-        sb.dib_addr = getOffset(sb.offsz);
-        sb.root_ln_offs = getLength(sb.lensz);
-        sb.root_addr = getOffset(sb.offsz);
-        sb.root_cache_type = getU32();
-        skip(4);
-        skip(16);
-      } else {
-        sb.offsz = getU8();
-        sb.lensz = getU8();
-        sb.cflags = getU8();
-        sb.base_addr = getOffset(sb.offsz);
-        sb.ext_addr = getOffset(sb.offsz);
-        sb.eof_addr = getOffset(sb.offsz);
-        sb.root_addr = getOffset(sb.offsz);
-        sb.checksum = getU32();
+        skip(6); // group index parameters and file consistency flags
+        if (sb.sbver === 1) skip(4); // indexed storage parameters
       }
-      if (debug) {
-        console.log("HDF5 SB " + sb.sbver + " " + sb.offsz + " " + sb.lensz + " " + sb.cflags);
+      skip(2 * sb.offsz); // base and auxiliary addresses
+      sb.eof_addr = getOffset(sb.offsz);
+      if (sb.sbver <= 1) {
+        skip(sb.offsz); // driver info
+        getLength(sb.lensz); // root link name offset
+      }
+      sb.root_addr = getOffset(sb.offsz);
+      if (sb.eof_addr > dv.byteLength || sb.root_addr >= sb.eof_addr) {
+        throw new RangeError("Invalid HDF5 file extent");
       }
       return sb;
     }
@@ -329,43 +225,25 @@
       if (!checkSignature("FRHP")) {
         throw new Error('Bad or missing FRHP signature');
       }
-      fh.ver = getU8();         // Version
-      fh.idlen = getU16();      // Heap ID length
-      fh.iof_el = getU16();     // I/O filter's encoded length
-      fh.flags = getU8();       // Flags
-      fh.objmax = getU32();     // Maximum size of managed objects.
-      fh.objnid = getLength();  // Next huge object ID
-      fh.objbta = getOffset();  // v2 B-tree address of huge objects
-      fh.nf_blk = getLength();  // Amount of free space in managed blocks
-      fh.af_blk = getOffset();  // Address of managed block free space manager
-      fh.heap_total = getLength(); // Amount of managed space in heap
-      fh.heap_alloc = getLength(); // Amount of allocated managed space in heap
-      fh.bai_offset = getLength(); // Offset of direct block allocation iterator
-      fh.heap_nobj = getLength();  // Number of managed objects in heap
-      fh.heap_chuge = getLength(); // Size of huge objects in heap
-      fh.heap_nhuge = getLength(); // Number of huge objects in heap
-      fh.heap_ctiny = getLength(); // Size of tiny objects in heap
-      fh.heap_ntiny = getLength(); // Number of tiny objects in heap
-      fh.table_width = getU16();   // Table width
-      fh.start_blksz = getLength(); // Starting block size
-      fh.max_blksz = getLength();   // Maximum direct block size
-      fh.max_heapsz = getU16();     // Maximum heap size
-      fh.rib_srows = getU16();      // Starting # of rows in root indirect block
-      fh.root_addr = getOffset();   // Address of root block
-      fh.rib_crows = getU16();      // Current # of rows in root indirect block
-
-      var max_dblock_rows = Math.log2(fh.max_blksz) - Math.log2(fh.start_blksz) + 2;
-      fh.K = Math.min(fh.rib_crows, max_dblock_rows) * fh.table_width;
-      fh.N = (fh.rib_crows < max_dblock_rows) ? 0 : fh.K - (max_dblock_rows * fh.table_width);
-
-      if (debug) {
-        console.log("FRHP V" + fh.ver + " F" + fh.flags + " " + fh.objbta + " Total:" + fh.heap_total + " Alloc:" + fh.heap_alloc + " #obj:" + fh.heap_nobj + " width:" + fh.table_width + " start_blksz:" + fh.start_blksz + " max_blksz:" + fh.max_blksz + " " + fh.max_heapsz + " srows:" + fh.rib_srows + " crows:" + fh.rib_crows + " " + fh.heap_nhuge);
-        console.log("   K: " + fh.K + " N: " + fh.N);
-      }
-
-      if (fh.iof_el > 0) {
-        throw new Error("Filters present in fractal heap.");
-      }
+      if (getU8() !== 0) throw new Error("Unsupported HDF5 heap version");
+      fh.idlen = getU16();
+      if (getU16()) throw new Error("Filters present in fractal heap.");
+      fh.flags = getU8();
+      skip(4 + superblk.lensz); // maximum managed size and next huge ID
+      fh.objbta = getOffset(); // huge-object index
+      skip(4 * superblk.lensz + superblk.offsz); // free space, allocation and iterator
+      fh.heap_nobj = getLength();
+      skip(superblk.lensz); // huge object bytes
+      fh.heap_nhuge = getLength();
+      skip(2 * superblk.lensz); // tiny object bytes and count
+      fh.table_width = getU16();
+      fh.start_blksz = getLength();
+      fh.max_blksz = getLength();
+      fh.offset_bytes = Math.ceil(getU16() / 8);
+      skip(2); // initial root row count
+      fh.root_addr = getOffset();
+      fh.rows = getU16();
+      fh.blocks = fh.heap_nobj ? hdf5HeapBlocks(fh) : [];
       return fh;
     }
 
@@ -380,23 +258,17 @@
       bh.nodesz = getU32();
       bh.recsz = getU16();
       bh.depth = getU16();
-      bh.splitp = getU8();
-      bh.mergep = getU8();
+      skip(2); // split and merge percentages
       bh.root_addr = getOffset();
       bh.root_nrec = getU16();
       bh.total_nrec = getLength();
-      bh.checksum = getU32();
-
-      if (debug) {
-        console.log("BTHD V" + bh.ver + " T" + bh.type + " " + bh.nodesz + " " + bh.recsz + " " + bh.depth + " " + bh.root_addr + " " + bh.root_nrec + " " + bh.total_nrec);
-      }
       return bh;
     }
 
     function hdf5IndexedAttributes(fh, bh, link) {
       // Type 8 records have an eight-byte heap ID followed by the flags,
       // creation order and name hash. Only the ID locates the attribute.
-      var offsetBytes = Math.ceil(fh.max_heapsz / 8);
+      var offsetBytes = fh.offset_bytes;
       if (bh.type !== 8 || fh.idlen !== 8 || offsetBytes < 1 || offsetBytes > 6 ||
           bh.total_nrec !== fh.heap_nobj + fh.heap_nhuge) {
         throw new Error("Invalid HDF5 attribute heap");
@@ -499,27 +371,6 @@
       visit(bh.root_addr, bh.depth, bh.root_nrec, bh.total_nrec);
     }
 
-    /* Names of the various HDF5 messages.
-     * Note that MESSAGE23 appears to be illegal. All the rest are defined,
-     * although I've never encountered a BOGUS message!
-     */
-    var msg_names = [
-      "NIL", "Dataspace", "LinkInfo", "Datatype", "FillValue 1", "FillValue 2",
-      "Link", "ExternalFiles", "Layout", "BOGUS", "GroupInfo", "FilterPipeline",
-      "Attribute", "ObjectComment", "ObjectModTime 1", "SharedMsgTable",
-      "ObjHdrContinue", "SymbolTable", "ObjectModTime 2", "BtreeKValue",
-      "DriverInfo", "AttrInfo", "ObjectRefCnt", "MESSAGE23",
-      "FileSpaceInfo"
-    ];
-
-    function hdf5GetMsgName(n) {
-      if (n < msg_names.length) {
-        return msg_names[n];
-      }
-      throw new Error('Unknown message type ' + n + " " + tell());
-    }
-
-
     // HDF5 chunks are rectangular blocks with independent origins. A block
     // at the edge keeps its full row and plane strides, including padding.
     function copyChunk(link, chunk, address) {
@@ -527,26 +378,22 @@
       var shape = link.chunk_dims;
       var origin = chunk.chunk_offsets;
       var width = link.array.BYTES_PER_ELEMENT;
-      var expected = width;
       var extent = [];
       for (var i = 0; i < dims.length; i++) {
         if (!shape[i] || origin[i] >= dims[i] || origin[i] % shape[i]) {
           throw new Error("Invalid HDF5 chunk geometry");
         }
         extent[i] = Math.min(shape[i], dims[i] - origin[i]);
-        expected *= shape[i];
       }
 
-      if (shape.length !== dims.length || !Number.isSafeInteger(expected) || expected !== link.chunk_size) {
-        throw new RangeError("Invalid HDF5 chunk shape");
-      }
+      if (chunk.chunk_size > superblk.eof_addr - address) throw new Error("Invalid HDF5 chunk length");
       var bytes = new Uint8Array(abuf, address, chunk.chunk_size);
       // DEFLATE is the only supported filter. Bit zero means this block
       // was written without applying it.
       if (link.inflate && !(chunk.filter_mask & 1)) {
-        bytes = BrainBrowser.loader.inflate(bytes, expected);
+        bytes = BrainBrowser.loader.inflate(bytes, link.chunk_size);
       }
-      if (!dims.length || bytes.byteLength !== expected) {
+      if (bytes.byteLength !== link.chunk_size) {
         throw new Error("Invalid HDF5 chunk length");
       }
 
@@ -628,13 +475,8 @@
       if (!checkSignature("SNOD")) {
         throw new Error('Bad or missing SNOD signature');
       }
-      var ver = getU8();
-      skip(1);
+      skip(2); // version and reserved byte
       var n_sym = getU16();
-      if (debug) {
-        console.log("hdf5GroupSymbolTable V" + ver + " #" + n_sym +
-                    " '" + link.name + "'");
-      }
       if (n_sym > 2 * superblk.gln_k) throw new Error("Invalid HDF5 symbol count");
       for (var i = 0; i < n_sym; i++) {
         var name_offset = getLength();
@@ -663,79 +505,34 @@
       if (!checkSignature("HEAP")) {
         throw new Error('Bad or missing HEAP signature');
       }
-      lh.lh_ver = getU8();
-      skip(3);
+      skip(4); // version and reserved bytes
       lh.lh_dseg_len = getLength();
-      lh.lh_flst_len = getLength();
+      skip(superblk.lensz); // free list
       lh.lh_dseg_off = getOffset();
-      if (debug) {
-        console.log("LHEAP V" + lh.lh_ver + " " + lh.lh_dseg_len + " " +
-                    lh.lh_flst_len + " " + lh.lh_dseg_off);
-      }
       return lh;
     }
 
-    /* Process a "dataspace" message. Dataspaces define the
-     * dimensionality of a dataset or attribute. They define the
-     * number of dimensions (rank) and the current length of each
-     * dimension. It is possible to specify a "maximum" length that is
-     * greater than or equal to the current length, but MINC doesn't
-     * rely on that feature so these values are ignored.  Finally it
-     * is also possible to specify a "permutation index" that alters
-     * storage order of the dataset, but again, MINC doesn't rely on
-     * this feature, so the values are ignored.
-     */
+    // Dataspaces give the current extents. The optional maximum and
+    // permutation arrays do not contribute to the size of the payload.
     function hdf5MsgDataspace(sz, link) {
-      var cb;
-      var ver = getU8();
-      var n_dim = getU8();
-      var flag = getU8();
-      if (ver <= 1) {
-        skip(5);
-      } else {
-        skip(1);
+      var start = tell();
+      var version = getU8();
+      var rank = getU8();
+      var flags = getU8();
+      if (version !== 1 && version !== 2) throw new Error("Unsupported HDF5 dataspace version");
+      var prefix = version === 1 ? 8 : 4;
+      var arrays = 1 + (flags & 1) + ((flags >> 1) & 1);
+      if (prefix + rank * superblk.lensz * arrays > sz) throw new Error("Incomplete HDF5 dataspace");
+      seek(start + prefix);
+      var count = 1;
+      var dims = [];
+      for (var i = 0; i < rank; i++) {
+        dims[i] = getLength();
+        count *= dims[i];
       }
-
-      var n_items = 1;
-      var dlen = [];
-      var i;
-      for (i = 0; i < n_dim; i += 1) {
-        dlen[i] = getLength();
-        n_items *= dlen[i];
-      }
-
-      cb = (n_dim * superblk.lensz) + ((ver <= 1) ? 8 : 4);
-
-      var dmax = [];
-      if ((flag & 1) !== 0) {
-        cb += n_dim * superblk.lensz;
-        for (i = 0; i < n_dim; i += 1) {
-          dmax[i] = getLength();
-        }
-      }
-
-      var dind = [];
-      if ((flag & 2) !== 0) {
-        cb += n_dim * superblk.lensz;
-        for (i = 0; i < n_dim; i += 1) {
-          dind[i] = getLength();
-        }
-      }
-      var msg = "hdf5MsgDataspace V" + ver + " N" + n_dim + " F" + flag;
-      if (debug) {
-        if (n_dim !== 0) {
-          msg += "[" + dlen.join(', ') + "]";
-        }
-        console.log(msg);
-      }
-      if (cb > sz) throw new Error("Incomplete HDF5 dataspace");
-      if (cb < sz) {
-        skip(sz - cb);
-      }
-      if (link) {
-        link.dims = dlen;
-      }
-      return n_items;
+      if (link) link.dims = dims;
+      seek(start + sz);
+      return count;
     }
 
     /*
@@ -745,19 +542,15 @@
      * particular group.
      */
     function hdf5MsgLinkInfo(link) {
-      var ver = getU8();
+      if (getU8() !== 0) throw new Error("Unsupported HDF5 link info version");
       var flags = getU8();
       if ((flags & 1) !== 0) {
         getU64();          // max. creation index (IGNORE).
       }
       var fh_address = getOffset(); // fractal heap address
-      var bt_address = getOffset(); // v2 btree for name index
+      skip(superblk.offsz); // name index
       if ((flags & 2) !== 0) {
         getOffset();       // creation order index (IGNORE).
-      }
-      if (debug) {
-        console.log("hdf5MsgLinkInfo V" + ver + " F" + flags +
-                    " FH " + fh_address + " BT " + bt_address);
       }
       var spp = tell();
       if (fh_address < superblk.eof_addr) {
@@ -768,9 +561,9 @@
          */
         var fh = hdf5FractalHeapHeader();
         var n_msg = 0;
-        hdf5FractalHeapEnumerate(fh, function(row, address, block_offset, block_length) {
-          var end = address + block_length;
-          if (end > dv.byteLength || end < tell()) throw new Error("Invalid HDF5 link block");
+        fh.blocks.forEach(function(block) {
+          var end = block.end;
+          seek(block.start);
           while (n_msg < fh.heap_nobj && tell() < end) {
             // Links never straddle blocks. Unused space after the last
             // link can exceed four bytes, depending on the next name.
@@ -784,316 +577,97 @@
             if (tell() > end) throw new Error("HDF5 link crosses block boundary");
             n_msg += 1;
           }
-          return true;          // continue with enumeration.
         });
         if (n_msg !== fh.heap_nobj) throw new Error("Missing HDF5 links");
       }
       seek(spp);
     }
 
-    function dt_class_name(cls) {
-      var names = [
-        "Fixed-Point", "Floating-Point", "Time", "String",
-        "BitField", "Opaque", "Compound", "Reference",
-        "Enumerated", "Variable-Length", "Array"
-      ];
-
-      if (cls < names.length) {
-        return names[cls];
+    // MINC uses full-width integers, IEEE floats and fixed strings.
+    function hdf5MsgDatatype(size) {
+      var end = tell() + size;
+      var kind = getU8() & 15;
+      var flags = getU8();
+      var sign = getU8();
+      skip(1); // reserved
+      var width = getU32();
+      var Type = null;
+      if (kind === 0) {
+        var offset = getU16();
+        var precision = getU16();
+        if (offset || precision !== width * 8) throw new Error("Unsupported HDF5 integer precision");
+        Type = (flags & 8 ? signed_types : unsigned_types)[width];
+        if (!Type) throw new Error("Unsupported HDF5 integer width");
+      } else if (kind === 1) {
+        // IEEE binary32 and binary64 store the fraction in the low bits.
+        var bit_offset = getU16();
+        var bits = getU16();
+        var exponent_start = getU8();
+        var exponent_size = getU8();
+        var fraction_start = getU8();
+        var fraction_size = getU8();
+        var bias = getU32();
+        if (flags & 0x40) throw new Error("Unsupported floating-point byte order");
+        if ((flags & 0x30) === 0x20 && sign === bits - 1 && bits === width * 8 &&
+            bit_offset === 0 && fraction_start === 0 && exponent_start === fraction_size) {
+          if (bits === 32 && fraction_size === 23 && exponent_size === 8 && bias === 127) Type = Float32Array;
+          if (bits === 64 && fraction_size === 52 && exponent_size === 11 && bias === 1023) Type = Float64Array;
+        }
+        if (!Type) throw new Error("Unsupported floating-point type");
+      } else if (kind !== 3) { // fixed strings have no typed array
+        throw new Error("Unsupported HDF5 datatype class " + kind);
       }
-      throw new Error('Unknown datatype class: ' + cls);
+      if (tell() > end) throw new Error("Incomplete HDF5 datatype");
+      seek(end);
+      return { Type: Type, width: width, swap: width > 1 && Boolean(flags & 1) !== native_big_endian };
     }
 
-    /* Process a "datatype" message. These messages specify the data
-     * type of a single element within a dataset or attribute. Data
-     * types are extremely flexible, HDF5 supports a range of options
-     * for bit widths and organization atomic types. We support only
-     * fixed, float, and string atomic types, and those only for
-     * certain restricted (but common) cases.  At this point we
-     * provide no support for more exotic types such as bit field,
-     * enumerated, array, opaque, compound, time, reference,
-     * variable-length, etc.
-     *
-     * TODO: should support enumerated types, possibly a few others.
-     */
-    function hdf5MsgDatatype(sz) {
-      var type = {};
-      var cb = 8;
-      var msg = "";
-      var bit_offs;
-      var bit_prec;
-      var exp_loc;
-      var exp_sz;
-      var mnt_loc;
-      var mnt_sz;
-      var exp_bias;
+    // Compact datasets live in this message. Contiguous data and
+    // chunk indexes have their own file addresses. All three layout
+    // versions include the element width as the last chunk dimension.
+    function hdf5MsgLayout(size, link) {
+      var end = tell() + size;
+      var version = getU8();
+      if (version < 1 || version > 3) throw new Error("Unsupported HDF5 layout version " + version);
+      var legacy = version < 3;
+      var rank = legacy ? getU8() : 0;
+      var layout = getU8();
+      if (layout > 2) throw new Error("Unsupported HDF5 storage layout " + layout);
+      if (legacy) skip(5);
+      if (!legacy && layout === 2) rank = getU8();
+      if (layout !== 0) link.data_offset = getOffset();
 
-      var cv = getU8();
-      var ver = cv >> 4;
-      var cls = cv & 15;
-      var bf = [];
-      var i;
-      for (i = 0; i < 3; i += 1) {
-        bf[i] = getU8();
+      var bytes = 1;
+      for (var i = 0; i < rank; i++) {
+        var extent = getU32();
+        if (layout === 2 && i < rank - 1) link.chunk_dims.push(extent);
+        bytes *= extent;
       }
-      var dt_size = getU32();
-      if (cls === 0 || cls === 1) {
-        if (cls === 1 && (bf[0] & 0x40)) throw new Error("Unsupported floating-point byte order");
-        type.swap = dt_size > 1 && Boolean(bf[0] & 1) !== native_big_endian;
-      }
-
-      if (debug) {
-        console.log("hdf5MsgDatatype V" + ver + " C" + cls +
-                    " " + dt_class_name(cls) +
-                    " " + bf[0] + "." + bf[1] + "." + bf[2] +
-                    " " + dt_size);
-      }
-
-      switch (cls) {
-      case 0:      /* Fixed (integer): bit 0 for byte order, bit 3 for signed */
-        bit_offs = getU16();
-        bit_prec = getU16();
-        if (bit_offs || bit_prec !== dt_size * 8) {
-          throw new Error("Unsupported HDF5 integer precision");
-        }
-        switch (dt_size) {
-        case 4:
-          type.typ_type = (bf[0] & 8) ? type_enum.INT32 : type_enum.UINT32;
-          break;
-        case 2:
-          type.typ_type = (bf[0] & 8) ? type_enum.INT16 : type_enum.UINT16;
-          break;
-        case 1:
-          type.typ_type = (bf[0] & 8) ? type_enum.INT8 : type_enum.UINT8;
-          break;
-        default:
-          throw new Error('Unknown type size ' + dt_size);
-        }
-        type.typ_length = dt_size;
-        cb += 4;
-        if (debug) {
-          console.log('  (' + bit_offs + ' ' + bit_prec + ')');
-        }
-        break;
-      case 1:                /* Float: uses bits 0,6 for byte order */
-        msg = "";
-        if (debug) msg += (bf[0] & 1) ? "BE " : "LE ";
-        bit_offs = getU16();
-        bit_prec = getU16();
-        exp_loc = getU8();
-        exp_sz = getU8();
-        mnt_loc = getU8();
-        mnt_sz = getU8();
-        exp_bias = getU32();
-        if (debug) {
-          msg += (bit_offs + " " + bit_prec + " " + exp_loc + " " + exp_sz +
-                  " " + mnt_loc + " " + mnt_sz + " " + exp_bias);
-        }
-        /* See if it's one of the formats we recognize.
-           IEEE 64-bit or IEEE 32-bit are the only two we handle.
-        */
-        if ((bf[0] & 0x30) !== 0x20 || bf[1] !== bit_prec - 1) {
-          throw new Error("Unsupported floating-point type");
-        }
-        if (bit_prec === 64 && bit_offs === 0 &&
-            exp_loc === 52 && exp_sz === 11 &&
-            mnt_loc === 0 && mnt_sz === 52 &&
-            exp_bias === 1023 && dt_size === 8) {
-          type.typ_type = type_enum.DBL;
-        } else if (bit_prec === 32 && bit_offs === 0 &&
-                   exp_loc === 23 && exp_sz === 8 &&
-                   mnt_loc === 0 && mnt_sz === 23 &&
-                   exp_bias === 127 && dt_size === 4) {
-          type.typ_type = type_enum.FLT;
-        } else {
-          throw new Error("Unsupported floating-point type");
-        }
-        if (debug) {
-          console.log(msg);
-        }
-        type.typ_length = dt_size;
-        cb += 12;
-        break;
-
-      case 3:                   // string
-        /* bits 0-3 = 0: null terminate, 1: null pad, 2: space pad */
-        /* bits 4-7 = 0: ASCII, 1: UTF-8 */
-        type.typ_type = type_enum.STR;
-        type.typ_length = dt_size;
-        break;
-
-      default:
-        throw new Error('Unimplemented HDF5 data class ' + cls);
-      }
-      if (sz < cb) throw new Error("Incomplete HDF5 datatype");
-      if (sz > cb) {
-        skip(sz - cb);
-      }
-      return type;
-    }
-
-    /* Process a "layout" message. These messages specify the location and organization
-     * of data in a dataset. The organization can be either compact, contiguous, or
-     * chunked. Compact data is stored in the message as a contiguous block. Contiguous
-     * data is stored elsewhere in the file in a single chunk. Chunked data is stored within
-     * a V1 Btree as a series of possibly filtered (e.g. compressed) chunks.
-     */
-    function hdf5MsgLayout(link) {
-      var msg = "";
-
-      var ver = getU8();
-      var cls;
-      var n_dim;
-      var cdsz;
-      var dim = [];
-      var i;
-      var dtadr;
-      var dtsz;
-      var elsz;
-
-      var n_items = 1;
-      if (ver === 1 || ver === 2) {
-        n_dim = getU8();
-        cls = getU8();
-        skip(5);
-        if (debug) {
-          msg += "hdf5MsgLayout V" + ver + " N" + n_dim + " C" + cls;
-        }
-        if (cls === 1 || cls === 2) { // contiguous or chunked
-          var addr = getOffset();
-          if (debug) {
-            msg += " A" + addr;
-          }
-          link.data_offset = addr;
-        }
-
-        for (i = 0; i < n_dim; i += 1) {
-          dim[i] = getU32();
-          n_items *= dim[i];
-        }
-
-        if (debug) {
-          msg += "[" + dim.join(', ') + "]";
-        }
-
-        if (cls === 2) {        // chunked
-          elsz = getU32();
-          link.chunk_dims = dim; // save chunk dimensions.
-          link.chunk_size = n_items * elsz;
-          if (debug) {
-            msg += " E" + elsz;
-          }
-        }
-        if (cls === 0) {        // compact
-          cdsz = getU32();
-          if (debug) {
-            msg += "(" + cdsz + ")";
-          }
-          link.data_offset = tell();
-          link.data_length = cdsz;
-        } else if (cls === 1) {
-          link.data_length = n_items;
-        }
-      } else if (ver === 3) {
-        cls = getU8();
-        msg = "hdf5MsgLayout V" + ver + " C" + cls;
-
-        if (cls === 0) {
-          cdsz = getU16();
-          if (debug) {
-            msg += "(" + cdsz + ")";
-          }
-          link.data_offset = tell();
-          link.data_length = cdsz;
-        } else if (cls === 1) {
-          dtadr = getOffset();
-          dtsz = getLength();
-          if (debug) {
-            msg += "(" + dtadr + ", " + dtsz + ")";
-          }
-          link.data_offset = dtadr;
-          link.data_length = dtsz;
-        } else if (cls === 2) {
-          n_dim = getU8();
-          dtadr = getOffset();
-          link.data_offset = dtadr;
-          link.chunk_size = 1;
-          for (i = 0; i < n_dim - 1; i += 1) {
-            dim[i] = getU32();
-            n_items *= dim[i];
-          }
-          if (debug) {
-            msg += "(N" + n_dim + ", A" + dtadr + " [" + dim.join(',') + "]";
-          }
-          elsz = getU32();
-          link.chunk_dims = dim; // save chunk dimensions.
-          link.chunk_size = n_items * elsz;
-          if (debug) {
-            msg += " E" + elsz;
-          }
-        }
+      if (layout === 0) {
+        link.data_length = legacy ? getU32() : getU16();
+        link.data_offset = tell();
+        if (link.data_length > end - tell()) throw new Error("Incomplete HDF5 compact data");
+      } else if (layout === 1) {
+        link.data_length = legacy ? bytes : getLength();
       } else {
-        throw new Error("Illegal layout version " + ver);
+        if (!rank || !bytes || !Number.isSafeInteger(bytes)) throw new Error("Invalid HDF5 chunk shape");
+        link.chunk_size = bytes;
       }
-      if (debug) {
-        console.log(msg);
-      }
+      if (tell() > end) throw new Error("Incomplete HDF5 layout");
     }
 
-    /*
-     * Read a "filter pipeline" message. At the moment we _only_ handle
-     * deflate/inflate. Anything else will cause us to throw an exception.
-     */
+    // Only a single DEFLATE stage can be decoded. The object header
+    // reader skips the filter name and compressor-specific parameters.
     function hdf5MsgPipeline(link) {
-      var ver = getU8();
-      var nflt = getU8();
-
-      var msg = "hdf5MsgPipeline V" + ver + " N" + nflt;
-      if (ver === 1) {
-        skip(6);
-      }
-
-      if (debug) {
-        console.log(msg);
-      }
-
-      var i;
-      var fiv;
-      var nlen;
-      var flags;
-      var ncdv;
-      for (i = 0; i < nflt; i += 1) {
-        fiv = getU16();
-        if (fiv !== 1) {             /* deflate */
-          throw new Error("Unimplemented HDF5 filter " + fiv);
-        }
-        else {
-          if (typeof pako !== 'object') {
-            throw new Error('Need pako to inflate data.');
-          }
-          link.inflate = true;
-        }
-        if (ver === 1 || fiv > 256) {
-          nlen = getU16();
-        } else {
-          nlen = 0;
-        }
-
-        flags = getU16();
-        ncdv = getU16();
-        if ((ncdv & 1) !== 0) {
-          ncdv += 1;
-        }
-        if (nlen !== 0) {
-          skip(nlen);     // ignore name.
-        }
-
-        skip(ncdv * 4);
-
-        if (debug) {
-          console.log("  " + i + " ID" + fiv + " F" + flags + " " + ncdv);
-        }
-      }
+      var version = getU8();
+      var count = getU8();
+      if (version !== 1 && version !== 2) throw new Error("Unsupported HDF5 filter version");
+      if (version === 1) skip(6);
+      if (!count) return;
+      var filter = getU16();
+      if (filter !== 1 || count !== 1) throw new Error("Unsupported HDF5 filter pipeline");
+      if (typeof pako !== "object") throw new Error("Need pako to inflate data.");
+      link.inflate = true;
     }
 
     /* Process an "attribute" message. This actually defines an attribute that is
@@ -1107,91 +681,42 @@
       var nm_len = getU16();
       var dt_len = getU16();
       var ds_len = getU16();
-      var msg = "hdf5MsgAttribute V" + ver + " F" + flags + " " + sz + ": ";
 
       if ((flags & 3) !== 0) {
         throw new Error('Shared dataspaces and datatypes are not supported.');
       }
 
       if (ver === 3) {
-        var cset = getU8();
-        if (debug) {
-          msg += (cset === 0) ? "ASCII" : "UTF-8";
-        }
-      }
-      if (debug) {
-        msg += "(" + nm_len + " " + dt_len + " " + ds_len + ")";
+        skip(1); // character set
       }
       if (ver < 3) {
         nm_len = Math.floor((nm_len + 7) / 8) * 8;
         dt_len = Math.floor((dt_len + 7) / 8) * 8;
         ds_len = Math.floor((ds_len + 7) / 8) * 8;
-
-        if (debug) {
-          msg += "/(" + nm_len + " " + dt_len + " " + ds_len + ")";
-        }
       }
 
       var att_name = getString(nm_len);
       if (defined(link.attributes[att_name])) throw new Error("Duplicate HDF5 attribute");
-      if (debug) {
-        msg += " Name: " + att_name;
-        console.log(msg);
-      }
       var val_type = hdf5MsgDatatype(dt_len);
       var n_items = hdf5MsgDataspace(ds_len);
       // The message length can include alignment padding after the
       // attribute. Only the declared elements belong to its value.
-      var val_len = val_type.typ_length * n_items;
+      var val_len = val_type.width * n_items;
       if (!Number.isSafeInteger(val_len) || val_len > sz - ((ver < 3 ? 8 : 9) + nm_len + dt_len + ds_len)) {
         throw new RangeError("Incomplete HDF5 attribute");
       }
-      if (debug) {
-        console.log("  attribute data size " + val_len + " " + tell());
-      }
-      var att_value;
-      if (val_type.typ_type === type_enum.STR) {
-        att_value = getString(val_len);
-      } else {
-        att_value = getArray(val_type.typ_type, val_len, val_type.swap);
-      }
-      link.attributes[att_name] = att_value;
+      link.attributes[att_name] = val_type.Type ? getArray(val_type, val_len) : getString(val_len);
     }
 
-    /* Process a "group info" message. We don't actually do anything with these.
-     */
-    function hdf5MsgGroupInfo() {
-      var n_ent = 4;
-      var n_lnl = 8;
-      var ver = getU8();
-      var flags = getU8();
-      if ((flags & 1) !== 0) {
-        getU16();          // link phase change: max compact value (IGNORE)
-        getU16();          // link phase cange: max dense value (IGNORE)
-      }
-      if ((flags & 2) !== 0) {
-        n_ent = getU16();
-        n_lnl = getU16();
-      }
-      if (debug) {
-        console.log("hdf5MsgGroupInfo V" + ver + " F" + flags + " ENT " + n_ent + " LNL " + n_lnl);
-      }
-    }
-
-    /* Process a "link" message. This specifies the name and header location of either a
-     * group or a dataset within the current group. It is probably also used to implement
-     * internal links but we don't really support that.
-     */
+    // Read a hard link to a local object. External and symbolic links
+    // have a different payload and require a separate resolution policy.
     function hdf5MsgLink(link) {
       var ver = getU8();
-      var ltype = 0;
       if (ver !== 1) {
         throw new Error("Bad link message version " + ver);
       }
       var flags = getU8();
-      if ((flags & 8) !== 0) {
-        ltype = getU8();
-      }
+      if ((flags & 8) && getU8() !== 0) throw new Error("Unsupported HDF5 link type");
       if ((flags & 4) !== 0) {
         getU64();               // creation order (IGNORE)
       }
@@ -1202,167 +727,59 @@
       var lnsz = getUXX(cb);
 
       var child = createLink();
-
       child.name = getString(lnsz);
-
-      if ((flags & 8) === 0) {
-        child.hdr_offset = getOffset();
-      }
-
-      if (debug) {
-        console.log("hdf5MsgLink V" + ver + " F" + flags + " T" + ltype +
-                    " NM " + child.name + " OF " + child.hdr_offset);
-      }
+      child.hdr_offset = getOffset();
       link.children.push(child);
     }
 
-    /*
-     * The fractal heap direct block contains:
-     * 1. A signature.
-     * 2. a byte version.
-     * 3. an offset pointing to the header (for integrity checking).
-     * 4. A variably-sized block offset that gives (_I think_) the mininum block offset
-     * associated with this block.
-     * 5. Variably-sized data. Block size varies with row number in a slightly tricky
-     * fashion. Each "row" consists of "table_width" blocks. The first two rows, row 0 and 1,
-     * have blocks of the "starting block size". Row 2-N have blocks of size 2^(row-1) times
-     * the starting block size.
-     */
-    function hdf5FractalHeapDirectBlock(fh, row, address, callback) {
-      if (!checkSignature("FHDB")) {
-        throw new Error("Bad or missing FHDB signature");
-      }
-      var ver = getU8();
-      if (ver !== 0) {
-        throw new Error('Bad FHDB version: ' + ver);
-      }
-      getOffset();              // heap header address (IGNORE)
-      var cb = Math.ceil(fh.max_heapsz / 8.0);
-      var block_offset = getUXX(cb); // block offset
-      if ((fh.flags & 2) !== 0) {
-        getU32();               // checksum (IGNORE)
+    // Read the direct block table once per heap. Each slot determines
+    // its row even when earlier slots have no storage. The first two
+    // rows share a size and succeeding rows double it.
+    function hdf5HeapBlocks(fh) {
+      var blocks = [];
+      function direct(address, row) {
+        var size = fh.start_blksz * Math.pow(2, Math.max(0, row - 1));
+        if (size > fh.max_blksz) throw new Error("Unsupported nested HDF5 heap");
+        if (size > superblk.eof_addr - address) throw new Error("Invalid HDF5 heap block");
+        seek(address);
+        if (!checkSignature("FHDB") || getU8() !== 0) throw new Error("Invalid HDF5 direct block");
+        skip(superblk.offsz); // heap header address
+        var offset = getUXX(fh.offset_bytes);
+        if (fh.flags & 2) skip(4); // checksum
+        if (tell() > address + size) throw new Error("Invalid HDF5 heap block");
+        blocks.push({ address: address, offset: offset, start: tell(), end: address + size });
       }
 
-      if (debug) {
-        console.log("FHDB V:" + ver + " R:" + row + " O:" + block_offset + " A:" + address);
+      if (!fh.rows) {
+        direct(fh.root_addr, 0);
+        return blocks;
       }
-      var header_length = 5 + superblk.offsz + cb;
-      if ((fh.flags & 2) !== 0) {
-        header_length += 4;
-      }
-      var block_length;
-      if (row <= 1) {
-        block_length = fh.start_blksz;
-      }
-      else {
-        block_length = Math.pow(2, row - 1) * fh.start_blksz;
-      }
-      if (callback) {
-        return callback(row, address, block_offset, block_length);
-      }
-      else {
-        return true;            // continue enumeration.
-      }
-    }
-
-    /*
-     * The fractal heap indirect block contains:
-     * 1. A signature.
-     * 2. a byte version
-     * 3. an offset pointing to the header (for integrity checking).
-     * 4. a variably-sized block offset that gives (_I think_) the mininum block offset
-     * associated with children of this block.
-     * 5. pointers to K direct blocks
-     * 6. pointers to N indirect blocks
-     * 7. A checksum. This code completely ignores checksums.
-     * See calculations of K and N in hdf5FractalHeapHeader(). Note that there can also
-     * be additional information in the header if "filtered" direct blocks are used. I have
-     * made no attempt to support this.
-     */
-    function hdf5FractalHeapIndirectBlock(fh, callback) {
-      if (!checkSignature("FHIB")) {
-        throw new Error("Bad or missing FHIB signature");
-      }
-      var ver = getU8();
-      if (ver !== 0) {
-        throw new Error('Bad FHIB version: ' + ver);
-      }
-      getOffset();              // heap header address (IGNORE)
-      var cb = Math.ceil(fh.max_heapsz / 8.0);
-      var block_offset = getUXX(cb); // block offset
-
-      if (debug) {
-        console.log("FHIB V:" + ver + " O:" + block_offset);
-      }
-      var i;
-      var address;
-      var db_addrs = [];
-      for (i = 0; i < fh.K; i += 1) {
-        address = getOffset();
-        if (address < superblk.eof_addr) {
-          if (debug) {
-            console.log("direct block at " + address);
-          }
-          db_addrs.push(address);
-        }
-      }
-
-      var ib_addrs = [];
-      for (i = 0; i < fh.N; i += 1) {
-        address = getOffset();
-        if (address < superblk.eof_addr) {
-          if (debug) {
-            console.log("indirect block at " + address);
-          }
-          ib_addrs.push(address);
-        }
-      }
-      getU32();                 // checksum (IGNORE)
-
-      /* Finished reading the indirect block, now go read its children.
-       */
-      for (i = 0; i < db_addrs.length; i++) {
-        seek(db_addrs[i]);
-        /* TODO: check row calculation!
-         */
-        if (!hdf5FractalHeapDirectBlock(fh, Math.floor(i / fh.table_width), db_addrs[i], callback)) {
-          return false;
-        }
-      }
-      for (i = 0; i < ib_addrs.length; i++) {
-        seek(ib_addrs[i]);
-        if (!hdf5FractalHeapIndirectBlock(fh, callback)) {
-          return false;
-        }
-      }
-      return true;
-    }
-
-    /* enumerate over all of the direct blocks in the fractal heap.
-     */
-    function hdf5FractalHeapEnumerate(fh, callback) {
       seek(fh.root_addr);
-      if (fh.K === 0) {
-        hdf5FractalHeapDirectBlock(fh, 0, fh.root_addr, callback);
+      if (!checkSignature("FHIB") || getU8() !== 0) throw new Error("Invalid HDF5 indirect block");
+      skip(superblk.offsz + fh.offset_bytes); // header address and root offset
+      var slots = fh.rows * fh.table_width;
+      if (slots * superblk.offsz > superblk.eof_addr - tell()) throw new Error("Incomplete HDF5 heap table");
+      for (var i = 0; i < slots; i++) {
+        var address = getOffset();
+        if (address === Infinity) continue;
+        var next = tell();
+        direct(address, Math.floor(i / fh.table_width));
+        seek(next);
       }
-      else {
-        hdf5FractalHeapIndirectBlock(fh, callback);
-      }
+      return blocks;
     }
 
     function hdf5FractalHeapOffset(fh, offset, length) {
-      var location = -1;
-      hdf5FractalHeapEnumerate(fh, function(row, address, block_offset, block_length) {
-        if (offset >= block_offset && offset < block_offset + block_length) {
-          location = address + (offset - block_offset);
-          if (length < 1 || location < tell() || location + length > address + block_length ||
-              location + length > dv.byteLength) throw new Error("Invalid HDF5 attribute location");
-          return false;         // stop enumeration.
+      for (var i = 0; i < fh.blocks.length; i++) {
+        var block = fh.blocks[i];
+        var location = block.address + (offset - block.offset);
+        if (location < block.address || location >= block.end) continue;
+        if (!length || location < block.start || length > block.end - location) {
+          throw new Error("Invalid HDF5 attribute location");
         }
-        return true;            // continue enumeration.
-      });
-      if (location < 0) throw new Error("Missing HDF5 attribute block");
-      return location;
+        return location;
+      }
+      throw new Error("Missing HDF5 attribute block");
     }
 
     // Attribute info points to the dense heap and its name index.
@@ -1381,11 +798,6 @@
       var bt_addr = getOffset();
       if ((flags & 2) !== 0) {
         getOffset();       // attribute creation order (IGNORE)
-      }
-
-      if (debug) {
-        console.log("hdf5MsgAttrInfo V" + ver + " F" + flags + " HP " + fh_addr +
-                    " AN " + bt_addr);
       }
 
       var spp = tell();
@@ -1417,19 +829,7 @@
       if (size) link.fill = new Uint8Array(abuf, tell(), size);
     }
 
-    /* Process a single message, given a message header. Assumes that
-     * the data view offset is pointing to the remainder of the
-     * message.
-     *
-     * V1 and V2 files use different sets of messages to accomplish
-     * similar things. For example, V1 files tend to use "symbol
-     * table" messages to describe links within a group, whereas V2
-     * files use "link" and "linkinfo" messages.
-     */
-    function hdf5ProcessMessage(msg, link) {
-      var cq_new = {};
-      var val_type;
-
+    function hdf5ProcessMessage(msg, link, blocks, seen) {
       switch (msg.hm_type) {
       case 1:
         hdf5MsgDataspace(msg.hm_size, link);
@@ -1438,11 +838,7 @@
         hdf5MsgLinkInfo(link);
         break;
       case 3:
-        val_type = hdf5MsgDatatype(msg.hm_size);
-        if (link) {
-          link.type = val_type.typ_type;
-          link.swap = val_type.swap;
-        }
+        link.type = hdf5MsgDatatype(msg.hm_size);
         break;
       case 4:
       case 5:
@@ -1452,10 +848,7 @@
         hdf5MsgLink(link);
         break;
       case 8:
-        hdf5MsgLayout(link);
-        break;
-      case 10:
-        hdf5MsgGroupInfo();
+        hdf5MsgLayout(msg.hm_size, link);
         break;
       case 11:
         hdf5MsgPipeline(link);
@@ -1463,38 +856,25 @@
       case 12:
         hdf5MsgAttribute(msg.hm_size, link);
         break;
-      case 16:
-        /* Process an object header continuation message. These
-         * basically just say this header continues with a new segment
-         * with a given location and length. They can come before the
-         * end of the current message segment, and multiple
-         * continuation messages can occur in any particular segment.
-         * This means we have to enqueue them and shift them off the
-         * queue when we finish processing the current segment.
-         */
-        cq_new.cq_off = getOffset();
-        cq_new.cq_len = getLength();
-        if (continuations.has(cq_new.cq_off) || cq_new.cq_len > dv.byteLength - cq_new.cq_off) {
+      case 16: // Continuations follow the current block in discovery order.
+        var address = getOffset();
+        var length = getLength();
+        if (seen.has(address) || length < 8 || length > superblk.eof_addr - address) {
           throw new Error("Invalid HDF5 continuation");
         }
-        continuations.add(cq_new.cq_off);
-        continuation_queue.push(cq_new);
-        if (debug) {
-          console.log("hdf5MsgObjHdrContinue " + cq_new.cq_off + " " + cq_new.cq_len);
-        }
+        seen.add(address);
+        blocks.push({ address: address, length: length });
         break;
       case 17: // SymbolTable
         link.sym_btree = getOffset();
         link.sym_lheap = getOffset();
-        if (debug) {
-          console.log("hdf5MsgSymbolTable " + link.sym_btree + " " + link.sym_lheap);
-        }
         break;
       case 21:
         hdf5MsgAttrInfo(link);
         break;
       case 0:
       case 7:
+      case 10: // group hints for writers
       case 18:
       case 19:
       case 20:
@@ -1507,203 +887,93 @@
       }
     }
 
-    /* Read a V2 object header. Object headers contain a series of messages that define
-     * an HDF5 object, primarily a group or a dataset. V2 object headers, and V2 objects
-     * generally, are much less concerned about alignment than V1 objects.
-     */
-    function hdf5V2ObjectHeader(link) {
-      if (!checkSignature("OHDR")) {
-        throw new Error('Bad or missing OHDR signature');
+    // Every message belongs to one header block. V1 uses eight-byte
+    // alignment relative to that block. V2 adds a checksum after the
+    // messages and can track attribute creation order in each prefix.
+    function hdf5ObjectHeader(link) {
+      var legacy = dv.getUint8(tell()) === 1;
+      var count = Infinity;
+      var prefix;
+      var size;
+      if (legacy) {
+        skip(2); // version and reserved byte
+        count = getU16();
+        skip(4); // reference count
+        size = getU32();
+        skip(4); // align with the first message
+        prefix = 8;
+      } else {
+        if (!checkSignature("OHDR") || getU8() !== 2) throw new Error("Invalid HDF5 object header");
+        var flags = getU8();
+        if (flags & 0x20) skip(16); // timestamps
+        if (flags & 0x10) skip(4); // compact attribute thresholds
+        size = getUXX(1 << (flags & 3));
+        prefix = flags & 0x04 ? 6 : 4;
       }
 
-      var ver = getU8();
-      var flags = getU8();
-
-      if ((flags & 0x20) !== 0) {
-        getU32();          // access time (IGNORE)
-        getU32();          // modify time (IGNORE)
-        getU32();          // change time (IGNORE)
-        getU32();          // birth time (IGNORE)
-      }
-
-      if ((flags & 0x10) !== 0) {
-        getU16(); // maximum number of compact attributes (IGNORE)
-        getU16(); // maximum number of dense attributes (IGNORE)
-      }
-
-      var cb = 1 << (flags & 3);
-      var ck0_size = getUXX(cb);
-
-      var msg_num = 0;
-      var msg_offs = 0;
-      var msg_bytes = ck0_size;
-
-      if (debug) {
-        console.log("hdf5V2ObjectHeader V" + ver + " F" + flags + " HS" + ck0_size);
-      }
-
-      var hmsg;
-      var cq_head;
-      var spp;
-
-      while (true) {
-        while (msg_bytes - msg_offs >= 8) {
-          hmsg = {};
-          hmsg.hm_type = getU8();
-          hmsg.hm_size = getU16();
-          hmsg.hm_flags = getU8();
-          if (debug) {
-            console.log("  msg" + msg_num + " F" + hmsg.hm_flags + " T " +
-                        hmsg.hm_type + " S " + hmsg.hm_size +
-                        " (" + msg_offs + "/" + msg_bytes + ") " +
-                        hdf5GetMsgName(hmsg.hm_type));
-          }
-          if ((flags & 0x04) !== 0) {
-            hmsg.hm_corder = getU16();
-          }
-          spp = tell();
-          hdf5ProcessMessage(hmsg, link);
-          seek(spp + hmsg.hm_size); // skip past message.
-
-          // Tracked attributes add a two-byte creation index to every prefix.
-          msg_offs += hmsg.hm_size + ((flags & 0x04) ? 6 : 4);
-
-          msg_num += 1;
+      var blocks = [];
+      var seen = new Set([link.hdr_offset]);
+      for (var i = 0; ; i++) {
+        var end = tell() + size;
+        if (end > superblk.eof_addr - (legacy ? 0 : 4)) throw new Error("Incomplete HDF5 object header");
+        while (count && end - tell() >= prefix) {
+          var msg = { hm_type: legacy ? getU16() : getU8(), hm_size: getU16() };
+          skip(legacy ? 4 : prefix - 3); // flags, reserved bytes or creation index
+          var next = tell() + msg.hm_size;
+          if (next > end || (legacy && msg.hm_size % 8)) throw new Error("Invalid HDF5 message size");
+          hdf5ProcessMessage(msg, link, blocks, seen);
+          seek(next);
+          count--;
         }
-
-        if ((msg_bytes - msg_offs) > 4) {
-          skip(msg_bytes - (msg_offs + 4));
+        if (i === blocks.length) break;
+        seek(blocks[i].address);
+        size = blocks[i].length;
+        if (!legacy) {
+          if (!checkSignature("OCHK")) throw new Error("Bad v2 object continuation");
+          size -= 8; // signature and checksum
         }
-
-        getU32();          // checksum (IGNORE)
-
-        if (continuation_queue.length !== 0) {
-          cq_head = continuation_queue.shift();
-          seek(cq_head.cq_off);
-          msg_bytes = cq_head.cq_len - 4;
-          msg_offs = 0;
-          if (debug) {
-            console.log('continuing with ' + cq_head.cq_len + ' bytes at ' + tell());
-          }
-          if (!checkSignature("OCHK")) {
-            throw new Error("Bad v2 object continuation");
-          }
-        } else {
-          break;
-        }
+      }
+      if (legacy && count) throw new Error("Incomplete HDF5 object header");
+      if (link.sym_btree && link.sym_lheap) {
+        seek(link.sym_lheap);
+        hdf5V1Btree(link, hdf5LocalHeap());
       }
     }
 
     function loadData(link) {
-      var Type = array_types[link.type];
-      var stored = link.data_offset > 0 && link.data_offset < superblk.eof_addr;
-      if ((link.chunk_size && stored) || (Type && link.data_offset === Infinity)) {
-        if (!Type) throw new Error("Illegal type: " + link.type);
-        var count = link.dims.reduce(function(n, size) { return n * size; }, 1);
-        var length = count * Type.BYTES_PER_ELEMENT;
-        if (!Number.isSafeInteger(length) || length > remaining || link.chunk_size > remaining) {
-          throw new RangeError("Chunked HDF5 data exceeds byte limit");
-        }
-        remaining -= length;
-        link.array = new Type(count);
-        if (link.fill && count) {
-          var width = Type.BYTES_PER_ELEMENT;
-          if (link.fill.length !== width) throw new RangeError("Invalid HDF5 fill width");
-          var bytes = new Uint8Array(link.array.buffer);
-          bytes.set(link.fill);
-          for (var n = width; n < length; n *= 2) bytes.copyWithin(n, 0, n);
-        }
-        if (stored) {
-          hdf5V1Btree(link);
-        }
-        if (link.swap) {
-          VolumeViewer.utils.swapn(new Uint8Array(link.array.buffer), Type.BYTES_PER_ELEMENT);
-        }
-      } else if (stored) {
-        link.array = getArray(link.type, link.data_length, link.swap, link.data_offset);
+      if (!link.type || !link.type.Type) throw new Error("Expected a numeric MINC dataset");
+      var stored = link.data_offset !== Infinity;
+      if (stored && (!link.data_offset || link.data_offset >= superblk.eof_addr)) {
+        throw new RangeError("Invalid HDF5 dataset address");
+      }
+      if (stored && !link.chunk_size) {
+        link.array = getArray(link.type, link.data_length, link.data_offset);
+        return;
       }
 
-      link.children.forEach(function (child) {
-        loadData(child);
-      });
-    }
-
-    /* Read a v1 object header. Object headers contain a series of
-     * messages that define an HDF5 object, primarily a group or a
-     * dataset. The v1 object header, like most of the v1 format, is
-     * very careful about alignment. Every message must be on an
-     * 8-byte alignment RELATIVE TO THE START OF THE HEADER. So if the
-     * header starts on an odd boundary, messages may start on odd
-     * boundaries as well. No, this doesn't make much sense.
-     */
-    function hdf5V1ObjectHeader(link) {
-      var oh = {};
-      startAlignment();
-      oh.oh_ver = getU8();
-      skip(1);                // reserved
-      oh.oh_n_msgs = getU16();
-      oh.oh_ref_cnt = getU32();
-      oh.oh_hdr_sz = getU32();
-      if (oh.oh_ver !== 1) {
-        throw new Error("Bad v1 object header version: " + oh.oh_ver);
+      // Check the full shape and the per-chunk expansion bound before
+      // allocating the dataset, even if all its chunks are missing.
+      var width = link.type.width;
+      var shape = link.chunk_dims;
+      if (link.chunk_size && (!shape.length || shape.length !== link.dims.length ||
+          shape.reduce(function(n, size) { return n * size; }, width) !== link.chunk_size)) {
+        throw new RangeError("Invalid HDF5 chunk shape");
       }
-      if (debug) {
-        console.log("hdf5V1ObjectHeader V" + oh.oh_ver +
-                    " #M " + oh.oh_n_msgs +
-                    " RC " + oh.oh_ref_cnt +
-                    " HS " + oh.oh_hdr_sz);
+      var count = link.dims.reduce(function(n, size) { return n * size; }, 1);
+      var length = count * width;
+      if (!Number.isSafeInteger(length) || length > remaining || link.chunk_size > remaining) {
+        throw new RangeError("Chunked HDF5 data exceeds byte limit");
       }
-
-      var msg_bytes = oh.oh_hdr_sz;
-      var cq_head;
-      var msg_num;
-      var hmsg;
-      var spp;
-
-      for (msg_num = 0; msg_num < oh.oh_n_msgs; msg_num += 1) {
-        if (msg_bytes <= 8) {
-          if (continuation_queue.length !== 0) {
-            cq_head = continuation_queue.shift();
-            seek(cq_head.cq_off);
-            msg_bytes = cq_head.cq_len;
-            if (debug) {
-              console.log('continuing with ' + msg_bytes + ' bytes at ' + tell());
-            }
-            startAlignment();
-          } else {
-            break;
-          }
-        }
-
-        checkAlignment();
-
-        hmsg = {};
-        hmsg.hm_type = getU16();
-        hmsg.hm_size = getU16();
-        hmsg.hm_flags = getU8();
-
-        if ((hmsg.hm_size % 8) !== 0) {
-          throw new Error('Size is not 8-byte aligned: ' + hmsg.hm_size);
-        }
-        skip(3);            // skip reserved
-        msg_bytes -= (8 + hmsg.hm_size);
-        if (debug) {
-          console.log("  msg" + msg_num +
-                      " F " + hmsg.hm_flags +
-                      " T " + hmsg.hm_type +
-                      " S " + hmsg.hm_size +
-                      "(" + msg_bytes + ") " + hdf5GetMsgName(hmsg.hm_type));
-        }
-
-        spp = tell();
-        hdf5ProcessMessage(hmsg, link);
-        seek(spp + hmsg.hm_size); // skip whole message.
+      if (link.fill && link.fill.length !== width) throw new RangeError("Invalid HDF5 fill width");
+      remaining -= length;
+      link.array = new link.type.Type(count);
+      var bytes = new Uint8Array(link.array.buffer);
+      if (link.fill && count) {
+        bytes.set(link.fill);
+        for (var n = width; n < length; n *= 2) bytes.copyWithin(n, 0, n);
       }
-
-      if (link.sym_btree !== 0 && link.sym_lheap !== 0) {
-        seek(link.sym_lheap);
-        hdf5V1Btree(link, hdf5LocalHeap());
-      }
+      if (stored) hdf5V1Btree(link);
+      if (link.type.swap) VolumeViewer.utils.swapn(bytes, width);
     }
 
     // An object may have several hard links. Reject a link to a group
@@ -1712,14 +982,8 @@
     function readObject(link) {
       if (ancestors.has(link.hdr_offset)) throw new Error("Circular HDF5 object reference");
       ancestors.add(link.hdr_offset);
-      continuation_queue = [];
-      continuations = new Set();
       seek(link.hdr_offset);
-      if (dv.getUint8(link.hdr_offset) === 1) {
-        hdf5V1ObjectHeader(link);
-      } else {
-        hdf5V2ObjectHeader(link);
-      }
+      hdf5ObjectHeader(link);
       link.children.forEach(readObject);
       ancestors.delete(link.hdr_offset);
     }
@@ -1728,99 +992,22 @@
     superblk = hdf5Superblock();
     root.hdr_offset = superblk.root_addr;
     readObject(root);
-    loadData(root);
-    return root;
-  } /* end of hdf5Reader() */
-
-
-  /*
-   * The remaining code after this point is not truly HDF5 specific -
-   * it's mostly about converting the MINC file into the form
-   * BrainBrowser is able to use. Therefore it is used for both HDF5
-   * and NetCDF files.
-   */
-
-  /*
-   * Join does not seem to be defined on the typed arrays in
-   * javascript, so I've re-implemented it here, sadly.
-   */
-  function join(array, string) {
-    var result = "";
-    if (array && array.length) {
-      var i;
-      for (i = 0; i < array.length - 1; i += 1) {
-        result += array[i];
-        result += string;
-      }
-      result += array[i];
-    }
-    return result;
+    var minc = childNamed(root, "minc-2.0");
+    var images = childNamed(childNamed(minc, "image"), "0");
+    var dimensions = childNamed(minc, "dimensions");
+    // Other resolutions can appear first and repeat all three names.
+    // Do not decompress their samples or borrow their calibration.
+    ["image", "image-min", "image-max"].forEach(function(name) {
+      var dataset = childNamed(images, name);
+      if (dataset) loadData(dataset);
+    });
+    return { images: images, dimensions: dimensions };
   }
 
-  /*
-   * Recursively print out the structure and contents of the file.
-   * Primarily useful for debugging.
-   */
-  function printStructure(link, level) {
-    var i;
-    var msg = "";
-    for (i = 0; i < level * 2; i += 1) {
-      msg += " ";
-    }
-    msg += link.name + (link.children.length ? "/" : "");
-    if (link.type > 0) {
-      msg += ' ' + typeName(link.array);
-      if (link.dims.length) {
-        msg += '[' + link.dims.join(', ') + ']';
-      }
-      if (link.array) {
-        msg += ":" + link.array.length;
-      } else {
-        msg += " NULL";
-      }
-    }
-    console.log(msg);
-
-    Object.keys(link.attributes).forEach(function (name) {
-      var value = link.attributes[name];
-
-      msg = "";
-      for (i = 0; i < level * 2 + 1; i += 1) {
-        msg += " ";
-      }
-      msg += link.name + ':' + name + " " +
-        typeName(value) + "[" + value.length + "] ";
-      if (typeof value === "string") {
-        msg += JSON.stringify(value);
-      } else {
-        msg += "{" + join(value.slice(0, 16), ', ');
-        if (value.length > 16) {
-          msg += ", ...";
-        }
-        msg += "}";
-      }
-      console.log(msg);
-    });
-
-    link.children.forEach(function (child) {
-      printStructure(child, level + 1);
-    });
-  }
-
-  /* Find a dataset with a given name, by recursively searching through
-   * the links. Groups will have 'type' fields of -1, since they contain
-   * no data.
-   * TODO (maybe): Use associative array for children?
-   */
-  function findDataset(link, name) {
-    if (link.name === name && link.type > 0) {
-      return link;
-    }
-    for (var i = 0; i < link.children.length; i++) {
-      var result = findDataset(link.children[i], name);
-      if (defined(result)) {
-        return result;
-      }
+  function childNamed(group, name) {
+    if (!group) return;
+    for (var i = 0; i < group.children.length; i++) {
+      if (group.children[i].name === name) return group.children[i];
     }
   }
 
@@ -1851,7 +1038,7 @@
 
   // Calibration tables index a prefix of the image dimensions. Each
   // entry covers one consecutive block of the remaining dimensions.
-  function scaleVoxels(root, image, order) {
+  function scaleVoxels(images, image, order) {
     var voxels = image.array;
     if (typeIsFloat(voxels)) {
       // Floating samples already represent real values. Copy only this
@@ -1862,8 +1049,8 @@
       return voxels.slice();
     }
     var range = integerRange(image);
-    var low = findDataset(root, "image-min");
-    var high = findDataset(root, "image-max");
+    var low = childNamed(images, "image-min");
+    var high = childNamed(images, "image-max");
     if (!low && !high) {
       low = { array: [0], dims: [], attributes: {} };
       high = { array: [1], dims: [], attributes: {} };
@@ -1984,24 +1171,15 @@
    * original parsing error if a recognized container is corrupt.
    */
   VolumeViewer.utils.hdf5Loader = function (data, maxDecodedBytes) {
-    var debug = false;
     var bytes = new Uint8Array(data);
-    var netcdf = bytes[0] === 67 && bytes[1] === 68 && bytes[2] === 70; // CDF
-    var root = netcdf ? VolumeViewer.utils.netcdfReader(data, debug) :
-      hdf5Reader(data, debug, maxDecodedBytes);
-    if (debug) {
-      printStructure(root, 0);
+    var groups;
+    if (bytes[0] === 67 && bytes[1] === 68 && bytes[2] === 70) { // NetCDF
+      var root = VolumeViewer.utils.netcdfReader(data);
+      groups = { images: root, dimensions: root };
+    } else {
+      groups = hdf5Reader(data, maxDecodedBytes);
     }
-
-    /* The rest of this code is MINC-specific, so like some of the
-     * functions above, it can migrate into minc.js once things have
-     * stabilized.
-     *
-     * This code is responsible for collecting up the various pieces
-     * of important data and metadata, and reorganizing them into the
-     * form the volume viewer can handle.
-     */
-    var image = findDataset(root, "image");
+    var image = childNamed(groups.images, "image");
     if (!defined(image) || !defined(image.array)) {
       throw new Error("Can't find image dataset.");
     }
@@ -2016,7 +1194,7 @@
     if (header.order.length !== image.dims.length) throw new Error("Invalid MINC dimension order");
 
     header.order.forEach(function(dimname, index) {
-      var dim = findDataset(root, dimname);
+      var dim = childNamed(groups.dimensions, dimname);
       if (!defined(dim)) {
         throw new Error("Missing MINC dimension variable.");
       }
@@ -2068,7 +1246,7 @@
       new_abuf = rgbVoxels(image);
     }
     else {
-      var scaled = scaleVoxels(root, image, header.order);
+      var scaled = scaleVoxels(groups.images, image, header.order);
       header.datatype = scaled instanceof Float64Array ? 'float64' : 'float32';
       new_abuf = scaled.buffer;
     }

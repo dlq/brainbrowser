@@ -51,7 +51,8 @@ for (const [name, files] of Object.entries({ source, bundle })) {
   for (const [fixture, layout] of [
     ["chunks2", "padded big-endian blocks"], ["attributes2", "dense attribute indexes"],
     ["symbols2", "nested symbol tables with four-byte addresses"],
-    ["deep2", "three levels of attributes with four-byte lengths"]
+    ["deep2", "three levels of attributes with four-byte lengths"],
+    ["pyramid2", "a compact image after a lower-resolution level"]
   ]) {
     test(name + " reads MINC 2 geometry and per-slice calibration from " + layout, () => {
       const { context, decode } = load(files);
@@ -71,6 +72,75 @@ for (const [name, files] of Object.entries({ source, bundle })) {
       }
     });
   }
+
+  test(name + " never inflates a MINC thumbnail or borrows its calibration", () => {
+    const { context, decode } = load(files);
+    const file = read("./formats/pyramid2.mnc");
+    const expected = decode("limits2").raw_data;
+    context.BrainBrowser.loader.inflate = () => assert.fail("decoded an unused resolution");
+    // Only the lower-resolution image is chunked. The full-size data
+    // and both calibration tables fit directly in the file.
+    assert.deepEqual(decode(file, 0).raw_data, expected);
+    file.write("other-min", file.lastIndexOf("image-min"));
+    assert.throws(() => decode(file), /Incomplete MINC calibration tables/);
+    // When both tables are absent the primary level uses [0, 1].
+    file.write("other-max", file.lastIndexOf("image-max"));
+    const values = new Float32Array(decode(file).raw_data);
+    assert.deepEqual([values[0], values[2], values[11]], [0, 0.125, 1]);
+  });
+
+  test(name + " bounds a compact MINC 2 image within its layout message", () => {
+    const { decode } = load(files);
+    const file = read("./formats/pyramid2.mnc");
+    // Version 3, compact, 24 signed 16-bit samples.
+    const layout = file.indexOf(Buffer.from([3, 0, 48, 0]));
+    assert.ok(layout > 0);
+    file.writeUInt16LE(50, layout + 2);
+    assert.throws(() => decode(file), /Incomplete HDF5 compact data/);
+  });
+
+  test(name + " reads older MINC 2 chunk layouts with a trailing element width", () => {
+    const { decode } = load(files);
+    const original = read("./formats/chunks2.mnc");
+    const layout = original.indexOf(Buffer.from([8, 0, 32, 0, 0, 0, 0, 0, 3, 2, 4])) + 8;
+    assert.ok(layout >= 8);
+    // The generator independently verifies these v1 and v2 messages
+    // with NiBabel. Only the prefix changes, not the four dimensions.
+    const expected = decode("limits2").raw_data;
+    for (const version of [1, 2]) {
+      const file = Buffer.from(original);
+      file.set([version, 4, 2, 0, 0, 0, 0, 0], layout);
+      original.copy(file, layout + 8, layout + 3, layout + 27);
+      assert.deepEqual(decode(file, 96).raw_data, expected);
+    }
+  });
+
+  test(name + " checks the primary header and continuation message boundaries", () => {
+    const { decode } = load(files);
+    const old = read("./formats/limits2.mnc");
+    const root = Number(old.readBigUInt64LE(64));
+    assert.equal(old[root], 1);
+    old.writeUInt32LE(8, root + 8); // space for the prefix but no body
+    assert.throws(() => decode(old), /Invalid HDF5 message size/);
+    const modern = read("./formats/rgb2.mnc");
+    assert.throws(() => decode(modern.subarray(0, -1)), /Invalid HDF5 file extent/);
+    const block = modern.indexOf("OCHK");
+    assert.ok(block > 0);
+    const length = modern.readUInt16LE(block + 5);
+    // The last four bytes are the block checksum, outside the payload.
+    modern.writeUInt16LE(length + 4, block + 5);
+    assert.throws(() => decode(modern), /Invalid HDF5 message size/);
+  });
+
+  test(name + " validates MINC 2 chunk width even for an unwritten calibration table", () => {
+    const { decode } = load(files);
+    const file = read("./formats/sparse2.mnc");
+    // The unallocated double table has one extent and one element width.
+    const layout = file.indexOf(Buffer.from("030202ffffffffffffffff0200000008000000", "hex"));
+    assert.ok(layout > 0);
+    file.writeUInt32LE(4, layout + 15);
+    assert.throws(() => decode(file), /Invalid HDF5 chunk shape/);
+  });
 
   test(name + " reconstructs three MINC 2 frames from a split raw chunk index", () => {
     const { context, decode } = load(files);

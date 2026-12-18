@@ -4,6 +4,7 @@
 Python 3.14, numpy 2.5.5, h5py 3.16.0, scipy 1.18.1 and nibabel 5.5.0.
 No external images. Run only to refresh these fixtures, never during CI.
 """
+from io import BytesIO
 from pathlib import Path
 
 import h5py
@@ -32,7 +33,7 @@ def raw(dtype):
     return np.stack((values, values)).astype(dtype)
 
 
-def image_group(f, big_start=False):
+def image_group(f, big_start=False, pyramid=False):
     root = f.create_group("minc-2.0")
     root.create_group("info")
     dims = root.create_group("dimensions")
@@ -41,6 +42,16 @@ def image_group(f, big_start=False):
         axis.attrs["length"] = np.uint32(size)
         axis.attrs.create("start", start, dtype=">f8" if big_start else np.float64)
         axis.attrs["step"] = np.float64(step)
+    if pyramid:
+        # Deliberately write the low-resolution level first.
+        levels = root.create_group("image", track_order=True)
+        low = levels.create_group("1")
+        preview = low.create_dataset("image", data=np.array([[[0, 1]]], dtype=np.uint8),
+                                     compression="gzip")
+        preview.attrs["dimorder"] = np.bytes_(",".join(AXES))
+        low.create_dataset("image-min", data=np.float64(0))
+        low.create_dataset("image-max", data=np.float64(1))
+        return levels.create_group("0")
     return root.create_group("image/0")
 
 
@@ -82,6 +93,16 @@ def minc2(path, samples, calibrated, *, chunked=False, dense=None):
         with h5py.File(path, "r+") as f:
             image = f["minc-2.0/image/0/image"]
             image.id.write_direct_chunk((0, 0, 0), samples[:, :2, :3].tobytes(), filter_mask=1)
+        # Check the two older message layouts used by minc-loader.test.mjs.
+        # A v1 object header reserves 32 bytes for all three encodings.
+        original = path.read_bytes()
+        start = original.index(bytes([8, 0, 32, 0, 0, 0, 0, 0, 3, 2, 4])) + 8
+        for version in (1, 2):
+            legacy = bytearray(original)
+            prefix = bytes([version, 4, 2]) + bytes(5)
+            legacy[start:start + 32] = prefix + original[start + 3:start + 27]
+            with h5py.File(BytesIO(legacy), "r") as f:
+                np.testing.assert_array_equal(nib.minc2.Minc2File(f).get_scaled_data(), CALIBRATED)
 
 
 def rgb_minc2(path):
@@ -210,6 +231,32 @@ def chunk_tree_minc2(path):
 
 
 chunk_tree_minc2(ROOT / "tree2.mnc")
+
+
+def pyramid_minc2(path):
+    with h5py.File(path, "w", libver="v108") as f:
+        group = image_group(f, pyramid=True)
+        # Store the full-resolution image inside its object header.
+        props = h5py.h5p.create(h5py.h5p.DATASET_CREATE)
+        props.set_obj_track_times(False)
+        props.set_layout(h5py.h5d.COMPACT)
+        space = h5py.h5s.create_simple(CODES.shape)
+        image = h5py.Dataset(h5py.h5d.create(group.id, b"image", h5py.h5t.STD_I16BE,
+                                            space, dcpl=props))
+        image[...] = CODES
+        image.attrs["dimorder"] = np.bytes_(",".join(AXES))
+        image.attrs["valid_range"] = np.array([-4, 12], dtype=np.int16)
+        for key, data in scale_tables(True):
+            var = group.create_dataset(key, data=data)
+            var.attrs["dimorder"] = np.bytes_("zspace")
+    scan = nib.load(path)
+    np.testing.assert_array_equal(scan.get_fdata(), CALIBRATED)
+    np.testing.assert_array_equal(scan.affine, [
+        [0, 0, -2, 11], [0, 3, 0, -20], [4, 0, 0, 30], [0, 0, 0, 1]
+    ])
+
+
+pyramid_minc2(ROOT / "pyramid2.mnc")
 
 
 def minc1(path, dtype, calibrated, *, records=False, stored_range=False):
