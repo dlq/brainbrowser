@@ -57,12 +57,24 @@ uniform float tintOpacity;
 uniform bool isLabel;
 uniform vec3 labelColor;
 uniform mat3 storedBasis;
+uniform mat3 faceHigh, faceLow;
+uniform float rayScale;
 uniform vec3 across, up, direction, crosshair, corner;
 uniform vec2 viewport, range;
 uniform bool picking, nativeCuts, inverted;
 uniform vec3 stops[9];
 uniform int segments;
 out vec4 result;
+
+// Ray parameter at a stored grid face, split into whole and residual
+// parts. The pixel and face offsets are integers or half-integers.
+vec2 face(int axis, vec2 pixel, float offset) {
+  vec3 p = vec3(pixel, offset);
+  float high = dot(faceHigh[axis], p);
+  float whole = roundEven(high);
+  return vec2(whole, (high - whole) + dot(faceLow[axis], p));
+}
+
 void main() {
   result = vec4(0.0, 0.0, 0.0, picking ? 0.0 : 1.0);
   ivec3 size = textureSize(volume, 0);
@@ -76,33 +88,45 @@ void main() {
   vec3 cutY = (nativeCuts ? storedBasis[1] : up) * pixel.y;
   vec3 cutPlane = cutX + cutY;
   vec3 cutStep = nativeCuts ? stepDir : direction;
-  float near = -1e30, far = 1e30;
+  const float epsilon = 1.1920929e-7;
+  vec2 entry = vec2(-1e30, 0.0), exitPoint = vec2(1e30, 0.0);
+  vec3 halfSize = 0.5 * vec3(size);
   for (int axis = 0; axis < 3; ++axis) {
     float v = stepDir[axis];
-    float o = origin[axis];
     if (abs(v) < 1e-12) {
-      if (o < 0.0 || o >= float(size[axis])) return;
+      // A parallel ray stays in one cell. Resolve that cell once, including
+      // the two outer faces. Only the residual dot product can round here.
+      float edge = roundEven(origin[axis]), offset = edge - halfSize[axis];
+      vec2 gap = face(axis, pixel, offset);
+      float residual = dot(abs(faceLow[axis]), abs(vec3(pixel, offset)));
+      float tolerance = 4.0 * epsilon * (residual + epsilon * halfSize[axis]);
+      float cell = edge - (gap.x + gap.y > tolerance ? 1.0 : 0.0);
+      if (cell < 0.0 || cell >= float(size[axis])) return;
+      origin[axis] = cell + 0.5;
+      stepDir[axis] = 0.0;
     } else {
-      float a = -o / v, b = (float(size[axis]) - o) / v;
-      near = max(near, min(a, b));
-      far = min(far, max(a, b));
+      float end = halfSize[axis] * sign(v);
+      vec2 a = face(axis, pixel, -end), b = face(axis, pixel, end);
+      if (a.x + a.y > entry.x + entry.y) entry = a;
+      if (b.x + b.y < exitPoint.x + exitPoint.y) exitPoint = b;
     }
   }
-  if (near >= far) return;
+  float near = (entry.x + entry.y) / rayScale;
+  float lengthMM = dot(exitPoint - entry, vec2(1.0)) / rayScale;
+  if (lengthMM <= 0.0) return;
   // At most half a stored voxel per step. Integrate in physical mm, not
   // texture units, to keep opacity stable through changes in orientation.
   vec3 speed = abs(stepDir);
-  float steps = (far - near) * 2.0 * max(speed.x, max(speed.y, speed.z));
+  float steps = lengthMM * 2.0 * max(speed.x, max(speed.y, speed.z));
   // A complete n-voxel chord takes 2n samples. Float32 division and
   // multiplication can round it just above 2n. An extra midpoint would
   // overweight the centre voxel and move every sample on the ray.
-  const float epsilon = 1.1920929e-7;
   // A parallel ray can lose its entire chord to a rounded screen offset.
   // Bound only that projection's rounding error. Crossing rays stay strict.
   vec3 error = epsilon * (abs(cutX) + abs(cutY) + abs(crosshair));
   vec3 boundary = mix(vec3(0.0), error, equal(cutStep, vec3(0.0)));
   float count = clamp(ceil(steps - 4.0 * epsilon * steps), 1.0, 4096.0);
-  float dt = (far - near) / count;
+  float dt = lengthMM / count;
   float remaining = 1.0, strongest = 0.0;
   vec3 brightness = vec3(0.0);
   uint hit = 0u;
@@ -110,7 +134,26 @@ void main() {
     float t = near + (float(i) + 0.5) * dt;
     vec3 point = cutPlane + t * cutStep;
     if (all(greaterThan(corner * (point - crosshair), boundary))) continue;
-    ivec3 index = clamp(ivec3(floor(origin + stepDir * t)), ivec3(0), size - 1);
+    vec3 samplePoint = origin + stepDir * t;
+    vec3 cell = floor(samplePoint);
+    // At a face, rounding origin + t*stepDir can change a pick by a
+    // whole voxel. Compare this midpoint with the face crossing instead.
+    vec3 edge = roundEven(samplePoint);
+    bvec3 close = lessThanEqual(abs(samplePoint - edge), 8.0 * epsilon * (halfSize + abs(t) * speed));
+    if (any(close)) {
+      for (int j = 0; j < 3; ++j) {
+        if (!close[j]) continue;
+        vec2 crossing = face(j, pixel, edge[j] - halfSize[j]);
+        float weight = 2.0 * float(i) + 1.0;
+        vec2 delta = (2.0 * count - weight) * (entry - crossing) + weight * (exitPoint - crossing);
+        // The two residual differences have weights adding to 2*count.
+        // Resolve ties within their float32 error toward the higher cell.
+        // Keep the exact integer sum separate through shader optimisation.
+        float distance = (roundEven(delta.x) + delta.y) * sign(stepDir[j]);
+        cell[j] = edge[j] - (distance < -4.0 * epsilon * (2.0 * count) ? 1.0 : 0.0);
+      }
+    }
+    ivec3 index = clamp(ivec3(cell), ivec3(0), size - 1);
     float raw = texelFetch(volume, index, 0).r;
     if (isnan(raw) || isinf(raw)) continue;
     float level = range.y == 0.0 ? (raw > range.x ? 1.0 : 0.0) : clamp((raw - range.x) / range.y, 0.0, 1.0);
@@ -146,6 +189,37 @@ void main() {
 }`;
 
 type GL = WebGL2RenderingContext;
+
+// Solve t = (face - across*x - up*y) / direction for each stored axis.
+// Scale the full chord to roughly 1024 units so whole parts multiplied
+// by the midpoint weights fit the float32 significand. For a parallel
+// ray use signed separation instead. Split at a power of two so the
+// coarse dot product of the half-integer inputs is exact on the GPU.
+function faceProjection(basis: number[], size: readonly number[], width: number, height: number) {
+  const speed = Math.max(...basis.slice(6).map(Math.abs));
+  const scale = 1024 * speed / Math.max(...size);
+  const parallel = (v: number) => Math.abs(Math.fround(v)) < Math.fround(1e-12);
+  if (parallel(speed) || !Number.isFinite(Math.fround(scale))) {
+    throw new RangeError("Physical geometry exceeds float32 display limits");
+  }
+  const high: number[] = [], low: number[] = [];
+  for (let i = 0; i < 3; i++) {
+    const v = basis[i + 6];
+    const factor = parallel(v) ? 1 : scale / v;
+    const row = [-basis[i] * factor, -basis[i + 3] * factor, factor];
+    const bound = Math.abs(row[0]) * width + Math.abs(row[1]) * height + Math.abs(row[2]) * size[i];
+    if (!Number.isFinite(Math.fround(bound))) {
+      throw new RangeError("Physical geometry exceeds float32 display limits");
+    }
+    const units = 2 ** (22 - Math.ceil(Math.log2(bound)));
+    for (const value of row) {
+      const part = Math.round(value * units) / units;
+      high.push(part);
+      low.push(value - part);
+    }
+  }
+  return { scale, high, low };
+}
 
 function compile(gl: GL) {
   const program = gl.createProgram();
@@ -425,6 +499,7 @@ function renderer(gl: GL) {
     if (!(Math.fround(mm) > 0) || ![mm, ...centre, ...storedBasis].every(v => Number.isFinite(Math.fround(v)))) {
       throw new RangeError("Physical geometry exceeds float32 display limits");
     }
+    const faces = faceProjection(storedBasis, image.dimensions, width, height);
     if (cached?.image !== image || cached.frame !== frame) {
       cached = undefined;
       cached = { image, frame, range: upload(gl, transfer, image, frame) };
@@ -447,6 +522,9 @@ function renderer(gl: GL) {
     gl.uniform1i(uniform("nativeCuts"), Number(nativeCuts));
     gl.uniform3fv(uniform("corner"), signs ?? [0, 0, 0]);
     gl.uniformMatrix3fv(uniform("storedBasis"), false, storedBasis);
+    gl.uniform1f(uniform("rayScale"), faces.scale);
+    gl.uniformMatrix3fv(uniform("faceHigh"), false, faces.high);
+    gl.uniformMatrix3fv(uniform("faceLow"), false, faces.low);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     // A rejected command leaves the previous frame in the preserved buffer.
     // Check before publishing its replacement's measurement or PNG.

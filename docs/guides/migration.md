@@ -183,9 +183,14 @@ Viewer dev.28 keeps geometry dev.24 and the same session format. If
 and the existing 3D view remains active. If a graphics failure also
 prevents a return to slices, handle the `load` error by reloading the scan.
 
+Viewer dev.29 keeps geometry dev.24 and the same session format. When
+you restore a volume camera, picks near voxel faces are more stable,
+including along oblique rays. Earlier builds could select a neighbouring
+voxel at the same pixel.
+
 After setup in a full checkout of the fork, compare the candidate with
-all twenty previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
-through [dev.27](https://github.com/dlq/brainbrowser/commit/8bfdd66361d518f3964feab4995733a4d7abe44b).
+all twenty-one previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
+through [dev.28](https://github.com/dlq/brainbrowser/commit/515f4f719401973f0322bbd52ff34293fa243b79).
 The [upgrade script](../../test/verify-upgrade.mjs) rebuilds each revision
 from local Git objects in a temporary directory, verifies its archive
 SHA-256 and packs the current viewer. This requires `tar` and the installed
@@ -200,8 +205,8 @@ inventory before running the [rollback test](../../test/verify-rollback.mjs).
 
 ```sh
 node test/verify-rollback.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.27.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.28.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.28.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.29.tgz
 ```
 
 The check installs each archive offline, runs three isolated pages in
@@ -222,8 +227,8 @@ read individual modules from each archive.
 
 ```sh
 node test/verify-raster.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.27.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.28.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.28.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.29.tgz
 ```
 
 Both versions draw in the same browser with identical fonts, inputs

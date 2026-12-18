@@ -9,6 +9,14 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Viewer dev.29 keeps 3D picks and pixels on the same side of a voxel
+  face when replaying a camera. Exact ties select the higher stored
+  index. Geometry outside the renderer's numeric range fails before upload.
+- Classic viewers preserve scalar configuration values and release
+  detached listeners. A new relay takes effect on the next event.
+  Touch gestures stay with their original slice when another panel
+  gains focus. The volume viewer rejects undecoded PNGs and inconsistent
+  MINC headers instead of displaying misleading data.
 - Viewer dev.28 redraws hidden slices before returning focus from 3D.
   It honours a cursor change during a texture upload or readout. If both
   renderers fail, the viewer clears the image and blocks export until reload.

@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { verifyTextureUpload } from "./verify-texture-upload.mjs";
 import { verifyTint } from "./verify-tint.mjs";
+import { verifyVolumeCamera } from "./verify-volume-camera.mjs";
 import { verifyVolumeFailures, verifyVolumeStartup } from "./verify-volume-failures.mjs";
 
 async function verifyEmbeddedFocus(page) {
@@ -394,6 +395,14 @@ export async function verifyVolume3d(page) {
     rejectDraw(/octant/, image, position, 0, { ...display, cutaway: [1, 0, -1] });
     rejectDraw(/colour map/, image, position, 0, display, "unknown");
     rejectDraw(/outside image/, image, position, image.frames, display);
+    // These transforms are finite doubles. In float32 one overflows the
+    // face projection scale and the other has no resolvable direction.
+    for (const d of [2e-37, 2e12]) {
+      const extreme = createScalarImage({ dimensions: [5,5,5],
+        affineMM: [[d,0,0,0],[0,d,0,0],[0,0,d,0]], read() { samples++; return 1; } });
+      rejectDraw(/float32 display/, extreme, position, 0, display);
+    }
+    check(samples === 0, "Projection checked before reading the volume");
     rejectDraw(/finite float32/, { ...image, sample: () => NaN }, position, 0, display);
     function reject(dimensions, message) {
       rejectDraw(message, { ...image, dimensions, sample() { samples++; return null; } }, position, 0, display);
@@ -504,6 +513,7 @@ export async function verifyVolume3d(page) {
   await host.evaluate(element => element.remove());
   await verifyFocus(page);
   await verifyEmbeddedFocus(page);
+  await verifyVolumeCamera(page);
   await verifyTint(page);
   if (scaleOne) {
     await verifyVolumeFailures(page);

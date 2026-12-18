@@ -98,6 +98,13 @@ test and assertion counts for each page, then repeats
 loader and lifecycle checks against the generated bundles and verifies
 the [standalone viewer](verify-viewer.mjs), [classic demos](verify-classic.mjs),
 [GPU rays](verify-volume3d.mjs) and [mesh picks](verify-mesh.mjs).
+The [camera check](verify-volume-camera.mjs) drags, rotates and zooms a
+5 × 5 × 5 ramp, saves the session and reopens it in a fresh WebGL context.
+It compares the full 320 × 160 raster within one channel level. Four
+keyboard picks must return the exact sample before and after replay,
+including two exact voxel-face ties. Parallel rays just inside and
+outside the box check that the lower edge is included and the upper
+edge excluded. The same screen rays run at both display scales.
 The [review example](verify-surface.mjs) exports an exact dense vertex,
 reopens it from JSON and rejects a stale surface before applying UI changes.
 The [headless checks](surface-finding.test.mjs) cover both anchor directions,
