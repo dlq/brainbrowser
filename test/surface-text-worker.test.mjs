@@ -152,3 +152,32 @@ test("Wavefront hard edges preserve face normals and the original vertex IDs", a
     }
   }
 });
+
+test("Wavefront unused normal records leave normal generation to the renderer", async () => {
+  const mesh = await parse("wavefrontobj", "v 0 0 0\nv 2 0 0\nv 0 3 0\nvn 1 0 0\nf 1 2 3");
+  assert.equal(mesh.normals, undefined);
+  assert.equal(mesh.shapes[0].cornerNormals, undefined);
+});
+
+test("Wavefront mixed normals use face winding only for missing corners", async () => {
+  const obj = "v 0 0 0\nv 2 0 0\nv 0 3 0\nv 0 0 4\nvn 1 0 0\n";
+  const colors = Float32Array.of(1,1,1,1);
+  for (const separator of ["", "g second\n"]) {
+    const mesh = await parse("wavefrontobj", obj + "f 1//1 2//1 3//1\n" + separator + "f 1 4 2");
+    const expanded = await parse("deindex", { ...mesh, colors });
+    assert.deepEqual(expanded.shapes.flatMap(s => [...s.indices]), [0,1,2, 0,3,1]);
+    assert.deepEqual(expanded.shapes.flatMap(s => [...s.unindexed.normal]),
+      [1,0,0, 1,0,0, 1,0,0, 0,1,0, 0,1,0, 0,1,0]);
+  }
+  const partial = await parse("wavefrontobj", obj + "f 1 3//1 2");
+  assert.deepEqual([...partial.normals], [0,0,-1, 0,0,-1, 1,0,0, 0,0,0]);
+  assert.equal(partial.shapes[0].cornerNormals, undefined);
+  // The plane x/2 + y/3 + z/4 = 1 has outward normal (6,4,3)/sqrt(61).
+  const oblique = await parse("wavefrontobj", obj + "f 2 3 4//1");
+  const unit = [6,4,3].map(n => Math.fround(n / Math.sqrt(61)));
+  assert.deepEqual([...oblique.normals], [0,0,0, ...unit, ...unit, 1,0,0]);
+  const degenerate = await parse("wavefrontobj", obj + "f 1//1 2 2");
+  assert.deepEqual([...degenerate.normals], [1,0,0, 0,0,0, 0,0,0, 0,0,0]);
+  // Generated normals from an earlier group cannot satisfy a file reference.
+  await invalid("wavefrontobj", obj + "f 1 2 3\ng second\nf 1//2 4//1 2//1");
+});

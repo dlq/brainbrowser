@@ -57,6 +57,20 @@
     return value < 0 ? count + value : value - 1;
   }
 
+  // A missing normal on one face must not borrow an authored normal from
+  // another face sharing the vertex. Use the triangle's winding instead.
+  function faceNormal(vertices, ids, start, normals) {
+    var a = ids[start] * 3, b = ids[start + 1] * 3, c = ids[start + 2] * 3;
+    var ux = vertices[b] - vertices[a], vx = vertices[c] - vertices[a];
+    var uy = vertices[b + 1] - vertices[a + 1], vy = vertices[c + 1] - vertices[a + 1];
+    var uz = vertices[b + 2] - vertices[a + 2], vz = vertices[c + 2] - vertices[a + 2];
+    var x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
+    var length = Math.hypot(x, y, z) || 1;
+    var id = normals.length / 3;
+    normals.push(Math.fround(x / length), Math.fround(y / length), Math.fround(z / length));
+    return id;
+  }
+
   function parse(data) {
     var current_shape;
     var vertices = [];
@@ -126,7 +140,12 @@
     result.vertices = new Float32Array(vertices);
     transfer.push(result.vertices.buffer);
 
-    if (wavefront_normals.length > 0) {
+    // Unreferenced vn records leave Three.js free to generate normals.
+    // Only file records may satisfy references, even after filling gaps.
+    var declared = wavefront_normals.length / 3;
+    if (wavefront_shapes.some(function(group) {
+      return group.normal_indices.some(function(id) { return id !== null; });
+    })) {
       normals = new Float32Array(vertices.length);
     }
 
@@ -135,7 +154,7 @@
       var vi, ni;
 
       if (wavefront_shape.indices.some(function(id) { return id >= vertices.length / 3; }) ||
-          wavefront_shape.normal_indices.some(function(id) { return id !== null && id >= wavefront_normals.length / 3; }) ||
+          wavefront_shape.normal_indices.some(function(id) { return id !== null && id >= declared; }) ||
           wavefront_shape.texture_indices.some(function(id) { return id !== null && id >= texture_count; })) {
         throw new Error("OBJ index outside its attribute array.");
       }
@@ -143,10 +162,17 @@
       transfer.push(shape.indices.buffer);
 
       if (normals) {
-        for (i = 0, count = wavefront_shape.normal_indices.length; i < count; i++) {
-          if (wavefront_shape.normal_indices[i] === null) continue;
+        var ids = wavefront_shape.normal_indices;
+        for (i = 0, count = ids.length; i < count; i++) {
+          if (ids[i] === null) {
+            var start = i - i % 3;
+            var generated = faceNormal(vertices, wavefront_shape.indices, start, wavefront_normals);
+            for (var j = i; j < start + 3; j++) {
+              if (ids[j] === null) ids[j] = generated;
+            }
+          }
           vi = wavefront_shape.indices[i] * 3;
-          ni = wavefront_shape.normal_indices[i] * 3;
+          ni = ids[i] * 3;
           normals[vi] = wavefront_normals[ni];
           normals[vi + 1] = wavefront_normals[ni + 1];
           normals[vi + 2] = wavefront_normals[ni + 2];
@@ -167,7 +193,6 @@
       // the affected shape's own normals without changing any vertex IDs.
       wavefront_shapes.forEach(function(group, g) {
         var seam = group.normal_indices.some(function(id, corner) {
-          if (id === null) return false;
           var v = group.indices[corner] * 3, n = id * 3;
           return normals[v] !== wavefront_normals[n] || normals[v + 1] !== wavefront_normals[n + 1] ||
             normals[v + 2] !== wavefront_normals[n + 2];
@@ -175,9 +200,7 @@
         if (!seam) return;
         var corners = new Float32Array(group.indices.length * 3);
         group.normal_indices.forEach(function(id, corner) {
-          var source = id === null ? normals : wavefront_normals;
-          var start = (id === null ? group.indices[corner] : id) * 3;
-          for (var c = 0; c < 3; c++) corners[3 * corner + c] = source[start + c];
+          for (var c = 0; c < 3; c++) corners[3 * corner + c] = wavefront_normals[3 * id + c];
         });
         result.shapes[g].cornerNormals = corners;
         transfer.push(corners.buffer);
