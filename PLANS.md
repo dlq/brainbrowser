@@ -38,11 +38,13 @@ private while independent reviewers check anatomy and accessibility,
 and repeat the graphics tests on Safari and a discrete GPU. Distribution
 still depends on example permissions, package ownership and support terms.
 
-Viewer dev.35 lets a frame change interrupt a [paged voxel trace](test/verify-playback.mjs).
-The trace resumes at the interrupted sample. Geometry dev.25 can
-[read a single voxel](docs/formats/progressive.md) without evicting the
-displayed frame. The [standalone viewer](test/verify-viewer.mjs) keeps
-layout switching available while you correct an invalid display setting.
+Viewer dev.36 adds [every-frame playback](src/viewer/README.md#choose-a-playback-mode)
+for sequential review. The [default clock](test/playback.test.mjs) follows
+elapsed time. A [failed preview](test/verify-viewer.mjs) cancels its
+transfer. [Paged navigation](test/verify-playback.mjs) preserves cursor
+edits during recovery and resumes an interrupted voxel trace. Geometry
+dev.26 distinguishes [neighbours of half-voxel ties](test/voxel-geometry.test.mjs)
+on reversed RAS axes. Use the returned `nearestStoredVoxel` for sampling.
 The [MINC readers](test/minc-loader.test.mjs) reject explicitly irregular
 spatial axes because a single affine would give incorrect positions.
 
@@ -77,7 +79,7 @@ panels](test/volume-lifecycle-test.js), [listeners added during a relay](test/ev
 | P2.6–11 · Slices and time | [Linked slices and Lightbox](test/verify-slices.mjs), [three coordinate spaces and keyboard signal inspection](test/verify-voxel-entry.mjs), [header timing](docs/formats/nifti-codec.md#frame-times), [paged playback, pause and restore](test/verify-playback.mjs) and [captioned panel exports](test/verify-png.mjs). [Registered slice overlays](src/viewer/README.md#registered-slice-overlays) support fixed or linked frames, scalar maps, filled labels and boundaries. [Cortical labels](test/registration/check-mgz-overlay.mjs) check alignment, replay and canvas pixels. [Throttled HTTP](docs/guides/benchmark-remote.md) with withheld tails and measured cadence. [Paired classic and modern benchmarks](docs/guides/benchmark-baseline.md) verify visible picks. | Measure end-to-end latency and retained memory on representative hardware and networks. |
 | P3 · Volume rendering | WebGL2 scalar raycasting with shared slice colour maps, [keyboard and pointer picking](docs/guides/embedding.md), camera, linked cutaways and [analytical rays](test/verify-volume3d.mjs) on oblique, reflected and sheared grids. [Registered 3D tint](src/viewer/README.md#tinting-a-volume) with independent whole-volume and cutaway rays on a 256³ FreeSurfer reconstruction. [256³ benchmark](docs/guides/benchmark-viewer.md#measure-the-webgl2-volume-renderer), [paired MGZ measurements](test/registration/README.md#compare-two-viewer-archives), 4 MiB upload staging, context recovery and [slice fallback during cache eviction](test/verify-playback.mjs). [Native and world cuts](docs/guides/cutaway.md) with a comparison of 9,216 off-plane classifications against NiiVue. | Repeat the [Apple M3 Metal checks](docs/guides/benchmark-viewer.md#verify-a-registered-3d-tint) on target devices, including a discrete GPU. Check display latency and controls in the standalone viewer. |
 | S2–3 · Surfaces | [Worker disposal, independent model colours and stale overlays](test/surface-lifecycle-test.js), [vertex and face checks](docs/guides/classic.md#surface-input-limits) and locked SAX for GIFTI. [Three r187](test/verify-modern-surface.mjs) covers six polygon worker formats, four scalar loaders, disconnected lines, colours, normals, picks, transparency and depth on shared buffers, wireframe, annotations, stereo and all [six classic view presets](src/viewer/README.md#whole-and-split-surface-views) on whole and split meshes. [Dense cortical picks](test/registration/README.md#pick-the-cortical-surfaces-in-a-browser) check original face and vertex IDs, thickness, annotations and linked MGZ samples across 591,030 triangles. [OrbitControls](test/verify-surface-controls.mjs) checks drag, wheel zoom, pan, reset, reprojection and remount. [Retention checks](test/surface-retention.test.mjs) verify that disposed handles and stale callbacks release mesh and annotation data. | Preserve r69 while applications migrate their own scene controls, UI and renderer integrations. |
-| R1 · Distribution | [Clean private build and rollback](docs/guides/migration.md) covering plain, layered and tinted sessions from each previous build (dev.8–dev.34) to dev.35 and back. Independent TypeScript rebuilds verify installed modules, types and maps. Package checks validate installed README links. [Lockfile checks](scripts/locked-dependencies.mjs) cover all three dependency trees. The [advisory job](.github/workflows/geometry-package.yml) also checks development packages. [Full vendor notices](scripts/classic-notices.mjs) and a standalone license in the classic directory. Matching archive and [inventory hashes](docs/guides/candidate-inventory.md), notices and offline consumers. | Resolve example permissions, ownership, support windows, signing, registry control and deployment-specific licensing. No public release. |
+| R1 · Distribution | [Clean private build and rollback](docs/guides/migration.md) covering plain, layered and tinted sessions from each previous build (dev.8–dev.35) to dev.36 and back. Independent TypeScript rebuilds verify installed modules, types and maps. Package checks validate installed README links. [Lockfile checks](scripts/locked-dependencies.mjs) cover all three dependency trees. The [advisory job](.github/workflows/geometry-package.yml) also checks development packages. [Full vendor notices](scripts/classic-notices.mjs) and a standalone license in the classic directory. Matching archive and [inventory hashes](docs/guides/candidate-inventory.md), notices and offline consumers. | Resolve example permissions, ownership, support windows, signing, registry control and deployment-specific licensing. No public release. |
 
 ## Compatibility with host applications
 
@@ -99,21 +101,22 @@ observations separately in the [host trial results](docs/research/host-trials.md
 
 ### Library candidate checks
 
-For viewer dev.35 and geometry dev.25 at
-[`0b4302f`](https://github.com/dlq/brainbrowser/tree/0b4302f46aa83d4b0528372384507cea03d746bd),
-[Windows and Ubuntu](https://github.com/dlq/brainbrowser/actions/runs/50406899629)
+For viewer dev.36 and geometry dev.26 at
+[`b31313c`](https://github.com/dlq/brainbrowser/tree/b31313c645a3b39e6615275a4ff9b0dde1879eec),
+[Windows and Ubuntu](https://github.com/dlq/brainbrowser/actions/runs/50409965878)
 and macOS produced identical archive and inventory hashes. The Linux job
 also verified conversion with the MINC command-line tools, including a
-single calibration pair for the entire volume. The [browser matrix](https://github.com/dlq/brainbrowser/actions/runs/50406899726)
+single calibration pair for the entire volume. The [browser matrix](https://github.com/dlq/brainbrowser/actions/runs/50409965639)
 checked both classic builds on [22 MINC fixtures](test/verify-formats.mjs).
 The [upgrade checks](test/verify-upgrade.mjs) compare sessions and 81
-reference tiles with 27 earlier builds. Check [boundary samples](test/verify-slices.mjs)
+reference tiles with 28 earlier builds. Check [boundary samples](test/verify-slices.mjs)
 separately and reverify prior [paired findings](docs/guides/review.md#save-and-verify-the-pair).
 Chromium, Firefox and WebKit reproduced every tile and restored sessions
-when upgrading locally from dev.34 and rolling back. The
-[hosted reference job](https://github.com/dlq/brainbrowser/actions/runs/50406899763/job/155523310674)
-checks all 81 combinations of browser and previous version, the pinned
-host scripts and live transfer behaviour.
+when upgrading locally from dev.35 and rolling back. The
+[hosted reference job](https://github.com/dlq/brainbrowser/actions/runs/50409965771/job/155533619236)
+passed all 84 combinations of browser and previous version. The pinned
+host scripts verified all eight cutaways in Chromium and WebKit. Firefox
+used the slice fallback.
 The [four scanner series](test/dicom/scanner/README.md) cover 16,842,752
 sample positions and 676 landmarks per browser and build, including
 2,732,828 CT padding samples that must be marked missing. Compare the
@@ -121,7 +124,7 @@ source and bundle across all three browsers.
 
 On an Apple M3, Chromium on Metal passed the [MGZ and surface checks](test/registration/README.md),
 including 12 cortical picks. Chromium and WebKit both reproduced all 512
-independent volume and cutaway rays within one channel level on dev.35.
+independent volume and cutaway rays within one channel level on dev.36.
 In the earlier dev.29 and dev.30 comparison, 24 trials per archive order
 showed a timing difference. The median time to attach the segmentation was
 about 137 ms for the first archive and 191 ms for the second in either
@@ -132,7 +135,7 @@ Chromium and WebKit also verified
 [five label samples](test/registration/README.md#reproduce-the-label-checks-by-hand)
 through the demo in both display conventions. The [macOS accessibility
 probe](docs/guides/embedding.md) passed in WKWebView. [VS Code and remote
-Code OSS](https://github.com/dlq/brainbrowser/actions/runs/50406899644) passed
+Code OSS](https://github.com/dlq/brainbrowser/actions/runs/50409965666) passed
 all seven webview jobs. Human speech and focus trials remain open.
 
 The [camera test](test/verify-volume-camera.mjs) checks four exact voxel
@@ -146,26 +149,27 @@ permuted), all 45,312,000 pick IDs matched after replay. Brightness
 varied by at most one level. Repeat on a discrete GPU. Keep exact
 comparisons for slice tiles.
 
-[Hosted Safari 27.2](https://github.com/dlq/brainbrowser/actions/runs/50406899726/job/155523310843)
+[Hosted Safari 27.2](https://github.com/dlq/brainbrowser/actions/runs/50409965639/job/155533619255)
 passed registered picks, PNG, paged findings, disposal and slice fallback.
 The minimal WebGL2 test lost its context. An earlier local Safari 27.3
 run passed the five-voxel WebGL2 ray on the M3. Local Safari automation
-was disabled during this round. Repeat the ray check on dev.35.
+was disabled during this round. Repeat the ray check on dev.36.
 
 ### Coverage reporting and test gaps
 
 Run [`npm run test:coverage`](test/README.md#runtime-coverage) for the
 annotated HTML, JSON and LCOV reports. The [Chromium job](.github/workflows/browser-tests.yml)
 checks minimum line and branch coverage per component and summarizes the
-results. At [`0b4302f`](https://github.com/dlq/brainbrowser/tree/0b4302f46aa83d4b0528372384507cea03d746bd),
-Node and Chromium exercised **97.94% of lines, 94.48% of branches and
+results. At [`74e1f65`](https://github.com/dlq/brainbrowser/tree/74e1f6583ae39993046b72247bfbba62637983bf),
+Node and Chromium exercised **97.97% of lines, 94.55% of branches and
 100% of functions** across 82 runtime files. The local suite passed
-423 Node tests and 492 classic browser tests (5,181 assertions).
-The [Linux converter job](https://github.com/dlq/brainbrowser/actions/runs/50406899629/job/155523310233)
-ran the MINC command-line test skipped locally. The
-[Linux report](https://github.com/dlq/brainbrowser/actions/runs/50406899726/job/155523310845)
-and local macOS run agreed on which of the 18,527 line, branch and
-function counters ran. The
+429 Node tests and 492 classic browser tests (5,181 assertions).
+The [Linux converter job](https://github.com/dlq/brainbrowser/actions/runs/50409965878/job/155533619707)
+ran the MINC command-line test skipped locally. At `b31313c` the
+[Linux report](https://github.com/dlq/brainbrowser/actions/runs/50409965639/job/155533619170)
+and local macOS run agreed on which of the 18,582 line, branch and
+function counters ran. The [playback defaults test](test/verify-playback-controls.mjs)
+at `74e1f65` exercises one additional branch on the same packages. The
 [component minimums](test/README.md#runtime-coverage) now require 95% line
 and 88% branch coverage for classic code and 99% of each for plugins.
 
@@ -184,10 +188,10 @@ workflow reaches that branch. Raise component minimums as repeatable tests
 land. Keep hardware, accessibility and independent image checks visible.
 
 **Test priorities** start with incorrect measurements, stale results and
-resource leaks. The table accounts for 193 missed lines and 422 missed
-branch outcomes at `0b4302f`. Use `build/coverage/uncovered.md` for
-individual locations. All measured outcomes on 84 changed runtime lines
-since [the previous roadmap](https://github.com/dlq/brainbrowser/commit/5261e53db57c9b12c5cfc0a243ab760b34cffb5d)
+resource leaks. The table accounts for 191 missed lines and 418 missed
+branch outcomes at `74e1f65`. Use `build/coverage/uncovered.md` for
+individual locations. All measured outcomes on 39 changed runtime lines
+since [the previous roadmap](https://github.com/dlq/brainbrowser/commit/df9ea0d2e7a991d3eec9d6a4dde2bed1c88839a4)
 ran in the local suite.
 The [MINC regressions](test/minc-loader.test.mjs) include a damaged tree
 that silently replaced the final value of 240 with zero. A separate case
@@ -197,9 +201,9 @@ checks that a late calibration error publishes no partial scan and allows retry.
 | --- | ---: | ---: | ---: | --- |
 | [MINC 2 and HDF5](test/minc-loader.test.mjs) | 15 | 50 | 0 | Exercise variable-length metadata, heap and index limits and malformed datatype descriptors. Distinguish missing data from valid fill values. |
 | [Other classic volume code](test/volume-lifecycle-test.js) | 34 | 106 | 0 | Check interleaved pointer, keyboard and touch input while a linked panel is being replaced. |
-| [Geometry and progressive access](test/nifti-codec.test.mjs) | 44 | 56 | 0 | Interrupt cache fills and probes at each asynchronous boundary. Check invalid transforms, reslicing, temporal data and finding replay against known values. |
+| [Geometry and progressive access](test/nifti-codec.test.mjs) | 43 | 55 | 0 | Interrupt cache fills and probes at each asynchronous boundary. Check invalid transforms, reslicing, temporal data and finding replay against known values. |
 | [DICOM](test/dicom/verify.cjs) | 0 | 0 | 0 | Keep the physical phantom and independent anatomy checks separate. The pilot remains limited to supported regular stacks. |
-| [Typed viewer](src/viewer/README.md) | 62 | 90 | 0 | Check repeated load replacement from event handlers, stale frame requests and browser failures while copying slice pixels. |
+| [Typed viewer](src/viewer/README.md) | 61 | 87 | 0 | Check repeated load replacement from event handlers, stale frame requests and browser failures while copying slice pixels. |
 | [Classic surfaces and workers](test/surface-lifecycle-test.js) | 32 | 99 | 0 | Exercise failures during scene replacement, allocation limits and unusual annotation and line geometry. |
 | [Shared classic utilities](src/brainbrowser/lib) | 6 | 21 | 0 | Probe nested settings and removal of a target while an event is in flight. |
 
@@ -254,7 +258,15 @@ fixture 100 times with a registered mask and 100 times without one. All
 or workers. In Chromium, backing storage, node count and listener count
 were unchanged between the first and last disposal samples after garbage
 collection. The JavaScript heap grew by 194 KiB without the mask and
-274 KiB with it. Repeat over longer sessions to check for continued growth.
+274 KiB with it.
+
+In the [longer check](docs/guides/benchmark-viewer.md) on dev.36, Chromium
+completed 1,000 cycles per mode. Every disposal cleared the same four
+resources. Backing storage, node count and listener count stayed constant
+across 101 samples per mode. After garbage collection, heap usage rose by
+310 KiB without the mask and 401 KiB with it over the full run. Over the
+last 100 cycles the changes were +0.5 KiB and −0.2 KiB respectively.
+These measurements cover one browser and exclude GPU memory.
 
 The [throttled HTTP check](docs/guides/benchmark-remote.md) tested 20 paged
 and 20 gzip loads per engine with 16 KiB writes spaced at least 8 ms apart.
@@ -274,10 +286,20 @@ dev.33 trials and one dev.35 trial. At 10 fps, dev.33 delivered 9.93 fps
 without skips and 9.65 fps with three skips. Dev.35 delivered 9.52 fps
 and skipped zero-based frames 15, 35, 60 and 84. These runs show that
 playback can skip frames. They cannot establish a difference between
-versions. The [playback clock](src/viewer/playback.mts) follows elapsed
-time. All displayed frames were in order and matched the expected voxel
-and pixels. For exhaustive review, await each `setFrame` and check the
-sample. The test cannot measure display latency or compositor drops.
+versions. The default [playback clock](src/viewer/playback.mts) follows
+elapsed time. All displayed frames were in order and matched the expected
+voxel and pixels.
+
+For sequential review use `viewer.play(10, "every-frame")`. With dev.36,
+the [HTTP trial](docs/guides/benchmark-remote.md#playback) delayed frame 1
+by 350 ms. Chromium, Firefox and WebKit verified the value and two linked
+pixels at all 119 advances. Each browser requested the entire source once
+in ascending ranges. Elapsed time was 24–27 seconds because each 100 ms
+interval starts after a successful draw. In a separate indexed gzip trial
+on the [public diffusion scan](test/registration/ranges.md), a 350 ms delay
+during frame 35 still yielded all 72 axial pixels and the NiBabel trace in
+each engine. Use `await viewer.setFrame(i)` for manual stepping. These
+checks cannot measure screen presentation or compositor drops.
 
 In Chromium, live page backing storage above baseline was about 2 MiB at
 both ends of the paged seek, 10.3 MiB during the held gzip preview and
