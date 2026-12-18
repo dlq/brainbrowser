@@ -33,6 +33,13 @@
   <div id="qunit"></div>
   <div id="qunit-fixture"></div>
   <script src="node_modules/qunit/qunit/qunit.js"></script>
+  <script>
+    // Exercise the timer fallback in this isolated page only.
+    window.requestAnimationFrame = window.cancelAnimationFrame = undefined;
+    ["webkit", "moz", "o", "ms"].forEach(function(prefix) {
+      window[prefix + "RequestAnimationFrame"] = undefined;
+    });
+  </script>
   <script src="brainbrowser/brainbrowser.js"></script>
   <script src="brainbrowser/lib/utils.js"></script> 
   <script src="brainbrowser/lib/events.js"></script> 

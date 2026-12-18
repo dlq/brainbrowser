@@ -69,6 +69,19 @@
       return remove;
     },
 
+    // A single gesture may produce both standard and legacy wheel events.
+    // Register one family and leave horizontal scrolling to the host.
+    listenForZoom: function(owner, canvas, zoom) {
+      var types = "onwheel" in canvas ? ["wheel"] : ["mousewheel", "DOMMouseScroll"];
+      types.forEach(function(type) {
+        BrainBrowser.utils.listen(owner, canvas, type, function(event) {
+          var delta = type === "wheel" ? -event.deltaY : event.wheelDelta || -event.detail;
+          if (!delta) return;
+          event.preventDefault();
+          zoom(delta > 0 ? 1 : -1);
+        }, { passive: false });
+      });
+    },
 
     /**
     * @doc function

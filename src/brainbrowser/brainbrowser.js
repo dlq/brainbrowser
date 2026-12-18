@@ -118,8 +118,8 @@
     window.mozRequestAnimationFrame ||
     window.oRequestAnimationFrame ||
     window.msRequestAnimationFrame ||
-    function(callback){
-      return window.setTimeout(callback, 1000 / 60);
+    function(callback) {
+      return window.setTimeout(function() { callback(window.performance.now()); }, 1000 / 60);
     };
 
   window.cancelAnimationFrame = window.cancelAnimationFrame ||

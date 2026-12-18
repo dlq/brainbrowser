@@ -1030,6 +1030,19 @@ QUnit.test("Unsubscribing is independent and safe during dispatch", function(ass
   assert.deepEqual(result, ["same", "next", "next"]);
 });
 
+QUnit.test("A timer-backed frame can be cancelled and replaced before the next draw", function(assert) {
+  var done = assert.async();
+  var frame = window.requestAnimationFrame(function() { assert.step("cancelled draw"); });
+  window.cancelAnimationFrame(frame);
+  window.requestAnimationFrame(function(timestamp) {
+    assert.ok(Number.isFinite(timestamp), "draws receive a timestamp for surface rotation");
+    assert.step("draw");
+    assert.verifySteps(["scheduled", "draw"]);
+    done();
+  });
+  assert.step("scheduled");
+});
+
 QUnit.test("Permanent disposal releases local and incoming and outgoing subscriptions", function(assert) {
   var source = {}, middle = {}, target = {};
   [source, middle, target].forEach(BrainBrowser.events.addEventModel);
@@ -1045,9 +1058,12 @@ QUnit.test("Permanent disposal releases local and incoming and outgoing subscrip
   source.triggerEvent("ping");
   middle.disposeEventModel();
   middle.disposeEventModel();
+  var unsubscribe = middle.addEventListener("ping", function() { calls++; });
   source.propagateEventTo("*", middle);
   source.triggerEvent("ping");
   middle.triggerEvent("ping");
+  unsubscribe();
+  unsubscribe();
   assert.strictEqual(calls, 3);
   assert.deepEqual(source.directPropagationTargets(), []);
   assert.deepEqual(middle.directPropagationTargets(), []);
@@ -1123,6 +1139,26 @@ QUnit.test("Numeric inputs are finite scalars and extrema respect array boundari
   assert.ok(Number.isNaN(utils.max([3, NaN, 2])));
 });
 
+QUnit.test("one zoom step per wheel gesture leaves horizontal scrolling to the host", function(assert) {
+  var owner = {};
+  BrainBrowser.events.addEventModel(owner);
+  var modern = document.createElement("canvas");
+  var legacy = new EventTarget();
+  var changes = [];
+  function zoom(direction) { changes.push(direction); }
+  BrainBrowser.utils.listenForZoom(owner, modern, zoom);
+  BrainBrowser.utils.listenForZoom(owner, legacy, zoom);
+  var old = Object.assign(new Event("mousewheel", { cancelable: true }), { wheelDelta: 120 });
+  assert.ok(modern.dispatchEvent(new WheelEvent("wheel", { deltaX: 20, cancelable: true })));
+  assert.notOk(modern.dispatchEvent(new WheelEvent("wheel", { deltaY: 40, cancelable: true })));
+  assert.ok(modern.dispatchEvent(old), "ignore duplicate legacy delivery");
+  assert.notOk(legacy.dispatchEvent(old));
+  assert.notOk(legacy.dispatchEvent(new CustomEvent("DOMMouseScroll", { detail: 3, cancelable: true })));
+  owner.disposeEventModel();
+  assert.ok(legacy.dispatchEvent(new CustomEvent("DOMMouseScroll", { detail: -3, cancelable: true })));
+  assert.deepEqual(changes, [-1, 1, -1]);
+});
+
 QUnit.test("Pointer trackers and temporary DOM listeners have independent lifetimes", function(assert) {
   var owner = {};
   BrainBrowser.events.addEventModel(owner);
@@ -1137,7 +1173,18 @@ QUnit.test("Pointer trackers and temporary DOM listeners have independent lifeti
   canvas.dispatchEvent(new Event("test"));
   document.dispatchEvent(new MouseEvent("mousemove", { clientX: 12 }));
   assert.strictEqual(mouse.x, 12);
+  function contextMenu() {
+    return canvas.dispatchEvent(new MouseEvent("contextmenu", { button: 2, cancelable: true }));
+  }
+  ["left", "middle", "right"].forEach(function(name, button) {
+    canvas.dispatchEvent(new MouseEvent("mousedown", { button: button }));
+    assert.true(mouse[name]);
+    canvas.dispatchEvent(new MouseEvent("mouseup", { button: button }));
+    assert.false(mouse[name]);
+  });
+  assert.false(contextMenu(), "the active tracker suppresses the canvas menu");
   owner.disposeEventModel();
+  assert.true(contextMenu(), "the browser menu returns after disposal");
   var touch = new Event("touchstart");
   Object.defineProperty(touch, "touches", { value: [{ pageX: 4, pageY: 1 }] });
   canvas.dispatchEvent(touch);
