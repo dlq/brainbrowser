@@ -10,21 +10,25 @@ import { serveReview } from "./review-server.mjs";
 
 const { values } = parseArgs({ options: {
   volume: { type: "boolean" },
+  "large-series": { type: "boolean" },
+  paged: { type: "boolean", default: false },
   overlay: { type: "boolean", default: false },
   browser: { type: "string", default: process.env.BROWSER_ENGINE ?? "chromium" }
 } });
 const engine = values.browser;
 assert.ok(["chromium", "webkit", "firefox"].includes(engine), "Unknown browser engine");
 const viewport = { width: 1600, height: 900 };
-const dimensions = values.volume ? [256, 256, 256, 1] : [32, 40, 24, 8];
-const cycles = values.volume ? 20 : 100;
+const largeSeries = values["large-series"];
+assert.ok(!values.volume || (!largeSeries && !values.paged), "--volume is a single sequential frame");
+const dimensions = values.volume ? [256, 256, 256, 1] : largeSeries ? [128, 128, 64, 120] : [32, 40, 24, 8];
+const cycles = values.volume || largeSeries ? 20 : 100;
 const display = { layout: "three", cursor: false, window: [-10000, 10000],
   convention: "neurological", colorMap: "gray", zoom: 1 };
 const chunkBytes = 256 * 1024;
 
 // This entire function runs inside the isolated host page. Preserve the host's
 // synthetic source between cycles, but never retain an old viewer or its DOM.
-async function prepare({ dimensions: [nx, ny, nz, frames], display, chunkBytes, overlay }) {
+async function prepare({ dimensions: [nx, ny, nz, frames], display, chunkBytes, overlay, paged }) {
   const { createViewer } = await import("./lib/viewer/index.mjs");
   const geometry = overlay && await import("./lib/geometry/index.mjs");
   const check = (ok, reason) => { if (!ok) throw new Error(reason); };
@@ -32,13 +36,17 @@ async function prepare({ dimensions: [nx, ny, nz, frames], display, chunkBytes, 
   const raf = () => new Promise(resolve => requestAnimationFrame(resolve));
   const [i, j, k] = [nx / 4, ny / 4, nz / 2];
   const matrix = [[-1, 0, 0, 100], [0, 1, 0, -10], [0, 0, 1, -15]];
+  const markerValue = t => 9200 + (frames === 120 ? -100 : 100) * t;
   const bytes = new Uint8Array(niftiFixture([nx, ny, nz], [1, 1, 1], frames, matrix,
-    (x, y, z, t) => x === i && y === j && z === k ? 9200 + t * 100 :
+    (x, y, z, t) => x === i && y === j && z === k ? markerValue(t) :
       (x + 13 * y + 59 * z + 1501 * t) % 18000 - 10000));
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   const host = document.body.appendChild(document.createElement("section"));
   host.style.width = "1540px"; // Three native 512 px tiles and two 2 px gaps.
-  const endOfFirstFrame = 352 + 2 * nx * ny * nz;
+  const frameBytes = 2 * nx * ny * nz;
+  const endOfFirstFrame = 352 + frameBytes;
+  const options = paged ? { mode: "paged", chunkBytes, maxBytes: frameBytes + Math.min(frameBytes, chunkBytes) }
+    : { mode: "sequential", chunkBytes, maxBytes: 256 * 1024 ** 2 };
 
   // Independent projection for these unit-spaced reflected volumes. The axial
   // marker is right of centre. It appears on the sagittal plane only after pick.
@@ -51,7 +59,7 @@ async function prepare({ dimensions: [nx, ny, nz, frames], display, chunkBytes, 
     await raf();
     const canvas = host.querySelector('canvas[data-plane="' + plane + '"]');
     const rgba = canvas.getContext("2d").getImageData(x, y, 1, 1).data;
-    const gray = Math.round((19200 + 100 * frame) * 255 / 20000);
+    const gray = Math.round((10000 + markerValue(frame)) * 255 / 20000);
     const expected = marked ? [255, 0, 0, 255] : [gray, gray, gray, 255];
     check(rgba.join() === expected.join(), plane + " landmark " + rgba);
     return canvas;
@@ -70,7 +78,7 @@ async function prepare({ dimensions: [nx, ny, nz, frames], display, chunkBytes, 
       frame: 0, opacity: 1, style: { kind: "labels", color: [255,0,0] } });
   }
 
-  window.startCycle = async () => {
+  window.startCycle = async probe => {
     const pending = new Set();
     const clock = {
       now,
@@ -85,7 +93,8 @@ async function prepare({ dimensions: [nx, ny, nz, frames], display, chunkBytes, 
     const mounted = now();
     const viewer = createViewer(host, { display, clock });
     ms.mount = now() - mounted;
-    let liveReads = 0, bytesRead = 0, ranges = 0;
+    let liveReads = 0, bytesRead = 0, ranges = 0, nextOffset = 0;
+    let limit = paged ? endOfFirstFrame : bytes.length;
     let started;
     const reading = new Promise(resolve => { started = resolve; });
     const stalled = viewer.load({
@@ -98,38 +107,46 @@ async function prepare({ dimensions: [nx, ny, nz, frames], display, chunkBytes, 
           reject(signal.reason);
         }, { once: true }));
       }
-    }).catch(error => {
+    }, options).catch(error => {
       check(error.name === "AbortError", "Unexpected cancellation failure");
       ms.abort = now() - request;
     });
     await reading;
     const request = now();
+    viewer.on("header", () => { ms.header = now() - request; });
+    viewer.on("preview", () => { ms.preview = now() - request; });
     const ready = await viewer.load({
       size: bytes.length,
       async read(offset, length, signal) {
         signal.throwIfAborted();
-        check(offset === bytesRead && length <= chunkBytes, "Unexpected range");
-        if (offset === endOfFirstFrame) {
+        check(offset === nextOffset && length > 0 && length <= chunkBytes && offset + length <= limit,
+          "Unexpected range " + offset + " + " + length);
+        if (!paged && offset === endOfFirstFrame) {
           const blocked = now();
           check(viewer.selection?.provisional, "Expected preview before tail");
           await verifyPixel("axial", axial, 0);
           ms.usable = now() - request;
+          if (probe) await window.snapshot("preview");
           ms.tailHold = now() - blocked;
         }
         ranges++;
         bytesRead += length;
+        nextOffset += length;
         if (bytesRead === 352) ms.headerRead = now() - request;
         if (bytesRead === endOfFirstFrame) ms.firstFrameRead = now() - request;
-        return bytes.subarray(offset, bytesRead);
+        return bytes.subarray(offset, nextOffset);
       }
-    }, { chunkBytes });
+    }, options);
     ms.ready = now() - request;
     await stalled;
     check(ms.abort !== undefined && !liveReads, "Provider failed to abort");
     check(ready.id === 2 && ready.frames === frames && !ready.provisional, "Stale load");
-    check(bytesRead === bytes.length && (frames === 1 || ms.usable !== undefined), "Missing frame");
+    const readyBytes = bytesRead;
+    check(readyBytes === limit && ms.header !== undefined && ms.firstFrameRead !== undefined, "Missing frame");
+    check(paged || frames === 1 ? ms.preview === undefined : ms.preview !== undefined && ms.usable !== undefined,
+      "Unexpected preview lifecycle");
     const canvas = await verifyPixel("axial", axial, 0);
-    if (frames === 1) ms.usable = now() - request;
+    if (paged || frames === 1) ms.usable = now() - request;
     if (overlay) {
       const start = now();
       attach(viewer);
@@ -144,7 +161,7 @@ async function prepare({ dimensions: [nx, ny, nz, frames], display, chunkBytes, 
       click = now();
       // Start in the page's event handler to exclude Playwright round trips.
       verified = verifyPixel("sagittal", sagittal, 0, overlay).then(() => { ms.pickVerified = now() - click; });
-    }, { once: true });
+    }, { capture: true, once: true });
     const stop = viewer.on("selection", () => { ms.pick = now() - click; });
     window.finishCycle = async () => {
       window.finishCycle = null;
@@ -156,12 +173,25 @@ async function prepare({ dimensions: [nx, ny, nz, frames], display, chunkBytes, 
         hit.worldMM.join() === [100 - i, j - 10, k - 15].join(), "Incorrect pointer pick");
       await verified;
       if (frames > 1) {
-        const seek = now();
-        await viewer.setFrame(frames - 1);
-        check(viewer.selection.value === 9900, "Incorrect last frame");
-        if (overlay) check(viewer.selection.overlay?.value === 4, "Lost the fixed frame overlay");
-        await verifyPixel("axial", axial, frames - 1, overlay);
-        ms.seekVerified = now() - seek;
+        async function seek(frame, expected) {
+          if (paged) {
+            nextOffset = 352 + frameBytes * frame;
+            limit = nextOffset + frameBytes;
+          }
+          const start = now();
+          await viewer.setFrame(frame);
+          const selected = viewer.selection;
+          check(nextOffset === limit && selected.frame === frame && selected.value === expected &&
+            selected.storedVoxel.join() === hit.storedVoxel.join() && selected.worldMM.join() === hit.worldMM.join(),
+            "Incorrect frame or selection after seek to " + frame);
+          if (overlay) check(selected.overlay?.value === 4, "Lost the fixed frame overlay");
+          await verifyPixel("axial", axial, frame, overlay);
+          return now() - start;
+        }
+        ms.seekVerified = await seek(frames - 1, frames === 120 ? -2700 : 9900);
+        if (probe) await window.snapshot("lastFrame");
+        ms.returnVerified = await seek(0, 9200);
+        check(bytesRead === readyBytes + (paged ? 2 * frameBytes : 0), "Unexpected seek traffic");
         viewer.play(5);
         check(viewer.playing && pending.size === 1, "Playback was not scheduled");
       }
@@ -172,13 +202,13 @@ async function prepare({ dimensions: [nx, ny, nz, frames], display, chunkBytes, 
       check(viewer.disposed && !viewer.playing && !viewer.selection, "Session still active");
       const live = { reads: liveReads, playback: pending.size, elements: host.childElementCount };
       check(!Object.values(live).some(Boolean), "Resources still active " + JSON.stringify(live));
-      return { ms, ranges, bytesRead, live };
+      return { ms, ranges, readyBytes, bytesRead, live };
     };
     return [box.left + axial[0], box.top + axial[1]];
   };
   return {
     bytes: bytes.length, sha256: Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join(""),
-    matrix, marker: [i, j, k], deviceScale: devicePixelRatio,
+    matrix, marker: [i, j, k], deviceScale: devicePixelRatio, frameBytes, options,
     overlay: overlay ? { maskShape, affineMM, cell, label: 4, bytes: nx * ny * nz / 8 } : null
   };
 }
@@ -218,7 +248,7 @@ async function run(browser, url) {
   });
   await page.goto(url + "test-host/");
   await page.addScriptTag({ url: "/nifti1-fixture.js" });
-  report.fixture = await page.evaluate(prepare, { dimensions, display, chunkBytes, overlay: values.overlay });
+  report.fixture = await page.evaluate(prepare, { dimensions, display, chunkBytes, overlay: values.overlay, paged: values.paged });
   report.buildSHA256 = createHash("sha256").update(JSON.stringify((await Promise.all(modules)).sort())).digest("hex");
   report.environment.browser = browser.version();
   const cdp = engine === "chromium" && await page.context().newCDPSession(page);
@@ -234,13 +264,18 @@ async function run(browser, url) {
 
   async function snapshot(phase, cycle) {
     if (!cdp) return;
-    if (phase === "disposed") await cdp.send("HeapProfiler.collectGarbage");
+    // Use equivalent post-collection snapshots to separate the live scan
+    // from uncollected buffers left by previous cycles.
+    const collected = cycle === 0 || phase === "disposed" || phase === "sourceReleased";
+    if (collected) await cdp.send("HeapProfiler.collectGarbage");
     const { usedSize, backingStorageSize } = await cdp.send("Runtime.getHeapUsage");
     const dom = await cdp.send("Memory.getDOMCounters");
-    report.memory.push({ phase, cycle, heapBytes: usedSize, backingBytes: backingStorageSize, ...dom });
+    report.memory.push({ phase, cycle, collected, heapBytes: usedSize, backingBytes: backingStorageSize, ...dom });
   }
+  // Use the last warmup for extra CDP calls, outside the measured runs.
+  if (cdp) await page.exposeFunction("snapshot", phase => snapshot(phase, 0));
   async function measure(cycle) {
-    const position = await page.evaluate(() => window.startCycle());
+    const position = await page.evaluate(probe => window.startCycle(probe), !!cdp && cycle === 0);
     if (cycle % 10 === 0) await snapshot("loaded", cycle);
     await page.mouse.click(...position);
     const sample = await page.evaluate(() => window.finishCycle());
@@ -268,6 +303,8 @@ async function run(browser, url) {
   report.summaryMS = summary(report.samples);
   if (cdp) {
     const retained = report.memory.filter(sample => sample.phase === "disposed");
+    await page.evaluate(() => { window.startCycle = null; });
+    await snapshot("sourceReleased", cycles);
     report.retention = {};
     for (const key of ["heapBytes", "backingBytes", "nodes", "jsEventListeners"]) {
       report.retention[key] = {

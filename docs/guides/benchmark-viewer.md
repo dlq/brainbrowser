@@ -12,6 +12,9 @@ npm run benchmark:viewer --prefix test --silent > /tmp/series.json
 npm run benchmark:viewer --prefix test --silent -- --volume > /tmp/volume.json
 npm run benchmark:viewer --prefix test --silent -- --overlay > /tmp/series-mask.json
 npm run benchmark:viewer --prefix test --silent -- --volume --overlay > /tmp/volume-mask.json
+npm run benchmark:viewer --prefix test --silent -- --paged > /tmp/paged.json
+npm run benchmark:viewer --prefix test --silent -- --large-series > /tmp/large.json
+npm run benchmark:viewer --prefix test --silent -- --large-series --paged > /tmp/large-paged.json
 ```
 
 The default run uses 100 warm cycles of a 32 × 40 × 24 × 8 series. The
@@ -21,21 +24,37 @@ overhead. Run one browser at a time. After installing the corresponding
 Playwright browser, pass `-- --browser webkit` or `-- --browser firefox` to
 repeat the timing checks without Chromium's memory instrumentation.
 
+Use `--large-series` for 20 warm cycles of a 128 × 128 × 64 × 120 series.
+Allow for a 240 MiB host array, a temporary copy during hashing, decoder
+allocations and browser overhead. Use a dedicated machine with enough
+headroom for uncollected arrays from earlier cycles. Alternate run order
+and save both sets of reports. The default suite skips the large workload.
+
+Both series sizes support `--paged`. The cache holds a single frame
+and the loader has room for one additional range capped at 256 KiB.
+The host retains the same complete source in both modes. For the 120-frame
+series, paging should read 2 MiB at load and 2 MiB on each of the two
+seeks. Sequential loading should read 240 MiB and serve both seeks from
+memory. Each reads a 352-byte header once. Check `readyBytes` at load
+and `bytesRead` at disposal, including that header.
+
 ## What one cycle checks
 
 Each cycle mounts a three-plane viewer, starts a stalled read, replaces it
 and checks that cancellation reaches the provider. The replacement reads
 uncompressed little-endian int16 NIfTI-1 from a host-owned byte array in
-sequential ranges of at most 256 KiB. The series provider withholds the tail
-until the provisional axial slice shows the correct landmark. Both cases
-verify the full image, click the landmark with the browser mouse, and verify
+contiguous ranges of at most 256 KiB within each requested region.
+Sequential series loading withholds the tail until the provisional axial
+slice shows the correct landmark. Paged loading must reach readiness with
+only the first frame. All cases click the landmark with the browser mouse and verify
 the selected voxel, world position, value and newly visible sagittal landmark.
-The series also seeks to the last frame, checks its pixel and schedules
-playback. Double disposal must leave zero pending playback callbacks, stalled
+The series seeks to the last frame and back, checks both pixels and
+readouts and schedules playback. Double disposal must leave zero pending playback callbacks, stalled
 reads, attached viewer elements and dedicated workers on the page.
 
 For dimensions `X × Y × Z`, the stored landmark is `(X/4, Y/4, Z/2)`.
-Its value at zero-based frame `t` is `9200 + 100t`. Elsewhere the value is
+Its value at zero-based frame `t` is `9200 + 100t` for the small series
+and `9200 - 100t` for the large one, ending at −2700. Elsewhere the value is
 `(x + 13y + 59z + 1501t) % 18000 - 10000`. The sform maps stored coordinates
 to `(100 - x, y - 10, z - 15)` mm. This reflected axis, the high marker value
 and the fixed grayscale window make incorrect picks or stale frames visible.
@@ -66,20 +85,26 @@ failed check stops the run and preserves the completed samples.
 | `mount`, `dispose` | Synchronous creation and first disposal, measured separately |
 | `abort` | Replacement request to rejection of the old load |
 | `headerRead`, `firstFrameRead` | Replacement request to delivery of header bytes or the last range of frame zero |
-| `usable` | Replacement request to verified axial pixel, during preview for the series |
+| `header`, `preview` | Replacement request to header event or provisional image event, where applicable |
+| `usable` | Replacement request to verified axial pixel, during preview for sequential series |
 | `tailHold` | Deliberate wait before returning the first range after frame zero |
-| `ready` | Replacement request to full load resolution, including the series tail hold |
+| `ready` | Replacement request to load resolution, including any tail hold. Paged readiness covers the first frame only. |
 | `pick`, `pickVerified` | Canvas click handler to selection event or verified sagittal pixel |
-| `seekVerified` | Last-frame command to verified axial pixel |
+| `seekVerified`, `returnVerified` | Command to verified axial pixel for the last frame and the return to frame zero |
 
 Pixel checks wait for two animation callbacks and read the canvas raster.
 This includes scheduling and readback time. Physical display latency and
 exact decoder milestones remain unavailable. Very short timings can round
 to zero at browser timer precision.
 
-Chromium records `memory` just after full load and again after disposal and
-forced garbage collection. Cycle zero is the last warmup. Compare the
-disposed samples at ten-cycle intervals. `retention` reports the highest
+Chromium records `memory` after load and after disposal every ten cycles.
+The last warmup (cycle zero) also samples the held preview and the last
+frame where applicable. These extra probes can extend the warmup tail hold.
+Only snapshots with `collected: true` follow forced garbage collection.
+For an estimate of live backing storage above the host baseline, subtract
+the cycle-zero disposed sample from each earlier sample in that cycle.
+Compare the disposed samples across batches. The final `sourceReleased`
+sample follows release of the host fixture. `retention` reports the highest
 sampled value and the difference between final and warmup post-collection
 values. Heap, native backing storage, DOM nodes and JavaScript listener counts
 cover the page, including Playwright instrumentation and the retained source.
