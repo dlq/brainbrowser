@@ -306,7 +306,7 @@
       * panel.getCursorPosition();
       * ```
       */
-      getCursorPosition: function() {
+      getCursorPosition: function(anchor) {
         var volume = panel.volume;
         var slice = panel.slice;
         var image = panel.slice_image;
@@ -314,17 +314,27 @@
         var width = slice.width_space.space_length;
         var height = slice.height_space.space_length;
         if (volume.type === "overlay") {
-          var world = volume.getWorldCoords();
+          var world = anchor ? anchor.world : volume.getWorldCoords();
           return {
             x: origin.x + Math.round(image.width / 2 + world[slice.width_space.name[0]] * panel.zoom),
             y: origin.y + Math.round(image.height / 2 - world[slice.height_space.name[0]] * panel.zoom)
           };
         }
-        var x = volume.position[slice.width_space.name];
-        var y = volume.position[slice.height_space.name];
+        var position = anchor ? anchor.position : volume.position;
+        var x = position[slice.width_space.name];
+        var y = position[slice.height_space.name];
         return {
           x: origin.x + voxelCenter(x, width, image.width),
           y: origin.y + voxelCenter(height - y - 1, height, image.height)
+        };
+      },
+
+      // Anchor at the picked sample even when the pointer is off centre.
+      // Its world point measures distance and its grid position follows zoom.
+      startMeasurement: function() {
+        panel.anchor = {
+          world: panel.volume.getWorldCoords(),
+          position: Object.assign({}, panel.volume.position)
         };
       },
 
@@ -373,6 +383,7 @@
       * @name panel.panel:updateSlice
       * @param {function} callback A callback function to call after
       * the update is complete.
+      * @param {function} onError An optional callback for a failed slice update.
       * @description
       * Update the current slice being drawn based
       * on the current volume position. This function
@@ -381,11 +392,11 @@
       * panel.updateSlice();
       * ```
       */
-      updateSlice: function(callback) {
+      updateSlice: function(callback, onError) {
         if (disposed) return;
         clearTimeout(update_timeout);
-        if (BrainBrowser.utils.isFunction(callback)) {
-          update_callbacks.push(callback);
+        if (BrainBrowser.utils.isFunction(callback) || BrainBrowser.utils.isFunction(onError)) {
+          update_callbacks.push({ done: callback, failed: onError });
         }
 
         update_timeout = setTimeout(function() {
@@ -394,9 +405,24 @@
           var callbacks = update_callbacks;
           update_callbacks = [];
           update_timeout = null;
-          slice = volume.slice(panel.axis);
-
-          setSlice(panel, slice);
+          function notify(key, value) {
+            var handled = false;
+            callbacks.forEach(function(pair) {
+              var callback = pair[key];
+              if (!disposed && BrainBrowser.utils.isFunction(callback)) {
+                handled = true;
+                callback(value);
+              }
+            });
+            return handled;
+          }
+          try {
+            slice = volume.slice(panel.axis);
+            setSlice(panel, slice);
+          } catch (error) {
+            if (!notify("failed", error) && !disposed) throw error;
+            return;
+          }
 
           panel.triggerEvent("sliceupdate", {
             volume: volume,
@@ -405,9 +431,7 @@
 
           panel.updated = true;
 
-          callbacks.forEach(function(callback) {
-            if (!disposed) callback(slice);
-          });
+          notify("done", slice);
 
         }, 0);
       },
@@ -530,8 +554,9 @@
 
   // Set the volume slice to be rendered on the panel.
   function setSlice(panel, slice) {
+    var image = panel.volume.getSliceImage(slice, panel.zoom, panel.contrast, panel.brightness);
     panel.slice = slice;
-    panel.slice_image = panel.volume.getSliceImage(panel.slice, panel.zoom, panel.contrast, panel.brightness);
+    panel.slice_image = image;
   }
 
   // Draw the cursor at its current position on the canvas.
@@ -541,8 +566,6 @@
     var zoom = panel.zoom;
     var length = 8 * (zoom / panel.default_zoom);
     var x, y, space;
-    var distance;
-    var dx, dy;
     color = color || "#FF0000";
     
     context.save();
@@ -567,35 +590,28 @@
     context.stroke();
 
     if (panel.anchor) {
-      dx = (panel.anchor.x - cursor.x) / panel.zoom;
-      dy = (panel.anchor.y - cursor.y) / panel.zoom;
-      distance = Math.sqrt(dx * dx + dy * dy);
-
+      var start = panel.anchor.world;
+      var end = panel.volume.getWorldCoords();
+      var anchor = panel.getCursorPosition(panel.anchor);
+      var label = Math.hypot(end.x - start.x, end.y - start.y, end.z - start.z).toFixed(2);
       context.font = "bold 12px arial";
-
-      if (panel.canvas.width - cursor.x < 50) {
-        context.textAlign = "right";
-        x = cursor.x - length;
-      } else {
-        context.textAlign = "left";
-        x = cursor.x + length;
-      }
-
-      if (cursor.y < 30) {
-        context.textBaseline = "top";
-        y = cursor.y + length;
-      } else {
-        context.textBaseline = "bottom";
-        y = cursor.y - length;
-      }
-
-      context.fillText(distance.toFixed(2), x, y);
+      context.textAlign = "left";
+      context.textBaseline = "middle";
+      var available = Math.max(1, panel.canvas.width - 8);
+      var width = Math.min(available, context.measureText(label).width);
+      x = cursor.x + length;
+      if (x + width > panel.canvas.width - 4) x = cursor.x - length - width;
+      y = cursor.y < length + 10 ? cursor.y + length : cursor.y - length;
+      // Panning or zooming can move either endpoint off the canvas.
+      x = Math.max(4, Math.min(x, panel.canvas.width - 4 - width));
+      y = Math.max(10, Math.min(y, panel.canvas.height - 10));
+      context.fillText(label, x, y, available);
 
       context.lineWidth = 1;
       context.beginPath();
-      context.arc(panel.anchor.x, panel.anchor.y, 2 * space, 0, 2 * Math.PI);
+      context.arc(anchor.x, anchor.y, 2 * space, 0, 2 * Math.PI);
       context.fill();
-      context.moveTo(panel.anchor.x, panel.anchor.y);
+      context.moveTo(anchor.x, anchor.y);
       context.lineTo(cursor.x, cursor.y);
       context.stroke();
 

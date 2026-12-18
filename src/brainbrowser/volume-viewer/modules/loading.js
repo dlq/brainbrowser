@@ -241,7 +241,7 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
   *   **BrainBrowser.volume_loaders.** May contain a **template** property that
   *   indicates the template to be used for the volume's UI. Optional **views**
   *   lists one or more distinct spatial axes. An optional **onError** callback
-  *   receives asynchronous reader failures while this load is current.
+  *   receives asynchronous reader and initial display failures while this load is current.
   * @param {function} callback Callback to which the new volume object will be passed
   *   after loading.
   *
@@ -441,12 +441,15 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
     var options = Object.assign({}, description, { signal: signal, onError: failed });
     var vol_id = request.next++;
     var pending = true;
+    var starting = true;
     if (signal) signal.addEventListener("abort", discard);
     try {
       loader(options, loaded);
     } catch (error) {
       discard();
       throw error;
+    } finally {
+      starting = false;
     }
 
     function settle() {
@@ -486,11 +489,24 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
       if (batch === request && BrainBrowser.utils.isFunction(onError)) onError(error);
     }
 
+    // Once a loader supplies a volume its transport no longer owns the
+    // failure. Release the half-installed UI before notifying a retry.
+    function displayFailed() {
+      if (!pending || batch !== request) return;
+      discard();
+      if (batch !== request) return;
+      var message = "Unable to initialize volume display.";
+      BrainBrowser.events.triggerEvent("error", { message: message });
+      if (batch === request && BrainBrowser.utils.isFunction(onError)) onError(new Error(message));
+    }
+
     function loaded(volume) {
       if (!awaitingReply()) return;
       try {
         install(volume);
       } catch (error) {
+        if (!pending || batch !== request) return;
+        if (!starting && BrainBrowser.utils.isFunction(onError)) return displayFailed();
         discard();
         throw error;
       }
@@ -531,7 +547,7 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
               callback(volume);
             }
           }
-        });
+        }, displayFailed);
       });
     }
   }
@@ -721,10 +737,8 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
 
     function startDrag(pointer, shift_key, ctrl_key) {
       previous_pointer = pointer;
-      if (ctrl_key) {
-        panel.anchor = { x: pointer.x, y: pointer.y };
-      }
       if (!shift_key) moveCursor(pointer);
+      if (ctrl_key && !shift_key) panel.startMeasurement();
       panel.updated = true;
     }
 

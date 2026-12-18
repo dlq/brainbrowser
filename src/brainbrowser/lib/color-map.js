@@ -59,45 +59,28 @@
     var contrast   = options.contrast   || 1;
     var brightness = options.brightness || 0;
 
-    var color_map_colors;
-    var lines, line_count, line_length;
-    var i, j, ic;
-    var color;
-
-    if (data) {
-      lines = data.trim().split(/\n/);
-      color_map_colors = [];
-      ic = 0;
-
-      for (i = 0, line_count = lines.length; i < line_count; i++) {
-        color = lines[i].trim().split(/\s+/).slice(0, 5);
-        line_length = color.length;
-
-        if (line_length < 3) continue;
-
-        if (line_length > 4) {
-          /* Sparse colour map. The first column gives the
-           * label to associate with the colour, the remaining
-           * 4 columns give the RGBA values to associate with
-           * the label.
-           */
-          ic = parseInt(color[0], 10);
-          ic *= 4;
-          line_length = 4;
-          color = color.slice(1, 5);
-        }
-
-        for (j = 0; j < line_length; j++) {
-          color_map_colors[ic + j] = parseFloat(color[j]);
-        }
-
-        if (line_length < 4) {
-          color_map_colors[ic + 3] = 1;
-        }
-
-        ic += 4;
+    // Check the entire table before replacing a working map. Keep sparse
+    // label IDs, optional names after RGBA and short legacy header lines.
+    var color_map_colors = [];
+    var offset = 0;
+    (data || "").split("\n").forEach(function(line) {
+      var color = line.replace(/#.*/, "").trim().split(/\s+/, 5);
+      if (color.length < 3) return;
+      if (color.length === 5) {
+        var label = Number(color.shift());
+        if (!Number.isInteger(label) || label < 0) throw new Error("Invalid colour map label.");
+        offset = label * 4;
       }
-    }
+      // All four channels must fit within JavaScript array indices.
+      if (offset + 3 >= 0xFFFFFFFF) throw new Error("Colour map label out of range.");
+      if (color.length === 3) color.push("1");
+      for (var j = 0; j < 4; j++) {
+        var value = Number(color[j]);
+        if (!Number.isFinite(value)) throw new Error("Invalid colour map channel.");
+        color_map_colors[offset++] = value;
+      }
+    });
+    if (!color_map_colors.length) throw new Error("Empty colour map.");
 
     /**
     * @doc object

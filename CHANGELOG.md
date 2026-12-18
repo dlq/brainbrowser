@@ -9,6 +9,9 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Ctrl-drag measures distance in world coordinates on classic volume panels.
+  Initial display failures release the pending load before a retry. Empty
+  or malformed colour tables no longer replace a working map.
 - DICOM stacks use the first physical plane for spacing and orientation.
   Part 10 reads reject malformed numeric values and mismatched window
   pairs. When valid presets differ, the viewer uses the non-padding range.

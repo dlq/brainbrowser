@@ -437,10 +437,7 @@
             }
 
             if (panel.mouse.left || panel.mouse.middle || panel.mouse.right) {
-              panel.anchor = {
-                x: panel.mouse.x,
-                y: panel.mouse.y
-              };
+              panel.startMeasurement();
             }
           },
           // Left

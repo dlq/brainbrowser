@@ -50,6 +50,7 @@ handlers and data caches it creates.
 
 For classic NIfTI, MGH, MINC and PNG file or URL loads, supply
 `onError(error)` in the volume description to retry a failed read or decode.
+Initial display failures on asynchronous loads also reach this callback.
 The viewer releases the pending load before this callback. A page-wide
 `error` listener can run earlier. Aborting or replacing a load suppresses
 its late replies. Invalid in-memory inputs can still throw synchronously.
@@ -61,6 +62,11 @@ or pinch to zoom. `viewer.setPanelSize(width, height, { scale_image: true })`
 refits each image while preserving the selected voxel and relative zoom.
 Cursor events use canvas pixels. Picking accounts for CSS scaling and
 selects the sample that the nearest-neighbor scaler drew at that pixel.
+Hold Ctrl while dragging to measure the straight-line distance between
+selected world points in the source units. This accounts for shear and
+unequal voxel spacing. Zoom and pan keep the first point fixed.
+Use `panel.updateSlice(done, onError)` to handle a failed redraw. The panel
+retains the last successfully drawn slice and image for a retry.
 
 Classic overlays sample the requested plane in world coordinates. They
 choose the nearest source voxel for each pixel and apply each layer's

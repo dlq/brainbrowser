@@ -185,6 +185,15 @@
       assert.strictEqual(overlay.getIntensityValue(), 111);
       assert.strictEqual(v.volumes[0].getIntensityValue(), 111, "linked native sample");
       assert.strictEqual(overlay.display.getPanel("xspace").slice.position, selected.x);
+      var measured;
+      panel.context.fillText = function(label) { measured = label; };
+      touch("touchstart", [point(142, 106)]);
+      touch("touchmove", [point(143, 106)]);
+      v.draw();
+      assert.strictEqual(measured, "0.95", "one pixel at 1.05x preserves fractional overlay positions");
+      touch("touchend", []);
+      touch("touchstart", [point(142, 106)]);
+      touch("touchend", []);
       assert.ok(pressRight(canvas));
       assert.deepEqual(overlay.getWorldCoords(), { x: 14, y: selected.y, z: 32 }, "arrow changes only X");
       assert.strictEqual(overlay.getIntensityValue(), 112);
@@ -199,6 +208,65 @@
       assert.strictEqual(panel.slice.position, 32, "sync refreshes a plane even within the same virtual voxel");
     } finally {
       v.dispose();
+    }
+  });
+
+  QUnit.test("distance uses the picked world points across zoom, pan and shear", async function(assert) {
+    var viewer = mount();
+    try {
+      viewer.setDefaultPanelSize(80, 48);
+      var description = scan(true);
+      var header = JSON.parse(description.header_source);
+      header.yspace.direction_cosines = [0.6, 0.8, 0];
+      description.header_source = JSON.stringify(header);
+      var volume = await new Promise(function(resolve) { viewer.loadVolume(description, resolve); });
+      var panel = volume.display.getPanel("zspace");
+      var canvas = panel.canvas, context = panel.context, label, anchor;
+      context.fillText = function(text, x, y, maxWidth) {
+        var width = Math.min(context.measureText(text).width, maxWidth || Infinity);
+        var left = context.textAlign === "right" ? x - width : x;
+        assert.ok(left >= 0 && left + width <= canvas.width, "label fits horizontally");
+        assert.ok(y >= 0 && y <= canvas.height, "label fits vertically");
+        label = text;
+      };
+      context.arc = function(x, y) { anchor = [x, y]; };
+      function mouse(type, x, y, ctrl) {
+        var box = canvas.getBoundingClientRect();
+        canvas.dispatchEvent(new MouseEvent(type, {
+          clientX: box.left + x, clientY: box.top + y, bubbles: true, ctrlKey: ctrl
+        }));
+        viewer.draw();
+      }
+      mouse("mousedown", 1, 35, true); // off centre, but still in the first displayed voxel
+      assert.strictEqual(label, "0.00");
+      assert.deepEqual(anchor, [8, 32], "start at the picked voxel centre");
+      mouse("mousemove", 79, 13);
+      // Four reflected columns and two rows give (8 + 2 * 0.6, 2 * 0.8, 0).
+      assert.strictEqual(label, "9.34", "distance follows the sheared RAS transform");
+      panel.zoom *= 2;
+      panel.translateImage(1, -2);
+      await new Promise(function(resolve) { panel.updateSlice(resolve); });
+      viewer.draw();
+      assert.strictEqual(label, "9.34", "moving the image does not change the measurement");
+      assert.deepEqual(anchor, [-23, 38], "anchor follows the same sample");
+      mouse("mouseup", 79, 13);
+      assert.strictEqual(panel.anchor, null);
+      function control(type) {
+        var event = new Event(type, { bubbles: true });
+        Object.defineProperty(event, "which", { value: 17 });
+        canvas.dispatchEvent(event);
+        viewer.draw();
+      }
+      mouse("mousedown", 35, 20);
+      control("keydown");
+      assert.strictEqual(label, "0.00", "pressing Ctrl during a drag starts at the current selection");
+      mouse("mousemove", 68, 20);
+      assert.strictEqual(label, "2.00");
+      control("keyup");
+      assert.strictEqual(panel.anchor, null);
+      mouse("mouseup", 68, 20);
+    } finally {
+      viewer.dispose();
     }
   });
 
@@ -393,6 +461,59 @@
       assert.strictEqual(calls, 1);
     } finally {
       BrainBrowser.loader.loadColorMapFromURL = load;
+      viewer.dispose();
+    }
+  });
+
+  QUnit.test("a malformed local colour table cannot replace a usable map", async function(assert) {
+    assert.timeout(5000);
+    ["-1", "3.5", "1073741823"].forEach(function(label) {
+      assert.throws(function() {
+        BrainBrowser.createColorMap("0 0 0\n" + label + " 1 0 0 1");
+      }, /colour map label/i);
+    });
+    var viewer = mount(), reports = [], calls = [];
+    function input(data) { return { files: [new File([data], "private.map")] }; }
+    function rejectMap(load) {
+      return new Promise(function(resolve) {
+        var off = BrainBrowser.events.addEventListener("error", function(event) {
+          reports.push(event.message);
+          off();
+          resolve();
+        });
+        load(function() {
+          calls.push("invalid");
+          off();
+          resolve();
+        });
+      });
+    }
+    try {
+      var valid = "# Red map\n0 0 0\n1 0 0 1 # brightest";
+      var map = await new Promise(function(resolve) {
+        viewer.loadDefaultColorMapFromFile(input(valid), "#123", resolve);
+      });
+      assert.deepEqual(map.colors, [0, 0, 0, 1, 1, 0, 0, 1]);
+      await rejectMap(function(done) { viewer.loadDefaultColorMapFromFile(input(""), "#444", done); });
+      viewer.loadVolume(fixture());
+      var volume = viewer.volumes[0];
+      assert.strictEqual(volume.color_map, map, "failed default leaves previous map in place");
+      await rejectMap(function(done) {
+        viewer.loadVolumeColorMapFromFile(0, input("0 0 0\nprivate invalid row"), "#555", done);
+      });
+      assert.strictEqual(volume.color_map, map, "failed custom map leaves previous map in place");
+      assert.deepEqual(calls, [], "no success callback on failed decode");
+      assert.deepEqual(reports, ["Unable to process file data.", "Unable to process file data."]);
+      var replacement = await new Promise(function(resolve) {
+        viewer.loadVolumeColorMapFromFile(0, input("3 0 1 0 1 Green"), "#abc", function(target, chosen) {
+          assert.strictEqual(target, volume);
+          resolve(chosen);
+        });
+      });
+      assert.strictEqual(volume.color_map, replacement);
+      assert.strictEqual(replacement.cursor_color, "#abc");
+      assert.deepEqual(replacement.colors.slice(12), [0, 1, 0, 1], "sparse map loads after retry");
+    } finally {
       viewer.dispose();
     }
   });
@@ -625,6 +746,98 @@
     assert.strictEqual(viewer.volumes.length, 1);
     assert.strictEqual(viewer.dom_element.childNodes.length, 1);
     viewer.dispose();
+  });
+
+  QUnit.test("display failures during asynchronous load release the slot before retry", async function(assert) {
+    assert.timeout(5000);
+    var failures = [], reports = [], loaded = [], draws = 0;
+    var viewer = mount(null, function() {
+      if (++draws === 1 || draws === 3) throw new Error("private renderer details");
+    });
+    var off = BrainBrowser.events.addEventListener("error", function(event) { reports.push(event.message); });
+    var source = fixture();
+    var file = {
+      type: "minc", views: ["zspace"],
+      header_file: { files: [new File([source.header_source], "private.json")] },
+      raw_data_file: { files: [new File([source.raw_data_source], "private.raw")] }
+    };
+    try {
+      // Fail first while installing a file, then when the coalesced initial
+      // slice update runs on the second attempt. Only the third may finish.
+      viewer.addEventListener("volumeuiloaded", function(event) { event.volume.display.refreshPanels(); });
+      viewer.addEventListener("volumeloaded", function(event) { loaded.push(event.volume); });
+      var current = await new Promise(function(resolve) {
+        function retry(error) {
+          failures.push(error.message);
+          assert.strictEqual(viewer.volumes.length, 0);
+          assert.strictEqual(viewer.dom_element.childNodes.length, 0);
+          viewer.loadVolume(Object.assign(fixture(), { onError: retry }), resolve);
+        }
+        file.onError = retry;
+        viewer.loadVolume(file, resolve);
+      });
+      assert.deepEqual(failures, ["Unable to initialize volume display.", "Unable to initialize volume display."]);
+      assert.deepEqual(reports, failures, "each failure reports one safe event");
+      assert.strictEqual(loaded.length, 1);
+      assert.strictEqual(loaded[0], current);
+      assert.strictEqual(viewer.volumes[0], current);
+      assert.strictEqual(viewer.dom_element.childNodes.length, 1);
+    } finally {
+      off();
+      viewer.dispose();
+    }
+  });
+
+  QUnit.test("a failed slice update retains the prior slice and can be retried", async function(assert) {
+    var viewer = mount();
+    try {
+      var volume = await new Promise(function(resolve) { viewer.loadVolume(scan(false), resolve); });
+      var panel = volume.display.getPanel("zspace");
+      var previous = panel.slice, image = panel.slice_image;
+      var good = volume.color_map;
+      var failure = new Error("render interrupted");
+      viewer.setVolumeColorMap(0, { mapColors: function() { throw failure; } });
+      volume.position.zspace = 1;
+      var errors = [];
+      await new Promise(function(resolve, reject) {
+        panel.updateSlice(reject, function(error) { errors.push(error); });
+        panel.updateSlice(reject, function(error) { errors.push(error); resolve(); });
+      });
+      assert.strictEqual(errors.length, 2);
+      assert.ok(errors.every(function(error) { return error === failure; }));
+      assert.strictEqual(panel.slice, previous);
+      assert.strictEqual(panel.slice_image, image);
+      viewer.setVolumeColorMap(0, good);
+      await new Promise(function(resolve) { panel.updateSlice(resolve); });
+      assert.strictEqual(panel.slice.data[0], 70, "z=1, y=2, x=0");
+      assert.notStrictEqual(panel.slice_image, image);
+    } finally {
+      viewer.dispose();
+    }
+  });
+
+  QUnit.test("a throwing renderer cannot report failure for a replacement batch", async function(assert) {
+    var draws = 0, stale = [], resolve;
+    var replacement = new Promise(function(done) { resolve = done; });
+    var viewer = mount(null, function() {
+      if (++draws !== 2) return;
+      viewer.loadVolumes({ volumes: [fixture()], complete: resolve });
+      throw new Error("superseded");
+    });
+    var off = BrainBrowser.events.addEventListener("error", function(event) { stale.push(event.message); });
+    try {
+      var description = fixture();
+      description.onError = function() { stale.push("failed"); };
+      viewer.loadVolume(description, function() { stale.push("loaded"); });
+      var first = viewer.volumes[0];
+      await replacement;
+      assert.deepEqual(stale, []);
+      assert.notStrictEqual(viewer.volumes[0], first);
+      assert.strictEqual(viewer.dom_element.childNodes.length, 1);
+    } finally {
+      off();
+      viewer.dispose();
+    }
   });
 
   QUnit.test("a delayed template failure releases its panel and reservation", function(assert) {
