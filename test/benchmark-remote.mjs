@@ -15,25 +15,43 @@ import niftiFixture from "./nifti1-fixture.js";
 
 const { values } = parseArgs({ options: {
   browser: { type: "string", default: process.env.BROWSER_ENGINE ?? "chromium" },
+  "large-series": { type: "boolean", default: false },
   "verify-only": { type: "boolean" }
 } });
 const engine = values.browser;
 assert.ok(["chromium", "webkit", "firefox"].includes(engine), "Unknown browser engine");
-const dimensions = [32, 40, 24];
+const large = values["large-series"];
+const dimensions = large ? [128, 128, 64] : [32, 40, 24];
+const frames = large ? 120 : 8;
 const matrix = [[-1, 0, 0, 100], [0, 1, 0, -10], [0, 0, 1, -15]];
-const frameBytes = 32 * 40 * 24 * 2;
-const network = { chunkBytes: 16384, delayMS: 8, holdGzipAt: 131072, cache: "no-store" };
+const frameBytes = dimensions.reduce((bytes, n) => bytes * n, 2);
+const rangeBytes = large ? 262144 : 65536;
+const network = { chunkBytes: large ? 65536 : 16384, delayMS: large ? 2 : 8,
+  holdGzipAt: 131072, cache: "no-store" };
 const hash = data => createHash("sha256").update(data).digest("hex");
 let seed = 7;
-const raw = Buffer.from(niftiFixture(dimensions, [1, 1, 1], 8, matrix, (x, y, z, t) => {
+const raw = Buffer.from(niftiFixture(dimensions, [1, 1, 1], frames, matrix, (x, y, z, t) => {
+  if (large) return x === 32 && y === 32 && z === 32 ? 9200 - t * 100 :
+    (x + 13 * y + 59 * z + 1501 * t) % 18000 - 10000;
   seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
   return x === 8 && y === 10 && z === 12 ? 1700 + 300 * t : seed >>> 22;
 }));
 const gzip = gzipSync(raw);
 const corrupt = Buffer.from(gzip);
 corrupt[corrupt.length - 8] ^= 1; // CRC32
-const fixture = { dimensions, matrix, frames: 8, frameBytes, size: raw.length, gzipSize: gzip.length,
-  sha256: hash(raw), gzipSHA256: hash(gzip), etag: '"' + hash(raw) + '"' };
+const sha256 = hash(raw);
+// Match the in-memory benchmark exactly. Hash each HTTP range independently
+// so the integrity pass never needs a full source array in the browser.
+if (large) assert.equal(sha256, "0905bc4f9ac97cc5847744add825a7496e9d91a15369fd84eeb03fcebf2bcbf9");
+const blocks = createHash("sha256");
+for (let start = 0; start < raw.length; start += rangeBytes) {
+  blocks.update(createHash("sha256").update(raw.subarray(start, start + rangeBytes)).digest());
+}
+const fixture = { dimensions, matrix, frames, frameBytes, rangeBytes, size: raw.length, gzipSize: gzip.length,
+  sha256, rangeSHA256: blocks.digest("hex"), gzipSHA256: hash(gzip), etag: '"' + sha256 + '"' };
+const frameOffset = frame => 352 + frame * frameBytes;
+// Interrupt frame N-2 after half the cache has been evicted in a large scan.
+const stallAt = frameOffset(frames - 2) + Math.floor(frameBytes / (2 * rangeBytes)) * rangeBytes;
 const report = {
   status: "failed", started: new Date().toISOString(), fixture, network, viewport: { width: 1600, height: 900 },
   environment: { engine, node: process.version, os: process.platform, release: release(), arch: process.arch,
@@ -70,7 +88,7 @@ async function serve(request, response) {
     assert.ok(range, "Missing explicit snapshot range");
     start = Number(range[1]);
     end = Number(range[2]) + 1;
-    assert.ok(start < end && end <= raw.length && end - start <= 65536);
+    assert.ok(start < end && end <= raw.length && end - start <= rangeBytes);
     response.setHeader("Content-Range", "bytes " + start + "-" + (end - 1) + "/" + raw.length);
     response.setHeader("Content-Length", end - start);
     response.setHeader("ETag", mode === "revision" && start > 0 ? '"changed"' : fixture.etag);
@@ -88,8 +106,8 @@ async function serve(request, response) {
     const part = bytes.subarray(offset, Math.min(end, offset + network.chunkBytes));
     response.write(part);
     record.sent += part.length;
-    const stalled = mode === "paged" && start === 352 + 6 * frameBytes && record.sent === network.chunkBytes;
-    if (stalled || (mode === "gzip" && record.sent === network.holdGzipAt)) {
+    const stalled = mode === "paged" && start === stallAt && record.sent === network.chunkBytes;
+    if (stalled || ((mode === "gzip" || mode === "abort") && record.sent === network.holdGzipAt)) {
       current.blocked.resolve();
       await Promise.race([current.release.promise, current.closed.promise]);
       if (response.destroyed) return;
@@ -98,8 +116,8 @@ async function serve(request, response) {
   response.end();
 }
 
-// Runs entirely in the browser. The only host bindings are the physical mouse
-// click and the two loopback response gates, outside the viewer package.
+// Runs in the browser. Playwright supplies the mouse click, loopback
+// response gates and optional out-of-band memory probes.
 async function prepare(fixture) {
   const { createViewer } = await import("/viewer/index.mjs");
   const { createSnapshotReader } = await import("/geometry/index.mjs");
@@ -108,17 +126,29 @@ async function prepare(fixture) {
   const check = (ok, reason) => { if (!ok) throw new Error(reason); };
   const now = () => performance.now();
   const raf = () => new Promise(resolve => requestAnimationFrame(resolve));
-  const display = { layout: "three", cursor: false, window: [0, 4096] };
+  const { frames: count, frameBytes, rangeBytes } = fixture;
+  const large = count === 120;
+  const last = count - 1;
+  const display = { layout: "three", cursor: false, window: large ? [-10000, 10000] : [0, 4096] };
+  const paged = { mode: "paged", chunkBytes: rangeBytes, maxBytes: frameBytes + Math.min(rangeBytes, frameBytes) };
+  const compressed = { compression: "gzip", chunkBytes: rangeBytes,
+    maxBytes: large ? 256 * 1024 ** 2 : 1048576, maxCompressedBytes: fixture.gzipSize };
   const longTasks = [];
   const observer = PerformanceObserver.supportedEntryTypes.includes("longtask") ?
     new PerformanceObserver(entries => longTasks.push(...entries.getEntries())) : null;
   observer?.observe({ type: "longtask" });
-  // i=8 projects to the right of centre on this reflected neurological view.
+  // Independent centre projections in a 448-pixel field inside each 512-pixel tile.
+  const axial = large ? [366, 366] : [340, 362];
+  const sagittal = large ? [366, 254] : [362, 250];
+  const intensity = frame => large ? 9200 - 100 * frame : 1700 + 300 * frame;
   function raster(frame, picked) {
-    const gray = Math.round((1700 + 300 * frame) * 255 / 4096);
+    const [lo, hi] = display.window;
+    const gray = Math.round((intensity(frame) - lo) * 255 / (hi - lo));
     const tiles = host.querySelectorAll("canvas");
     check(tiles.length === 3 && tiles[0].width === 512, "Missing slice raster");
-    for (const [canvas, x, y] of picked ? [[tiles[0], 340, 362], [tiles[2], 362, 250]] : [[tiles[0], 340, 362]]) {
+    const checks = [[tiles[0], ...axial]];
+    if (picked) checks.push([tiles[2], ...sagittal]);
+    for (const [canvas, x, y] of checks) {
       const pixel = canvas.getContext("2d").getImageData(x, y, 1, 1).data;
       check(pixel.join() === [gray, gray, gray, 255].join(), "Frame " + frame + " pixel " + pixel);
     }
@@ -126,8 +156,9 @@ async function prepare(fixture) {
   }
   function marker(viewer, frame) {
     const point = viewer.selection;
-    check(point?.frame === frame && point.value === 1700 + 300 * frame &&
-      point.storedVoxel.join() === "8,10,12" && point.worldMM.join() === "92,0,-3", "Wrong landmark");
+    check(point?.frame === frame && point.value === intensity(frame) &&
+      point.storedVoxel.join() === (large ? "32,32,32" : "8,10,12") &&
+      point.worldMM.join() === (large ? "68,22,17" : "92,0,-3"), "Wrong landmark");
     raster(frame, true);
   }
   async function play(viewer, fps) {
@@ -139,14 +170,14 @@ async function prepare(fixture) {
       const selectedMS = now() - start;
       requestAnimationFrame(() => {
         try {
-          check(frame > previous && frame <= 7, "Out-of-order playback");
+          check(frame > previous && frame <= last, "Out-of-order playback");
           marker(viewer, frame);
           const verifiedMS = now() - start;
           frames.push({ frame, selectedMS, verifiedMS, intervalMS: verifiedMS - lastTime,
             lagMS: verifiedMS - 1000 * frame / fps, dropped: frame - previous - 1 });
           previous = frame;
           lastTime = verifiedMS;
-          if (frame === 7) completed.resolve();
+          if (frame === last) completed.resolve();
         } catch (error) { completed.reject(error); }
       });
     });
@@ -157,18 +188,24 @@ async function prepare(fixture) {
     return frames;
   }
 
-  window.runTrial = async ({ path, mode, gzip, fps }) => {
+  window.runTrial = async ({ path, mode, gzip, fps, probe }) => {
     const reader = createSnapshotReader({ size: fixture.size, etag: fixture.etag,
       request: (headers, signal) => fetch(path, { headers, signal }) });
     if (mode === "integrity") {
-      const bytes = gzip ? new Uint8Array(await (await fetch(path)).arrayBuffer()) : new Uint8Array(fixture.size);
-      if (!gzip) for (let i = 0; i < bytes.length; i += 65536) {
-        bytes.set(await reader.read(i, Math.min(65536, bytes.length - i), new AbortController().signal), i);
+      const digest = bytes => crypto.subtle.digest("SHA-256", bytes);
+      const hash = gzip ? await digest(await (await fetch(path)).arrayBuffer()) : await hashRanges();
+      async function hashRanges() {
+        const hashes = new Uint8Array(32 * Math.ceil(fixture.size / rangeBytes));
+        const { signal } = new AbortController();
+        for (let i = 0; i < fixture.size; i += rangeBytes) {
+          const bytes = await reader.read(i, Math.min(rangeBytes, fixture.size - i), signal);
+          hashes.set(new Uint8Array(await digest(bytes)), i / rangeBytes * 32);
+        }
+        return digest(hashes);
       }
-      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-      check(Array.from(digest, b => b.toString(16).padStart(2, "0")).join("") ===
-        (gzip ? fixture.gzipSHA256 : fixture.sha256), "Wire payload digest");
-      return { verifiedBytes: bytes.length };
+      check(Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("") ===
+        (gzip ? fixture.gzipSHA256 : fixture.rangeSHA256), "Wire payload digest");
+      return { verifiedBytes: gzip ? fixture.gzipSize : fixture.size };
     }
     const viewer = createViewer(host, { display });
     const ms = {};
@@ -177,15 +214,17 @@ async function prepare(fixture) {
     longTasks.length = 0;
     const start = now();
     viewer.on("header", info => {
-      check(info.frames === 8 && info.totalBytes === fixture.size, "Unexpected header");
+      check(info.frames === count && info.totalBytes === fixture.size, "Unexpected header");
       ms.header = now() - start;
     });
     viewer.on("preview", () => { ms.preview = now() - start; preview.resolve(); });
     viewer.on("ready", () => { ms.ready = now() - start; ready = true; });
     try {
-      const loaded = gzip ? viewer.load((await fetch(path)).body, {
-        compression: "gzip", chunkBytes: 65536, maxBytes: 1048576, maxCompressedBytes: fixture.gzipSize
-      }) : viewer.load(reader, { mode: "paged", chunkBytes: 65536, maxBytes: 2 * fixture.frameBytes });
+      const loaded = gzip ? viewer.load(async signal => {
+        const response = await fetch(path, { signal });
+        check(response.ok && response.body, "Missing HTTP body");
+        return response.body;
+      }, compressed) : viewer.load(reader, paged);
       if (mode === "revision" || mode === "corrupt") {
         const failure = await loaded.then(() => null, e => e.name);
         check(ms.header !== undefined && (!gzip || ms.preview !== undefined), "Invalid fixture failed too early");
@@ -204,7 +243,7 @@ async function prepare(fixture) {
       check(box.width === 512 && box.height === 512, "Unexpected tile size");
       let click;
       canvas.addEventListener("click", () => { click = now(); }, { once: true });
-      await window.clickAt(box.left + 340, box.top + 362);
+      await window.clickAt(box.left + axial[0], box.top + axial[1]);
       await raf();
       marker(viewer, 0);
       ms.click = now() - click;
@@ -212,24 +251,36 @@ async function prepare(fixture) {
         await window.waitBlocked();
         check(!ready && viewer.selection.provisional, "Tail released too soon");
         marker(viewer, 0);
+        if (probe) await window.snapshot("preview");
+        if (mode === "abort") {
+          const cancel = now();
+          viewer.dispose();
+          const failure = await loaded.then(() => null, error => error.name);
+          check(failure === "AbortError" && !ready && !viewer.selection && !host.firstChild, "Aborted preview survived");
+          return { rejected: failure, ms: { ...ms, cancel: now() - cancel } };
+        }
         ms.release = now() - start;
         await window.releaseTail();
         await loaded;
         marker(viewer, 0);
       }
       check(ready && ms.header !== undefined && Number.isFinite(ms.click), "Missing load milestones");
+      if (probe) await window.snapshot("loaded");
       let playback;
       if (mode === "playback") {
         playback = await play(viewer, fps);
       } else {
         const seek = now();
-        await viewer.setFrame(7);
+        await viewer.setFrame(last);
         await raf();
-        marker(viewer, 7);
+        marker(viewer, last);
         ms.seek = now() - seek;
+        if (probe) await window.snapshot("last");
         if (!gzip) {
-          const interrupted = viewer.setFrame(6).then(() => null, error => error.name);
+          const interrupted = viewer.setFrame(last - 1).then(() => null, error => error.name);
           await window.waitBlocked();
+          marker(viewer, last);
+          if (probe) await window.snapshot("interrupted");
           const cancel = now();
           const replacement = viewer.setFrame(1);
           check(await interrupted === "AbortError", "Superseded range survived");
@@ -248,7 +299,7 @@ async function prepare(fixture) {
       check(!host.firstChild, "Viewer survived disposal");
     }
   };
-  return { display, deviceScale: devicePixelRatio, longTasks: !!observer };
+  return { display, paged, compressed, deviceScale: devicePixelRatio, longTasks: !!observer };
 }
 
 function distribution(times) {
@@ -256,6 +307,22 @@ function distribution(times) {
   const sorted = times.toSorted((a, b) => a - b), n = sorted.length;
   return { n, median: (sorted[Math.floor(n / 2)] + sorted[Math.floor((n - 1) / 2)]) / 2,
     p95: n >= 20 ? sorted[Math.ceil(n * 0.95) - 1] : null };
+}
+
+function verifyRanges(requests) {
+  const expected = [0];
+  for (const index of [0, frames - 1, frames - 2, 1]) {
+    for (let offset = frameOffset(index); offset < frameOffset(index + 1); offset += rangeBytes) {
+      expected.push(offset);
+      if (offset === stallAt) break;
+    }
+  }
+  assert.deepEqual(requests.map(r => r.start), expected);
+  const stopped = requests.find(r => r.start === stallAt);
+  assert.ok(stopped.cancelled && stopped.sent === network.chunkBytes, "HTTP abort unobserved");
+  assert.equal(requests.filter(r => r.cancelled).length, 1);
+  assert.equal(requests.reduce((n, r) => n + r.sent, 0),
+    352 + 3 * frameBytes + (stallAt - frameOffset(frames - 2)) + network.chunkBytes);
 }
 
 async function run(browser, url) {
@@ -271,26 +338,39 @@ async function run(browser, url) {
   await page.exposeFunction("clickAt", (x, y) => page.mouse.click(x, y));
   await page.exposeFunction("waitBlocked", () => trial.blocked.promise);
   await page.exposeFunction("releaseTail", () => trial.release.resolve());
+  // Only probe the opt-in large correctness runs. Never include forced GC in
+  // timed samples. The host source lives in the server, outside this page.
+  const cdp = large && engine === "chromium" && await page.context().newCDPSession(page);
+  report.memory = cdp ? [] : null;
+  async function snapshot(phase) {
+    await cdp.send("HeapProfiler.collectGarbage");
+    const { usedSize, backingStorageSize } = await cdp.send("Runtime.getHeapUsage");
+    const dom = await cdp.send("Memory.getDOMCounters");
+    report.memory.push({ mode: trial.mode, phase, heapBytes: usedSize, backingBytes: backingStorageSize, ...dom });
+  }
+  if (cdp) await page.exposeFunction("snapshot", snapshot);
   await page.goto(url);
   report.settings = await page.evaluate(prepare, fixture);
   report.buildSHA256 = hash(JSON.stringify([...modules].sort()));
   let id = 0;
-  async function measure(mode, compressed, fps) {
-    const request = { path: "/trial/" + (++id), mode, gzip: compressed, fps };
+  async function measure(mode, compressed, fps, probe = false) {
+    const request = { path: "/trial/" + (++id), mode, gzip: compressed, fps, probe };
     const requests = [];
     trial = { ...request, requests, blocked: Promise.withResolvers(), release: Promise.withResolvers(),
       closed: Promise.withResolvers() };
     const timer = setTimeout(() => {
       report.failures.push("Stalled " + mode + " trial " + id);
       void page.close();
-    }, 20000);
+    }, (large ? 60000 : 20000) + (fps ? 1000 * frames / fps : 0));
     try {
+      if (probe) await snapshot("start");
       const result = await page.evaluate(args => window.runTrial(args), request);
-      if (mode === "paged") {
-        await Promise.race([trial.closed.promise, delay(2000, null, { ref: false })]);
-        assert.deepEqual(requests.map(r => r.start), [0, 352, 352 + 7 * frameBytes, 352 + 6 * frameBytes, 352 + frameBytes]);
-        assert.ok(requests[3].cancelled && requests[3].sent === network.chunkBytes, "HTTP abort unobserved");
+      if (mode === "paged" || mode === "abort") {
+        await Promise.race([trial.closed.promise, delay(5000, null, { ref: false })]);
+        if (mode === "paged") verifyRanges(requests);
+        else assert.ok(requests[0]?.cancelled && requests[0].sent === network.holdGzipAt, "Gzip response still open");
       }
+      if (probe) await snapshot("disposed");
       if (compressed) assert.equal(requests.length, 1, "Expected one gzip response");
       if (mode !== "revision" && mode !== "corrupt") {
         assert.ok(requests.every(r => r.cancelled || r.sent === r.requested));
@@ -303,8 +383,10 @@ async function run(browser, url) {
     }
   }
   for (const [mode, compressed] of [["integrity", false], ["integrity", true], ["revision", false],
-    ["corrupt", true], ["paged", false], ["gzip", true]]) {
-    report.correctness[mode + (mode === "integrity" && compressed ? "Gzip" : "")] = await measure(mode, compressed);
+    ["corrupt", true], ["abort", true], ["paged", false], ["gzip", true]]) {
+    const probe = !!cdp && ["abort", "paged", "gzip"].includes(mode);
+    report.correctness[mode + (mode === "integrity" && compressed ? "Gzip" : "")] =
+      await measure(mode, compressed, undefined, probe);
   }
   if (values["verify-only"]) return;
   for (let i = 0; i < 20; i++) {
@@ -316,11 +398,12 @@ async function run(browser, url) {
     Object.fromEntries(Object.keys(runs[0].ms).map(key => [key, distribution(runs.map(r => r.ms[key]))]))]));
   for (const fps of [1, 2, 5, 10]) {
     const runs = [];
-    for (let i = 0; i < 3; i++) runs.push(await measure("playback", false, fps));
-    const frames = runs.flatMap(r => r.playback);
+    for (let i = 0; i < (large ? 1 : 3); i++) runs.push(await measure("playback", false, fps));
+    const advances = runs.flatMap(r => r.playback);
     const durationMS = runs.reduce((total, r) => total + r.playback.at(-1).verifiedMS, 0);
-    report.playback.push({ fps, runs, dropped: 21 - frames.length, deliveredFPS: frames.length * 1000 / durationMS,
-      lagMS: distribution(frames.map(f => f.lagMS)), intervalMS: distribution(frames.map(f => f.intervalMS)) });
+    report.playback.push({ fps, runs, dropped: runs.length * (frames - 1) - advances.length,
+      deliveredFPS: advances.length * 1000 / durationMS, lagMS: distribution(advances.map(f => f.lagMS)),
+      intervalMS: distribution(advances.map(f => f.intervalMS)) });
   }
 }
 

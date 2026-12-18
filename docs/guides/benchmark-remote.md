@@ -75,9 +75,16 @@ below for repeated measurements.
 
 ## Correctness first
 
-Both commands verify the SHA-256 of the bytes received for each encoding.
+Both commands verify the received bytes before timing. The browser hashes
+the gzip file and checks the SHA-256 of the concatenated binary range
+digests against the server. The integrity pass processes the uncompressed
+file in fixed-size ranges, including the header in the first range. This
+keeps the full source out of the page.
 A changed ETag and a damaged gzip CRC must reject without leaving a usable
-selection or canvas. Positive cases check an axial pixel, click it using the
+selection or canvas. A separate trial disposes the viewer during a held
+preview. Its [opener](../formats/progressive.md#one-http-response) passes
+the viewer signal to `fetch`. The server must see the interrupted response
+close before it sends the remaining bytes. Positive cases check an axial pixel, click it using the
 browser mouse, and verify the stored location, world coordinates, intensity
 and linked sagittal pixel. Selection must survive completion and a seek to
 the last frame. Each case gets a fresh viewer.
@@ -97,7 +104,41 @@ and framing. Loopback transport cannot reproduce wide-area latency or loss.
 | Case | Transfer and verification |
 | --- | --- |
 | `paged` | The host supplies a known length and strong ETag to `createSnapshotReader`. Every read uses a single byte range and `If-Match`. The viewer budget allows one cached frame plus one staging range. After visiting frame seven, the server holds frame six after 16 KiB. Seeking to frame one must reject the interrupted operation, close its response and display frame one. |
-| `gzip` | A single chunked HTTP response supplies `.nii.gz` bytes directly to `viewer.load(response.body, { compression: "gzip" })`. The server omits HTTP content encoding and length. It holds the tail after 128 KiB until the first frame and click are verified. The viewer must validate the trailer before full readiness. |
+| `gzip` | A single chunked HTTP response supplies `.nii.gz` bytes through the stream opener. The server omits HTTP content encoding and length. It holds the tail after 128 KiB until the first frame and click are verified. The viewer must validate the trailer before full readiness. |
+
+## Large series
+
+Use the same 128 × 128 × 64 × 120 reflected int16 fixture as the
+[in-memory test](benchmark-viewer.md). The server checks the uncompressed
+SHA-256 against that reference. Allow for the 240 MiB raw array on the
+server, two copies of the compressed bytes, up to 256 MiB for decoding in
+the browser and additional process, transport and graphics memory. Run
+one engine at a time. The full run plays all 120 frames at each target
+rate and takes several minutes.
+
+```sh
+npm run benchmark:remote --prefix test --silent -- --large-series --verify-only > /tmp/large-check.json
+npm run benchmark:remote --prefix test --silent -- --large-series > /tmp/large-remote.json
+```
+
+This profile waits 2 ms per write of up to 64 KiB. A paged scan allows
+one 2 MiB cached frame and a 256 KiB staging range. After verifying the
+last frame the viewer starts reading frame 118. The server holds its
+fifth range after 64 KiB, when four complete ranges have already replaced
+half the cache. The last frame must remain visible with its original
+measurement until frame 1 replaces it. The server verifies exactly
+7,405,920 delivered bytes and the offset of every request. The gzip
+case verifies the same first and last frames from a single response.
+The synthetic ramp compresses unusually well. Compare encodings using
+the measured byte counts, and use the live HTTPS trial for MRI data.
+
+For large Chromium correctness trials, `memory` records the browser
+page after forced collection at the start, held preview, ready, last
+frame, interrupted seek and disposal where applicable. Subtract that
+trial's starting `backingBytes` to estimate additional live storage.
+This includes browser stream buffers visible to V8. It excludes the
+server's source, driver memory and peaks between samples. Other engines
+report `null`. Only the separate correctness trials use these probes.
 
 ## Interpret the report
 
@@ -119,14 +160,15 @@ deliberate wait for interaction. Paged readiness means frame zero is resident.
 
 ## Playback
 
-Each target rate of 1, 2, 5 and 10 fps gets three independent paged runs.
-Each starts on frame zero and stops on frame seven. For each selection the
+Each target rate of 1, 2, 5 and 10 fps gets three independent paged runs
+on the small fixture or one full run on the large fixture. Each starts on
+frame zero and stops on the last frame. For each selection the
 benchmark records elapsed time and checks the linked pixels on the next
 animation callback. `lagMS` measures how late that verification was relative
 to the requested frame deadline. `intervalMS` measures elapsed time since the
 previous verified frame, starting from the play command. `deliveredFPS` uses
 the number of verified advances divided by the sum of play durations.
-`dropped` counts skipped frame indices among the 21 requested advances.
+`dropped` counts skipped frame indices among 21 or 119 requested advances.
 Physical monitor presentation and compositor drops remain unmeasured.
 
 Summaries report medians and nearest-rank p95 values. A p95 with fewer than
