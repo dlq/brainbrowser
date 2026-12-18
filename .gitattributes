@@ -1,0 +1,2 @@
+# Keep candidate hashes and generated bundles reproducible across checkouts.
+* text=auto eol=lf

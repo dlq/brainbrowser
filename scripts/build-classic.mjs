@@ -21,7 +21,7 @@ const pako = "/*! pako " + devDependencies.pako + " · https://github.com/nodeca
   read("node_modules/pako/dist/browser/pako.umd.min.js").split("//# sourceMappingURL=")[0].trimEnd() + "\n";
 
 // Keep the legacy relative URL for the worker's private XML dependency.
-const xmlReader = source + "/workers/gifti-reader.js";
+const xmlReader = join(source, "workers", "gifti-reader.js");
 const sax = "/*! sax " + devDependencies.sax + " · https://github.com/isaacs/sax-js\n" +
   read("node_modules/sax/LICENSE.md").trimEnd() + "\n*/\n" + read("node_modules/sax/lib/sax.js").trimEnd() + "\n";
 
