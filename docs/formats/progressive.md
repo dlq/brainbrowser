@@ -305,10 +305,11 @@ handle remains reachable. Cache size alone would miss this leak. On Node 24,
 the preview retained 256 KiB, the complete image retained 32 MiB, and both
 disposed and aborted handles retained zero image bytes.
 
-The check also keeps four provider promises pending while the host
-aborts with the scan itself as the reason. Range reads, snapshot headers,
-snapshot bodies and forward streams must all release the source before
-the provider responds. A weak reference verifies collection independently
+The check also stalls eight kinds of provider operations while the host
+aborts with the scan itself as the reason. Plain NIfTI ranges, snapshot
+headers and bodies, forward streams and range reads for MGH, MGZ,
+compressed NIfTI and indexed gzip must release the source before the
+provider responds. A weak reference verifies collection independently
 of the byte count.
 
 The same test stalls a transfer, cancels 32 queued frame and signal requests

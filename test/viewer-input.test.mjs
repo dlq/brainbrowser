@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from "node:assert/strict";
+import { getEventListeners } from "node:events";
 import test from "node:test";
 import { gzipSync } from "node:zlib";
 import { reportFixture } from "./report.mjs";
 import { mghFixture } from "./mgh-fixture.mjs";
+import { readerChunks } from "../build/viewer/byte-stream.mjs";
 import { readImage } from "../build/viewer/input.mjs";
 import { createIndexedGzipReader } from "../build/viewer/index.mjs";
 import { loadNiftiStream } from "../build/geometry/index.mjs";
@@ -140,6 +142,27 @@ test("MGH abort releases stalled range and body inputs even when the host never 
     await assert.rejects(load, { name: "AbortError" });
     if (stream) assert.ok(cancelled && !input.locked);
   }
+});
+
+test("a range iterator closes on reentrant abort before a late host failure", { timeout: 3000 }, async () => {
+  const controller = new AbortController();
+  const { signal } = controller;
+  const stalled = Promise.withResolvers();
+  const reason = new Error("scan replaced");
+  const chunks = readerChunks({
+    size: 2,
+    read(offset) {
+      if (offset === 0) return Promise.resolve(bytes.slice(0, 1));
+      controller.abort(reason);
+      return stalled.promise;
+    }
+  }, 1, signal);
+  assert.deepEqual((await chunks.next()).value, bytes.slice(0, 1));
+  assert.equal(getEventListeners(signal, "abort").length, 0);
+  await assert.rejects(chunks.next(), error => error === reason);
+  assert.equal(getEventListeners(signal, "abort").length, 0);
+  stalled.reject(new Error("late transport error"));
+  assert.equal((await chunks.next()).done, true);
 });
 
 test("MGH and MGZ yield to abort timers during immediately available input and output", async () => {

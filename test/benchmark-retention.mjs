@@ -6,7 +6,7 @@ import { runInNewContext } from "node:vm";
 import { loadProgressiveNifti, openNiftiSeries } from "../build/geometry/progressive.mjs";
 import { createSnapshotReader, loadNiftiStream } from "../build/geometry/stream.mjs";
 import { imageAccess } from "../build/viewer/image-access.mjs";
-import { createViewer } from "../build/viewer/index.mjs";
+import { createIndexedGzipReader, createViewer, readScalarImage } from "../build/viewer/index.mjs";
 import { createScalarImage } from "../build/geometry/scalar-image.mjs";
 import { reportFixture } from "./report.mjs";
 
@@ -145,7 +145,7 @@ async function stalled(mode, pending) {
     task = loadNiftiStream(stream, {
       signal, maxBytes: 4 * payload, chunkBytes: payload, maxPreviewBytes: 0, maxDecodedBytes: bytes.length
     });
-  } else {
+  } else if (mode === "headers" || mode === "snapshot") {
     const size = bytes.length, etag = '"scan"';
     const reader = createSnapshotReader({
       size, etag, request() {
@@ -158,6 +158,19 @@ async function stalled(mode, pending) {
       }
     });
     task = reader.read(0, size, signal);
+  } else {
+    // Keep the range promise alive independently of the host's backing store.
+    // The decoder must release the reader even if its first read never returns.
+    const reader = { size: frameBytes, read() { bytes[0]++; return block(); } };
+    if (mode === "indexed-gzip") {
+      const member = { compressedBytes: reader.size, decodedBytes: frameBytes };
+      task = createIndexedGzipReader(reader, [member]).read(0, frameBytes, signal);
+    } else {
+      task = readScalarImage(reader, {
+        signal, format: mode === "nifti-gzip" ? "nifti" : "mgh",
+        compression: mode === "mgh" ? "none" : "gzip"
+      });
+    }
   }
   await started.promise;
   controller.abort(bytes);
@@ -165,7 +178,7 @@ async function stalled(mode, pending) {
   return new WeakRef(bytes);
 }
 
-for (const mode of ["range", "headers", "snapshot", "stream"]) {
+for (const mode of ["range", "headers", "snapshot", "stream", "mgh", "mgz", "nifti-gzip", "indexed-gzip"]) {
   const baseline = await collectedBytes();
   const held = Promise.withResolvers();
   const source = await stalled(mode, held.promise);

@@ -9,6 +9,8 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Viewer dev.31 releases stalled MGH, MGZ, compressed NIfTI and indexed
+  gzip readers on cancellation, even when the host never responds.
 - Viewer dev.30 stabilizes the number of samples along oblique rays.
   This prevents a change in brightness when replaying the same view
   near a half-voxel sampling threshold.

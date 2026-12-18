@@ -7,7 +7,20 @@ export async function* readerChunks(reader: RangeReader<AbortSignal>, chunkBytes
   for (let offset = 0; offset < size; offset += chunkBytes) {
     signal.throwIfAborted();
     const length = Math.min(chunkBytes, size - offset);
-    const bytes = await reader.read(offset, length, signal);
+    // Allow the generator to release its reader even if the host keeps a
+    // stalled range promise alive. That promise must not retain the abort
+    // reason either, so settle with an empty result and check the signal below.
+    let stop!: () => void;
+    let bytes: Uint8Array | void;
+    try {
+      bytes = await new Promise<Uint8Array | void>((resolve, reject) => {
+        stop = () => resolve();
+        signal.addEventListener("abort", stop);
+        Promise.resolve(reader.read(offset, length, signal)).then(resolve, reject);
+      });
+    } finally {
+      signal.removeEventListener("abort", stop);
+    }
     signal.throwIfAborted();
     if (!(bytes instanceof Uint8Array) || bytes.length !== length) throw new RangeError("Invalid input range");
     yield bytes;

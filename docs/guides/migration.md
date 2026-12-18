@@ -192,9 +192,13 @@ Viewer dev.30 preserves existing sessions and keeps geometry dev.24.
 In oblique views the ray sample count stays stable when the path through
 the volume is close to a multiple of half a voxel.
 
+Viewer dev.31 keeps geometry dev.24 and the same session format.
+Cancelling a stalled MGH, MGZ, compressed NIfTI or indexed gzip range
+releases the decoder's reference to the reader before the host responds.
+
 After setup in a full checkout of the fork, compare the candidate with
-all twenty-two previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
-through [dev.29](https://github.com/dlq/brainbrowser/commit/e4da338834085f854e486d24ce4c47b3b32501f0).
+all twenty-three previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
+through [dev.30](https://github.com/dlq/brainbrowser/commit/0f7a5f86b5d86c22a2051817b7cb5b35f3ee4a8e).
 The [upgrade script](../../test/verify-upgrade.mjs) rebuilds each revision
 from local Git objects in a temporary directory, verifies its archive
 SHA-256 and packs the current viewer. This requires `tar` and the installed
@@ -209,8 +213,8 @@ inventory before running the [rollback test](../../test/verify-rollback.mjs).
 
 ```sh
 node test/verify-rollback.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.29.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.30.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.30.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.31.tgz
 ```
 
 The check installs each archive offline, runs three isolated pages in
@@ -231,8 +235,8 @@ read individual modules from each archive.
 
 ```sh
 node test/verify-raster.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.29.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.30.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.30.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.31.tgz
 ```
 
 Both versions draw in the same browser with identical fonts, inputs
