@@ -12,6 +12,12 @@ when comparing builds. Keep related scripts and workers together.
 - Viewer dev.27 checks that WebGL drew the requested frame before showing
   its measurement or exporting a PNG. Failed draws and picks restore
   slices and keyboard focus. A failed pick keeps the previous selection.
+- MINC 1 reads unpadded frames from single record variables and rejects
+  overlapping calibration data. MINC 2 checks that metadata belongs to
+  the declared file and attribute heap.
+- Classic surface groups that share vertices now keep independent
+  positions and colours. This requires additional memory for expanded
+  faces. Invalid worker results preserve the displayed mesh and notes.
 - Both classic viewers support standard wheel zoom. Surface rotation and
   panning start with the first drag. Pinching keeps zoom positive and
   automatic rotation waits for the first animation timestamp.

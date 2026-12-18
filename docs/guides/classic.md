@@ -160,8 +160,12 @@ threes or line indices in pairs. Set `one_indexed` to a boolean or numeric
 Global mesh colours and normals follow the original vertex IDs. A JSON
 shape can also supply one RGBA tuple per face corner, in index order.
 When the corner count equals the vertex count, shape-local colours use
-corner order. Use distinct vertex IDs for conflicting colours on a shared
-vertex, since the indexed renderer stores only one colour per ID.
+corner order. If separate shapes share vertex IDs, the classic viewer
+expands their corners before centering each shape. This uses extra memory
+for positions, colours and any normals. Picks still refer to the original
+vertex IDs. Within one indexed shape, use distinct vertex IDs for
+conflicting colours. Malformed indices, normals or expanded coordinates
+leave the previous model and its annotations in place.
 
 Load the mesh before applying a dense scalar overlay. Each original vertex
 needs one value, including vertices shared by several faces. Splitting
@@ -240,11 +244,19 @@ The loader then applies `image-min` and `image-max` for the matching block
 of voxels. A missing pair defaults to 0 and 1. Incomplete or inconsistent
 tables raise an error.
 
+For MINC 1 the reader checks the complete NetCDF header before loading
+the arrays. It rejects overlapping variables, duplicate metadata and
+inconsistent record sizes. A sole record variable can store successive
+frames without four-byte padding, including signed 16-bit images with an
+odd number of samples per frame.
+
 For multi-resolution MINC 2 scans, the reader uses the full-resolution
 image and calibration from `/minc-2.0/image/0` regardless of group order.
 For legacy contiguous layouts it derives the calibration table size from
-the dataset dimensions and scalar width. Numeric reads stop at the declared
-end of the HDF5 file even if the input buffer contains trailing bytes.
+the dataset dimensions and scalar width. Numeric reads and metadata indexes
+stop at the declared end of the HDF5 file even if the input buffer contains
+trailing bytes. Each attribute block must belong to the expected heap at the
+correct logical offset.
 
 MINC 2 attributes such as dimension order and axis spacing can occupy
 several HDF5 index nodes. The loader follows nested symbol tables and the
