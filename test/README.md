@@ -163,6 +163,8 @@ browser pages or workers). Use the analytical fixtures below to judge
 correctness. The percentages exclude vendored libraries, examples, shaders,
 build scripts and host code. The separate clean package install, network
 benchmark and other browsers contribute no hits.
+The [coverage roadmap](../PLANS.md#coverage-reporting-and-test-gaps)
+lists the outstanding tests and reporting improvements by component.
 
 ## What is checked
 

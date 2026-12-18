@@ -36,7 +36,7 @@ and six DICOM items. Each has implementation or evaluation evidence.
 The release gates still require independent review and distribution decisions.
 Viewer dev.24 and geometry dev.22 propagate [series cancellation](test/series.test.mjs)
 to pending native range requests and release [stalled readers](test/progressive-stream.test.mjs).
-The [runtime coverage report](test/README.md#runtime-coverage) combines
+The [coverage plan](#coverage-reporting-and-test-gaps) tracks gaps in the
 Node, Chromium and worker checks. Recent regressions cover [split MINC 2
 attribute indexes](test/minc-loader.test.mjs), [classic surface pivots and
 screenshots](test/surface-lifecycle-test.js) and [WebGL2 failures during
@@ -75,8 +75,8 @@ observations separately in the [host trial results](docs/research/host-trials.md
 
 ### Library candidate checks
 
-At [`c4dbb78`](https://github.com/dlq/brainbrowser/tree/c4dbb78d36d8ec50c6d503b1b1f1bb654ec16c8b),
-[Windows and Ubuntu](https://github.com/dlq/brainbrowser/actions/runs/50346908467)
+At [`9b89f97`](https://github.com/dlq/brainbrowser/tree/9b89f976a549a963ac8c778fed6241e010dcfbb6),
+[Windows and Ubuntu](https://github.com/dlq/brainbrowser/actions/runs/50349626638)
 and a clean macOS build produced identical archive and inventory hashes.
 The [upgrade checks](test/verify-upgrade.mjs) compare sessions and 81
 reference tiles with sixteen earlier builds. Check [boundary samples](test/verify-slices.mjs)
@@ -89,6 +89,47 @@ passed the [MGZ and surface checks](test/registration/README.md), including
 failed on dev.20 and passed on dev.21 at the same landmarks.
 The [macOS accessibility probe](docs/guides/embedding.md) covers the
 native accessibility tree. Human speech and focus trials remain open.
+
+### Coverage reporting and test gaps
+
+Run [`npm run test:coverage`](test/README.md#runtime-coverage) for the
+annotated HTML, JSON and LCOV reports. The [Chromium job](.github/workflows/browser-tests.yml)
+checks minimum line and branch coverage per component and summarizes the
+results. At `9b89f97`, Node and Chromium on macOS exercised **90.6% of lines,
+86.5% of branches and 94.2% of functions** across 82 runtime files.
+A clean checkout differed by one line and one branch during 3D startup.
+[Linux CI](https://github.com/dlq/brainbrowser/actions/runs/50349626307/job/155323199228)
+matched the clean checkout totals.
+
+**Next reporting work**
+
+1. Attach reports to CI runs, keyed by commit and tool versions. Link each
+   missed location to the original TypeScript or classic source. Show
+   changes against the base commit by file and component, including new
+   files with zero hits. Check the totals against LCOV.
+2. Track trends on the default branch. Flag lost coverage on changed code,
+   check timing-sensitive paths with controlled delays and raise component
+   minimums as repeatable tests land. Keep browser, hardware, accessibility
+   and independent image checks visible alongside the coverage report.
+
+**Test priorities** start with incorrect measurements, stale results and
+resource leaks. The table accounts for all 876 missed lines, 923 missed branch
+outcomes and 81 uncalled functions in that run. Each row lists checks to add.
+
+| Area | Lines missed | Branches missed | Functions missed | Next checks |
+| --- | ---: | ---: | ---: | --- |
+| [MINC 2 and HDF5](test/minc-loader.test.mjs) | 258 | 225 | 9 | Exercise deeper and large-attribute indexes, RGB vectors and malformed metadata. Check physical landmarks, channel values and bounded rejection against independent files in source and bundle. |
+| [Other classic volume code](test/volume-lifecycle-test.js) | 199 | 191 | 35 | Drive synchronized pan, resize, touch and cursor events. Check the selected voxel and pixel after each. Cover failed loads, colour maps, overlays and the other format readers. |
+| [Geometry and progressive access](src/geometry/README.md) | 48 | 64 | 2 | Interrupt reads at each await, truncate NIfTI-2 headers and exhaust byte budgets. Check invalid transforms, reslicing, temporal data and finding replay against known values. |
+| [DICOM](test/dicom/README.md) | 12 | 40 | 0 | Vary spacing, direction, pixel length, scaling, window metadata and size limits. Assert the precise rejection or expected patient-space sample and display pixel. |
+| [Typed viewer](src/viewer/README.md) | 105 | 130 | 4 | Cancel 3D startup deterministically, fail overlay texture creation and interrupt playback or restore. Verify slice pixels, focus, callbacks, export and disposal. Reject invalid surface attributes. |
+| [Classic surfaces and workers](test/surface-lifecycle-test.js) | 170 | 191 | 20 | Check expanded normals and colours against vertex IDs, late overlay reads and invalid meshes. Verify picks, effects, screenshots and resource release after repeated view changes. |
+| [Shared classic utilities](src/brainbrowser/lib) | 84 | 82 | 11 | Exercise missing browser capabilities, worker URLs, file errors, colour interpolation and event cleanup. Assert fallback and successful retry. |
+
+For each group, review the remaining uncovered functions and branches after
+the first regression. Add a failing case for each defect before fixing it.
+Remove obsolete paths where safe and document unreachable or environment-specific
+cases. Rerun ordinary tests and coverage together and record the remaining gaps.
 
 ### Later work on speed and memory usage
 
