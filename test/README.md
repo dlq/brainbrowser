@@ -175,10 +175,10 @@ unmodified builds.
 
 | Component | Minimum lines | Minimum branches |
 | --- | ---: | ---: |
-| Geometry | 95% | 93% |
-| Viewer | 92% | 89% |
-| Classic including workers | 86% | 77% |
-| Plugins | 95% | 87% |
+| Geometry | 96% | 95% |
+| Viewer | 94% | 91% |
+| Classic including workers | 93% | 85% |
+| Plugins | 99% | 97% |
 
 The runner fails if an entire source of counts goes missing (Node,
 browser pages or workers). Use the analytical fixtures below to judge
@@ -218,7 +218,8 @@ through HDF5 and NetCDF. NiBabel verifies sixteen files' affines and values,
 including adjacent doubles separated by 2⁻⁴⁰, a finite value above the
 Float32 range and clipped integer codes with distinct per-slice offsets.
 A multi-resolution MINC 2 file places a compressed thumbnail before the
-full-resolution image. Both readers must use level zero and its calibration.
+full-resolution image. Its dimension order and calibration range are stored
+in a direct HDF5 heap block. Both readers must use level zero and its calibration.
 Another MINC 2 image mixes raw and DEFLATE chunks, padded edges, big-endian
 data and an integer range attribute followed by alignment padding.
 Another stores 26 metadata entries across two HDF5 heap blocks. The

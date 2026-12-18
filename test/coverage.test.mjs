@@ -32,8 +32,8 @@ test("new unexecuted files affect component floors and comparisons", () => {
   assert.match(markdown, /Viewer \| 50% \(-50\)/);
   assert.match(markdown, /new.mjs` \(new\) \| 0%/);
   assert.match(markdown, /old.js` \| removed/);
-  assert.ok(failures.includes("Viewer lines below 92%"));
-  assert.ok(failures.includes("Plugins branches below 87%"));
+  assert.ok(failures.includes("Viewer lines below 94%"));
+  assert.ok(failures.includes("Plugins branches below 97%"));
 });
 
 test("missed branches and functions link to TypeScript even on a covered line", () => {
