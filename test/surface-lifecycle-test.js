@@ -320,6 +320,41 @@
     assert.strictEqual(v.model.children.length, 0);
   });
 
+  QUnit.test("only a successful surface replacement cancels its pending overlays", function(assert) {
+    var v = mount();
+    var errors = [], loaded = [];
+    v.addEventListener("error", function(event) { errors.push(event.message); });
+    v.addEventListener("loadintensitydata", function(event) { loaded.push(event.model_data.name); });
+    loadSurface(v, "scan", 0, false);
+    loadSurface(v, "other", 100, false);
+    v.loadIntensityDataFromURL("pending.txt", { model_name: "scan" });
+    var pending = requests[2];
+    v.loadIntensityDataFromURL("default.txt");
+    respond(requests[3]);
+    var parser = workers[2], late = parser.onmessage;
+    v.loadIntensityDataFromURL("other.txt", { model_name: "other" });
+    respond(requests[4]);
+    var other = workers[3];
+
+    v.loadModelFromURL("bad.obj", { name: "scan" });
+    respond(requests[5]);
+    workers[4].onmessage({ data: { error: true, error_message: "bad mesh" } });
+    assert.strictEqual(errors.length, 1);
+    assert.notOk(pending.aborted, "a failed reload leaves the displayed surface usable");
+    assert.strictEqual(parser.stops, 0);
+
+    loadSurface(v, "scan", 50, false);
+    assert.ok(pending.aborted, "old overlay transfer aborted");
+    assert.strictEqual(parser.stops, 1, "old overlay parser terminated");
+    late({ data: { error: true, error_message: "stale overlay" } });
+    assert.strictEqual(errors.length, 1, "late worker errors suppressed");
+    assert.strictEqual(other.stops, 0, "unrelated overlay parser still active");
+    other.onmessage({ data: { values: new Float32Array(6), min: 0, max: 1 } });
+    assert.deepEqual(loaded, ["other"]);
+    assert.strictEqual(v.model_data.get("other").intensity_data.length, 1);
+    assert.strictEqual(v.model_data.get("scan").intensity_data.length, 0);
+  });
+
   QUnit.test("throwing host listeners cannot strand the rest of the scene", function(assert) {
     var v = mount();
     var released = 0;
@@ -440,9 +475,10 @@
 
     respond(request(false));
     var pending = request(false);
+    var late = workers[workers.length - 1].onmessage;
     var replacement = { name: name, vertices: new Float32Array(9) };
     v.model_data.add(name, replacement);
-    reply(3);
+    late({ data: { values: new Float32Array(3), min: 0, max: 1, colors: "0 0 0 1" } });
     respond(pending);
     assert.strictEqual(workers.length, 3, "a stale download cannot launch another worker");
     assert.strictEqual(model.intensity_data[0], original, "stale parser ignored");

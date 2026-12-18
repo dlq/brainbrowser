@@ -34,6 +34,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
 
   var model_data_store = Object.create(null);
   var model_requests = Object.create(null);
+  var intensity_loads = Object.create(null);
   var sequence = 0;
   var model_loads = new window.AbortController();
   viewer.model_signal = model_loads.signal;
@@ -68,6 +69,8 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
       model_data_store[name] = data;
       data.intensity_data = [];
       if (previous && previous !== data) {
+        // Keep the old surface's overlays alive until its replacement succeeds.
+        cancelIntensityLoads(name);
         // Vertex IDs and annotations belong to one instance of a model.
         var shapes = viewer.model.children.filter(function(shape) {
           return shape.userData.original_data && shape.userData.model_name === name;
@@ -174,6 +177,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
     clear: function() {
       model_data_store = Object.create(null);
       model_requests = Object.create(null);
+      Object.keys(intensity_loads).forEach(cancelIntensityLoads);
     },
 
     /**
@@ -282,7 +286,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
   * ```
   */
   viewer.loadIntensityDataFromURL = function(url, options) {
-    loadIntensity(loader.loadFromURL, url, options);
+    load(loader.loadFromURL, url, loadIntensityData, options, "intensity_data_types");
   };
 
 
@@ -313,7 +317,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
   * ```
   */
   viewer.loadIntensityDataFromFile = function(file_input, options) {
-    loadIntensity(loader.loadFromFile, file_input, options);
+    load(loader.loadFromFile, file_input, loadIntensityData, options, "intensity_data_types");
   };
 
   /**
@@ -400,26 +404,19 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
     });
   }
 
-  function loadIntensity(read, source, options) {
-    if (viewer.disposed || options && options.signal && options.signal.aborted) return;
-    var model = viewer.model_data.get(options && options.model_name);
-    if (!model) {
-      viewer.triggerEvent("error", { message: "Load a surface before applying vertex data." });
-      return;
-    }
-    load(read, source, function(text, filename, settings) {
-      // A later model may reuse the same name during either asynchronous step.
-      if (viewer.model_data.get(settings.model_name) === model) {
-        loadIntensityData(model, text, filename, settings);
-      }
-    }, options, "intensity_data_types");
+  function cancelIntensityLoads(name) {
+    var controller = intensity_loads[name];
+    if (!controller) return;
+    delete intensity_loads[name];
+    controller.abort();
   }
 
-  function loadIntensityData(model_data, text, filename, options) {
+  function loadIntensityData(text, filename, options) {
     var name           = options.name   || filename;
     var type           = options.format || "text";
     var blend          = options.blend;
-    var model_name     = options.model_name || model_data.name;
+    var model_name     = options.model_name;
+    var model_data     = viewer.model_data.get(model_name);
     var intensity_data = model_data.intensity_data[0];
 
     var old_range = {};
@@ -435,7 +432,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
       var min;
       var max;
 
-      if (viewer.model_data.get(options.model_name) !== model_data) return;
+      if (viewer.model_data.get(model_name) !== model_data) return;
       if (!intensity_data.values || !model_data.vertices ||
           intensity_data.values.length !== model_data.vertices.length / 3) {
         viewer.triggerEvent("error", { message: "Expected one intensity value per surface vertex." });
@@ -917,6 +914,16 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
       options.model_request = request;
       options.signal = window.AbortSignal.any([options.signal, request.controller.signal]);
       if (options.name && !claimModel(options.name, options)) return;
+    } else if (config_base === "intensity_data_types") {
+      // Resolve the default once so the transfer and parser share one owner.
+      var name = options.model_name || Object.keys(model_data_store)[0];
+      if (!model_data_store[name]) {
+        viewer.triggerEvent("error", { message: "Load a surface before applying vertex data." });
+        return;
+      }
+      options.model_name = name;
+      if (!intensity_loads[name]) intensity_loads[name] = new window.AbortController();
+      options.signal = window.AbortSignal.any([options.signal, intensity_loads[name].signal]);
     }
     read.call(loader, source, function(data, filename) {
       if (!options.signal.aborted) callback(data, filename, options);

@@ -97,8 +97,9 @@ Load the mesh before applying a dense scalar overlay. Each original vertex
 needs one value, including vertices shared by several faces. Splitting
 hemispheres or expanding a mesh for rendering does not change that count.
 The viewer rejects a different length before it applies the colour map or
-replaces an earlier overlay. Replacing the model also invalidates pending
-downloads and parser replies for the previous instance.
+replaces an earlier overlay. A successful replacement aborts the old
+model's pending overlay downloads and stops its parser workers. A failed
+replacement leaves the displayed model and its overlays active.
 
 [Text and FreeSurfer ASCII overlays](../../test/worker-intensity.test.mjs)
 accept finite Float32 values. Plain text follows vertex order. FreeSurfer
