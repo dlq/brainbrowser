@@ -6,9 +6,13 @@ import type { ScalarImage } from "../geometry/scalar-image.mjs";
 import { loadProgressiveNifti, openNiftiSeries,
   type NiftiSeries, type ProgressiveHeader, type ProgressiveOptions, type RangeReader } from "../geometry/progressive.mjs";
 import { loadGzipNifti, loadNiftiStream } from "../geometry/stream.mjs";
-import { gzipDecoder, readerChunks } from "./byte-stream.mjs";
+import { gzipDecoder, ignoreCleanup, readerChunks, waitForInput } from "./byte-stream.mjs";
 
-export type ImageSource = ScalarImage | Uint8Array | Blob | RangeReader<AbortSignal> | ReadableStream<Uint8Array>;
+type ByteStream = ReadableStream<Uint8Array>;
+/** A sequential host can open a fresh body with the viewer's abort signal.
+ * The host owns transport policy, status checks and content decoding. */
+export type ImageSource = ScalarImage | Uint8Array | Blob | RangeReader<AbortSignal> | ByteStream |
+  ((signal: AbortSignal) => ByteStream | Promise<ByteStream>);
 export interface LoadOptions {
   readonly signal?: AbortSignal;
   /** NIfTI by default. MGH and gzip-compressed MGZ are sequential only. */
@@ -46,6 +50,12 @@ function fileReader(file: Blob | Uint8Array): RangeReader<AbortSignal> {
   };
 }
 
+// A late body can outlive the load. Keep its cleanup independent of the
+// calling scope so an unresolved host promise cannot retain the scan.
+function cancelLateBody(body: ByteStream) {
+  return body.cancel();
+}
+
 /** A fetch body may have no Content-Length or yield arbitrarily large chunks.
  * A cancelled pending read must release the stream even if no more bytes arrive. */
 async function consumeBody(source: ReadableStream<Uint8Array>, gzip: boolean, config: ProgressiveOptions<AbortSignal>,
@@ -72,24 +82,8 @@ async function consumeBody(source: ReadableStream<Uint8Array>, gzip: boolean, co
       ? await loadGzipNifti(chunks(), { ...limits, maxCompressedBytes, decompress: gzipDecoder(chunkBytes) })
       : await loadNiftiStream(chunks(), limits);
   } finally {
-    if (!ended) void reader.cancel().catch(() => {});
+    if (!ended) void reader.cancel().catch(ignoreCleanup);
     reader.releaseLock();
-  }
-}
-
-/** A host range can remain pending after abort. Release the loader's blocks
- * without waiting for the range or the decoder to acknowledge cancellation. */
-async function nextChunk(input: AsyncIterator<Uint8Array>, signal: AbortSignal) {
-  signal.throwIfAborted();
-  let abort!: () => void;
-  try {
-    return await new Promise<IteratorResult<Uint8Array>>((resolve, reject) => {
-      abort = () => reject(signal.reason);
-      signal.addEventListener("abort", abort);
-      input.next().then(resolve, reject);
-    });
-  } finally {
-    signal.removeEventListener("abort", abort);
   }
 }
 
@@ -113,7 +107,7 @@ async function loadMgh(source: AsyncIterable<Uint8Array>, gzip: boolean, config:
     for (;;) {
       const pause = turns.check();
       if (pause) await pause;
-      const { done, value: chunk } = await nextChunk(input, signal);
+      const { done, value: chunk } = await waitForInput(signal, () => input.next());
       signal.throwIfAborted();
       if (done) break;
       if (chunk.length > maxBytes - received) throw new RangeError("MGH exceeds decoded limit");
@@ -141,7 +135,7 @@ async function loadMgh(source: AsyncIterable<Uint8Array>, gzip: boolean, config:
     return parsed.image;
   } finally {
     signal.removeEventListener("abort", turns.cancel);
-    void input.return?.().catch(() => {});
+    void input.return?.().catch(ignoreCleanup);
   }
 }
 
@@ -157,15 +151,15 @@ export async function readScalarImage(source: ImageSource, options: ReadOptions 
     throw new RangeError("A standalone image requires full sequential decoding without preview options");
   }
   const signal = options.signal ?? new AbortController().signal;
-  const { image } = await readImage(source, { ...options, maxPreviewBytes: 0 }, signal, () => {}, () => {});
+  const { image } = await readImage(source, { ...options, maxPreviewBytes: 0 }, signal);
   signal.throwIfAborted();
   return image;
 }
 
 /** Decoded inputs are borrowed. The viewer owns only the series it opens. */
 export async function readImage(source: ImageSource, options: LoadOptions,
-  signal: AbortSignal, onPreview: (image: ScalarImage) => void,
-  onHeader: (header: ProgressiveHeader) => void): Promise<LoadedImage> {
+  signal: AbortSignal, onPreview?: (image: ScalarImage) => void,
+  onHeader?: (header: ProgressiveHeader) => void): Promise<LoadedImage> {
   signal.throwIfAborted();
   const { format = "nifti", mode = "sequential", maxBytes = 256 * 1024 ** 2, chunkBytes = 256 * 1024,
     maxPreviewBytes = 16 * 1024 ** 2, maxCompressedBytes = maxBytes, compression, preference } = options;
@@ -189,9 +183,23 @@ export async function readImage(source: ImageSource, options: LoadOptions,
   const config: ProgressiveOptions<AbortSignal> = {
     maxBytes, chunkBytes, maxPreviewBytes, signal, preference, onPreview, onHeader, allowIndexOnly: true
   };
-  if ("getReader" in source) {
+  if (typeof source === "function" || "getReader" in source) {
     if (mode === "paged") throw new RangeError("Response body requires a sequential read");
-    return { image: await consumeBody(source, compression === "gzip", config, maxCompressedBytes, mgh) };
+    const consume = (body: ByteStream) => consumeBody(body, compression === "gzip", config, maxCompressedBytes, mgh);
+    if (typeof source !== "function") return { image: await consume(source) };
+    // Cancelling a stream reader alone may leave a fetch waiting on the
+    // network. Also stop the host transfer on failure, including standalone
+    // reads, without aborting the caller's controller.
+    const transfer = new AbortController();
+    const request = AbortSignal.any([signal, transfer.signal]);
+    try {
+      const body = await waitForInput(request, () => source(request), cancelLateBody);
+      if (typeof body?.getReader !== "function") throw new TypeError("Expected a readable byte stream");
+      return { image: await consume(body) };
+    } catch (error) {
+      transfer.abort();
+      throw error;
+    }
   }
   const local = source instanceof Uint8Array || source instanceof Blob;
   const reader = local ? fileReader(source) : source;

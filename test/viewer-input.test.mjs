@@ -7,7 +7,7 @@ import { reportFixture } from "./report.mjs";
 import { mghFixture } from "./mgh-fixture.mjs";
 import { readerChunks } from "../build/viewer/byte-stream.mjs";
 import { readImage } from "../build/viewer/input.mjs";
-import { createIndexedGzipReader } from "../build/viewer/index.mjs";
+import { createIndexedGzipReader, readScalarImage } from "../build/viewer/index.mjs";
 import { loadNiftiStream } from "../build/geometry/index.mjs";
 
 const bytes = reportFixture();
@@ -17,6 +17,63 @@ const noop = () => {};
 const config = { chunkBytes: 48, maxBytes: 4096, maxCompressedBytes: gzip.length };
 
 const mgh = { format: "mgh", chunkBytes: 13, maxBytes: 1024 };
+
+test("sequential openers receive the load signal and release their body", async t => {
+  for (const compression of ["none", "gzip"]) {
+    const body = new Response(compression === "gzip" ? gzip : bytes).body;
+    let calls = 0;
+    const scan = await readScalarImage(async signal => {
+      assert.ok(signal instanceof AbortSignal && !signal.aborted);
+      calls++;
+      return body;
+    }, { ...config, compression, signal: t.signal });
+    assert.equal(calls, 1);
+    assert.equal(scan.sample(point, 3), 3321);
+    assert.equal(body.locked, false);
+  }
+  const data = await readScalarImage(() => new Response(gzipSync(mghFixture())).body,
+    { ...mgh, compression: "gzip" });
+  assert.deepEqual(data.surfaceToWorld, (await readScalarImage(mghFixture(), mgh)).surfaceToWorld);
+  let calls = 0;
+  const open = () => { calls++; return new Response(bytes).body; };
+  await assert.rejects(readImage(open, { mode: "paged" }, t.signal), /sequential/);
+  await assert.rejects(readScalarImage(open, { signal: AbortSignal.abort() }), { name: "AbortError" });
+  assert.equal(calls, 0);
+});
+
+test("abort before headers rejects promptly, then cancels a late body exactly once", { timeout: 3000 }, async () => {
+  for (const immediate of [true, false]) {
+    const controller = new AbortController();
+    const pending = Promise.withResolvers();
+    const reason = new Error("closed tab");
+    let request, cancelled = 0;
+    const reading = readScalarImage(signal => {
+      request = signal;
+      if (immediate) controller.abort(reason);
+      return pending.promise;
+    }, { signal: controller.signal });
+    if (!immediate) controller.abort(reason);
+    await assert.rejects(reading, error => error === reason);
+    assert.ok(request.aborted);
+    const body = new ReadableStream({ cancel() { cancelled++; throw Error("already closed"); } });
+    pending.resolve(body);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(cancelled, 1);
+    assert.equal(body.locked, false);
+  }
+});
+
+test("opening or decoding failure stops the transfer without aborting the caller", async () => {
+  const controller = new AbortController();
+  for (const open of [() => { throw Error("offline"); }, () => Promise.reject(Error("timeout")),
+    () => null, () => new Response(bytes.slice(0, 200)).body]) {
+    let request;
+    await assert.rejects(readScalarImage(signal => { request = signal; return open(); },
+      { signal: controller.signal }), /offline|timeout|stream|Truncated/);
+    assert.ok(request.aborted);
+    assert.equal(controller.signal.aborted, false);
+  }
+});
 
 test("invalid decoding options leave the source available for a corrected request", async t => {
   const body = new Response(bytes).body;

@@ -196,9 +196,16 @@ Viewer dev.31 keeps geometry dev.24 and the same session format.
 Cancelling a stalled MGH, MGZ, compressed NIfTI or indexed gzip range
 releases the decoder's reference to the reader before the host responds.
 
+Viewer dev.32 keeps geometry dev.24 and the session format. For a single
+HTTP response, [open the stream with the viewer signal](../formats/progressive.md#one-http-response)
+so replacement also stops the fetch. Existing stream inputs still work.
+Keep the new Wavefront OBJ and deindex workers together with the classic
+viewer. For typed surfaces, forward the shape's optional `cornerNormals`
+to preserve hard edges. Scalar arrays still use original vertex IDs.
+
 After setup in a full checkout of the fork, compare the candidate with
-all twenty-three previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
-through [dev.30](https://github.com/dlq/brainbrowser/commit/0f7a5f86b5d86c22a2051817b7cb5b35f3ee4a8e).
+all twenty-four previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
+through [dev.31](https://github.com/dlq/brainbrowser/commit/6abd388b75ffeb258d683f08f1d13f8f1eb8ae49).
 The [upgrade script](../../test/verify-upgrade.mjs) rebuilds each revision
 from local Git objects in a temporary directory, verifies its archive
 SHA-256 and packs the current viewer. This requires `tar` and the installed
@@ -213,8 +220,8 @@ inventory before running the [rollback test](../../test/verify-rollback.mjs).
 
 ```sh
 node test/verify-rollback.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.30.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.31.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.31.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.32.tgz
 ```
 
 The check installs each archive offline, runs three isolated pages in
@@ -235,8 +242,8 @@ read individual modules from each archive.
 
 ```sh
 node test/verify-raster.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.30.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.31.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.31.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.32.tgz
 ```
 
 Both versions draw in the same browser with identical fonts, inputs

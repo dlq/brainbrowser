@@ -10,6 +10,8 @@ export interface IndexedShape {
 }
 export interface IndexedSurface extends IndexedShape {
   readonly normals?: Float32Array;
+  /** XYZ per triangle corner in index order. Overrides vertex normals at hard edges. */
+  readonly cornerNormals?: Float32Array;
 }
 
 // Only the host imports Three.js. Preserve its concrete mesh type for scene.add(),
@@ -148,10 +150,14 @@ export function createSurface<A extends Attribute, M extends MeshMaterial, O ext
   three: MeshEngine<A, M, O>, input: IndexedSurface
 ): SurfaceHandle<O> {
   const data = buffers(input, 3);
-  const normals = input.normals;
+  const { normals, cornerNormals } = input;
   if (normals !== undefined && (!(normals instanceof Float32Array) ||
       normals.length !== data.vertices.length || !normals.every(Number.isFinite))) {
     throw new RangeError("Expected one finite normal per vertex");
+  }
+  if (cornerNormals !== undefined && (!(cornerNormals instanceof Float32Array) ||
+      cornerNormals.length !== data.indices.length * 3 || !cornerNormals.every(Number.isFinite))) {
+    throw new RangeError("Expected one finite normal per triangle corner");
   }
   const fill = new three.MeshPhongMaterial();
   const lines = new three.MeshPhongMaterial();
@@ -164,8 +170,9 @@ export function createSurface<A extends Attribute, M extends MeshMaterial, O ext
   wire.visible = false;
   wire.raycast = () => {}; // Avoid testing all faces twice on recursive picks.
   object.add(wire);
-  const { api, live } = bindShape(three.BufferAttribute, data, object, [fill, lines], wire);
-  if (normals) geometry.setAttribute("normal", new three.BufferAttribute(normals, 3));
+  const { api, live } = bindShape(three.BufferAttribute, data, object, [fill, lines], wire, !!cornerNormals);
+  const normal = cornerNormals ?? normals;
+  if (normal) geometry.setAttribute("normal", new three.BufferAttribute(normal, 3));
   else geometry.computeVertexNormals();
 
   function setWireframe(enabled: boolean, keepSurface = false) {
@@ -352,8 +359,18 @@ function releaseAll(cleanup: (run: (action: () => void) => void) => void) {
   if (failure) throw failure.cause;
 }
 
+// When one vertex has multiple normals, expand only the render attributes.
+// All host-facing measurements, scalars and annotations retain the file IDs.
+function copyCorners(source: Float32Array, indices: Uint16Array | Uint32Array, width: number,
+  target: Float32Array, channels = width) {
+  for (let i = 0; i < indices.length; i++) {
+    for (let c = 0; c < channels; c++) target[i * width + c] = source[indices[i] * width + c];
+  }
+}
+
 function bindShape<A extends Attribute, O extends Renderable<A>>(BufferAttribute: AttributeConstructor<A>,
-  { vertices, indices, colors, count, size }: ReturnType<typeof buffers>, object: O, materials: Material[], wire?: Node) {
+  { vertices, indices, colors, count, size }: ReturnType<typeof buffers>, object: O, materials: Material[],
+  wire?: Node, expanded = false) {
   const geometry = object.geometry;
   // Allocate Three's empty bounds before attaching the file-wide position
   // attribute. Its default bounds scan every vertex, including other shapes,
@@ -371,11 +388,14 @@ function bindShape<A extends Attribute, O extends Renderable<A>>(BufferAttribute
     if (colors && colors[colors.length === 4 ? 3 : 4 * id + 3] < 1) translucent = true;
   }
   if (boundingSphere) boundingBox?.getBoundingSphere(boundingSphere);
-  geometry.setIndex(new BufferAttribute(indices, 1));
-  geometry.setAttribute("position", new BufferAttribute(vertices, 3));
+  const positions = expanded ? new Float32Array(indices.length * 3) : vertices;
+  if (expanded) copyCorners(vertices, indices, 3, positions);
+  else geometry.setIndex(new BufferAttribute(indices, 1));
+  geometry.setAttribute("position", new BufferAttribute(positions, 3));
   const channels = colors ? 4 : 3;
-  const rgb = new Float32Array(count * channels);
-  if (colors) {
+  const rgb = new Float32Array((expanded ? indices.length : count) * channels);
+  if (expanded && colors && colors.length > 4) copyCorners(colors, indices, channels, rgb);
+  else if (colors) {
     for (let offset = 0; offset < rgb.length; offset += colors.length) rgb.set(colors, offset);
   } else rgb.fill(1);
   const color = new BufferAttribute(rgb, channels);
@@ -396,10 +416,10 @@ function bindShape<A extends Attribute, O extends Renderable<A>>(BufferAttribute
 
   /** Stage all linear RGB triples before committing a scalar update. */
   function setScalars(input: ArrayLike<number>, map: (value: number, index: number) => Point) {
-    const { rgb, color } = live();
+    const { rgb, color, indices } = live();
     if (input.length !== count) throw new RangeError("Expected one scalar per vertex");
     const scalars = new Float64Array(count);
-    const staged = rgb.slice(); // Preserve any authored alpha while replacing RGB.
+    const staged = expanded ? new Float32Array(count * channels) : rgb.slice();
     for (let index = 0; index < count; index++) {
       const value = input[index];
       if (!Number.isFinite(value)) throw new RangeError("Expected finite scalars");
@@ -414,7 +434,9 @@ function bindShape<A extends Attribute, O extends Renderable<A>>(BufferAttribute
     }
     live();
     values = scalars;
-    rgb.set(staged);
+    // Preserve authored alpha while updating every occurrence of a vertex.
+    if (expanded) copyCorners(staged, indices, channels, rgb, 3);
+    else rgb.set(staged);
     color.needsUpdate = true;
   }
 
@@ -496,6 +518,7 @@ function bindShape<A extends Attribute, O extends Renderable<A>>(BufferAttribute
       } else {
         if (!hit.face) continue;
         candidates = [hit.face.a, hit.face.b, hit.face.c];
+        if (expanded) candidates = candidates.map(corner => indices[corner]);
       }
       const local = object.worldToLocal(hit.point.clone());
       let closest = candidates[0], best = Infinity;

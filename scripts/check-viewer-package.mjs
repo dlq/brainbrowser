@@ -27,6 +27,13 @@ try {
       await instance.load(createIndexedGzipReader(source, members), { mode: "paged" });
       if (response.body) await instance.load(response.body, { compression: "gzip" });
     }
+    export function open(instance: Viewer, url: URL) {
+      return instance.load(async signal => {
+        const response = await fetch(url, { signal });
+        if (!response.ok || !response.body) throw Error("Missing image body");
+        return response.body;
+      }, { compression: "gzip" });
+    }
     export async function mount(element: HTMLElement, bytes: Uint8Array) {
       const instance: Viewer = createViewer(element, { centerSpace: "rasVoxel" });
       instance.on("selection", point => point.storedVoxel);

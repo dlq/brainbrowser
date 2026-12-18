@@ -15,9 +15,22 @@ export async function verifyVolumeStartup(page) {
     const host = document.body.appendChild(document.createElement("div"));
     const viewer = createViewer(host, { display: { layout: "axial", window: [0, 1400] } });
     const bytes = Uint8Array.from(raw), events = [];
-    const evicted = Promise.withResolvers(), finish = Promise.withResolvers();
-    window.frameEvicted = evicted.promise;
+    const evicted = Promise.withResolvers(), finish = Promise.withResolvers(), resume = Promise.withResolvers();
+    window.frameEvicted = resume.promise;
+    const cancelled = createViewer(host), edited = createViewer(host);
     try {
+      // Both sessions commit slices, then wait on the same first import.
+      // A later frame command must revoke only its own pending scene.
+      const ref = { id: "startup", revision: "1" };
+      await Promise.all([cancelled.load(bytes), edited.load(bytes)]);
+      const state = { ...edited.capture(ref), volume: { mode: "only", settings: {
+        camera: { yaw: 0, pitch: 0, zoom: 1 }, window: [0, 1400], cutaway: null
+      } } };
+      const failures = [];
+      cancelled.on("error", event => events.push(event.stage));
+      edited.on("error", event => failures.push(event.stage));
+      const stale = cancelled.restore(ref, state).then(() => null, error => error.name);
+      const restored = edited.restore(ref, state);
       await viewer.load({ size: bytes.length, async read(offset, length) {
         // Five 70-byte slots. Frame one's third page starts after eviction.
         if (offset === 772) { evicted.resolve(); await finish.promise; }
@@ -30,6 +43,23 @@ export async function verifyVolumeStartup(page) {
       const starting = viewer.setVolume("only");
       const seek = viewer.setFrame(1);
       await Promise.race([evicted.promise, seek]);
+      await cancelled.setFrame(1);
+      edited.setDisplay({ window: [0, 500] });
+      resume.resolve();
+      await restored;
+      if (await stale !== "AbortError" || cancelled.volumeMode !== "off" || cancelled.selection.value !== 1232) {
+        throw Error("A cancelled restore changed the new frame's volume mode");
+      }
+      const scene = edited.capture(ref).volume;
+      if (scene ? scene.settings.window.join() !== "0,500" : failures.join() !== "volume") {
+        throw Error("3D startup lost a window edit without reporting a fallback");
+      }
+      failures.length = 0;
+      // The restore selection is synchronous. An explicit mode change by
+      // its subscriber must take precedence over the saved camera.
+      edited.on("selection", point => { if (point.origin === "restore") void edited.setVolume("off"); });
+      await edited.restore(ref, state);
+      if (edited.volumeMode !== "off" || failures.length) throw Error("A restore overrode an explicit switch to slices");
       if (viewer.selection.frame !== 0 || await starting || events.length ||
           viewer.volumeMode !== "off" || document.activeElement !== slice || slice.toDataURL() !== pixels ||
           viewer.selection.value !== 232 || host.querySelector(".brainbrowser-volume canvas")) {
@@ -41,10 +71,12 @@ export async function verifyVolumeStartup(page) {
         throw Error("3D startup interrupted the pending frame");
       }
     } finally {
-      evicted.resolve();
+      resume.resolve();
       finish.resolve();
       delete window.frameEvicted;
       viewer.dispose();
+      cancelled.dispose();
+      edited.dispose();
       host.remove();
     }
   }, Array.from(reportFixture()));

@@ -41,6 +41,10 @@ export async function composePNG(panels: readonly HTMLCanvasElement[], columns: 
     const width = panel.width * fit, height = panel.height * fit;
     ctx.drawImage(panel, index % columns * w + (w - width) / 2,
       Math.floor(index / columns) * h + (h - height) / 2, width, height);
+    // A lost context can silently contribute transparent pixels before
+    // the loss event reaches the viewer. Never encode that blank panel.
+    const source = panel.getContext("2d") ?? panel.getContext("webgl2");
+    if (source?.isContextLost?.()) throw new Error("Lost panel image during PNG export");
   });
   if (footer) {
     ctx.fillStyle = "white";

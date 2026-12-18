@@ -9,6 +9,15 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Viewer dev.32 accepts an opener for a sequential byte stream. Forward
+  its signal to `fetch` so a replacement or disposal stops the transfer.
+  During session restore, newer frame and display commands take precedence.
+  PNG export rejects a graphics context lost while copying a panel.
+- Classic and typed surfaces preserve Wavefront OBJ hard edges through
+  optional per-corner normals. Picks still use the original vertex IDs.
+  Update the two workers and the classic viewer together.
+- Classic overlays omit cancelled scans, refresh when a source changes
+  frame and ignore synchronization from a retired panel.
 - Classic wireframes use the current opacity and colours even if an
   overlay changes while edges are being computed. Invalid edge data
   and incomplete scalar arrays leave the working surface intact.

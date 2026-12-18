@@ -2,25 +2,39 @@
 import { hostTurns } from "../geometry/host-turn.mjs";
 import type { RangeReader } from "../geometry/progressive.mjs";
 
+/** A host may keep its promise pending after cancellation. Reject our wait
+ * without letting that promise retain the reader, signal or abort reason.
+ * A body arriving after cancellation still needs to be closed. */
+export async function waitForInput<T>(signal: AbortSignal, start: () => T | Promise<T>,
+  releaseLate?: (value: T) => Promise<void>): Promise<T> {
+  signal.throwIfAborted();
+  let stop!: () => void;
+  let pending: Promise<T> | undefined;
+  try {
+    const value = await new Promise<T>((resolve, reject) => {
+      stop = () => reject();
+      signal.addEventListener("abort", stop);
+      pending = Promise.resolve(start());
+      pending.then(resolve, reject);
+    });
+    signal.throwIfAborted();
+    return value;
+  } catch (error) {
+    if (signal.aborted && pending && releaseLate) void pending.then(releaseLate).catch(ignoreCleanup);
+    signal.throwIfAborted();
+    throw error;
+  } finally {
+    signal.removeEventListener("abort", stop);
+  }
+}
+
+export function ignoreCleanup() {}
+
 export async function* readerChunks(reader: RangeReader<AbortSignal>, chunkBytes: number, signal: AbortSignal) {
   const { size } = reader;
   for (let offset = 0; offset < size; offset += chunkBytes) {
-    signal.throwIfAborted();
     const length = Math.min(chunkBytes, size - offset);
-    // Allow the generator to release its reader even if the host keeps a
-    // stalled range promise alive. That promise must not retain the abort
-    // reason either, so settle with an empty result and check the signal below.
-    let stop!: () => void;
-    let bytes: Uint8Array | void;
-    try {
-      bytes = await new Promise<Uint8Array | void>((resolve, reject) => {
-        stop = () => resolve();
-        signal.addEventListener("abort", stop);
-        Promise.resolve(reader.read(offset, length, signal)).then(resolve, reject);
-      });
-    } finally {
-      signal.removeEventListener("abort", stop);
-    }
+    const bytes = await waitForInput(signal, () => reader.read(offset, length, signal));
     signal.throwIfAborted();
     if (!(bytes instanceof Uint8Array) || bytes.length !== length) throw new RangeError("Invalid input range");
     yield bytes;

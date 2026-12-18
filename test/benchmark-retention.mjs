@@ -145,6 +145,8 @@ async function stalled(mode, pending) {
     task = loadNiftiStream(stream, {
       signal, maxBytes: 4 * payload, chunkBytes: payload, maxPreviewBytes: 0, maxDecodedBytes: bytes.length
     });
+  } else if (mode === "opener") {
+    task = readScalarImage(() => { bytes[0]++; return block(); }, { signal });
   } else if (mode === "headers" || mode === "snapshot") {
     const size = bytes.length, etag = '"scan"';
     const reader = createSnapshotReader({
@@ -178,7 +180,7 @@ async function stalled(mode, pending) {
   return new WeakRef(bytes);
 }
 
-for (const mode of ["range", "headers", "snapshot", "stream", "mgh", "mgz", "nifti-gzip", "indexed-gzip"]) {
+for (const mode of ["range", "headers", "snapshot", "stream", "opener", "mgh", "mgz", "nifti-gzip", "indexed-gzip"]) {
   const baseline = await collectedBytes();
   const held = Promise.withResolvers();
   const source = await stalled(mode, held.promise);

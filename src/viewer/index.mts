@@ -96,6 +96,8 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   let seek: { job: AbortController; target?: PendingView } | undefined;
   let visible: Selection | null = null;
   let pendingPosition: Position | undefined;
+  // A restore can outlive its paged seek while the 3D module is loading.
+  let pendingScene: PendingView["scene"];
   let position: Position;
   let frame = 0, id = 0, navigation = 0, graphics = 0;
   let provisional = false;
@@ -311,6 +313,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       throw new RangeError("Frame outside image");
     }
     const token = ++navigation;
+    pendingScene = target?.scene;
     function verify() {
       run?.throwIfAborted();
       if (token !== navigation || item !== current) throw cancelled();
@@ -400,6 +403,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     layer = undefined;
     visible = null;
     pendingPosition = undefined;
+    pendingScene = undefined;
     slices?.dispose();
     slices = undefined;
     releaseVolume();
@@ -463,12 +467,18 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     }
   }
 
-  async function setVolume(next: VolumeMode, overrides: Partial<VolumeDisplay> = {}) {
+  function setVolume(next: VolumeMode, overrides: Partial<VolumeDisplay> = {}) {
+    return applyVolume(next, overrides);
+  }
+
+  async function applyVolume(next: VolumeMode, overrides: Partial<VolumeDisplay>, restoring?: PendingView["scene"]) {
     loaded();
     if (!["off", "only", "alongside"].includes(next)) throw new RangeError("Invalid volume mode");
     // Keep the displayed frame, its readout and keyboard focus together.
     const token = ++graphics;
     if (!frameResident()) return !!volume;
+    if (!restoring) pendingScene = undefined;
+    const active = () => token === graphics && (!restoring || pendingScene === restoring);
     if (next === "off") {
       // Unlike device loss, an explicit exit can keep a working 3D view
       // when the decoder refuses to read the current slices.
@@ -478,10 +488,11 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     }
     try {
       const { createVolumeView, defaultVolumeDisplay } = await import("./volume3d.mjs");
-      if (token !== graphics || !current) return false;
+      if (!active() || !current) return false;
       if (!frameResident()) return !!volume;
       scene.hidden = false;
-      volumeDisplay = normalizeVolumeDisplay({ ...defaultVolumeDisplay, window: display.window, ...volumeDisplay, ...overrides });
+      const settings = restoring?.settings ?? overrides;
+      volumeDisplay = normalizeVolumeDisplay({ ...defaultVolumeDisplay, window: display.window, ...volumeDisplay, ...settings });
       volume ??= createVolumeView(scene, setPosition, camera => {
         if (volumeDisplay) volumeDisplay = { ...volumeDisplay, camera };
       }, fallback, frameResident);
@@ -499,7 +510,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       }
       return !!volume;
     } catch (cause) {
-      if (token === graphics) fallback(cause);
+      if (active()) fallback(cause);
       return false;
     }
   }
@@ -582,10 +593,16 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       const item = loaded();
       if (provisional) throw new Error("Wait for complete image before restoring");
       const next = { ...restoreSession(item.image, source, input, overlay ?? layer?.binding), origin: "restore" as const };
-      const token = await navigate(next.frame, next);
-      if (next.scene && token === navigation) await setVolume(next.scene.mode, next.scene.settings);
-      if (token !== navigation || item !== current) throw cancelled();
-      return published();
+      try {
+        const token = await navigate(next.frame, next);
+        if (next.scene && pendingScene === next.scene) {
+          await applyVolume(next.scene.mode, next.scene.settings, next.scene);
+        }
+        if (token !== navigation || item !== current) throw cancelled();
+        return published();
+      } finally {
+        if (pendingScene === next.scene) pendingScene = undefined;
+      }
     },
     setFrame(next: number) { return move(next); },
     /** Borrow a registered layer. Tinting the volume never changes base measurements. */
@@ -611,7 +628,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       layer?.prepare(pendingPosition ?? position, next, frame);
       // Apply only the edited fields to a pending reset or restore. The live
       // view keeps the same edits if the new frame fails to load.
-      const target = seek?.target;
+      const target = seek?.target, restoring = pendingScene;
       const staged = target && normalizeSliceDisplay({ ...target.display, ...update });
       if (target && staged) layoutSlices(loaded().image, target.position, staged);
       // Hidden slices must be ready to draw on a mode switch or WebGL fallback.
@@ -620,11 +637,9 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
         if (volumeDisplay && "window" in update) volumeDisplay = { ...volumeDisplay, window: next.window };
         display = next;
         draw();
-        if (target && staged) {
-          target.display = staged;
-          if (target.scene && "window" in update) {
-            target.scene.settings = { ...target.scene.settings, window: staged.window };
-          }
+        if (target && staged) target.display = staged;
+        if (restoring && "window" in update) {
+          restoring.settings = { ...restoring.settings, window: next.window };
         }
       });
     },

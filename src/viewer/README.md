@@ -30,7 +30,7 @@ This example limits local maps to 64 MiB and 256³ voxels.
 `npm run pack:local` produces two tarballs. Install the viewer alone in a host.
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.31.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.32.tgz
 ```
 
 ## Mount and unmount
@@ -92,7 +92,7 @@ order and reports `selection.rasVoxel` as null.
 ## Input and ownership
 
 - `await viewer.load(input, options)` accepts a borrowed Uint8Array, Blob,
-  File, decoded `ScalarImage`, response body or a host range reader. Keep borrowed bytes
+  File, decoded `ScalarImage`, response body, stream opener or host range reader. Keep borrowed bytes
   immutable. Replacing a load stops playback, cancels its owned reads,
   clears the previous image and drops its 3D resources. Display settings
   persist. A signal supplied at load time governs that image's lifetime.
@@ -111,8 +111,9 @@ order and reports `selection.rasVoxel` as null.
 - Sequential NIfTI reads can emit a first-frame `preview`. The selected voxel
   carries forward to `ready`. Wait for readiness before saving or measuring
   a whole series. Corrupt input invalidates the preview. Raw byte arrays
-  decode directly. Local gzip is detected by magic bytes. Pass a successful
-  fetch's `response.body` directly for a single forward transfer. Specify
+  decode directly. Local gzip is detected by magic bytes. For a single
+  forward transfer, supply an opener as below, or pass an existing
+  `response.body` and manage the network request yourself. Specify
   `compression: "gzip"` for streams or range readers delivering gzip bytes.
   Use `"none"` (the default for remote sources) if the browser already
   decoded HTTP content encoding. The viewer consumes the stream once,
@@ -140,6 +141,19 @@ order and reports `selection.rasVoxel` as null.
   restore and overlay. Error events report a stage and cause. Treat host errors as private.
   Handle rejected operations, including AbortError on supersession.
   Call `dispose()` on removal, even after a failed load. Repeated disposal is safe.
+
+For a new HTTP transfer, forward the callback's signal to `fetch`. This
+lets the viewer cancel the request even before response headers arrive.
+The callback returns a fresh readable byte stream, directly or as a promise.
+`readScalarImage` accepts the same callback. Use a range reader for paging.
+
+```js
+await viewer.load(async signal => {
+  const response = await fetch(url, { signal });
+  if (!response.ok || !response.body) throw Error("Missing image body");
+  return response.body;
+}, { compression: "gzip" });
+```
 
 ## Keyboard controls
 
@@ -410,6 +424,8 @@ Use `panels: "visible"` for the current view. Three planes and a volume form
 a 2 × 2 grid. The last panel keeps its aspect ratio. A standalone volume
 keeps its own dimensions up to the chosen bound. The viewer copies all
 pixels before returning the promise, so a later seek cannot change the file.
+If the graphics context is lost during the copy, export rejects. Wait for
+the fallback to finish before exporting the remaining slices.
 
 ```ts
 const image = await viewer.exportPNG({
@@ -444,6 +460,13 @@ if (hit) showOriginalVertex(hit.index, hit.point, hit.scalar);
 // When removing this shape
 surface.dispose();
 ```
+
+Wavefront OBJ can give a shared vertex different normals on adjacent
+faces. When the worker returns a shape with `cornerNormals`, pass that
+attribute with its `indices`. It contains three finite Float32 components
+per triangle corner in index order and takes precedence over vertex normals.
+The adapter expands those triangles for drawing. Scalar values, annotations
+and picks continue to use original vertex IDs.
 
 For MNI OBJ lines, pass one shape's endpoint pairs directly from the
 worker. The pairs `[2, 0, 0, 1, 3, 4]` join vertices 2, 0 and 1 along

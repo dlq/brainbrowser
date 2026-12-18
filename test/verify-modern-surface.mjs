@@ -361,6 +361,54 @@ export async function verifyModernSurface(page) {
         check(!renderer || renderer.info.memory.geometries === 0, "Model geometry released");
       }
 
+      async function verifyHardEdge(points, values, rays) {
+        const obj = points.map(point => "v " + point.join(" ")).join("\n") +
+          "\nvn 0 0 1\nvn 1 0 0\nf 1//1 2//1 3//1\nf 1//2 3//2 4//2";
+        const mesh = await parse("wavefrontobj", obj);
+        const part = mesh.shapes[0];
+        const colors = new Float32Array([1,0,0,1, 1,0,0,1, 1,0,0,1, 1,0,0,1]);
+        const surface = createSurface(THREE, { vertices: mesh.vertices, normals: mesh.normals, colors, ...part });
+        const { geometry, material } = surface.object;
+        const attributes = geometry.attributes;
+        check(!geometry.index && attributes.position.count === 6 &&
+          attributes.normal.array === part.cornerNormals, "Render distinct Wavefront corner normals");
+        const lit = new THREE.Scene();
+        const light = new THREE.DirectionalLight(0xffffff, Math.PI);
+        light.position.set(3, 0, 4);
+        material.specular.setHex(0);
+        lit.add(light, surface.object);
+        function verify(updated) {
+          lit.updateMatrixWorld(true);
+          renderer?.render(lit, camera);
+          for (const [x, y, id, scalar] of rays) {
+            const result = surface.pick(hits(surface, x, y));
+            check(result?.index === id && result.point.join() === points[id].join() &&
+              result.scalar === (updated ? scalar : null), "Original ID and value across a Wavefront seam");
+            if (context) {
+              const pixel = new Uint8Array(4);
+              context.readPixels(x, 255 - y, 1, 1, context.RGBA, context.UNSIGNED_BYTE, pixel);
+              // The two authored normals project onto the unit light by 4/5 and 3/5.
+              const level = id === 1 ? 204 : 153;
+              check(Math.abs(pixel[updated ? 1 : 0] - level) <= 1 && pixel[updated ? 0 : 1] === 0 &&
+                pixel[2] === 0 && pixel[3] === 255, "Wavefront seam light and scalar " + id + " " + pixel);
+            }
+          }
+        }
+        verify(false);
+        let calls = 0;
+        surface.setScalars(values, value => { calls++; return [0, 1, value / 4]; });
+        check(calls === 4 && part.indices.every((id, i) => attributes.color.getZ(i) === values[id] / 4),
+          "Map each scalar once and paint every occurrence of its vertex");
+        surface.setScalars(values, () => [0,1,0]);
+        verify(true);
+        surface.setWireframe(true, true);
+        renderer?.render(lit, camera);
+        surface.dispose();
+        check(!surface.object.parent && !geometry.attributes.normal &&
+          (!renderer || (renderer.info.memory.geometries === 0 && context.getError() === context.NO_ERROR)),
+          "Release expanded Wavefront geometry and wireframe");
+      }
+
       // Project a white square in millimetres. The red and cyan images
       // coincide on the screen plane and swap sides across it.
       function verifyStereo(points, values) {
@@ -446,6 +494,7 @@ export async function verifyModernSurface(page) {
             split ? [rays[n]] : rays, model));
         }
         await square("wavefrontobj", points.map(point => "v " + point.join(" ")).join("\n") + "\ng square\nf 1 2 3 4");
+        await verifyHardEdge(points, values, rays);
         await square("json", JSON.stringify({ type: "polygon", vertices: points,
           shapes: [{ one_indexed: true, indices: [[1,2,3], [1,3,4]] }] }));
         await square("mniobj", "P 0.3 0.3 0.4 10 1 4 " + xyz +
@@ -472,6 +521,9 @@ export async function verifyModernSurface(page) {
           "Invalid signed triangle");
         check(rejects(() => createSurface(THREE, { ...patch, normals: new Float32Array(3) })),
           "Invalid normal count");
+        for (const cornerNormals of [new Float32Array(12), new Float32Array(18).fill(NaN), Array(18).fill(0)]) {
+          check(rejects(() => createSurface(THREE, { ...patch, cornerNormals })), "Invalid corner normals");
+        }
         check(rejects(() => createSurfaceModel(THREE, { left: patch })) &&
           rejects(() => createSurfaceModel(THREE, { whole: patch, left: patch })), "Invalid hemisphere set");
         let released = 0;

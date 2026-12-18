@@ -124,6 +124,36 @@ export async function verifyPNG(page) {
       pixel(quad, 768,768, transmitted, "viridis volume at frame zero");
       pixel(quad, 768,540, [6,12,21], "letterbox above wide volume");
 
+      // Context loss after the volume redraw but before drawImage can
+      // otherwise leave a blank panel in a successfully encoded PNG.
+      for (const mode of ["alongside", "only"]) {
+        if (mode === "only") check(await viewer.setVolume(mode, { camera }), "3D retry failed");
+        const canvas = volume.querySelector("canvas");
+        const loss = canvas.getContext("webgl2").getExtension("WEBGL_lose_context");
+        if (!loss) break;
+        const lost = new Promise(resolve => canvas.addEventListener("webglcontextlost", resolve, { once: true }));
+        const proto = CanvasRenderingContext2D.prototype, copy = proto.drawImage;
+        let task, interrupted = false;
+        try {
+          proto.drawImage = function(source, ...args) {
+            if (source === canvas) {
+              interrupted = true;
+              loss.loseContext();
+            }
+            return copy.call(this, source, ...args);
+          };
+          task = viewer.exportPNG(visible);
+        } finally {
+          proto.drawImage = copy;
+        }
+        check(interrupted && await task.then(() => false, () => true), "blank " + mode + " export");
+        await lost;
+        check(viewer.volumeMode === "off" && viewer.selection.value === 85, "lost the measured frame");
+        const fallback = await png(viewer.exportPNG(visible));
+        check(fallback.canvas.width === 1536 && fallback.canvas.height === 512, "lost slice fallback");
+      }
+      check(await viewer.setVolume("alongside", { camera }), "3D retry after export failed");
+
       viewer.setDisplay({ colorMap: "hot" });
       const hot = await png(viewer.exportPNG({ ...visible, maxSize: 512 }));
       pixel(hot, 128,128, [255,0,0], "hot slice");

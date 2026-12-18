@@ -3,6 +3,10 @@
 import * as THREE from "three";
 import { createLineSegments, createSurface, createSurfaceModel, type IndexedSurface } from "@brainbrowser/viewer/surface";
 
+export function hardEdges(input: IndexedSurface, cornerNormals: Float32Array) {
+  return createSurface(THREE, { ...input, cornerNormals });
+}
+
 export function mount(scene: THREE.Scene, ray: THREE.Raycaster, input: IndexedSurface, pairs: Uint32Array) {
   const mesh = createSurface(THREE, input);
   const lines = createLineSegments(THREE, { vertices: input.vertices, indices: pairs });

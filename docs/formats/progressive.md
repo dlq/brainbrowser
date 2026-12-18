@@ -214,16 +214,30 @@ uncompressed snapshot or an indexed host adapter.
 
 ## One HTTP response
 
-A browser host can pass a response body to the viewer without buffering
-the entire download. Keep the controller alive for the lifetime of the image.
-The following example assumes the body still contains gzip file bytes.
+A browser host can start a single fetch inside `viewer.load()` or
+`readScalarImage()`. Use the signal supplied to the callback. The viewer
+can then stop the request before headers arrive, during preview or after
+a decoding error. The host chooses the URL, access policy and status checks.
+This example assumes the body still contains gzip file bytes.
 
 ```js
-const response = await fetch(url, { signal });
-if (!response.ok || !response.body) throw new Error("Missing image body");
-await viewer.load(response.body, { compression: "gzip", signal,
-  maxCompressedBytes: 64 * 1024 ** 2, maxBytes: 260 * 1024 ** 2 });
+const lifetime = new AbortController();
+await viewer.load(async signal => {
+  const response = await fetch(url, { signal });
+  if (!response.ok || !response.body) throw new Error("Missing image body");
+  return response.body;
+}, {
+  compression: "gzip", signal: lifetime.signal,
+  maxCompressedBytes: 64 * 1024 ** 2, maxBytes: 260 * 1024 ** 2
+});
 ```
+
+The optional caller signal governs the image lifetime. Replacing the
+scan or disposing the viewer stops the transfer without aborting the
+caller's controller. If the host already has a response body, it can
+still pass it directly. In that case keep the original fetch controller
+and abort it on cancellation. Releasing a reader can leave the connection
+open in Firefox while the server is waiting to send the rest.
 
 If the bytes arriving at the application are already uncompressed, omit
 `compression`. This includes transparent HTTP content decoding. Use a
@@ -305,9 +319,9 @@ handle remains reachable. Cache size alone would miss this leak. On Node 24,
 the preview retained 256 KiB, the complete image retained 32 MiB, and both
 disposed and aborted handles retained zero image bytes.
 
-The check also stalls eight kinds of provider operations while the host
+The check also stalls nine kinds of provider operations while the host
 aborts with the scan itself as the reason. Plain NIfTI ranges, snapshot
-headers and bodies, forward streams and range reads for MGH, MGZ,
+headers and bodies, stream opening and reading, and range reads for MGH, MGZ,
 compressed NIfTI and indexed gzip must release the source before the
 provider responds. A weak reference verifies collection independently
 of the byte count.
