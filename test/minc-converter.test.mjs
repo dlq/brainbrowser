@@ -115,7 +115,7 @@ test("real MINC tools convert independent MINC 1 and 2 fixtures", t => {
   for (const [runtime, ext] of converters) {
     const cwd = mkdtempSync(join(tmpdir(), "brainbrowser real minc-"));
     t.after(() => rmSync(cwd, { recursive: true, force: true }));
-    for (const fixture of ["float32", "signed32", "unsigned32", "records", "byte", "ushort", "uint"]) {
+    for (const fixture of ["float32", "signed32", "unsigned32", "global1", "records", "byte", "ushort", "uint"]) {
       const filename = fixture + ".mnc";
       const source = resolve(import.meta.dirname, "formats", filename);
       const dynamic = fixture === "records";

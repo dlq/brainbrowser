@@ -275,7 +275,7 @@ def pyramid_minc2(path):
 pyramid_minc2(ROOT / "pyramid2.mnc")
 
 
-def minc1(path, dtype, calibrated, *, records=False, stored_range=False):
+def minc1(path, dtype, calibrated, *, records=False, stored_range=False, global_scale=False):
     with netcdf_file(path, "w", version=1) as f:
         if records:
             f.createDimension("time", None)
@@ -300,6 +300,16 @@ def minc1(path, dtype, calibrated, *, records=False, stored_range=False):
         types = {np.int8: "b", np.uint16: "h", np.int32: "i",
                  np.uint32: "i", np.float32: "f", np.float64: "d"}
         image = f.createVariable("image", types[dtype], order)
+        if global_scale:
+            # One scalar pair calibrates the entire image, including both
+            # slices. Use a non-unit slope and a nonzero intercept.
+            image.signtype = b"signed__"
+            image.valid_range = np.array([0, 128], dtype=np.int32)
+            image[:] = 2 * (VALUES + 5)
+            for key, value in [("image-min", -5), ("image-max", 59)]:
+                scale = f.createVariable(key, "d", ())
+                scale[...] = value
+            return
         if records:
             image.signtype = b"unsigned"
             image[:] = np.stack([raw(dtype), raw(dtype)]).view(np.int16)
@@ -328,6 +338,7 @@ def minc1(path, dtype, calibrated, *, records=False, stored_range=False):
 
 
 for name, dtype, version in [("signed32", np.int32, 1), ("unsigned32", np.uint32, 2),
+                             ("global1", np.int32, 1),
                              ("float32", np.float32, 1), ("records", np.uint16, 1),
                              ("double1", np.float64, 1), ("double2", np.float64, 2),
                              ("limits1", np.int32, 1), ("limits2", np.int32, 2),
@@ -345,7 +356,7 @@ for name, dtype, version in [("signed32", np.int32, 1), ("unsigned32", np.uint32
         dense = {"dense2": "links", "attributes2": "attributes"}.get(name)
         minc2(path, samples, calibrated, chunked=name == "chunks2", dense=dense)
     else:
-        minc1(path, dtype, calibrated, records=name == 'records')
+        minc1(path, dtype, calibrated, records=name == "records", global_scale=name == "global1")
     read = nib.load(path)
     if calibrated or dtype == np.float64:
         np.testing.assert_array_equal(read.get_fdata(), CALIBRATED if calibrated else DOUBLES)
