@@ -296,6 +296,13 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
         shape.position.sub(offset);
         shape.rotation.set(0, 0, 0);
         shape.material.opacity = 1;
+        shape.material.transparent = false;
+        // Pending wireframes inherit these flags when their worker finishes.
+        var wireframe = shape.getObjectByName("__WIREFRAME__");
+        if (wireframe) {
+          wireframe.material.opacity = 1;
+          wireframe.material.transparent = false;
+        }
       } else if (shape.userData.annotation_info) {
         shape.position.copy(shape.userData.annotation_info.position).sub(offset);
       }
@@ -638,6 +645,7 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
   * ```
   */
   viewer.pick = function(x, y, opacity_threshold) {
+    if (viewer.disposed) return null;
     x = x === undefined ? viewer.mouse.x : x;
     y = y === undefined ? viewer.mouse.y : y;
     opacity_threshold = opacity_threshold === undefined ? 0.25 : (opacity_threshold / 100.0);
@@ -645,6 +653,11 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
     // Convert to normalized device coordinates.
     x = (x / viewer.dom_element.offsetWidth) * 2 - 1;
     y = (-y / viewer.dom_element.offsetHeight) * 2 + 1;
+
+    // A load callback can pick a replacement before r69 draws its first frame.
+    updateCameraDepth();
+    camera.updateMatrixWorld();
+    scene.updateMatrixWorld();
 
     var raycaster = new THREE.Raycaster();
     var vector = new THREE.Vector3(x, y, camera.near);
@@ -836,12 +849,16 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
     }
   }
 
-  function drawScene() {
+  function updateCameraDepth() {
     var z = default_camera_distance / viewer.zoom;
     if (z > camera.near && z < 0.9 * camera.far) {
       camera.position.z = z;
       light.position.z = z;
     }
+  }
+
+  function drawScene() {
+    updateCameraDepth();
     effect.render(scene, camera);
   }
 

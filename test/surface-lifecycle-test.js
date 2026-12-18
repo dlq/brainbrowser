@@ -524,6 +524,41 @@
     } });
   }
 
+  QUnit.test("picks follow a replacement and its annotation before the next frame", function(assert) {
+    var v = mount();
+    v.dom_element.style.width = v.dom_element.style.height = "256px";
+    // The renderer stub does not update matrices like r69 does on the first draw.
+    v.addEventListener("draw", function(event) {
+      event.camera.updateMatrixWorld();
+      event.scene.updateMatrixWorld();
+    });
+    v.render();
+    function pick(x, y) {
+      // Default 30 degree field of view, looking down -Z from 500.
+      var scale = 128 / (500 * Math.tan(Math.PI / 12));
+      return v.pick(128 + x * scale, 128 - y * scale);
+    }
+    loadSurface(v, "scan", -50, true);
+    frames[0](10);
+    assert.strictEqual(pick(-53.75, 0.2).index, 0);
+    loadSurface(v, "scan", 50, true);
+    assert.strictEqual(pick(-53.75, 0.2), null);
+    var hit = pick(46.25, 0.2);
+    assert.strictEqual(hit && hit.object, v.pickByVertex(0).object, "new left hemisphere");
+    assert.strictEqual(hit && hit.index, 0);
+    v.annotations.add(0, "replacement");
+    v.separateHalves(10);
+    hit = pick(36, 0);
+    assert.strictEqual(hit && hit.object, v.annotations.get(0).marker);
+    assert.deepEqual(hit && hit.point.toArray(), [46, 0, 0], "annotation retains its source coordinates");
+    v.zoom = 2;
+    assert.strictEqual(pick(72, 0).object, hit.object, "pending zoom");
+    v.setCameraPosition(10, 0, 500);
+    assert.strictEqual(pick(26, 0).object, hit.object, "pending camera move");
+    v.dispose();
+    assert.strictEqual(pick(36, 0), null);
+  });
+
   QUnit.test("an invalid model reply keeps the displayed surface, overlays and annotations intact", function(assert) {
     var v = mount();
     loadSurface(v, "scan", 10, false);
@@ -1362,6 +1397,15 @@
     });
   });
 
+  QUnit.test("axes do not interrupt transparency updates after replacing a surface", function(assert) {
+    var v = mount();
+    loadSurface(v, "scan", 0, true);
+    v.drawAxes();
+    loadSurface(v, "scan", 10, false);
+    v.setTransparency(0.4);
+    assert.strictEqual(v.pickByVertex(0).object.material.opacity, 0.4);
+  });
+
   QUnit.test("late display controls for a retired shape leave replacement meshes alone", function(assert) {
     var v = mount();
     loadSurface(v, "scan", 0, false);
@@ -1396,6 +1440,23 @@
     v.setTransparency(0.3);
     v.setWireframe(true);
     assert.notOk(v.updated, "late controls cannot restart a disposed display");
+  });
+
+  QUnit.test("reset restores the same opacity before and after a wireframe arrives", function(assert) {
+    var v = mount();
+    loadSurface(v, "scan", 0, true);
+    v.setTransparency(0);
+    v.setWireframe(true);
+    workers[1].onmessage({ data: { indices: Uint32Array.of(0,1,1,2,2,0) } });
+    v.resetView();
+    workers[2].onmessage({ data: { indices: Uint32Array.of(3,4,4,5,5,3) } });
+    v.model.children.forEach(function(shape) {
+      var wire = shape.children[0].material;
+      assert.ok(wire.visible);
+      assert.strictEqual(wire.opacity, 1, shape.name);
+      assert.notOk(wire.transparent, shape.name);
+      assert.notOk(shape.material.transparent, shape.name);
+    });
   });
 
   QUnit.test("malformed wireframes leave the surface visible and can be retried", function(assert) {

@@ -104,6 +104,7 @@ BrainBrowser.SurfaceViewer.modules.views = function(viewer) {
 
     selectedShapes(options.shape_name).forEach(function(shape) {
       var material = shape.material;
+      if (!material) return; // Groups such as drawAxes() have no material.
       material.opacity = alpha;
 
       if ((alpha === 1) || (alpha > 1)) {
