@@ -121,15 +121,6 @@
         };
       };
 
-      // A snapshot defers new subscriptions until the next dispatch.
-      // Clearing an entry takes effect even inside the current dispatch.
-      function dispatch(name, event) {
-        var list = event_listeners[name];
-        if (list) list.slice().forEach(function(entry) {
-          if (entry.callback) callHandler(entry.callback, event);
-        });
-      }
-
       // Plain eventmodelcleanup historically leaves the object reusable.
       // Permanent disposal additionally releases outgoing and local handlers.
       object.disposeEventModel = function() {
@@ -162,23 +153,33 @@
       object.triggerEvent = function(event_name, event) {
         if (disposed && event_name !== "eventmodelcleanup") return;
         var target = this;
-        var propagate_to = object.directPropagationTargets(event_name);
+        // Capture named, wildcard and outgoing subscriptions together. A
+        // handler may clean up and reconnect the same target during a draw.
+        var listeners = (event_listeners[event_name] || []).concat(
+          event_name !== "*" && event_listeners["*"] || []
+        );
+        var routes = object.directPropagationTargets(event_name).map(function(other) {
+          return { target: other, subscription: detach.get(other) };
+        });
 
         event = event || {};
         event.name = event_name;
         event.target = target;
 
-        dispatch(event_name, event);
-        if (event_name !== "*") dispatch("*", event);
+        listeners.forEach(function(entry) {
+          if (entry.callback) callHandler(entry.callback, event);
+        });
 
         if (disposed) return;
         if (unpropagated_events.indexOf(event_name) === -1) {
 
-          propagate_to.forEach(function(other) {
-            if (detach.has(other)) other.triggerEvent.call(target, event_name, event);
+          routes.forEach(function(route) {
+            if (detach.get(route.target) === route.subscription) {
+              route.target.triggerEvent.call(target, event_name, event);
+            }
           });
 
-          if (propagate_to.length === 0 && object !== BrainBrowser.events) {
+          if (routes.length === 0 && object !== BrainBrowser.events) {
             BrainBrowser.events.triggerEvent.call(target, event_name, event);
           }
         }

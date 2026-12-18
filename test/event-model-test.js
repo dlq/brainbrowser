@@ -1082,6 +1082,22 @@ QUnit.test("Removing a propagation target during dispatch stops pending delivery
   assert.strictEqual(calls, 0);
 });
 
+QUnit.test("remounting the same target during a draw cannot deliver the old draw", function(assert) {
+  var source = {}, target = {}, frames = [];
+  [source, target].forEach(BrainBrowser.events.addEventModel);
+  source.propagateEventTo("*", target);
+  var off = source.addEventListener("draw", function() {
+    off();
+    target.triggerEvent("eventmodelcleanup");
+    source.propagateEventTo("*", target);
+    target.addEventListener("draw", function(event) { frames.push(event.frame); });
+    source.addEventListener("*", function(event) { frames.push("all " + event.frame); });
+  });
+  source.triggerEvent("draw", { frame: 1 });
+  source.triggerEvent("draw", { frame: 2 });
+  assert.deepEqual(frames, ["all 2", 2], "new subscriptions start with the next draw");
+});
+
 QUnit.test("A listener throwing a null value cannot break cleanup", function(assert) {
   var source = {}, target = {};
   [source, target].forEach(BrainBrowser.events.addEventModel);
