@@ -213,8 +213,9 @@ placement and intensity lookup using all six MINC axis orders, a two-layer
 overlay, a big-endian MGH image with Y varying fastest and a single-slice
 PNG. Some MINC inputs use JSON headers and raw bytes. A second
 [format check](verify-formats.mjs) exercises 552 scalar samples and 24 RGB
-voxels on each of two reads of twenty-one [independently generated files](formats/generate-minc.py)
-through HDF5 and NetCDF. NiBabel verifies sixteen files' affines and values,
+voxels in twenty-one [independently generated files](formats/generate-minc.py)
+through HDF5 and NetCDF. It repeats the direct read to check input reuse,
+then loads each scan through a browser file input. NiBabel verifies sixteen files' affines and values,
 including adjacent doubles separated by 2⁻⁴⁰, a finite value above the
 Float32 range and clipped integer codes with distinct per-slice offsets.
 A multi-resolution MINC 2 file places a compressed thumbnail before the

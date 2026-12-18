@@ -777,11 +777,6 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
       });
     }
 
-    function wheelHandler(event) {
-      event.preventDefault();
-      zoom(event.wheelDelta || -event.detail);
-    }
-
     function touchZoom(event) {
       if (event.target !== canvas || panel.touches.length !== 2) return;
       var dx = panel.touches[0].x - panel.touches[1].x;
@@ -835,7 +830,6 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
         startDrag(canvasPoint(event.touches[0]), panel.touches.length === 3, true);
       }
     });
-    listen(panel, canvas, "mousewheel", wheelHandler);
-    listen(panel, canvas, "DOMMouseScroll", wheelHandler);
+    BrainBrowser.utils.listenForZoom(panel, canvas, zoom);
   }
 };

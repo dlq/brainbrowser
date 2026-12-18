@@ -9,11 +9,21 @@ async function verifyMinc({ name, bytes }) {
   const raw = Uint8Array.from(bytes);
   const frames = name === "tree2" ? 3 : name === "records" ? 2 : 1;
   const calibrated = /^(limits|pyramid|chunks|attributes|symbols|deep)/.test(name);
-  for (let pass = 0; pass < 2; pass++) {
-    const parsed = utils.hdf5Loader(raw.buffer);
+  for (let pass = 0; pass < 3; pass++) {
     let volume;
-    volume_loaders.minc({ header_source: parsed.header_text, raw_data_source: parsed.raw_data },
-      result => { volume = result; });
+    if (pass < 2) {
+      const parsed = utils.hdf5Loader(raw.buffer);
+      volume_loaders.minc({ header_source: parsed.header_text, raw_data_source: parsed.raw_data },
+        result => { volume = result; });
+    } else {
+      const input = document.createElement("input");
+      input.type = "file";
+      const selection = new DataTransfer();
+      selection.items.add(new File([raw], name + ".mnc"));
+      input.files = selection.files;
+      volume = await new Promise((resolve, reject) =>
+        volume_loaders.minc({ raw_data_file: input, onError: reject }, resolve));
+    }
     if (raw.some((value, index) => value !== bytes[index])) throw Error(name + " mutated the source");
     if (volume.data.length !== frames * 24) throw Error(name + " incorrect sample count");
     if (name === "rgb2") {
@@ -86,5 +96,5 @@ export async function verifyFormats(page) {
     const file = await readFile(new URL("./formats/" + name + ".mnc", import.meta.url));
     await page.evaluate(verifyMinc, { name, bytes: Array.from(file) });
   }
-  console.log("MINC 1 and 2: 552 scalar samples, 24 RGB voxels and 72 RGB pixels on each of two reads");
+  console.log("MINC 1 and 2: 552 scalar samples, 24 RGB voxels and 72 RGB pixels per read (two direct, one file input)");
 }

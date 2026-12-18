@@ -207,8 +207,20 @@
     });
   });
 
+  QUnit.test("flipping a non-square raster preserves channel order and the source", function(assert) {
+    var flip = BrainBrowser.VolumeViewer.utils.flipArray;
+    var pixels = new Uint8Array([1, 11, 2, 12, 3, 13, 4, 14, 5, 15, 6, 16]);
+    var copy = flip(pixels, 6, 2);
+    assert.notStrictEqual(copy.buffer, pixels.buffer);
+    assert.deepEqual(Array.from(flip(pixels, 3, 2, { flipx: true, block_size: 2 })),
+      [3, 13, 2, 12, 1, 11, 6, 16, 5, 15, 4, 14]);
+    assert.deepEqual(Array.from(flip(pixels, 3, 2, { flipy: true, block_size: 2 })),
+      [4, 14, 5, 15, 6, 16, 1, 11, 2, 12, 3, 13]);
+    assert.deepEqual(pixels, copy);
+  });
+
   QUnit.test("Keyboard edges and synced static and dynamic volumes", function(assert) {
-    assert.expect(5);
+    assert.expect(7);
     var done = assert.async();
     var canvas = document.createElement("canvas");
     function press(which, backwards) {
@@ -231,6 +243,11 @@
         viewer.active_panel = { canvas: canvas, volume: volume, slice: volume.slice("zspace") };
         [39, 38, 39, 38].forEach(function(key) { press(key); });
         assert.deepEqual([volume.position.xspace, volume.position.yspace], [4, 5], "right and up stop on the last pixel");
+        press(37);
+        press(40);
+        assert.deepEqual(volume.getWorldCoords(), { x: 8, y: 32, z: 30 }, "left follows reflected X, down follows Y");
+        for (var i = 0; i < 5; i++) { press(37); press(40); }
+        assert.deepEqual(volume.getWorldCoords(), { x: 2, y: 20, z: 30 }, "left and down stop on the first pixel");
         viewer.synced = true;
         viewer.volumes = [volume, still, shorter];
         viewer.redrawVolumes = function() { redraws++; };

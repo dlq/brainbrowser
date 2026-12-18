@@ -61,6 +61,31 @@
     };
   }
 
+  QUnit.test("wheel zoom preserves a reflected sample and releases the canvas on disposal", async function(assert) {
+    var viewer = mount();
+    try {
+      var volume = await new Promise(function(resolve) { viewer.loadVolume(scan(true), resolve); });
+      var panel = volume.display.getPanel("zspace");
+      var zoom = panel.zoom;
+      volume.setWorldCoords(16, 21, 33);
+      function wheel(delta) {
+        return !panel.canvas.dispatchEvent(new WheelEvent("wheel", { deltaY: delta, cancelable: true }));
+      }
+      assert.notOk(wheel(0), "no vertical movement leaves scrolling to the host");
+      assert.ok(wheel(-100));
+      await new Promise(function(resolve) { setTimeout(resolve, 0); });
+      assert.strictEqual(panel.zoom, zoom * 1.05);
+      assert.strictEqual(panel.slice_image.width, 33, "32 pixels at 105 percent, rounded down");
+      assert.strictEqual(volume.getIntensityValue(), 111);
+      assert.ok(wheel(100));
+      assert.ok(Math.abs(panel.zoom - zoom) < 1e-10);
+      viewer.dispose();
+      assert.notOk(wheel(-100));
+    } finally {
+      viewer.dispose();
+    }
+  });
+
   QUnit.test("a reduced slice keeps the cursor on the selected raster pixel", async function(assert) {
     var v = mount();
     try {
@@ -510,6 +535,35 @@
     }
   });
 
+  QUnit.test("a late default colour map fills unmapped scans and display controls affect every plane", async function(assert) {
+    var viewer = mount();
+    try {
+      var source = scan(false);
+      source.views = ["zspace", "xspace"];
+      await new Promise(function(resolve) { viewer.loadVolumes({ volumes: [source, scan(true)], complete: resolve }); });
+      var first = viewer.volumes[0], second = viewer.volumes[1];
+      var custom = second.color_map;
+      viewer.setVolumeColorMap(0, null);
+      var red = await new Promise(function(resolve) {
+        var file = new File(["0 0 0\n1 0 0"], "red.map");
+        viewer.loadDefaultColorMapFromFile({ files: [file] }, "#fff", resolve);
+      });
+      assert.strictEqual(first.color_map, red);
+      assert.strictEqual(second.color_map, custom);
+      first.display.setContrast(0.5);
+      first.display.setBrightness(0.25);
+      first.display.refreshPanels();
+      await new Promise(function(resolve) { setTimeout(resolve, 0); });
+      first.display.forEach(function(panel) {
+        // Each top-left sample is above half the data range, selecting red.
+        assert.deepEqual(Array.from(panel.slice_image.data.slice(0, 4)), [191, 64, 64, 255], panel.axis);
+      });
+      assert.strictEqual(first.getIntensityValue(), 112, "display adjustments preserve the measurement");
+    } finally {
+      viewer.dispose();
+    }
+  });
+
   QUnit.test("a malformed local colour table cannot replace a usable map", async function(assert) {
     assert.timeout(5000);
     ["-1", "3.5", "1073741823"].forEach(function(label) {
@@ -639,6 +693,44 @@
       assert.strictEqual(viewer.volumes.length, 0);
     } finally {
       delete loaders.delayed;
+      viewer.dispose();
+    }
+  });
+
+  QUnit.test("aborting a local PNG releases its object URL and permits a clean retry", async function(assert) {
+    var canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    var context = canvas.getContext("2d");
+    context.fillStyle = "#474747";
+    context.fillRect(0, 0, 1, 1);
+    var blob = await new Promise(function(resolve) { canvas.toBlob(resolve); });
+    var file = { files: [new File([blob], "slice.png", { type: "image/png" })] };
+    var viewer = mount(), controller = new AbortController(), stale = 0, revoked = [];
+    var revoke = URL.revokeObjectURL, Image = window.Image, pending;
+    URL.revokeObjectURL = function(url) { revoked.push(url); revoke.call(URL, url); };
+    try {
+      function unexpected() { stale++; }
+      // Pause the first decode before any transport. Retry with a real image.
+      window.Image = function() {
+        pending = this;
+        this.removeAttribute = function(key) { delete this[key]; };
+      };
+      viewer.loadVolume({ type: "png", file: file, signal: controller.signal, onError: unexpected }, unexpected);
+      window.Image = Image;
+      var url = pending.src;
+      controller.abort();
+      assert.deepEqual(revoked, [url], "cancelled decode releases immediately");
+      assert.deepEqual([pending.src, pending.onload, pending.onerror], [undefined, null, null]);
+      var volume = await new Promise(function(resolve, reject) {
+        viewer.loadVolume({ type: "png", file: file, onError: reject }, resolve);
+      });
+      assert.strictEqual(viewer.volumes[0], volume);
+      assert.strictEqual(volume.getIntensityValue(), 71);
+      assert.strictEqual(stale, 0);
+      assert.strictEqual(new Set(revoked).size, 2, "the retry releases its own URL");
+    } finally {
+      window.Image = Image;
+      URL.revokeObjectURL = revoke;
       viewer.dispose();
     }
   });
