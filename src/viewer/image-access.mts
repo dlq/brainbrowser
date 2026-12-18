@@ -1,4 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { signalFrames } from "../geometry/signal-frames.mjs";
+import { hostTurns } from "../geometry/host-turn.mjs";
+import type { Position } from "../geometry/voxel-geometry.mjs";
+import type { LoadedImage } from "./input.mjs";
 import type { Matrix } from "../geometry/affine.mjs";
 import type { NiftiTransform } from "../geometry/nifti-affine.mjs";
 import { copyLocation, copyPoint } from "../geometry/sampling.mjs";
@@ -65,4 +69,27 @@ export function imageAccess(source: ScalarImage | undefined) {
     sample(position, frame) { return current().source.sample(position, frame); }
   });
   return { image, release() { active = undefined; } };
+}
+
+export async function sampleTrace({ image, owned }: LoadedImage, point: Position, maxSamples: number, signal: AbortSignal) {
+  if (owned) return owned.sampleSignal(point, { maxSamples, signal });
+  const values = [];
+  const turns = hostTurns();
+  signal.addEventListener("abort", turns.cancel);
+  try {
+    for (const frame of signalFrames(image.frames, maxSamples)) {
+      const pause = turns.check();
+      if (pause) {
+        await pause;
+        signal.throwIfAborted();
+      }
+      const value = image.sample(point, frame);
+      // A host sampler can cancel or replace this probe even on its last read.
+      signal.throwIfAborted();
+      values.push(Object.freeze({ frame, value: Number.isFinite(value) ? value : null }));
+    }
+    return Object.freeze(values);
+  } finally {
+    signal.removeEventListener("abort", turns.cancel);
+  }
 }

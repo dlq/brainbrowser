@@ -1,15 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Location, Position } from "../geometry/voxel-geometry.mjs";
 import { copyLocation, copyPoint } from "../geometry/sampling.mjs";
-import { signalFrames } from "../geometry/signal-frames.mjs";
-import { hostTurns } from "../geometry/host-turn.mjs";
 import type { MeasurementReport } from "../geometry/measurement.mjs";
 import type { ProgressiveHeader } from "../geometry/progressive.mjs";
 import { createSliceView, defaultSliceDisplay, normalizeSliceDisplay,
   type SliceDisplay, type SliceView } from "./slices.mjs";
 import { fitDisplay, layoutSlices } from "./slice-layout.mjs";
 import type { VolumeDisplay, createVolumeView } from "./volume3d.mjs";
-import { imageAccess } from "./image-access.mjs";
+import { imageAccess, sampleTrace } from "./image-access.mjs";
 import { readImage, type ImageSource, type LoadedImage, type LoadOptions } from "./input.mjs";
 import { playback, type PlaybackClock } from "./playback.mjs";
 import { composePNG, type PNGOptions } from "./png.mjs";
@@ -99,7 +97,6 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   let visible: Selection | null = null;
   let pendingPosition: Position | undefined;
   let position: Position;
-  let origin: Selection["origin"] = "load";
   let frame = 0, id = 0, navigation = 0, graphics = 0;
   let provisional = false;
   let slices: SliceView | undefined;
@@ -132,13 +129,19 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       if (detail.id !== id || (event === "selection" && detail !== visible) ||
           ("playing" in detail && detail.playing !== timer.active) ||
           ((event === "ready" || event === "preview") && !current)) return;
-      receive(detail);
+      // Readiness describes the mount. An earlier readiness listener may
+      // have selected another voxel on this same image.
+      receive(event === "ready" || event === "preview" ? published() as ViewerEvents[K] : detail);
     };
     listeners.addEventListener(event, send, { signal });
     // A retained cleanup handle must not close over the callback or viewer.
     return subscription.abort.bind(subscription, undefined);
   }
-  function snapshot(): Selection {
+  function published() {
+    if (!visible) throw cancelled();
+    return visible;
+  }
+  function snapshot(origin: Selection["origin"]): Selection {
     const { image } = loaded();
     const value = image.sample(position, frame);
     const active = layer?.prepare(position, display, frame);
@@ -221,12 +224,14 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       }
     }
   }
-  function changed(reason: Selection["origin"], slicesOnly = false) {
+  function changed(reason: Selection["origin"], slicesOnly = false, verify?: () => void) {
     const item = current, before = visible;
     draw(slicesOnly);
     if (current !== item || visible !== before) return;
-    origin = reason;
-    const next = snapshot();
+    const next = snapshot(reason);
+    // The host can cancel during a decoder call. Keep this inside editView
+    // so a cancelled draw restores the prior pixels before reporting failure.
+    verify?.();
     // Keep the previous 3D view until the new slices and readout both work.
     if (slicesOnly) releaseVolume();
     if (current !== item || visible !== before) return;
@@ -239,12 +244,12 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   function editView(change: () => void) {
     const item = current, before = visible, renderer = volume;
     const target = seek?.target, staged = target?.layer;
-    const previous = { frame, position, display, layer, origin, volumeDisplay };
+    const previous = { frame, position, display, layer, volumeDisplay };
     try {
       change();
     } catch (cause) {
       if (current === item && visible === before) {
-        ({ frame, position, display, layer, origin } = previous);
+        ({ frame, position, display, layer } = previous);
         if (renderer === volume) volumeDisplay = previous.volumeDisplay;
         if (target && target === seek?.target) target.layer = staged;
         try {
@@ -256,7 +261,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       throw cause;
     }
   }
-  function commit(reason: Selection["origin"], next: number, point: Position, target?: PendingView) {
+  function commit(reason: Selection["origin"], next: number, point: Position, target?: PendingView, verify?: () => void) {
     editView(() => {
       frame = next;
       position = point;
@@ -264,7 +269,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
         display = target.display;
         layer = target.layer;
       }
-      changed(reason, !!target);
+      changed(reason, !!target, verify);
     });
   }
   function setPosition(input: Position) {
@@ -293,24 +298,30 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       throw new RangeError("Frame outside image");
     }
     const token = ++navigation;
+    function verify() {
+      run?.throwIfAborted();
+      if (token !== navigation || item !== current) throw cancelled();
+    }
     // A manual seek, reset or restore stops playback. An abort listener can
     // synchronously replace the scan or issue a newer navigation command.
     if (!run || target) {
       pause();
-      if (token !== navigation || item !== current) throw cancelled();
+      verify();
     }
     function applyView() {
+      const before = visible, settings = display;
       target?.validate?.();
       if (target) target.layer?.prepare(target.position, target.display, next);
       else layer?.prepare(pendingPosition ?? position, display, next);
-      if (token !== navigation || item !== current) throw cancelled();
+      verify();
       if (target) {
         probe?.abort();
-        if (token !== navigation || item !== current) throw cancelled();
+        verify();
+        if (target.validate && (visible !== before || display !== settings)) throw cancelled();
       }
       const point = pendingPosition;
       pendingPosition = undefined;
-      commit(target?.origin ?? (point ? "position" : "frame"), next, target?.position ?? point ?? position, target);
+      commit(target?.origin ?? (point ? "position" : "frame"), next, target?.position ?? point ?? position, target, verify);
     }
     if (item.owned) {
       // Aborting a provider can synchronously trigger another seek. Give
@@ -422,10 +433,9 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       }
       changed("load");
       verify();
-      const result = snapshot();
-      emit(preview ? "preview" : "ready", result);
+      emit(preview ? "preview" : "ready", published());
       verify();
-      return result;
+      return published();
     }
     signal.addEventListener("abort", () => { if (id === ticket) clear(); }, { once: true });
     try {
@@ -480,7 +490,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
 
   async function sampleSeries({ maxSamples = 4096, signal }: { maxSamples?: number; signal?: AbortSignal } = {})
     : Promise<MeasurementReport["samples"]> {
-    const { image, owned } = loaded();
+    const item = loaded();
     if (!Number.isSafeInteger(maxSamples) || maxSamples < 1) throw new RangeError("Invalid sample count");
     // A paged seek has already superseded the visible voxel. Do not queue
     // its stale trace ahead of the read that may need to restore this frame.
@@ -488,28 +498,14 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     const previous = probe;
     const job = probe = new AbortController();
     previous?.abort();
-    const stop = signal ? AbortSignal.any([job.signal, signal]) : job.signal;
-    const point = position;
-    stop.throwIfAborted();
-    if (owned) return owned.sampleSignal(point, { maxSamples, signal: stop });
-    const values = [];
-    const turns = hostTurns();
-    stop.addEventListener("abort", turns.cancel);
     try {
-      for (const frame of signalFrames(image.frames, maxSamples)) {
-        const pause = turns.check();
-        if (pause) {
-          await pause;
-          stop.throwIfAborted();
-        }
-        const value = image.sample(point, frame);
-        // A host sampler can cancel or replace this probe even on its last read.
-        stop.throwIfAborted();
-        values.push(Object.freeze({ frame, value: Number.isFinite(value) ? value : null }));
-      }
-      return Object.freeze(values);
+      const stop = signal ? AbortSignal.any([job.signal, signal]) : job.signal;
+      stop.throwIfAborted();
+      const samples = await sampleTrace(item, position, maxSamples, stop);
+      stop.throwIfAborted();
+      return samples;
     } finally {
-      stop.removeEventListener("abort", turns.cancel);
+      if (probe === job) probe = undefined;
     }
   }
 
@@ -525,7 +521,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     /** Synchronous, read-only sampling of resident data. Preview promotion, replacement,
      * failure and disposal revoke this view. Acquire it again on each new load event. */
     get image() { return access?.image ?? null; },
-    get selection() { return current && frameResident() ? snapshot() : visible; },
+    get selection() { return visible; },
     get timing() { return access?.image.timing ?? null; },
     /** Slice counts in display order, falling back to storage order for unorientable grids. */
     get sliceCounts() { return access?.image.rasDimensions ?? access?.image.dimensions ?? null; },
@@ -573,7 +569,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       const token = await navigate(next.frame, next);
       if (next.scene && token === navigation) await setVolume(next.scene.mode, next.scene.settings);
       if (token !== navigation || item !== current) throw cancelled();
-      return snapshot();
+      return published();
     },
     setFrame(next: number) { return move(next); },
     /** Borrow a registered layer. Tinting the volume never changes base measurements. */

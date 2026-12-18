@@ -38,6 +38,34 @@ export async function verifyFindings(page) {
       const image = decodeNifti(bytes);
       check(verifyFinding(image, ref, JSON.parse(json)).value === 3321, "Independent verification");
 
+      // A borrowed decoder can abort or move the cursor synchronously.
+      // Interrupt both verification and a later read during painting.
+      let interrupt, remaining;
+      await viewer.load({ ...image, sample(position, frame) {
+        if (frame === 3 && --remaining === 0) interrupt();
+        return image.sample(position, frame);
+      } });
+      for (const action of ["verify", "draw", "edit"]) {
+        await viewer.reset();
+        const pixels = () => Array.from(node.querySelectorAll("canvas"), c =>
+          c.toDataURL() + c.getAttribute("aria-description")).join();
+        const before = pixels(), seen = [], stop = new AbortController();
+        const unsubscribe = viewer.on("selection", s => seen.push(s.value));
+        remaining = action === "draw" ? 2 : 1;
+        interrupt = () => action === "edit"
+          ? viewer.setPosition({ space: "storedVoxel", xyz: [0, 0, 0] })
+          : stop.abort();
+        await rejects(viewer.restoreFinding(ref, finding, { signal: stop.signal }), "AbortError");
+        unsubscribe();
+        check(remaining <= 0 && viewer.selection.frame === 0, "Interrupted " + action + " published a frame");
+        if (action === "edit") {
+          check(seen.join() === "0" && viewer.selection.value === 0, "Overwrote a newer cursor");
+        } else {
+          check(!seen.length && viewer.selection.value === 232 && before === pixels(),
+            "Interrupted " + action + " changed the visible measurement");
+        }
+      }
+
       // A one-frame reader must recover the previous frame on rejection,
       // including when a transfer has already displaced some visible pages.
       let reads = 0, gate;

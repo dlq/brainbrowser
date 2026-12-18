@@ -218,6 +218,17 @@ export async function verifyPlayback(page) {
         if (third !== "AbortError" || ready.join() !== "2" || viewer.selection) {
           throw Error("Delivered readiness for a replaced or cancelled image");
         }
+        let reads = 0;
+        const scan = createScalarImage({ dimensions: [3,3,3], read(i) { reads++; return i; },
+          affineMM: [[1,0,0,0],[0,1,0,0],[0,0,1,0]] });
+        let last;
+        viewer.on("ready", () => viewer.setPosition({ space: "storedVoxel", xyz: [2,2,2] }));
+        viewer.on("ready", event => { last = event; });
+        const result = await viewer.load(scan);
+        const count = reads;
+        if (last.value !== 26 || result !== last || viewer.selection !== result || reads !== count) {
+          throw Error("Readiness and selection must share the last published measurement without resampling");
+        }
       } finally {
         viewer.dispose();
         node.remove();

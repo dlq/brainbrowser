@@ -120,9 +120,10 @@ async function sessions(page) {
     } };
     const old = viewer.load(stalled).catch(error => error.name);
     await started;
-    let blocked, stalledSignal;
+    let blocked, stalledSignal, scalarSignal;
     const seeking = new Promise(resolve => { blocked = resolve; });
     const remote = { size: bytes.length, async read(offset, length, signal) {
+      if (length === 2) scalarSignal = signal;
       if (offset === 632) {
         stalledSignal = signal;
         blocked();
@@ -140,6 +141,11 @@ async function sessions(page) {
     await viewer.setFrame(3);
     check(await abandonedSeek === "AbortError" && stalledSignal.aborted, "supersede blocked frame navigation");
     check((await viewer.sampleSeries({ maxSamples: 2 }))[0].value === 321, "nonresident signal");
+    const completed = scalarSignal;
+    const stale = viewer.sampleSeries({ maxSamples: 1 }).catch(e => e.name);
+    viewer.setPosition(point);
+    check(await stale === "AbortError", "cancel a superseded paged signal");
+    check(completed && !completed.aborted, "a later probe does not cancel completed reads");
     check(viewer.selection.value === 3321, "resident frame survives probe");
     const tiles = { ...viewer.display.lightbox, path: "private-host-path" };
     viewer.setDisplay({ layout: "lightbox", lightbox: tiles });

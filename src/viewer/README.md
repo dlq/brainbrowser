@@ -30,7 +30,7 @@ This example limits local maps to 64 MiB and 256³ voxels.
 `npm run pack:local` produces two tarballs. Install the viewer alone in a host.
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.24.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.25.tgz
 ```
 
 ## Mount and unmount
@@ -130,6 +130,9 @@ order and reports `selection.rasVoxel` as null.
   host buffers, decoder scratch space and renderer allocations are extra.
 - Subscribe with `on("loading" | "header" | "preview" | "ready" | "selection" | "playback" | "error", callback)`.
   Each returns an unsubscribe function. Load IDs distinguish generations.
+  `viewer.selection` returns the last published immutable snapshot without
+  sampling the decoder. If a listener moves the cursor during `preview` or
+  `ready`, later listeners and the load result reflect the latest selection.
   Streamed inputs emit a `header` with the expected frame count before
   preview. Selection `origin` distinguishes load, frame, position, reset,
   restore and overlay. Error events report a stage and cause. Treat host errors as private.
@@ -254,8 +257,9 @@ noteElement.textContent = verified.note;
 Wait for a complete image and a settled selection before capturing.
 Restore checks the reference and grid before requesting pages and verifies
 the sample before drawing it. It pauses playback. If the value has changed,
-the prior selection stays visible. A cancelled read or superseding edit
-can reject with `AbortError`. Discard earlier notes when the selection changes.
+the prior selection stays visible. Cancellation during verification or
+drawing also preserves the previous view. A newer edit takes precedence.
+Handle `AbortError` and discard earlier notes when the selection changes.
 The viewer neither displays the note nor includes it in selection events.
 
 A finding preserves the selected plane (including the plane used in Lightbox),
