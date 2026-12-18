@@ -621,6 +621,24 @@ QUnit.test("Propagate events to BrainBrowser.events only once in a chain", funct
   assert.strictEqual(count, 1);
 });
 
+QUnit.test("Adding a relay during dispatch preserves global delivery for the current event", function(assert) {
+  var panel = {}, display = {}, viewer = {}, frames = [];
+  [panel, display, viewer].forEach(BrainBrowser.events.addEventModel);
+  panel.propagateEventTo("draw", display);
+  panel.addEventListener("draw", function() { display.propagateEventTo("*", viewer); });
+  viewer.addEventListener("draw", function(event) { frames.push("viewer " + event.frame); });
+  var off = BrainBrowser.events.addEventListener("draw", function(event) {
+    frames.push("global " + event.frame);
+  });
+  try {
+    panel.triggerEvent("draw", { frame: 1 });
+    panel.triggerEvent("draw", { frame: 2 });
+    assert.deepEqual(frames, ["global 1", "viewer 2", "global 2"]);
+  } finally {
+    off();
+  }
+});
+
 QUnit.test("List direct propagation targets", function(assert) {
   var source = {};
   var target = {};

@@ -705,17 +705,18 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
     var volume = panel.volume;
     var listen = BrainBrowser.utils.listen;
     var gesture = [];
+    var touching = false;
     var previous_pointer;
     var last_touch_distance = null;
 
-    function duringGesture(event_name, handler) {
+    function duringGesture(target, event_name, handler) {
       var options = event_name === "touchmove" ? { passive: false } : false;
-      var target = event_name.startsWith("touch") ? canvas : document;
       gesture.push(listen(panel, target, event_name, handler, options));
     }
 
     function endGesture() {
       while (gesture.length) gesture.pop()();
+      touching = false;
       last_touch_distance = null;
       panel.anchor = null;
       panel.updated = true;
@@ -793,8 +794,12 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
       viewer.active_panel = panel;
       panel.updated = true;
     });
-    listen(panel, canvas, "blur", function() {
+    listen(panel, canvas, "blur", function(event) {
       if (viewer.active_panel === panel) viewer.active_panel = null;
+      // Keyboard focus follows the latest contact. A finger already on
+      // this canvas still belongs here when another panel takes focus.
+      var next = event.relatedTarget;
+      if (touching && next && next.matches && next.matches("canvas.slice-display")) return;
       endGesture();
     });
     panel.addEventListener("eventmodelcleanup", endGesture);
@@ -804,12 +809,12 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
       endGesture();
       canvas.focus();
       if (viewer.active_panel !== panel) return;
-      duringGesture("mousemove", function(move) {
+      duringGesture(document, "mousemove", function(move) {
         if (move.target !== canvas) return;
         move.preventDefault();
         drag(canvasPoint(move), move.shiftKey);
       });
-      duringGesture("mouseup", endGesture);
+      duringGesture(document, "mouseup", endGesture);
       startDrag(canvasPoint(event), event.shiftKey, event.ctrlKey);
     });
 
@@ -818,13 +823,16 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
       endGesture();
       canvas.focus();
       if (viewer.active_panel !== panel || !panel.touches.length) return;
-      duringGesture("touchend", endGesture);
-      duringGesture("touchcancel", endGesture);
+      touching = true;
+      duringGesture(window, "blur", endGesture);
+      duringGesture(document, "visibilitychange", endGesture);
+      duringGesture(canvas, "touchend", endGesture);
+      duringGesture(canvas, "touchcancel", endGesture);
       if (panel.touches.length === 2) {
         touchZoom(event);
-        duringGesture("touchmove", touchZoom);
+        duringGesture(canvas, "touchmove", touchZoom);
       } else {
-        duringGesture("touchmove", function(move) {
+        duringGesture(canvas, "touchmove", function(move) {
           if (move.target !== canvas || !panel.touches.length) return;
           move.preventDefault();
           drag(canvasPoint((move.targetTouches || move.touches)[0]), panel.touches.length === 3);

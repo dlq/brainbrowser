@@ -168,7 +168,9 @@
         var listeners = (event_listeners[event_name] || []).concat(
           event_name !== "*" && event_listeners["*"] || []
         );
-        var routes = object.directPropagationTargets(event_name);
+        // A route added upstream during this dispatch must not suppress
+        // the global notification that this relay would have sent.
+        var routes = directPropagationTargets(event_name, through);
 
         event = event || {};
         event.name = event_name;
@@ -311,16 +313,22 @@
       *
       */
       object.directPropagationTargets = function(event_name) {
+        return directPropagationTargets(event_name, registration);
+      };
+
+      function directPropagationTargets(event_name, through) {
         var propagation_targets = new Set();
         var event_names = event_name === undefined ? Object.keys(propagated_events) : [event_name, "*"];
         
         event_names.forEach(function(event_name) {
           var routes = propagated_events[event_name];
-          if (routes) for (var target of routes.keys()) propagation_targets.add(target);
+          if (routes) routes.forEach(function(order, target) {
+            if (order <= through) propagation_targets.add(target);
+          });
         });
 
         return Array.from(propagation_targets);
-      };
+      }
 
       /**
       * @doc function

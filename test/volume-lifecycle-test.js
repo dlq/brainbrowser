@@ -154,6 +154,44 @@
     }
   });
 
+  QUnit.test("a pinch survives focus moving to another panel and ends on cancel or blur", function(assert) {
+    var viewer = mount();
+    function touch(panel, type, xs) {
+      var box = panel.canvas.getBoundingClientRect();
+      var event = new Event(type, { bubbles: true, cancelable: true });
+      event.targetTouches = xs.map(function(x) {
+        return { clientX: box.left + x, clientY: box.top + 10 };
+      });
+      panel.canvas.dispatchEvent(event);
+      return event.defaultPrevented;
+    }
+    try {
+      viewer.loadVolume(fixture());
+      viewer.loadVolume(fixture());
+      var first = viewer.volumes[0].display.getPanel("zspace");
+      var second = viewer.volumes[1].display.getPanel("zspace");
+      var zoom = first.zoom;
+      touch(first, "touchstart", [5, 15]);
+      touch(second, "touchstart", [12]);
+      assert.strictEqual(viewer.active_panel, second, "keyboard focus follows the latest contact");
+      assert.ok(touch(first, "touchmove", [5, 20]));
+      assert.strictEqual(first.zoom, zoom * 1.05, "the first pinch keeps its baseline");
+      touch(second, "touchcancel", []);
+      assert.notOk(touch(second, "touchmove", [13]), "cancellation releases the second drag");
+      assert.ok(touch(first, "touchmove", [5, 25]), "cancellation only affects its own panel");
+      window.dispatchEvent(new Event("blur"));
+      assert.notOk(touch(first, "touchmove", [5, 30]), "window blur ends even an unfocused pinch");
+      touch(first, "touchstart", [5, 15]);
+      first.canvas.blur();
+      assert.notOk(touch(first, "touchmove", [5, 20]), "leaving the panels ends the pinch");
+      touch(first, "touchstart", [5, 15]);
+      viewer.dispose();
+      assert.notOk(touch(first, "touchmove", [5, 20]), "detached panels release the gesture");
+    } finally {
+      viewer.dispose();
+    }
+  });
+
   QUnit.test("linked panels select the painted voxel through pan, resize and touch", async function(assert) {
     var v = mount(null, redChannel);
     try {
