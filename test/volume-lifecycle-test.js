@@ -177,9 +177,10 @@
       function mouse(type, x, y, shift) {
         canvas.dispatchEvent(new MouseEvent(type, Object.assign(point(x, y), { bubbles: true, shiftKey: shift })));
       }
-      function touch(type, points) {
+      function touch(type, points, other) {
         var event = new Event(type, { bubbles: true, cancelable: true });
-        Object.defineProperty(event, "touches", { value: points });
+        event.targetTouches = points;
+        event.touches = other ? [other].concat(points) : points;
         canvas.dispatchEvent(event);
       }
       function pixels(x, y) {
@@ -230,8 +231,10 @@
       await new Promise(function(resolve) { panel.updateSlice(resolve); });
       v.draw();
       assert.strictEqual(panel.context.getImageData(140, 107, 1, 1).data[0], 87, "mean of 111 and 63");
-      touch("touchstart", [point(140, 107)]);
-      touch("touchend", []);
+      var other = point(40, 20);
+      touch("touchstart", [point(140, 107)], other);
+      touch("touchend", [], other);
+      assert.strictEqual(panel.touches.length, 0, "a finger on another panel is not tracked");
       assert.deepEqual(overlay.getWorldCoords(), { x: 12, y: 21, z: 32 }, "overlay touch selects world point");
       assert.strictEqual(overlay.getIntensityValue(), 87, "overlay intensity matches the touched pixel");
       assert.deepEqual(panel.getCursorPosition(), { x: 140, y: 107 });
@@ -258,7 +261,8 @@
       var measured;
       panel.context.fillText = function(label) { measured = label; };
       touch("touchstart", [point(142, 106)]);
-      touch("touchmove", [point(143, 106)]);
+      document.dispatchEvent(new Event("touchend", { bubbles: true }));
+      touch("touchmove", [point(143, 106)], other);
       v.draw();
       assert.strictEqual(measured, "0.95", "one pixel at 1.05x preserves fractional overlay positions");
       touch("touchend", []);
@@ -670,6 +674,59 @@
     viewer.dispose();
   });
 
+  QUnit.test("MINC JSON requires distinct axes and complete dimension values", function(assert) {
+    function invalid(edit) {
+      var input = fixture();
+      var header = JSON.parse(input.header_source);
+      edit(header);
+      input.header_source = JSON.stringify(header);
+      assert.throws(function() { loaders.minc(input); }, RangeError);
+    }
+    invalid(function(h) { h.order[1] = "xspace"; });
+    invalid(function(h) { h.order.unshift("time"); });
+    invalid(function(h) { h.order.unshift("other"); });
+    invalid(function(h) { delete h.yspace; });
+    ["4px", "", 1.5, 0, -1, true].forEach(function(size) {
+      invalid(function(h) { h.yspace.space_length = size; });
+    });
+    invalid(function(h) { h.time = { space_length: "2?" }; });
+    invalid(function(h) { h.xspace.step = "2mm"; });
+    invalid(function(h) { h.zspace.direction_cosines = [0, 0, "1?"]; });
+    invalid(function(h) { h.zspace.direction_cosines = [0, 1]; });
+  });
+
+  QUnit.test("a short MINC data file releases the slot before the second frame is retried", async function(assert) {
+    var viewer = mount();
+    var header = JSON.parse(fixture().header_source);
+    header.order.unshift("time");
+    header.time = { space_length: "2", start: 0 }; // Older functional examples omit the time step.
+    header.xspace.step = "-2.5e-1";
+    var data = new Uint8Array(128);
+    data[127] = 91;
+    var failures = [];
+    function file(value) { return { files: [new File([value], "private")] }; }
+    var pair = { type: "minc", views: ["zspace"], header_file: file(JSON.stringify(header)),
+      raw_data_file: file(data.subarray(0, 127)) };
+    try {
+      var volume = await new Promise(function(resolve, reject) {
+        pair.onError = function(error) {
+          failures.push(error.message);
+          assert.strictEqual(viewer.dom_element.childElementCount, 0);
+          pair.raw_data_file = file(data);
+          pair.onError = reject;
+          viewer.loadVolume(pair, resolve);
+        };
+        viewer.loadVolume(pair, reject);
+      });
+      assert.deepEqual(failures, ["Unable to process file data."]);
+      assert.strictEqual(viewer.volumes[0], volume);
+      assert.strictEqual(volume.header.xspace.step, -0.25);
+      assert.strictEqual(volume.getIntensityValue(3, 3, 3, 1), 91);
+    } finally {
+      viewer.dispose();
+    }
+  });
+
   QUnit.test("decode failure frees the slot before retry and closes both reply paths", function(assert) {
     var viewer = mount();
     var fail, reply, errors = [];
@@ -708,6 +765,7 @@
     var viewer = mount(), controller = new AbortController(), stale = 0, revoked = [];
     var revoke = URL.revokeObjectURL, Image = window.Image, pending;
     URL.revokeObjectURL = function(url) { revoked.push(url); revoke.call(URL, url); };
+    var off = BrainBrowser.events.addEventListener("error", function() { stale++; });
     try {
       function unexpected() { stale++; }
       // Pause the first decode before any transport. Retry with a real image.
@@ -717,8 +775,9 @@
       };
       viewer.loadVolume({ type: "png", file: file, signal: controller.signal, onError: unexpected }, unexpected);
       window.Image = Image;
-      var url = pending.src;
+      var url = pending.src, lateError = pending.onerror;
       controller.abort();
+      lateError();
       assert.deepEqual(revoked, [url], "cancelled decode releases immediately");
       assert.deepEqual([pending.src, pending.onload, pending.onerror], [undefined, null, null]);
       var volume = await new Promise(function(resolve, reject) {
@@ -729,8 +788,62 @@
       assert.strictEqual(stale, 0);
       assert.strictEqual(new Set(revoked).size, 2, "the retry releases its own URL");
     } finally {
+      off();
       window.Image = Image;
       URL.revokeObjectURL = revoke;
+      viewer.dispose();
+    }
+  });
+
+  QUnit.test("PNG never substitutes layout dimensions for undecoded pixels", async function(assert) {
+    var viewer = mount(), image = new Image(12, 15);
+    var canvas = document.createElement("canvas");
+    canvas.width = 2;
+    canvas.height = 1;
+    var context = canvas.getContext("2d");
+    context.fillStyle = "#404040";
+    context.fillRect(0, 0, 2, 1);
+    var url = URL.createObjectURL(await new Promise(function(resolve) { canvas.toBlob(resolve); }));
+    var errors = [];
+    try {
+      image.src = url;
+      viewer.loadVolume({ type: "png", source: image, onError: function(error) { errors.push(error.message); } });
+      assert.deepEqual(errors, ["Unable to decode PNG image."]);
+      assert.strictEqual(viewer.volumes.length, 0, "no transparent placeholder");
+      await image.decode();
+      var volume = await new Promise(function(resolve, reject) {
+        viewer.loadVolume({ type: "png", source: image, onError: reject }, resolve);
+      });
+      assert.strictEqual(viewer.volumes[0], volume);
+      assert.deepEqual(Array.from(volume.data), [64, 64]);
+    } finally {
+      URL.revokeObjectURL(url);
+      viewer.dispose();
+    }
+  });
+
+  QUnit.test("a replacement from a PNG error listener suppresses the failed reader's callback", async function(assert) {
+    var viewer = mount(), controller = new AbortController(), stale = 0;
+    var off;
+    function unexpected() { stale++; }
+    try {
+      var replacement = await new Promise(function(resolve, reject) {
+        off = BrainBrowser.events.addEventListener("error", function(event) {
+          off();
+          assert.strictEqual(event.message, "Unable to decode PNG image.");
+          controller.abort();
+          var retry = scan(false);
+          retry.onError = reject;
+          viewer.loadVolume(retry, resolve);
+        });
+        loaders.png({ file: { files: [new File(["incomplete"], "private.png")] },
+          signal: controller.signal, onError: unexpected }, unexpected);
+      });
+      assert.strictEqual(stale, 0);
+      assert.strictEqual(viewer.volumes[0], replacement);
+      assert.strictEqual(replacement.getIntensityValue(2, 1, 1), 111);
+    } finally {
+      off();
       viewer.dispose();
     }
   });

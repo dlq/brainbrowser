@@ -58,10 +58,17 @@ The viewer releases the pending load before this callback. A page-wide
 its late replies. Invalid in-memory inputs can still throw synchronously.
 If you specify `views`, list each desired axis once.
 
+For PNG, pass a URL, file, canvas or a fully decoded image. When providing
+an `HTMLImageElement` directly, wait for `await image.decode()` first.
+Display dimensions alone do not mean that pixels are available.
+
 Set `viewer.synced = true` to share a world point across volumes. The
 same point can fall on different slice numbers. Pan with Shift and drag,
 or pinch to zoom. A vertical wheel gesture zooms both classic viewers.
 Horizontal wheel scrolling stays with the host.
+Each canvas tracks the fingers that started there. A touch on another
+panel leaves that panel's gesture independent. After a surface pinch,
+lifting one finger lets the remaining finger rotate from its current point.
 `viewer.setPanelSize(width, height, { scale_image: true })`
 refits each image while preserving the selected voxel and relative zoom.
 Cursor events use canvas pixels. Picking accounts for CSS scaling and
@@ -111,7 +118,9 @@ handler is present. If a page-wide listener aborts the request, it
 suppresses subsequent notifications and callbacks for that request.
 Browser network diagnostics remain outside the viewer.
 
-The classic viewers retain shared script configuration. Set
+The classic viewers retain shared script configuration. A key already
+holding a scalar cannot also be used as a namespace, even when its value
+is `false`, `0` or `""`. Missing paths return `null`. Set
 `BrainBrowser.config.set("worker_dir", "/assets/brainbrowser/workers/")`
 before the surface mount. Copy all twelve files, including the GIFTI
 reader, from the matching build. If the browser cannot create a blob URL
@@ -238,6 +247,11 @@ vertex IDs when [linking to a volume](surface-link.md).
 
 ## Read MINC values
 
+For paired JSON and raw files, list each spatial axis exactly once in
+`order`. A leading `time` entry requires a time dimension. Lengths must
+be positive integers. Numeric strings are allowed, including exponents,
+but units and other suffixes must be stored separately.
+
 The [binary loader](../../src/brainbrowser/volume-viewer/volume-loaders/hdf5.js)
 reads MINC 1 (NetCDF) and MINC 2 (HDF5). Floating samples retain their
 stored precision. For integer data, the loader clips codes to `valid_range`.
@@ -306,5 +320,5 @@ The default output type is uint8. Supply `scan.mnc.header` and
 `scan.mnc.raw` together to the viewer. The [converter tests](../../test/minc-converter.test.mjs)
 cover argument handling and failures with stand-ins. When both tools
 are on PATH, the suite also checks the JavaScript and Python converters
-against seven independently generated MINC 1 and 2 inputs. Force this
+against eight independently generated MINC 1 and 2 inputs. Force this
 check with `BB_REQUIRE_MINC_TOOLS=1 node --test test/minc-converter.test.mjs`.

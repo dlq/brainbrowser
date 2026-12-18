@@ -144,7 +144,8 @@
     var canvas = v.dom_element.firstChild;
     function mouse(type, button, x, y) {
       return canvas.dispatchEvent(new MouseEvent(type, {
-        bubbles: true, cancelable: true, button: button, clientX: x, clientY: y
+        bubbles: true, cancelable: true, button: button, clientX: x, clientY: y,
+        buttons: type === "mouseup" ? 0 : (button === 2 ? 2 : 1)
       }));
     }
     mouse("mousedown", 0, 10, 10);
@@ -167,15 +168,50 @@
     assert.strictEqual(v.zoom, 1.05);
   });
 
+  QUnit.test("a missed mouseup, focus loss or model replacement ends a drag", function(assert) {
+    var v = mount();
+    v.render();
+    loadSurface(v, "scan", 0, false);
+    var canvas = v.dom_element.firstChild;
+    function start() {
+      canvas.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, buttons: 1, clientX: 10 }));
+    }
+    function move(buttons) {
+      return document.dispatchEvent(new MouseEvent("mousemove", { cancelable: true, buttons: buttons, clientX: 40 }));
+    }
+    start();
+    assert.ok(move(0), "a pointer returning without buttons leaves the page alone");
+    assert.ok(move(1), "a new drag elsewhere cannot restart the old one");
+    start();
+    window.dispatchEvent(new Event("blur"));
+    assert.ok(move(1), "no movement after focus loss");
+    start();
+    canvas.dispatchEvent(new Event("pointercancel", { bubbles: true }));
+    assert.ok(move(1), "a cancelled pointer releases the drag");
+    start();
+    document.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, buttons: 1 }));
+    assert.ok(move(1), "a new press in another control takes over after a missed release");
+    start();
+    loadSurface(v, "scan", 25, false);
+    assert.ok(move(1), "replacement ends the old mesh drag");
+    assert.strictEqual(v.model.rotation.y, 0);
+    start();
+    assert.notOk(move(1), "a fresh drag still works outside the canvas");
+    assert.ok(v.model.rotation.y > 0);
+  });
+
+  function sendTouch(canvas, type, xs, other) {
+    var event = new Event(type, { bubbles: true, cancelable: true });
+    event.targetTouches = xs.map(function(x) { return { pageX: x, pageY: 10 }; });
+    event.touches = other ? [other].concat(event.targetTouches) : event.targetTouches;
+    return canvas.dispatchEvent(event);
+  }
+
   QUnit.test("one, two and three fingers rotate, zoom and pan until cancellation or disposal", function(assert) {
     var v = mount();
     v.render();
     var canvas = v.dom_element.firstChild;
-    function touch(type, xs) {
-      var event = new Event(type, { bubbles: true, cancelable: true });
-      event.touches = xs.map(function(x) { return { pageX: x, pageY: 10 }; });
-      return canvas.dispatchEvent(event);
-    }
+    var touch = sendTouch.bind(null, canvas);
     touch("touchstart", [10]);
     touch("touchmove", [40]);
     touch("touchend", []);
@@ -190,8 +226,39 @@
     touch("touchstart", [10, 30, 50]);
     touch("touchmove", [30, 50, 70]);
     assert.ok(v.getCameraPosition().x < 0);
+    touch("touchend", [30, 70]);
+    touch("touchmove", [30, 110]);
+    assert.strictEqual(v.zoom, 0.5, "the remaining pair pinches from its current distance");
+    var angle = v.model.rotation.y;
+    touch("touchend", [110]);
+    touch("touchmove", [125]);
+    assert.ok(Math.abs(v.model.rotation.y - angle - 0.1) < 1e-6, "the surviving finger rotates without a jump");
     v.dispose();
+    assert.ok(touch("touchmove", [150]), "detached canvas releases the gesture");
     assert.ok(document.dispatchEvent(new Event("touchmove", { cancelable: true })));
+  });
+
+  QUnit.test("touches starting on another canvas cannot move or end a local gesture", function(assert) {
+    var a = mount(), b = mount();
+    a.render();
+    b.render();
+    var first = sendTouch.bind(null, a.dom_element.firstChild);
+    var second = sendTouch.bind(null, b.dom_element.firstChild);
+    var other = { pageX: 10, pageY: 10 };
+    first("touchstart", [10]);
+    second("touchstart", [80], other);
+    second("touchmove", [100], other);
+    assert.strictEqual(b.touches.length, 1, "the host only sees its own contact");
+    assert.ok(b.model.rotation.y > 0, "only the local touch rotates");
+    assert.strictEqual(b.zoom, 1);
+    second("touchend", [], other);
+    assert.strictEqual(b.touches.length, 0, "a foreign finger cannot leave a stale contact");
+    assert.notOk(first("touchmove", [30]), "the first gesture is still active");
+    assert.ok(a.model.rotation.y > 0);
+    first("touchstart", [30, 60]);
+    a.clearScreen();
+    assert.ok(first("touchmove", [30, 90]), "clear cancels the pinch");
+    assert.strictEqual(a.zoom, 1);
   });
 
   QUnit.test("replacing a note releases only the previous marker at that model and vertex", function(assert) {

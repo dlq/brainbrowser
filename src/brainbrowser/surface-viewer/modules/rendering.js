@@ -896,54 +896,35 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
 
   (function() {
     var model = viewer.model;
-    var movement = "rotate";
-    var last_x = null;
-    var last_y = null;
-    var last_touch_distance = null;
+    var gesture;
 
     function drag(pointer, multiplier) {
-      var inverse = new THREE.Matrix4();
-      var x       = pointer.pageX;
-      var y       = pointer.pageY;
-      var dx, dy;
+      var dx = pointer.pageX - gesture.x;
+      var dy = pointer.pageY - gesture.y;
+      gesture.x = pointer.pageX;
+      gesture.y = pointer.pageY;
+      if (gesture.rotate) {
+        // Rotate around world axes.
+        var inverse = new THREE.Matrix4().getInverse(model.matrix);
+        var axis = new THREE.Vector3(1, 0, 0).applyMatrix4(inverse).normalize();
+        model.rotateOnAxis(axis, dy / 150);
+        axis = new THREE.Vector3(0, 1, 0).applyMatrix4(inverse).normalize();
+        model.rotateOnAxis(axis, dx / 150);
 
-
-      if (last_x !== null) {
-        dx = x - last_x;
-        dy = y - last_y;
-
-        if (movement === "rotate") {
-
-          // Want to always be rotating around world axes.
-          inverse.getInverse(model.matrix);
-          var axis = new THREE.Vector3(1, 0, 0).applyMatrix4(inverse).normalize();
-          model.rotateOnAxis(axis, dy / 150);
-
-          inverse.getInverse(model.matrix);
-          axis = new THREE.Vector3(0, 1, 0).applyMatrix4(inverse).normalize();
-          model.rotateOnAxis(axis, dx / 150);
-
-          if (viewer.model_data.related_models !== undefined ) {
-            viewer.model_data.related_models.forEach(function(child){
-              child.rotation.x = model.rotation.x;
-              child.rotation.y = model.rotation.y;
-              child.rotation.z = model.rotation.z;
-            });
-          }
-        } else {
-          multiplier  = multiplier || 1.0;
-          multiplier *= camera.position.z / default_camera_distance;
-
-          camera.position.x -= dx * multiplier * 0.25;
-          light.position.x  -= dx * multiplier * 0.25;
-          camera.position.y += dy * multiplier * 0.25;
-          light.position.y  += dy * multiplier * 0.25;
+        if (viewer.model_data.related_models !== undefined) {
+          viewer.model_data.related_models.forEach(function(child) {
+            child.rotation.x = model.rotation.x;
+            child.rotation.y = model.rotation.y;
+            child.rotation.z = model.rotation.z;
+          });
         }
+      } else {
+        multiplier *= camera.position.z / default_camera_distance;
+        camera.position.x -= dx * multiplier * 0.25;
+        light.position.x  -= dx * multiplier * 0.25;
+        camera.position.y += dy * multiplier * 0.25;
+        light.position.y  += dy * multiplier * 0.25;
       }
-
-      last_x = x;
-      last_y = y;
-
       viewer.updated = true;
     }
 
@@ -952,63 +933,66 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
     }
 
     function mouseDrag(event) {
+      // The mouseup may have happened outside this document.
+      if (!(event.buttons & gesture.button)) return stop();
       event.preventDefault();
       drag(event, 1.1);
     }
 
-    function touchDrag(event) {
-      event.preventDefault();
-      if (movement === "zoom") {
-        if (event.touches.length !== 2) return;
-        var current = distance(event.touches);
-        if (current && last_touch_distance) viewer.zoom *= current / last_touch_distance;
-        last_touch_distance = current;
-      } else if (event.touches.length) {
-        drag(event.touches[0], 2);
+    function stop() {
+      if (gesture && gesture.button) {
+        document.removeEventListener("mousedown", stop, true);
+        document.removeEventListener("mousemove", mouseDrag, false);
+        document.removeEventListener("mouseup", stop, false);
+        document.removeEventListener("pointercancel", stop, false);
       }
+      gesture = null;
     }
 
-    function mouseDragEnd() {
-      document.removeEventListener("mousemove", mouseDrag, false);
-      document.removeEventListener("mouseup", mouseDragEnd, false);
-      last_x = null;
-      last_y = null;
-    }
-
-    function touchDragEnd() {
-      document.removeEventListener("touchmove", touchDrag, false);
-      document.removeEventListener("touchend", touchDragEnd, false);
-      document.removeEventListener("touchcancel", touchDragEnd, false);
-      last_x = null;
-      last_y = null;
-      last_touch_distance = null;
-    }
-
-    viewer.addEventListener("eventmodelcleanup", mouseDragEnd);
-    viewer.addEventListener("eventmodelcleanup", touchDragEnd);
     var listen = BrainBrowser.utils.listen;
+    viewer.addEventListener("eventmodelcleanup", stop);
+    viewer.addEventListener("clearscreen", stop);
+    viewer.addEventListener("displaymodel", stop);
+    listen(viewer, window, "blur", stop);
+    listen(viewer, document, "visibilitychange", stop);
     listen(viewer, canvas, "mousedown", function(event) {
+      gesture = {
+        x: event.pageX, y: event.pageY, rotate: event.button === 0,
+        button: event.button === 0 ? 1 : event.button === 2 ? 2 : 4
+      };
+      document.addEventListener("mousedown", stop, true);
       document.addEventListener("mousemove", mouseDrag, false);
-      document.addEventListener("mouseup", mouseDragEnd, false);
-
-      movement = event.button === 0 ? "rotate" : "translate";
-      last_x = event.pageX;
-      last_y = event.pageY;
+      document.addEventListener("mouseup", stop, false);
+      document.addEventListener("pointercancel", stop, false);
     }, false);
 
-    listen(viewer, canvas, "touchstart", function(event) {
-      if (!event.touches.length) return;
-      document.addEventListener("touchmove", touchDrag, { passive: false });
-      document.addEventListener("touchend", touchDragEnd, false);
-      document.addEventListener("touchcancel", touchDragEnd, false);
-
-      movement = event.touches.length === 1 ? "rotate" :
-                 event.touches.length === 2 ? "zoom" :
-                 "translate";
-      last_x = event.touches[0].pageX;
-      last_y = event.touches[0].pageY;
-      if (movement === "zoom") last_touch_distance = distance(event.touches);
-    }, false);
+    // Touch events stay on the canvas where contact began. Only use its
+    // own fingers, and start a fresh baseline when one joins or leaves.
+    function touchChange(event) {
+      if (event.type !== "touchstart" && !(gesture && gesture.touches)) return;
+      stop();
+      var touches = event.targetTouches || event.touches;
+      if (!touches.length || event.type === "touchcancel") return;
+      gesture = {
+        x: touches[0].pageX, y: touches[0].pageY, rotate: touches.length === 1,
+        touches: touches.length, distance: touches.length === 2 ? distance(touches) : null
+      };
+    }
+    listen(viewer, canvas, "touchstart", touchChange);
+    listen(viewer, canvas, "touchend", touchChange);
+    listen(viewer, canvas, "touchcancel", touchChange);
+    listen(viewer, canvas, "touchmove", function(event) {
+      var touches = event.targetTouches || event.touches;
+      if (!gesture || gesture.touches !== touches.length) return;
+      event.preventDefault();
+      if (touches.length === 2) {
+        var current = distance(touches);
+        if (current && gesture.distance) viewer.zoom *= current / gesture.distance;
+        gesture.distance = current;
+      } else {
+        drag(touches[0], 2);
+      }
+    }, { passive: false });
 
     BrainBrowser.utils.listenForZoom(viewer, canvas, function(direction) {
       viewer.zoom *= 1.0 + 0.05 * direction;

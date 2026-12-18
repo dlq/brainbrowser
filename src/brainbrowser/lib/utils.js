@@ -356,14 +356,16 @@
 
       function updateTouches(event) {
         var offset = BrainBrowser.utils.getOffset(element);
+        // Other panels can have simultaneous contacts in the same document.
+        var local = event.targetTouches || event.touches;
         var x, y;
         var i, count;
         var touch;
 
-        touches.length = count = event.touches.length;
+        touches.length = count = local.length;
 
         for (i = 0; i < count; i++) {
-          touch = event.touches[i];
+          touch = local[i];
 
           if (touch.pageX !== undefined) {
             x = touch.pageX;

@@ -52,50 +52,49 @@
       throw new Error(error_message);
     }
 
-    loadImage(source, description.signal, description.onError, function(image) {
-      createPNGVolume(description, image, callback);
-    });
+    loadImage(source, description, callback);
   };
 
-  // Decode the source (URL, File/Blob or already loaded image) into an ImageData.
-  function loadImage(source, signal, onError, callback) {
+  function loadImage(source, description, callback) {
+    var signal = description.signal;
     var object_url = null;
 
     if (source instanceof HTMLImageElement || source instanceof HTMLCanvasElement) {
-      callback(getImageData(source));
+      decode(source);
       return;
     }
 
     var image = new Image();
     image.crossOrigin = "anonymous";
     function release() {
+      if (!image.onload) return false;
       image.onload = image.onerror = null;
       if (object_url) URL.revokeObjectURL(object_url);
       if (signal) signal.removeEventListener("abort", abort);
+      return true;
     }
     function abort() {
-      release();
-      image.removeAttribute("src");
+      if (release()) image.removeAttribute("src");
     }
     function failed() {
+      if (signal && signal.aborted) return;
       var message = "Unable to decode PNG image.";
       BrainBrowser.events.triggerEvent("error", { message: message });
-      if (onError) onError(new Error(message));
+      if (description.onError && !(signal && signal.aborted)) description.onError(new Error(message));
     }
-    if (signal) signal.addEventListener("abort", abort, { once: true });
-    image.onload = function() {
-      release();
+    function decode(input) {
+      var volume;
       try {
-        callback(getImageData(image));
+        volume = createPNGVolume(description, getImageData(input));
       } catch (error) {
-        if (!onError) throw error;
-        failed();
+        if (!description.onError) throw error;
+        return failed();
       }
-    };
-    image.onerror = function() {
-      release();
-      failed();
-    };
+      if (!(signal && signal.aborted) && BrainBrowser.utils.isFunction(callback)) callback(volume);
+    }
+    image.onload = function() { if (release()) decode(image); };
+    image.onerror = function() { if (release()) failed(); };
+    if (signal) signal.addEventListener("abort", abort, { once: true });
 
     try {
       if (typeof source === "string") {
@@ -111,8 +110,12 @@
   }
 
   function getImageData(image) {
-    var width  = image.naturalWidth  || image.width;
-    var height = image.naturalHeight || image.height;
+    // An image can have layout dimensions before it has any pixels.
+    // drawImage silently leaves the canvas transparent in that case.
+    var bitmap = image instanceof HTMLImageElement;
+    var width  = bitmap ? image.naturalWidth  : image.width;
+    var height = bitmap ? image.naturalHeight : image.height;
+    if (!width || !height || (bitmap && !image.complete)) throw new Error("PNG source is not ready.");
 
     var canvas    = document.createElement("canvas");
     canvas.width  = width;
@@ -197,7 +200,7 @@
     return native_data;
   }
 
-  function createPNGVolume(description, image, callback) {
+  function createPNGVolume(description, image) {
     var header = createPNGHeader(description, image);
 
     if (!description.views) {
@@ -210,9 +213,7 @@
     volume.intensity_min = header.voxel_min;
     volume.intensity_max = header.voxel_max;
     volume.saveOriginAndTransform(header);
-    if (BrainBrowser.utils.isFunction(callback)) {
-      callback(volume);
-    }
+    return volume;
   }
 
 }());

@@ -698,7 +698,8 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
     });
   }
 
-  // Keep document-level handlers only for the duration of a gesture.
+  // Mouse drags can leave the canvas. Touch events stay on their initial
+  // target, so a contact on another panel must not end this gesture.
   function bindPanelControls(panel, axis_name) {
     var canvas = panel.canvas;
     var volume = panel.volume;
@@ -709,7 +710,8 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
 
     function duringGesture(event_name, handler) {
       var options = event_name === "touchmove" ? { passive: false } : false;
-      gesture.push(listen(panel, document, event_name, handler, options));
+      var target = event_name.startsWith("touch") ? canvas : document;
+      gesture.push(listen(panel, target, event_name, handler, options));
     }
 
     function endGesture() {
@@ -815,7 +817,7 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
       event.preventDefault();
       endGesture();
       canvas.focus();
-      if (viewer.active_panel !== panel || !event.touches.length) return;
+      if (viewer.active_panel !== panel || !panel.touches.length) return;
       duringGesture("touchend", endGesture);
       duringGesture("touchcancel", endGesture);
       if (panel.touches.length === 2) {
@@ -825,9 +827,9 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
         duringGesture("touchmove", function(move) {
           if (move.target !== canvas || !panel.touches.length) return;
           move.preventDefault();
-          drag(canvasPoint(move.touches[0]), panel.touches.length === 3);
+          drag(canvasPoint((move.targetTouches || move.touches)[0]), panel.touches.length === 3);
         });
-        startDrag(canvasPoint(event.touches[0]), panel.touches.length === 3, true);
+        startDrag(canvasPoint((event.targetTouches || event.touches)[0]), panel.touches.length === 3, true);
       }
     });
     BrainBrowser.utils.listenForZoom(panel, canvas, zoom);

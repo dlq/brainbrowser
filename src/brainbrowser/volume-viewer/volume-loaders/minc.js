@@ -479,6 +479,22 @@
       header.voxel_max = 255;
   }
 
+  // Keep accepting decimal strings. Require the whole value so a
+  // partial field cannot silently change a stride or world coordinate.
+  function number(value) {
+    if (typeof value === "string" && /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value.trim())) {
+      value = Number(value);
+    }
+    if (!Number.isFinite(value)) throw new RangeError("Invalid MINC dimension value");
+    return value;
+  }
+
+  function readLength(axis) {
+    var size = axis && number(axis.space_length);
+    if (!Number.isSafeInteger(size) || size < 1) throw new RangeError("Invalid MINC dimension length");
+    axis.space_length = size;
+  }
+
   function parseHeader(header_text, fail) {
     var header;
     try {
@@ -487,34 +503,32 @@
       fail("Invalid MINC header JSON.");
     }
 
-    if(header.order.length === 4) {
-      header.order = header.order.slice(1);
+    var spatial = ["xspace", "yspace", "zspace"];
+    var order = header && header.order;
+    if (Array.isArray(order) && order[0] === "time" && header.time) order = order.slice(1);
+    if (!Array.isArray(order) || order.length !== 3 || !spatial.every(function(name) { return order.includes(name); })) {
+      throw new RangeError("Invalid MINC dimension order");
     }
+    header.order = order;
 
     header.datatype = header.datatype || "uint8";
     if (typeof header.datatype !== "string" || !Object.prototype.hasOwnProperty.call(minc_types, header.datatype)) {
       fail("Unsupported MINC data type.");
     }
 
-    header.xspace.space_length = parseFloat(header.xspace.space_length);
-    header.yspace.space_length = parseFloat(header.yspace.space_length);
-    header.zspace.space_length = parseFloat(header.zspace.space_length);
-
-    header.xspace.start = parseFloat(header.xspace.start);
-    header.yspace.start = parseFloat(header.yspace.start);
-    header.zspace.start = parseFloat(header.zspace.start);
-
-    header.xspace.step = parseFloat(header.xspace.step);
-    header.yspace.step = parseFloat(header.yspace.step);
-    header.zspace.step = parseFloat(header.zspace.step);
-
-    header.xspace.direction_cosines = header.xspace.direction_cosines || [1, 0, 0];
-    header.yspace.direction_cosines = header.yspace.direction_cosines || [0, 1, 0];
-    header.zspace.direction_cosines = header.zspace.direction_cosines || [0, 0, 1];
-
-    header.xspace.direction_cosines = header.xspace.direction_cosines.map(parseFloat);
-    header.yspace.direction_cosines = header.yspace.direction_cosines.map(parseFloat);
-    header.zspace.direction_cosines = header.zspace.direction_cosines.map(parseFloat);
+    spatial.forEach(function(name, index) {
+      var axis = header[name];
+      readLength(axis);
+      axis.start = number(axis.start);
+      axis.step = number(axis.step);
+      var direction = axis.direction_cosines;
+      if (direction === undefined) {
+        direction = [0, 0, 0];
+        direction[index] = 1;
+      }
+      if (!Array.isArray(direction) || direction.length !== 3) throw new RangeError("Invalid MINC direction");
+      axis.direction_cosines = direction.map(number);
+    });
 
     /* Incrementation offsets for each dimension of the volume.
      * Note that this somewhat format-specific, so it does not
@@ -524,10 +538,10 @@
     header[header.order[1]].offset = header[header.order[2]].space_length;
     header[header.order[2]].offset = 1;
 
-    if(header.time) {
-      header.time.space_length = parseFloat(header.time.space_length);
-      header.time.start = parseFloat(header.time.start);
-      header.time.step = parseFloat(header.time.step);
+    if (header.time != null) {
+      readLength(header.time);
+      if (header.time.start !== undefined) header.time.start = number(header.time.start);
+      if (header.time.step !== undefined) header.time.step = number(header.time.step);
       header.time.offset = header.xspace.space_length * header.yspace.space_length * header.zspace.space_length;
     }
 
