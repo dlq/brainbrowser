@@ -51,10 +51,12 @@ BrainBrowser.SurfaceViewer.modules.color = function(viewer) {
   */
   // Coalesce edits to the same model. A color map change can queue
   // several independent models, including shapes with identical names.
-  var pending = new Map();
+  var pending = new WeakMap();
+  var timers = new Set();
   function cancelUpdates() {
-    pending.forEach(function(job) { clearTimeout(job.timeout); });
-    pending.clear();
+    timers.forEach(function(timer) { clearTimeout(timer); });
+    timers.clear();
+    pending = new WeakMap();
   }
   viewer.addEventListener("clearscreen", cancelUpdates);
   viewer.addEventListener("eventmodelcleanup", cancelUpdates);
@@ -66,37 +68,46 @@ BrainBrowser.SurfaceViewer.modules.color = function(viewer) {
     if (!model_data || !model_data.intensity_data.length) return;
     var model_name = options.model_name || model_data.name;
     var signal = viewer.model_signal;
+    var base = model_data.intensity_data[0];
     var job = pending.get(model_data);
-
+    if (job && !model_data.intensity_data.includes(job.base)) {
+      clearTimeout(job.timeout);
+      timers.delete(job.timeout);
+      job = null;
+    }
     if (!job) {
-      job = { shapes: new Set(), callbacks: [], timeout: setTimeout(update, 0) };
+      job = { base: base, shapes: new Set(), callbacks: [] };
       pending.set(model_data, job);
     }
-    job.shapes.add(options.shape_name || null);
+    job.shapes.add(options.shape_name || (model_data.intensity_data.length === 1 && base.shape_name) || null);
     if (BrainBrowser.utils.isFunction(options.complete)) job.callbacks.push(options.complete);
+    // If the scalar file arrives first, loadColorMap will schedule the
+    // pending work. A retired overlay cannot keep a waiting callback alive.
+    if (!viewer.color_map || job.timeout !== undefined) return;
+    job.timeout = setTimeout(update, 0);
+    timers.add(job.timeout);
 
     function current() {
-      return !signal.aborted && viewer.model_data.get(model_name) === model_data;
+      return !signal.aborted && viewer.model_data.get(model_name) === model_data &&
+        model_data.intensity_data.includes(job.base);
     }
 
     function update() {
       // A completion callback can start another update or clear the scene.
+      timers.delete(job.timeout);
       pending.delete(model_data);
       if (!current()) return;
       var blend = model_data.intensity_data.length > 1;
       var intensity_data = blend ? model_data.intensity_data : model_data.intensity_data[0];
-      var color_array = blend ? blendColors(model_data) : viewer.color_map.mapColors(intensity_data.values, {
-        min: intensity_data.range_min,
-        max: intensity_data.range_max,
-        default_colors: model_data.colors
-      });
+      var color_array = mapColors(model_data);
 
       if (!current()) return;
+      var all = job.shapes.has(null);
       colorModel(color_array, viewer.model.children.filter(function(shape) {
         var original = shape.userData.original_data;
         return shape.userData.model_name === model_name && original && original.vertices === model_data.vertices &&
-          (job.shapes.has(null) || job.shapes.has(shape.name));
-      }));
+          (all || job.shapes.has(shape.name));
+      }), all);
       job.callbacks.forEach(function(complete) {
         if (current()) complete();
       });
@@ -116,6 +127,15 @@ BrainBrowser.SurfaceViewer.modules.color = function(viewer) {
       }
     }
   };
+
+  function activeIntensity(args) {
+    if (viewer.disposed) return;
+    var data = BrainBrowser.utils.isNumeric(args[0]) ? viewer.model_data.getDefaultIntensityData() : args.shift();
+    var model = data && data.model_data;
+    if (model && viewer.model_data.get(model.name) === model && model.intensity_data.indexOf(data) >= 0) {
+      return data;
+    }
+  }
 
   /**
   * @doc function
@@ -139,33 +159,26 @@ BrainBrowser.SurfaceViewer.modules.color = function(viewer) {
   */
   viewer.setIntensity = function() {
     var args = Array.prototype.slice.call(arguments);
-    var intensity_data, index, value, options, model_data;
-
-    if (!BrainBrowser.utils.isNumeric(args[0])) {
-      intensity_data = args.shift();
-    } else {
-      intensity_data = viewer.model_data.getDefaultIntensityData();
+    var intensity_data = activeIntensity(args);
+    var index = Number(args[0]);
+    var value = Number(args[1]);
+    if (!intensity_data || !Number.isInteger(index) || index < 0 || index >= intensity_data.values.length ||
+        !Number.isFinite(value)) return;
+    var model_data = intensity_data.model_data;
+    var values = intensity_data.values;
+    var previous = values[index];
+    values[index] = value;
+    if (!Number.isFinite(values[index]) || (values[index] !== value && !(values instanceof Float32Array))) {
+      values[index] = previous;
+      return;
     }
-    model_data = intensity_data.model_data;
-
-    index = args[0];
-    value = args[1];
-    options = args[2] || {};
-
-    if (intensity_data && index >= 0 && index < intensity_data.values.length) {
-      intensity_data.values[index] = value;
-
-      viewer.updateColors({
-        model_name: model_data.name,
-        complete: options.complete
-      });
-      viewer.triggerEvent("updateintensitydata", {
-        model_data: model_data,
-        intensity_data: intensity_data,
-        index: index,
-        value: value
-      });
-    }
+    viewer.updateColors({ model_name: model_data.name, complete: args[2] && args[2].complete });
+    viewer.triggerEvent("updateintensitydata", {
+      model_data: model_data,
+      intensity_data: intensity_data,
+      index: index,
+      value: intensity_data.values[index]
+    });
   };
 
   /**
@@ -190,26 +203,16 @@ BrainBrowser.SurfaceViewer.modules.color = function(viewer) {
   */
   viewer.setIntensityRange = function() {
     var args = Array.prototype.slice.call(arguments);
-    var intensity_data, min, max, options, model_data;
-
-    if (!BrainBrowser.utils.isNumeric(args[0])) {
-      intensity_data = args.shift();
-    } else {
-      intensity_data = viewer.model_data.getDefaultIntensityData();
-    }
-    model_data = intensity_data.model_data;
-
-    min = args[0];
-    max = args[1];
-    options = args[2] || {};
+    var intensity_data = activeIntensity(args);
+    var min = Number(args[0]);
+    var max = Number(args[1]);
+    if (!intensity_data || !Number.isFinite(min) || !Number.isFinite(max)) return;
+    var model_data = intensity_data.model_data;
 
     intensity_data.range_min = min;
     intensity_data.range_max = max;
 
-    viewer.updateColors({
-      model_name: model_data.name,
-      complete: options.complete
-    });
+    viewer.updateColors({ model_name: model_data.name, complete: args[2] && args[2].complete });
 
     viewer.triggerEvent("changeintensityrange", {
       model_data: model_data,
@@ -261,9 +264,11 @@ BrainBrowser.SurfaceViewer.modules.color = function(viewer) {
       callback = alphas.pop();
     }
 
-    var intensity_data = viewer.model_data.get(model_name).intensity_data;
-    var remainder = (1 - alphas.reduce(function(total, n) { return total + n; }, 0)) /
-                    (intensity_data.length - alphas.length);
+    var model = viewer.model_data.get(model_name);
+    if (!model || !model.intensity_data.length) return;
+    var intensity_data = model.intensity_data;
+    var remaining = intensity_data.length - alphas.length;
+    var remainder = remaining > 0 ? (1 - alphas.reduce(function(total, n) { return total + n; }, 0)) / remaining : 0;
 
     intensity_data.forEach(function(intensity_data, i) {
       if (i < alphas.length) {
@@ -284,7 +289,7 @@ BrainBrowser.SurfaceViewer.modules.color = function(viewer) {
   ///////////////////////////
 
   // Apply a color array to a model.
-  function colorModel(color_array, shapes) {
+  function colorModel(color_array, shapes, all) {
     // Indexed shapes in one model share their color buffer.
     var colored = new Set();
     shapes.forEach(function(shape) {
@@ -295,19 +300,18 @@ BrainBrowser.SurfaceViewer.modules.color = function(viewer) {
       var edges = wire && wire.geometry.attributes.color;
       var i, c;
 
-      if (!original.deindexed) {
+      if (!original.deindexed && all) {
         if (colored.has(overlay)) return;
         colored.add(overlay);
         // Indexed wireframes share the surface color attribute.
-        for (i = 0; i < values.length; i++) values[i] = color_array[i];
+        values.set(color_array);
       } else {
         var indices = original.indices;
         for (i = 0; i < indices.length; i++) {
           var source = indices[i] * 4;
-          var target = i * 4;
-          for (c = 0; c < 3; c++) values[target + c] = color_array[source + c];
-          values[target + 3] = 1;
-          if (edges) {
+          var target = original.deindexed ? i * 4 : source;
+          for (c = 0; c < 4; c++) values[target + c] = color_array[source + c];
+          if (original.deindexed && edges) {
             // Triangle A,B,C expands to the edges AB, BC, CA.
             var first = Math.floor(i / 3) * 6;
             var vertex = i % 3;
@@ -324,38 +328,21 @@ BrainBrowser.SurfaceViewer.modules.color = function(viewer) {
     });
   }
 
-  // Blend a set of colors.
-  function blendColors(model_data) {
-    var color_arrays = [];
-    var alphas = [];
-    var blended_color;
-    var i, j, ci, num_arrays, num_colors;
-    var alpha;
-
-    model_data.intensity_data.forEach(function(intensity_data) {
-      color_arrays.push(viewer.color_map.mapColors(intensity_data.values, {
-        min: intensity_data.range_min,
-        max: intensity_data.range_max,
+  // Accumulate each layer's RGBA values without retaining all the maps.
+  function mapColors(model_data) {
+    var layers = model_data.intensity_data;
+    var blended;
+    for (var layer of layers) {
+      var colors = viewer.color_map.mapColors(layer.values, {
+        min: layer.range_min,
+        max: layer.range_max,
         default_colors: model_data.colors
-      }));
-
-      alphas.push(intensity_data.alpha);
-    });
-
-    blended_color = new Float32Array(color_arrays[0].length);
-
-    for (i = 0, num_colors = color_arrays[0].length / 4; i < num_colors; i++){
-      for (j = 0, num_arrays = color_arrays.length; j < num_arrays; j++) {
-        ci = i * 4;
-        alpha = alphas[j];
-        blended_color[ci]     += color_arrays[j][ci] * alpha;
-        blended_color[ci + 1] += color_arrays[j][ci + 1] * alpha;
-        blended_color[ci + 2] += color_arrays[j][ci + 2] * alpha;
-        blended_color[ci + 3] += alpha;
-      }
+      });
+      if (layers.length === 1) return colors;
+      if (!blended) blended = new Float32Array(colors.length);
+      for (var i = 0; i < colors.length; i++) blended[i] += colors[i] * layer.alpha;
     }
-
-    return blended_color;
+    return blended;
   }
 
 };

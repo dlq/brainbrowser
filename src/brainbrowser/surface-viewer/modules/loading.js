@@ -32,10 +32,13 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
   var THREE = SurfaceViewer.THREE;
   var loader = BrainBrowser.loader;
 
-  var model_data_store = Object.create(null);
+  // Integer filenames such as "12" and "3" must keep their load order.
+  var model_data_store = new Map();
   var model_requests = Object.create(null);
   var intensity_loads = Object.create(null);
+  var overlay_order = new WeakMap();
   var sequence = 0;
+  var color_map_order = 0;
   var model_loads = new window.AbortController();
   viewer.model_signal = model_loads.signal;
   viewer.addEventListener("eventmodelcleanup", function() {
@@ -65,8 +68,9 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
     * ```
     */
     add: function(name, data) {
-      var previous = model_data_store[name];
-      model_data_store[name] = data;
+      var previous = model_data_store.get(name);
+      model_data_store.set(name, data);
+      data.name = name;
       data.intensity_data = [];
       if (previous && previous !== data) {
         // Keep the old surface's overlays alive until its replacement succeeds.
@@ -106,9 +110,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
     * ```
     */
     get: function(name) {
-      name = name || Object.keys(model_data_store)[0];
-
-      return model_data_store[name] || null;
+      return (name ? model_data_store.get(name) : model_data_store.values().next().value) || null;
     },
 
     /**
@@ -127,25 +129,14 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
     * ```
     */
     getDefaultIntensityData: function(name) {
-      var model_data;
-      var intensity_data;
-      var i, count;
-
       if (name) {
-        model_data = this.get(name);
-        intensity_data = model_data ? model_data.intensity_data[0] : null;
-      } else {
-        model_data = Object.keys(model_data_store).map(function(name) { return model_data_store[name]; });
-
-        for (i = 0, count = model_data.length; i < count; i++) {
-          intensity_data = model_data[i].intensity_data[0];
-          if (intensity_data) {
-            break;
-          }
-        }
+        var model_data = this.get(name);
+        return model_data && model_data.intensity_data[0] || null;
       }
-
-      return intensity_data || null;
+      for (var model of model_data_store.values()) {
+        if (model.intensity_data.length) return model.intensity_data[0];
+      }
+      return null;
     },
 
     /**
@@ -160,7 +151,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
     * ```
     */
     count: function() {
-      return Object.keys(model_data_store).length;
+      return model_data_store.size;
     },
 
     /**
@@ -175,7 +166,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
     * ```
     */
     clear: function() {
-      model_data_store = Object.create(null);
+      model_data_store.clear();
       model_requests = Object.create(null);
       Object.keys(intensity_loads).forEach(cancelIntensityLoads);
     },
@@ -197,8 +188,8 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
     * ```
     */
     forEach: function(callback) {
-      Object.keys(model_data_store).forEach(function(name) {
-        callback(model_data_store[name], name);
+      model_data_store.forEach(function(model, name) {
+        callback(model, name);
       });
     }
   };
@@ -405,10 +396,10 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
   }
 
   function cancelIntensityLoads(name) {
-    var controller = intensity_loads[name];
-    if (!controller) return;
+    var loads = intensity_loads[name];
+    if (!loads) return;
     delete intensity_loads[name];
-    controller.abort();
+    loads.controller.abort();
   }
 
   function loadIntensityData(text, filename, options) {
@@ -417,59 +408,57 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
     var blend          = options.blend;
     var model_name     = options.model_name;
     var model_data     = viewer.model_data.get(model_name);
-    var intensity_data = model_data.intensity_data[0];
-
-    var old_range = {};
-
-    if (viewer.getAttribute("fix_color_range") && intensity_data) {
-      old_range = {
-        min: intensity_data.range_min,
-        max: intensity_data.range_max
-      };
-    }
+    var loads = intensity_loads[model_name];
+    if (options.order < loads.applied) return;
 
     SurfaceViewer.parseIntensityData(text, type, function(intensity_data) {
-      var min;
-      var max;
-
-      if (viewer.model_data.get(model_name) !== model_data) return;
-      if (!intensity_data.values || !model_data.vertices ||
-          intensity_data.values.length !== model_data.vertices.length / 3) {
-        viewer.triggerEvent("error", { message: "Expected one intensity value per surface vertex." });
+      if (options.order < loads.applied || viewer.model_data.get(model_name) !== model_data) return;
+      var values = intensity_data && intensity_data.values;
+      if (!(Array.isArray(values) || ArrayBuffer.isView(values)) || !model_data.vertices ||
+          values.length !== model_data.vertices.length / 3 || !values.every(Number.isFinite) ||
+          !Number.isFinite(intensity_data.min) || !Number.isFinite(intensity_data.max)) {
+        viewer.triggerEvent("error", { message: "Expected one finite intensity value per surface vertex." });
         return;
       }
 
       if (intensity_data.colors) {
-        loadColorMap(BrainBrowser.createColorMap(intensity_data.colors));
-        if (options.signal.aborted || viewer.model_data.get(model_name) !== model_data) return;
+        var palette;
+        try {
+          palette = BrainBrowser.createColorMap(intensity_data.colors);
+        } catch (error) {
+          viewer.triggerEvent("error", { message: "Invalid embedded surface colour map." });
+          return;
+        }
+        loadColorMap(palette, filename, options);
+        if (options.signal.aborted || options.order < loads.applied) return;
       }
 
-      if (viewer.getAttribute("fix_color_range") &&
-          old_range.min !== undefined && old_range.max !== undefined) {
-        min = old_range.min;
-        max = old_range.max;
-      } else {
-        min = options.min === undefined ? intensity_data.min : options.min;
-        max = options.max === undefined ? intensity_data.max : options.max;
-      }
-
+      var fixed = viewer.getAttribute("fix_color_range") && model_data.intensity_data[0];
       intensity_data.name = name;
+      intensity_data.range_min = fixed ? fixed.range_min : options.min === undefined ? intensity_data.min : options.min;
+      intensity_data.range_max = fixed ? fixed.range_max : options.max === undefined ? intensity_data.max : options.max;
 
-      if (!blend) {
-        model_data.intensity_data.length = 0;
+      // Weights follow request order, including when a blend finishes
+      // before its base. A replacement supersedes only earlier requests.
+      var layers = model_data.intensity_data;
+      var slot = layers.findIndex(function(layer) { return overlay_order.get(layer) > options.order; });
+      if (slot < 0) slot = layers.length;
+      overlay_order.set(intensity_data, options.order);
+      if (blend) {
+        layers.splice(slot, 0, intensity_data);
+      } else {
+        loads.applied = options.order;
+        layers.splice(0, slot, intensity_data);
       }
-
-      model_data.intensity_data.push(intensity_data);
+      if (options.shape_name) intensity_data.shape_name = options.shape_name;
       intensity_data.model_data = model_data;
-
-      intensity_data.range_min = min;
-      intensity_data.range_max = max;
 
       if (model_data.intensity_data.length > 1) {
         viewer.blend(model_name, options.complete);
       } else {
         viewer.updateColors({
           model_name: model_name,
+          shape_name: options.shape_name,
           complete: options.complete
         });
       }
@@ -481,7 +470,9 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
     }, viewer, options.signal);
   }
 
-  function loadColorMap(color_map) {
+  function loadColorMap(color_map, filename, options) {
+    if (options.order < color_map_order) return;
+    color_map_order = options.order;
     viewer.color_map = color_map;
 
     viewer.triggerEvent("loadcolormap", {
@@ -902,6 +893,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
   function load(read, source, callback, options, config_base) {
     if (viewer.disposed) return;
     options = Object.assign({}, options);
+    options.order = ++sequence;
     var signal = config_base ? viewer.model_signal : viewer.signal;
     options.signal = options.signal ? window.AbortSignal.any([signal, options.signal]) : signal;
     var format = options.format || "mniobj";
@@ -913,20 +905,20 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
 
     if (options.signal.aborted) return;
     if (config_base === "model_types") {
-      var request = { order: ++sequence, controller: new window.AbortController() };
+      var request = { order: options.order, controller: new window.AbortController() };
       options.model_request = request;
       options.signal = window.AbortSignal.any([options.signal, request.controller.signal]);
       if (options.name && !claimModel(options.name, options)) return;
     } else if (config_base === "intensity_data_types") {
       // Resolve the default once so the transfer and parser share one owner.
-      var name = options.model_name || Object.keys(model_data_store)[0];
-      if (!model_data_store[name]) {
+      var name = options.model_name || model_data_store.keys().next().value;
+      if (!model_data_store.has(name)) {
         viewer.triggerEvent("error", { message: "Load a surface before applying vertex data." });
         return;
       }
       options.model_name = name;
-      if (!intensity_loads[name]) intensity_loads[name] = new window.AbortController();
-      options.signal = window.AbortSignal.any([options.signal, intensity_loads[name].signal]);
+      if (!intensity_loads[name]) intensity_loads[name] = { controller: new window.AbortController(), applied: 0 };
+      options.signal = window.AbortSignal.any([options.signal, intensity_loads[name].controller.signal]);
     }
     read.call(loader, source, function(data, filename) {
       if (!options.signal.aborted) callback(data, filename, options);

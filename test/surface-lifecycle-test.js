@@ -24,10 +24,10 @@
     return viewer;
   }
 
-  function respond(request) {
+  function respond(request, data) {
     request.readyState = 4;
     request.status = 200;
-    request.response = "fixture";
+    request.response = data || "fixture";
     request.onreadystatechange();
     request.dispatchEvent(new Event("loadend"));
   }
@@ -562,6 +562,192 @@
   function nextTurn() {
     return new Promise(function(resolve) { setTimeout(resolve, 0); });
   }
+
+  function intensity(viewer, options) {
+    viewer.loadIntensityDataFromURL("overlay.txt", options);
+    respond(requests[requests.length - 1]);
+    var reply = workers[workers.length - 1].onmessage;
+    return function(value) {
+      reply({ data: { min: 0, max: 1, values: new Float32Array(6).fill(value) } });
+    };
+  }
+
+  QUnit.test("a local label file stays with its registered model across edits", async function(assert) {
+    var v = mount(), paints = [];
+    v.model_data.add("first", { vertices: new Float32Array(9) });
+    v.model_data.add("second", { vertices: new Float32Array(9) });
+    v.addEventListener("updatecolors", function(event) { paints.push(event.model_data.name); });
+    var palette = new Promise(function(resolve) { v.addEventListener("loadcolormap", resolve); });
+    v.loadColorMapFromFile({ files: [new File(["1 0 0\n0 1 0"], "colors.txt")] });
+    await palette;
+    var Worker = window.Worker;
+    var started = new Promise(function(resolve) {
+      window.Worker = function(url) {
+        var worker = new Worker(url);
+        resolve(worker);
+        return worker;
+      };
+    });
+    v.loadIntensityDataFromFile({ files: [new File(["0 1 0"], "labels.txt")] }, { model_name: "second" });
+    var worker = await started;
+    assert.strictEqual(worker.message.data, "0 1 0");
+    worker.onmessage({ data: { min: 0, max: 1, values: new Uint8Array([0, 1, 0]) } });
+    await nextTurn();
+    var labels = v.model_data.getDefaultIntensityData("second");
+    assert.strictEqual(labels.name, "labels.txt");
+    v.setIntensity(0, 1);
+    v.setIntensity(1, 256);
+    v.setIntensity(2, 1.75);
+    await nextTurn();
+    assert.deepEqual(Array.from(labels.values), [1, 1, 0], "integer labels cannot wrap or truncate");
+    assert.deepEqual(paints, ["second", "second"]);
+  });
+
+  QUnit.test("numeric model names retain load order and edits report the stored sample", async function(assert) {
+    var v = mount(), changed = [], calls = [];
+    loadSurface(v, "12", 0, false);
+    loadSurface(v, "3", 50, false);
+    var first = v.model_data.get("12"), second = v.model_data.get("3");
+    assert.strictEqual(v.model_data.get(), first);
+    v.color_map = BrainBrowser.createColorMap("0 0 0\n1 1 1");
+    intensity(v, { model_name: "12" })(0);
+    intensity(v, { model_name: "3" })(1);
+    await nextTurn();
+    var data = first.intensity_data[0];
+    v.addEventListener("updateintensitydata", function(event) { changed.push(event.value); });
+    v.addEventListener("updatecolors", function(event) { calls.push(event.model_data.name); });
+    v.setIntensity(0, 0.1);
+    v.setIntensity(data, 0.5, 0.75);
+    v.setIntensity(data, 0, Number.MAX_VALUE);
+    v.setIntensityRange(0, 2);
+    await nextTurn();
+    assert.deepEqual(changed, [Math.fround(0.1)], "only a real vertex emits the value stored");
+    assert.deepEqual(calls, ["12"]);
+    assert.deepEqual([data.values[0], data.range_max], [Math.fround(0.1), 2]);
+    assert.deepEqual([second.intensity_data[0].values[0], second.intensity_data[0].range_max], [1, 1]);
+  });
+
+  QUnit.test("retired overlays cannot edit or notify a replacement of the same name", async function(assert) {
+    var v = mount(), calls = [];
+    loadSurface(v, "scan", 0, false);
+    v.color_map = BrainBrowser.createColorMap("0 0 0\n1 1 1");
+    intensity(v)(0.25);
+    var stale = v.model_data.getDefaultIntensityData();
+    await nextTurn();
+    [false, true].forEach(function(replace_model) {
+      if (replace_model) loadSurface(v, "scan", 50, false);
+      intensity(v)(0.75);
+      v.setIntensity(stale, 0, 1, { complete: function() { calls.push("paint"); } });
+      v.setIntensityRange(stale, -1, 2, { complete: function() { calls.push("range"); } });
+      assert.deepEqual([stale.values[0], stale.range_min, stale.range_max], [replace_model ? 0.75 : 0.25, 0, 1]);
+      stale = v.model_data.getDefaultIntensityData();
+    });
+    await nextTurn();
+    assert.deepEqual(calls, []);
+    v.clearScreen();
+    v.setIntensity(0, 1);
+    v.setIntensityRange(0, 1);
+    v.blend("scan", 0.5);
+    assert.strictEqual(v.model_data.count(), 0);
+  });
+
+  QUnit.test("an earlier intensity parser cannot overwrite a successful replacement", async function(assert) {
+    var v = mount(), names = [], events = [];
+    loadSurface(v, "scan", 0, false);
+    v.color_map = BrainBrowser.createColorMap("0 0 0\n1 1 1");
+    v.addEventListener("loadintensitydata", function(event) { events.push(event.intensity_data.name); });
+    function request(name) {
+      return intensity(v, { name: name, complete: function() { names.push(name); } });
+    }
+    var late = request("slow");
+    request("first")(0);
+    request("last")(1);
+    late(0.5);
+    await nextTurn();
+    assert.deepEqual(events, ["first", "last"]);
+    assert.deepEqual(names, ["last"], "only the overlay actually drawn completed");
+    assert.strictEqual(v.model_data.getDefaultIntensityData().values[0], 1);
+  });
+
+  QUnit.test("blend weights follow the requested overlay order when workers return backwards", async function(assert) {
+    var v = mount(), calls = [];
+    loadSurface(v, "scan", 0, false);
+    v.color_map = BrainBrowser.createColorMap("1 0 0 0.5\n0 0 1 1");
+    function request(name, blend) {
+      return intensity(v, { name: name, blend: blend, complete: function() { calls.push(name); } });
+    }
+    var a = request("base", false);
+    var b = request("first", true);
+    var c = request("second", true);
+    c(1); b(1); a(0);
+    v.blend("scan", 0.25, 0.5);
+    await nextTurn();
+    var layers = v.model_data.get().intensity_data;
+    assert.deepEqual(layers.map(function(layer) { return layer.name; }), ["base", "first", "second"]);
+    assert.deepEqual(calls.sort(), ["base", "first", "second"]);
+    var colors = v.model.children[0].geometry.attributes.color.array;
+    assert.deepEqual(Array.from(colors.slice(0, 4)), [0.25, 0, 0.75, 0.875]);
+  });
+
+  QUnit.test("invalid scalar payloads cannot replace a working palette or intensity", async function(assert) {
+    var v = mount(), errors = [];
+    loadSurface(v, "scan", 0, false);
+    v.color_map = BrainBrowser.createColorMap("1 0 0\n0 1 0");
+    var map = v.color_map;
+    intensity(v)(0.25);
+    await nextTurn();
+    var original = v.model_data.getDefaultIntensityData();
+    v.addEventListener("error", function(event) { errors.push(event.message); });
+    function send(values, colors) {
+      v.loadIntensityDataFromURL("private.txt");
+      respond(requests[requests.length - 1]);
+      workers[workers.length - 1].onmessage({ data: { values: values, min: 0, max: 1, colors: colors } });
+    }
+    send("abcdef", "1 1 1");
+    send(new Float32Array([0, 1, NaN, 0, 1, 0]), "1 1 1");
+    send(new Float32Array(6), "1 private 0");
+    await nextTurn();
+    assert.strictEqual(errors.length, 3);
+    assert.ok(errors.every(function(message) { return !message.includes("private"); }));
+    assert.strictEqual(v.color_map, map);
+    assert.strictEqual(v.model_data.getDefaultIntensityData(), original);
+  });
+
+  QUnit.test("a shape colour update changes only its original vertex IDs", async function(assert) {
+    var v = mount();
+    loadSurface(v, "scan", 0, true);
+    v.color_map = BrainBrowser.createColorMap("1 0 0\n0 0 1");
+    var colors = v.model.children[0].geometry.attributes.color.array;
+    var before = colors.slice(12);
+    v.loadColorMapFromURL("ramp.txt");
+    intensity(v, { shape_name: "left" })(0);
+    respond(requests[1], "1 0 0\n0 0 1");
+    await nextTurn();
+    assert.deepEqual(Array.from(colors.slice(0, 4)), [1, 0, 0, 1]);
+    assert.deepEqual(colors.slice(12), before, "the other hemisphere keeps its original palette");
+    v.model_data.getDefaultIntensityData().values.fill(1);
+    v.updateColors({ shape_name: "right" });
+    await nextTurn();
+    assert.deepEqual(Array.from(colors.slice(12, 16)), [0, 0, 1, 1]);
+    assert.deepEqual(Array.from(colors.slice(0, 4)), [1, 0, 0, 1]);
+  });
+
+  QUnit.test("intensity can arrive before the colour map and an older map cannot win", async function(assert) {
+    var v = mount(), calls = 0;
+    loadSurface(v, "scan", 0, false);
+    v.loadColorMapFromURL("old.txt");
+    var old = requests[requests.length - 1];
+    intensity(v, { complete: function() { calls++; } })(1);
+    await nextTurn();
+    assert.strictEqual(calls, 0);
+    v.loadColorMapFromURL("new.txt");
+    respond(requests[requests.length - 1], "1 0 0\n0 1 0");
+    respond(old, "0 1 0\n0 0 1");
+    await nextTurn();
+    assert.strictEqual(calls, 1);
+    var colors = v.model.children[0].geometry.attributes.color.array;
+    assert.deepEqual(Array.from(colors.slice(0, 4)), [0, 1, 0, 1]);
+  });
 
   QUnit.test("same-named shapes in different models have independent colour updates and blends", async function(assert) {
     var v = mount();
