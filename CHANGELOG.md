@@ -9,6 +9,9 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Constant intensity windows use the middle colour. Missing samples and
+  sparse labels use a supplied model colour or a transparent pixel.
+  Single-value colour lookups now honour flip, clamp and format options.
 - Ctrl-drag measures distance in world coordinates on classic volume panels.
   Initial display failures release the pending load before a retry. Empty
   or malformed colour tables no longer replace a working map.

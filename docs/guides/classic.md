@@ -68,6 +68,15 @@ unequal voxel spacing. Zoom and pan keep the first point fixed.
 Use `panel.updateSlice(done, onError)` to handle a failed redraw. The panel
 retains the last successfully drawn slice and image for a retry.
 
+Classic colour maps accept RGB or RGBA rows, or an integer label followed
+by RGBA. Labels are nonnegative array indices. Blank lines and `#` comments
+are ignored. An empty map or a nonfinite channel fails before replacing
+the active map. When the minimum and maximum coincide, the matching value
+uses the middle palette entry. Missing samples and gaps in sparse label
+tables are transparent unless the caller supplies `default_colors`, such
+as the original vertex colours of a surface. Single-value lookups use
+the same flip and clamp settings as the image.
+
 Classic overlays sample the requested plane in world coordinates. They
 choose the nearest source voxel for each pixel and apply each layer's
 weight once. `overlay.getWorldCoords()` keeps the exact picked point, even

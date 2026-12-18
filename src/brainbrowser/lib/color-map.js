@@ -56,7 +56,7 @@
     var clamp      = options.clamp === undefined ? true : options.clamp;
     var flip       = options.flip       || false;
     var scale      = options.scale      || 1;
-    var contrast   = options.contrast   || 1;
+    var contrast   = options.contrast === undefined ? 1 : options.contrast;
     var brightness = options.brightness || 0;
 
     // Check the entire table before replacing a working map. Keep sparse
@@ -142,44 +142,28 @@
         var brightness = options.brightness === undefined ? color_map.brightness : options.brightness;
         var contrast = options.contrast === undefined ? color_map.contrast : options.contrast;
 
-        // This is used so that when the model color is used in a model
-        // that was just given a single color to apply to the whole model,
-        // the indexes will be set properly (i.e. from 0-4, not 0-no. of
-        // vertices.)
-        var default_color_offset = default_colors.length === 4 ? 0 : 1;
-        var range = max - min;
-        var increment = color_map_length / range;
-
-        var value;
-        var i, ic, idc, count;
-        var color_map_index;
-
+        var increment = color_map_length / (max - min);
         brightness *= scale;
         contrast *= scale;
 
-        //for each value, assign a color
-        for (i = 0, count = intensity_values.length; i < count; i++) {
-          value = intensity_values[i];
-          ic = i * 4;
-
-          color_map_index = getColorMapIndex(value, min, max, increment, clamp, flip, color_map_length);
-
-          //This inserts the RGBA values (R,G,B,A) independently
-          if(color_map_index < 0) {
-            idc = ic * default_color_offset;
-
-            // contrast includes scaling factor
-            destination[ic]     = contrast * default_colors[idc]     + brightness;
-            destination[ic + 1] = contrast * default_colors[idc + 1] + brightness;
-            destination[ic + 2] = contrast * default_colors[idc + 2] + brightness;
-            destination[ic + 3] = scale    * default_colors[idc + 3];
-          } else {
-            // contrast includes scaling factor
-            destination[ic]     = contrast * color_map_colors[color_map_index]     + brightness;
-            destination[ic + 1] = contrast * color_map_colors[color_map_index + 1] + brightness;
-            destination[ic + 2] = contrast * color_map_colors[color_map_index + 2] + brightness;
-            destination[ic + 3] = scale    * color_map_colors[color_map_index + 3];
+        for (var i = 0; i < intensity_values.length; i++) {
+          var ic = i * 4;
+          var index = getColorMapIndex(Number(intensity_values[i]), min, max, increment, clamp, flip, color_map_length);
+          var table = color_map_colors;
+          if (index < 0 || table[index] === undefined) {
+            // A missing measurement or sparse label is transparent in a
+            // volume. Surfaces can supply a colour per vertex instead.
+            if (index !== -1 && !options.default_colors) {
+              destination[ic] = destination[ic + 1] = destination[ic + 2] = destination[ic + 3] = 0;
+              continue;
+            }
+            table = default_colors;
+            index = table.length === 4 ? 0 : ic;
           }
+          destination[ic]     = contrast * table[index]     + brightness;
+          destination[ic + 1] = contrast * table[index + 1] + brightness;
+          destination[ic + 2] = contrast * table[index + 2] + brightness;
+          destination[ic + 3] = scale    * table[index + 3];
         }
 
         return destination;
@@ -216,50 +200,19 @@
       */
       colorFromValue: function(value, options) {
         options = options || {};
-        var hex = options.hex || false;
-        var min = options.min === undefined ? 0 : options.min;
-        var max = options.max === undefined ? 255 : options.max;
+        var hex = options.hex || options.format === "hex";
         var scale = options.scale === undefined ? color_map.scale : options.scale;
-        var brightness = options.brightness === undefined ? color_map.brightness : options.brightness;
-        var contrast = options.contrast === undefined ? color_map.contrast : options.contrast;
-        var range = max - min;
-        var color_map_length = color_map.colors.length / 4;
-        var increment = color_map_length / range;
-        var color_map_index = getColorMapIndex(
-          value, min, max, increment,
-          color_map.clamp,
-          color_map.flip,
-          color_map_length
-        );
-
-        var color;
-
-        if (color_map_index >= 0) {
-          color = Array.prototype.slice.call(color_map.colors, color_map_index, color_map_index + 4);
-        } else {
-          color = [0, 0, 0, 1];
+        if (options.format === "float") scale = 1;
+        if (options.format === "255") scale = 255;
+        var color = color_map.mapColors([value], Object.assign({}, options, {
+          scale: 1, destination: []
+        }));
+        for (var i = 0; i < 3; i++) {
+          var channel = Math.max(0, Math.min(color[i], 1));
+          color[i] = hex ? ("0" + Math.floor(channel * 255).toString(16)).slice(-2) : scale * channel;
         }
-
-        color[0] = Math.max(0, Math.min(contrast * color[0] + brightness, 1));
-        color[1] = Math.max(0, Math.min(contrast * color[1] + brightness, 1));
-        color[2] = Math.max(0, Math.min(contrast * color[2] + brightness, 1));
-
-        if (hex) {
-          color[0] = Math.floor(color[0] * 255);
-          color[1] = Math.floor(color[1] * 255);
-          color[2] = Math.floor(color[2] * 255);
-          color[3] = Math.floor(color[3] * 255);
-          color[0] = ("0" + color[0].toString(16)).slice(-2);
-          color[1] = ("0" + color[1].toString(16)).slice(-2);
-          color[2] = ("0" + color[2].toString(16)).slice(-2);
-          color = color.slice(0, 3).join("");
-        } else {
-          color[0] = color[0] * scale;
-          color[1] = color[1] * scale;
-          color[2] = color[2] * scale;
-          color[3] = color[3] * scale;
-        }
-
+        if (hex) return color.slice(0, 3).join("");
+        color[3] *= scale;
         return color;
       },
 
@@ -278,10 +231,9 @@
       createElement: function(min, max) {
         var canvas;
         var context;
-        var colors = color_map.colors;
         var range = max - min;
 
-        canvas  = createCanvas(colors, 20, 40, flip);
+        canvas = createCanvas(20, 40);
         context = canvas.getContext("2d");
 
         context.fillStyle = "#FFA000";
@@ -313,33 +265,33 @@
 
     // Map a single value to a color.
     function getColorMapIndex(value, min, max, increment, clamp, flip, color_map_length) {
-      var color_map_index;
-
-      if ((value < min || value > max) && !clamp) {
-        return -1;
+      if (!Number.isFinite(value)) return -2;
+      if ((value < min || value > max) && !clamp) return -1;
+      var position;
+      if (min === max) {
+        // A constant acquisition uses the middle colour at its only value.
+        position = value < min ? 0 : value > max ? color_map_length : color_map_length / 2;
+      } else if (increment === 0) {
+        // Avoid overflow in the difference of finite opposite endpoints.
+        position = (value / 2 - min / 2) / (max / 2 - min / 2) * color_map_length;
+      } else if (!Number.isFinite(increment)) {
+        position = (value - min) / (max - min) * color_map_length;
       } else {
-        color_map_index = Math.floor(Math.max(0, Math.min((value - min) * increment, color_map_length - 1)));
-        if (flip) {
-          color_map_index = color_map_length - 1 - color_map_index;
-        }
-
-        color_map_index *= 4;
-
-        return color_map_index;
+        position = (value - min) * increment;
       }
+      var index = Math.floor(Math.max(0, Math.min(position, color_map_length - 1)));
+      return 4 * (flip ? color_map_length - 1 - index : index);
     }
 
     // Creates a canvas with the color_map of colors
     // from low(left) to high(right) values
-    //   colors: array of colors
     //   color_height: height of the color bar
     //   full_height: height of the canvas
-    function createCanvas(colors, color_height, full_height) {
+    function createCanvas(color_height, full_height) {
       var canvas = document.createElement("canvas");
       var value_array  = new Array(256);
       var i;
       var context;
-      var old_scale;
 
       canvas.width  = 256;
       canvas.height = full_height;
@@ -348,10 +300,7 @@
         value_array[i] = i;
       }
 
-      old_scale = color_map.scale;
-      color_map.scale = 255;
-      colors = color_map.mapColors(value_array);
-      color_map.scale = old_scale;
+      var colors = color_map.mapColors(value_array, { scale: 255 });
 
       context = canvas.getContext("2d");
       for (i = 0; i < 256; i++) {
