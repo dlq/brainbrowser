@@ -9,6 +9,11 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Classic volume clicks and touch gestures now select the painted sample
+  on scaled canvases. Synchronized views refresh at the same world point
+  even when their slice indices differ.
+- Classic MINC RGB volumes render without a scalar colour map. Invalid
+  vector layouts and inconsistent axis lengths now fail at load time.
 - Classic surface centering now handles split meshes, replacement and
   repeated resets. Grid recoloring and screenshots reflect immediate edits.
   An effect that fails during disposal no longer interrupts renderer cleanup.

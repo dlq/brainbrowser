@@ -2022,10 +2022,17 @@
    */
   function isRgbVolume(header, image) {
     var order = header.order;
-    return (image.array.constructor.name === 'Uint8Array' &&
-            order.length > 0 &&
-            order[order.length - 1] === "vector_dimension" &&
-            header.vector_dimension.space_length === 3);
+    if (!header.vector_dimension) return false;
+    // Treating an unsupported vector as a scalar image would drop a
+    // spatial axis or interpret channels as neighbouring voxels.
+    var spatial = order.slice(order[0] === "time" ? 1 : 0, -1);
+    if (!(image.array instanceof Uint8Array) || header.vector_dimension.space_length !== 3 ||
+        order[order.length - 1] !== "vector_dimension" || spatial.sort().join() !== "xspace,yspace,zspace") {
+      throw new Error("Expected a trailing MINC RGB vector of three unsigned bytes");
+    }
+    var count = image.dims.reduce(function(n, size) { return n * size; }, 1);
+    if (count !== image.array.length) throw new Error("Invalid MINC RGB data length");
+    return true;
   }
 
   /**
@@ -2098,8 +2105,9 @@
       throw new Error("Can't find dimension order.");
     }
     header.order = tmp.split(',');
+    if (header.order.length !== image.dims.length) throw new Error("Invalid MINC dimension order");
 
-    header.order.forEach(function(dimname) {
+    header.order.forEach(function(dimname, index) {
       var dim = findDataset(root, dimname);
       if (!defined(dim)) {
         throw new Error("Missing MINC dimension variable.");
@@ -2122,6 +2130,9 @@
       tmp = dim.attributes.length;
       if (!defined(tmp)) {
         throw new Error("Missing MINC dimension length.");
+      }
+      if (tmp.length !== 1 || tmp[0] !== image.dims[index] || tmp[0] < 1) {
+        throw new Error("Invalid MINC dimension length for " + dimname);
       }
       header[dimname].space_length = tmp[0];
 

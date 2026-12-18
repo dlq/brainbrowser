@@ -60,7 +60,9 @@ def minc2(path, samples, calibrated, *, chunked=False, dense=None):
         layout = {"chunks": (2, 2, 3), "compression": "gzip"} if chunked else {}
         image = group.create_dataset("image", data=samples, track_times=False,
                                      track_order=dense == "attributes", **layout)
-        image.attrs["dimorder"] = np.bytes_(",".join(AXES))
+        # A fixed-width string this large forces a separate huge-object
+        # index. Its value is required to interpret the image.
+        image.attrs.create("dimorder", np.bytes_(",".join(AXES)), dtype="S4096" if dense == "attributes" else None)
         if calibrated:
             image.attrs["valid_range"] = np.array([-4, 12], dtype=">i2" if chunked else np.float64)
         if dense == "attributes":
@@ -80,6 +82,29 @@ def minc2(path, samples, calibrated, *, chunked=False, dense=None):
         with h5py.File(path, "r+") as f:
             image = f["minc-2.0/image/0/image"]
             image.id.write_direct_chunk((0, 0, 0), samples[:, :2, :3].tobytes(), filter_mask=1)
+
+
+def rgb_minc2(path):
+    # Permute the spatial axes and split the RGB triplets between chunks.
+    y, z, x = np.indices((3, 2, 4), dtype=np.uint8)
+    n = x + 4 * y + 12 * z
+    rgb = np.stack((n, 100 + n, 255 - n), axis=-1)
+    with h5py.File(path, "w", libver="v108") as f:
+        group = image_group(f)
+        vector = f["minc-2.0/dimensions"].create_dataset("vector_dimension", data=np.int32(0))
+        vector.attrs["length"] = np.uint32(3)
+        image = group.create_dataset("image", data=rgb, chunks=(2, 2, 3, 2), compression="gzip")
+        image.attrs["dimorder"] = np.bytes_("yspace,zspace,xspace,vector_dimension")
+        group.create_dataset("image-max", data=np.float64(255))
+        group.create_dataset("image-min", data=np.float64(0))
+    read = nib.load(path)
+    np.testing.assert_array_equal(read.get_fdata(), rgb)
+    np.testing.assert_array_equal(read.affine, [
+        [0, 0, -2, 11], [3, 0, 0, -20], [0, 4, 0, 30], [0, 0, 0, 1]
+    ])
+
+
+rgb_minc2(ROOT / "rgb2.mnc")
 
 
 def sparse_minc2(path, floating):

@@ -55,6 +55,13 @@ The viewer releases the pending load before this callback. A page-wide
 its late replies. Invalid in-memory inputs can still throw synchronously.
 If you specify `views`, list each desired axis once.
 
+Set `viewer.synced = true` to share a world point across volumes. The
+same point can fall on different slice numbers. Pan with Shift and drag,
+or pinch to zoom. `viewer.setPanelSize(width, height, { scale_image: true })`
+refits each image while preserving the selected voxel and relative zoom.
+Cursor events use canvas pixels. Picking accounts for CSS scaling and
+selects the sample that the nearest-neighbor scaler drew at that pixel.
+
 Classic overlays sample the requested plane in world coordinates. They
 choose the nearest source voxel for each pixel and apply each layer's
 weight once. Use registered inputs with compatible units. The viewer
@@ -173,6 +180,12 @@ MINC 2 attributes such as dimension order and axis spacing can occupy
 several HDF5 index nodes. The loader follows the name index even when
 the file also tracks attribute creation order. It rejects repeated
 nodes, missing blocks and inconsistent record counts.
+
+For RGB data the last, fastest dimension must be `vector_dimension`
+with three unsigned bytes per voxel. The classic loader displays those
+channels directly as opaque RGBA without a scalar colour map. It rejects
+other vector layouts and dimension lengths inconsistent with the stored
+image. Keep RGB images out of scalar measurement workflows.
 
 For chunked MINC 2 the loader places blocks by their stored coordinates,
 including partial rows and planes at the image edges. It accepts unfiltered

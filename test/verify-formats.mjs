@@ -16,6 +16,24 @@ async function verifyMinc({ name, bytes }) {
       result => { volume = result; });
     if (raw.some((value, index) => value !== bytes[index])) throw Error(name + " mutated the source");
     if (volume.data.length !== frames * 24) throw Error(name + " incorrect sample count");
+    if (name === "rgb2") {
+      // The RGB channels are already display values. No scalar map is installed.
+      for (let n = 0; n < 24; n++) {
+        const x = n % 4, y = Math.floor(n / 4) % 3, z = Math.floor(n / 12);
+        volume.setWorldCoords(11 - 2 * x, -20 + 3 * y, 30 + 4 * z);
+        const { i, j, k } = volume.getVoxelCoords();
+        if (i !== y || j !== z || k !== x) throw Error("MINC RGB cursor " + n);
+        // Pixel centres account for anisotropic spacing and reflected X.
+        const col = 2 * (3 - x) + 1, row = 4 * (1 - z) + 2;
+        const expected = [n, 100 + n, 255 - n, 255];
+        for (const [axis, u, v] of [["xspace", 3 * y + 1, row], ["yspace", col, row], ["zspace", col, 3 * (2 - y) + 1]]) {
+          const { data, width } = volume.getSliceImage(volume.slice(axis));
+          const start = 4 * (v * width + u);
+          if (expected.some((c, index) => data[start + index] !== c)) throw Error("MINC RGB " + axis + " at " + n);
+        }
+      }
+      continue;
+    }
     const Type = calibrated || name.startsWith("double") ? Float64Array : Float32Array;
     if (!(volume.data instanceof Type)) throw Error(name + " expected " + Type.name);
     if (frames > 1 && (volume.header.time.space_length !== frames || volume.header.time.step !== 1.5)) {
@@ -64,9 +82,9 @@ export async function verifyFormats(page) {
   }
   for (const name of ["signed32", "unsigned32", "float32", "records", "sparse2", "missing2",
                       "double1", "double2", "limits1", "limits2", "chunks2", "dense2", "attributes2",
-                      "byte", "ushort", "uint"]) {
+                      "byte", "ushort", "uint", "rgb2"]) {
     const file = await readFile(new URL("./formats/" + name + ".mnc", import.meta.url));
     await page.evaluate(verifyMinc, { name, bytes: Array.from(file) });
   }
-  console.log("MINC 1 and 2: 408 analytical samples on each of two reads");
+  console.log("MINC 1 and 2: 408 scalar samples, 24 RGB voxels and 72 RGB pixels on each of two reads");
 }

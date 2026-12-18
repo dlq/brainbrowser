@@ -88,6 +88,53 @@ for (const [name, files] of Object.entries({ source, bundle })) {
     assert.throws(() => decode(file), /Incomplete HDF5 attribute index/);
   });
 
+  test(name + " bounds the large MINC 2 dimorder attribute before decoding", () => {
+    const { decode } = load(files);
+    const file = read("./formats/attributes2.mnc");
+    // A type 1 leaf holds the external attribute's address, byte length and ID.
+    const leaf = file.indexOf(Buffer.from("BTLF\x00\x01"));
+    assert.ok(leaf > 0);
+    file.writeBigUInt64LE(BigInt(file.length), leaf + 6 + 8);
+    assert.throws(() => decode(file), /Invalid HDF5 huge attribute/);
+  });
+
+  test(name + " assembles RGB triplets split across padded MINC 2 chunks", () => {
+    const { decode } = load(files);
+    assert.throws(() => decode("rgb2", 71), /HDF5 data exceeds byte limit/);
+    const { header_text, raw_data } = decode("rgb2", 72);
+    const header = JSON.parse(header_text);
+    assert.equal(header.datatype, "rgb8");
+    assert.deepEqual(header.order, ["yspace", "zspace", "xspace"]);
+    const rgba = new Uint8Array(raw_data);
+    assert.equal(rgba.length, 24 * 4);
+    for (let i = 0; i < 24; i++) {
+      const x = i % 4, y = Math.floor(i / 8), z = Math.floor(i / 4) % 2;
+      const n = x + 4 * y + 12 * z;
+      assert.deepEqual([...rgba.subarray(i * 4, i * 4 + 4)], [n, 100 + n, 255 - n, 255]);
+    }
+  });
+
+  test(name + " rejects malformed and unsupported MINC vectors before scalar conversion", () => {
+    const { decode } = load(files);
+    const file = read("./formats/rgb2.mnc");
+    const order = file.indexOf("yspace,zspace,xspace,vector_dimension");
+    assert.ok(order > 0);
+    for (const [value, error] of [
+      ["yspace,zspace,xspace\0", /dimension order/],
+      ["xspace,zspace,yspace,vector_dimension", /dimension length/],
+      ["vector_dimension,zspace,xspace,yspace", /RGB vector/]
+    ]) {
+      const changed = Buffer.from(file);
+      changed.write(value, order);
+      assert.throws(() => decode(changed), error);
+    }
+    // Change the image's eight-bit HDF5 integer type to signed.
+    const type = file.indexOf(Buffer.from([16, 0, 0, 0, 1, 0, 0, 0, 0, 0, 8, 0]));
+    assert.ok(type > 0);
+    file[type + 1] = 8;
+    assert.throws(() => decode(file), /RGB vector/);
+  });
+
   test(name + " checks the chunked image size before allocating or inflating", () => {
     const { decode } = load(files);
     // The stored integer grid needs 24 * 4 bytes before calibration.

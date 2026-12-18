@@ -43,6 +43,134 @@
 
   QUnit.module("Volume viewer lifecycle");
 
+  // Values are 50z + 10y + x in storage order. The second scan reverses
+  // X and starts one slice higher, so synchronization must repaint Z too.
+  function scan(reflected) {
+    var data = new Uint8Array(5 * 3 * 4);
+    for (var i = 0; i < data.length; i++) {
+      data[i] = 50 * Math.floor(i / 15) + 10 * (Math.floor(i / 5) % 3) + i % 5;
+    }
+    return {
+      type: "minc", views: ["zspace"], raw_data_source: data.buffer,
+      header_source: JSON.stringify({
+        order: ["zspace", "yspace", "xspace"],
+        xspace: { space_length: 5, start: reflected ? 18 : 10, step: reflected ? -2 : 2 },
+        yspace: { space_length: 3, start: 20, step: 1 },
+        zspace: { space_length: 4, start: reflected ? 31 : 30, step: 1 }
+      })
+    };
+  }
+
+  QUnit.test("a reduced slice keeps the cursor on the selected raster pixel", async function(assert) {
+    var v = mount();
+    try {
+      v.setDefaultPanelSize(3, 4);
+      var volume = await new Promise(function(resolve) { v.loadVolume(scan(false), resolve); });
+      var panel = volume.display.getPanel("zspace");
+      assert.strictEqual(panel.slice_image.width, 3);
+      // The three columns display source indices 0, 1 and 3 of a five-voxel row.
+      [0, 1, 3].forEach(function(index, column) {
+        panel.updateVolumePosition(column + 0.5, 1.5);
+        assert.strictEqual(volume.position.xspace, index);
+        assert.strictEqual(panel.getCursorPosition().x, column + 0.5);
+      });
+    } finally {
+      v.dispose();
+    }
+  });
+
+  QUnit.test("linked panels select the painted voxel through pan, resize and touch", async function(assert) {
+    var v = mount(null, function(data, options) {
+      data.forEach(function(value, i) {
+        options.destination[i * 4] = value;
+        options.destination[i * 4 + 3] = 255;
+      });
+    });
+    try {
+      v.setDefaultPanelSize(80, 48);
+      await new Promise(function(resolve) {
+        v.loadVolumes({ volumes: [scan(false), scan(true)], complete: resolve });
+      });
+      v.synced = true;
+      var panels = v.volumes.map(function(volume) { return volume.display.getPanel("zspace"); });
+      var cursors = [];
+      panels.forEach(function(panel, i) {
+        panel.addEventListener("cursorupdate", function(event) { cursors[i] = event.cursor; });
+      });
+      var canvas = panels[0].canvas;
+      canvas.style.width = "40px";
+      canvas.style.height = "24px";
+      function point(x, y) {
+        var box = canvas.getBoundingClientRect();
+        return { clientX: box.left + x, clientY: box.top + y };
+      }
+      function mouse(type, x, y, shift) {
+        canvas.dispatchEvent(new MouseEvent(type, Object.assign(point(x, y), { bubbles: true, shiftKey: shift })));
+      }
+      function touch(type, points) {
+        var event = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperty(event, "touches", { value: points });
+        canvas.dispatchEvent(event);
+      }
+      function pixels(x, y) {
+        v.draw();
+        return panels.map(function(panel) { return panel.context.getImageData(x, y, 1, 1).data[0]; });
+      }
+      async function check(x, y) {
+        await new Promise(function(resolve) { setTimeout(resolve, 0); });
+        assert.deepEqual(pixels(x, y), [111, 63], "painted samples at " + x + ", " + y);
+        panels.forEach(function(panel, i) {
+          assert.deepEqual(panel.volume.getWorldCoords(), { x: 12, y: 21, z: 32 }, "same physical point");
+          assert.deepEqual(cursors[i], { x: x, y: y }, "cursor event on voxel center");
+        });
+      }
+      assert.deepEqual(pixels(30, 26), [111, 113], "before synchronization");
+      mouse("mousedown", 15, 13, false); // Last quarter of voxel 1, with no preceding mousemove.
+      mouse("mouseup", 15, 13, false);
+      await check(24, 24);
+      mouse("mousedown", 9, 9, true);
+      mouse("mousemove", 12, 11, true);
+      mouse("mouseup", 12, 11, true);
+      await check(30, 28);
+      v.setPanelSize(160, 96, { scale_image: true });
+      await check(48, 48);
+      assert.strictEqual(panels[0].zoom, 16);
+      touch("touchstart", [point(10, 10), point(20, 10)]);
+      touch("touchmove", [point(10, 10), point(22, 10)]);
+      assert.strictEqual(panels[0].zoom, 16.8, "first pinch movement counts");
+      touch("touchmove", [point(10, 11), point(22, 11)]);
+      touch("touchcancel", []);
+      assert.deepEqual(panels.map(function(panel) { return panel.zoom; }), [16.8, 16.8]);
+      await check(47, 48.5);
+      v.resetDisplays();
+      await check(48, 48);
+      assert.strictEqual(panels[0].slice_image.width, 160);
+      v.setPanelSize(0, 0, { scale_image: true });
+      v.setPanelSize(160, 96, { scale_image: true });
+      await check(48, 48);
+
+      // Overlay row 107 samples world Y = 128 - 107, unlike a stored row.
+      v.setDefaultPanelSize(256, 256);
+      var overlay = await new Promise(function(resolve) {
+        v.loadVolume({ type: "overlay", views: ["zspace"], volumes: v.volumes.slice() }, resolve);
+      });
+      var panel = overlay.display.getPanel("zspace");
+      canvas = panel.canvas;
+      overlay.setWorldCoords(0, 0, 32);
+      await new Promise(function(resolve) { panel.updateSlice(resolve); });
+      v.draw();
+      assert.strictEqual(panel.context.getImageData(140, 107, 1, 1).data[0], 87, "mean of 111 and 63");
+      touch("touchstart", [point(140, 107)]);
+      touch("touchend", []);
+      assert.deepEqual(overlay.getWorldCoords(), { x: 12, y: 21, z: 32 }, "overlay touch selects world point");
+      assert.strictEqual(overlay.getIntensityValue(), 87, "overlay intensity matches the touched pixel");
+      assert.deepEqual(panel.getCursorPosition(), { x: 140, y: 107 });
+      await check(48, 48);
+    } finally {
+      v.dispose();
+    }
+  });
+
   QUnit.test("only a focused canvas owns shortcuts, including after remount", function(assert) {
     var a = mount();
     var b = mount();

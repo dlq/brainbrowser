@@ -212,24 +212,16 @@
         width = width > 0 ? width : 0;
         height = height > 0 ? height : 0;
 
-        var scale_image = options.scale_image;
-        var old_width, old_height, ratio;
-
-        if (scale_image) {
-          old_width = panel.canvas.width;
-          old_height = panel.canvas.width;
-          ratio = Math.min(width / old_width, height / old_height);
-        }
-
         panel.canvas.width = width;
         panel.canvas.height = height;
 
-        if (scale_image) {
-          panel.zoom = panel.zoom * ratio;
-          panel.default_zoom = panel.default_zoom * ratio;
+        if (options.scale_image && width && height) {
+          // Preserve relative zoom through aspect changes and hidden panels.
+          var relative = panel.default_zoom ? panel.zoom / panel.default_zoom : 1;
+          panel.default_zoom = panel.volume.getPreferredZoom(width, height);
+          panel.zoom = relative * panel.default_zoom;
           panel.image_center.x = width / 2;
           panel.image_center.y = height / 2;
-          panel.updateVolumePosition();
           panel.updateSlice();
         }
 
@@ -253,9 +245,10 @@
       * });
       * ```
       */
-      followPointer: function(pointer) {
-        var dx = pointer.x - old_pointer_position.x;
-        var dy = pointer.y - old_pointer_position.y;
+      followPointer: function(pointer, previous) {
+        previous = previous || old_pointer_position;
+        var dx = pointer.x - previous.x;
+        var dy = pointer.y - previous.y;
 
         panel.translateImage(dx, dy);
 
@@ -297,6 +290,7 @@
       * ```
       */
       reset: function() {
+        if (panel.zoom !== panel.default_zoom) panel.updateSlice();
         panel.zoom = panel.default_zoom;
         panel.image_center.x = panel.canvas.width / 2;
         panel.image_center.y = panel.canvas.height / 2;
@@ -315,11 +309,22 @@
       getCursorPosition: function() {
         var volume = panel.volume;
         var slice = panel.slice;
+        var image = panel.slice_image;
         var origin = getDrawingOrigin(panel);
+        var width = slice.width_space.space_length;
+        var height = slice.height_space.space_length;
+        var x = volume.position[slice.width_space.name];
+        var y = volume.position[slice.height_space.name];
 
+        if (volume.type === "overlay") {
+          return {
+            x: origin.x + image.width / 2 + (x - width / 2) * panel.zoom,
+            y: origin.y + image.height / 2 - (y - height / 2) * panel.zoom
+          };
+        }
         return {
-          x: volume.position[slice.width_space.name] * Math.abs(slice.width_space.step) * panel.zoom + origin.x,
-          y: (slice.height_space.space_length - volume.position[slice.height_space.name] - 1) * Math.abs(slice.height_space.step) * panel.zoom  + origin.y
+          x: origin.x + voxelCenter(x, width, image.width),
+          y: origin.y + voxelCenter(height - y - 1, height, image.height)
         };
       },
 
@@ -337,26 +342,28 @@
       * ```
       */
       updateVolumePosition: function(x, y) {
+        panel.updated = true;
+        // Changing zoom alone must preserve the selected voxel, even when
+        // the image has fewer display pixels than samples.
+        if (x === undefined || y === undefined) return;
         var origin = getDrawingOrigin(panel);
-        var zoom = panel.zoom;
+        var image = panel.slice_image;
         var volume = panel.volume;
         var slice = panel.slice;
-        var cursor;
-        var slice_x, slice_y;
+        var width = slice.width_space.space_length;
+        var height = slice.height_space.space_length;
+        var col = Math.floor(x) - origin.x;
+        var row = Math.floor(y) - origin.y;
 
-        if (x === undefined || y === undefined) {
-          cursor = panel.getCursorPosition();
-          x = cursor.x;
-          y = cursor.y;
+        if (volume.type === "overlay") {
+          // Overlay pixels sample world coordinates around the image center.
+          volume.position[slice.width_space.name] = Math.round(width / 2 + (col - image.width / 2) / panel.zoom);
+          volume.position[slice.height_space.name] = Math.round(height / 2 - (row - image.height / 2) / panel.zoom);
+        } else {
+          // Match nearestNeighbor's sampling of the actual integer raster.
+          volume.position[slice.width_space.name] = Math.floor(col * (width / image.width));
+          volume.position[slice.height_space.name] = height - 1 - Math.floor(row * (height / image.height));
         }
-
-        slice_x = Math.round((x - origin.x) / zoom / Math.abs(slice.width_space.step));
-        slice_y = Math.round(slice.height_space.space_length - (y - origin.y) / zoom  / Math.abs(slice.height_space.step) - 1);
-
-        volume.position[panel.slice.width_space.name] = slice_x;
-        volume.position[panel.slice.height_space.name] = slice_y;
-
-        panel.updated = true;
       },
 
       /**
@@ -501,9 +508,9 @@
 
     if (panel.volume) {
       var volume = panel.volume;
-      setSlice(panel, volume.slice(panel.axis));
       panel.default_zoom = volume.getPreferredZoom(panel.canvas.width, panel.canvas.height);
       panel.zoom = panel.default_zoom;
+      setSlice(panel, volume.slice(panel.axis));
     }
 
     if (panel.canvas && BrainBrowser.utils.isFunction(panel.canvas.getContext)) {
@@ -600,24 +607,33 @@
   // Draw the current slice to the canvas.
   function drawSlice(panel) {
     var image = panel.slice_image;
-    var origin;
 
     if (image) {
-      origin = {
-        x: panel.image_center.x - panel.slice_image.width / 2,
-        y: panel.image_center.y - panel.slice_image.height / 2,
-      };
+      var origin = getDrawingOrigin(panel);
       panel.context.putImageData(image, origin.x, origin.y);
     }
 
   }
 
-  // Get the origin at which slices should be drawn.
+  // Invert nearestNeighbor's floor(pixel * ratio), including when its
+  // floating-point product falls just short of an integer boundary.
+  function voxelCenter(index, count, pixels) {
+    var ratio = count / pixels;
+    function boundary(i) {
+      var x = Math.ceil(i * pixels / count);
+      return x * ratio < i ? x + 1 : x;
+    }
+    var start = boundary(index);
+    var end = boundary(index + 1);
+    // A keyboard selection can land on a voxel omitted during downsampling.
+    return start === end ? (index + 0.5) / ratio : (start + end) / 2;
+  }
+
+  // putImageData truncates its destination coordinates to integers.
   function getDrawingOrigin(panel) {
-    var slice = panel.slice;
     return {
-      x: panel.image_center.x - Math.abs(slice.width_space.step * slice.width_space.space_length * panel.zoom) / 2,
-      y: panel.image_center.y - Math.abs(slice.height_space.step * slice.height_space.space_length * panel.zoom) / 2
+      x: Math.trunc(panel.image_center.x - panel.slice_image.width / 2),
+      y: Math.trunc(panel.image_center.y - panel.slice_image.height / 2)
     };
   }
 

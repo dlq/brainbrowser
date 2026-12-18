@@ -264,7 +264,7 @@
         var color_map = volume.color_map;
         var error_message;
 
-        if (!color_map) {
+        if (!color_map && volume.header.datatype !== "rgb8") {
           error_message = "No color map set for this volume. Cannot render slice.";
           volume.triggerEvent("error", error_message);
           throw new Error(error_message);

@@ -374,11 +374,14 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
     viewer.volumes.forEach(function(synced_volume) {
       if (synced_volume !== volume) {
         var synced_panel = synced_volume.display.getPanel(axis_name);
+        var previous = synced_volume.position[axis_name];
         synced_volume.setWorldCoords(wc.x, wc.y, wc.z);
-        if (synced_panel) synced_panel.updated = true;
+        // Different origins or orientations can change even the same axis.
         synced_volume.display.forEach(function(panel) {
-          if (panel !== synced_panel) {
+          if (panel !== synced_panel || synced_volume.position[axis_name] !== previous) {
             panel.updateSlice();
+          } else {
+            panel.updated = true;
           }
         });
       }
@@ -681,6 +684,7 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
     var volume = panel.volume;
     var listen = BrainBrowser.utils.listen;
     var gesture = [];
+    var previous_pointer;
     var last_touch_distance = null;
 
     function duringGesture(event_name, handler) {
@@ -695,6 +699,16 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
       panel.updated = true;
     }
 
+    // Use the event itself for the first press. CSS size and canvas pixels
+    // can differ, and there need not have been a preceding mousemove.
+    function canvasPoint(pointer) {
+      var rect = canvas.getBoundingClientRect();
+      return {
+        x: (pointer.clientX - rect.left) * canvas.width / (rect.width || 1),
+        y: (pointer.clientY - rect.top) * canvas.height / (rect.height || 1)
+      };
+    }
+
     function moveCursor(pointer) {
       panel.updateVolumePosition(pointer.x, pointer.y);
       volume.display.forEach(function(other_panel) {
@@ -704,6 +718,7 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
     }
 
     function startDrag(pointer, shift_key, ctrl_key) {
+      previous_pointer = pointer;
       if (ctrl_key) {
         panel.anchor = { x: pointer.x, y: pointer.y };
       }
@@ -722,13 +737,14 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
 
     function drag(pointer, shift_key) {
       if (shift_key) {
-        var delta = panel.followPointer(pointer);
+        var delta = panel.followPointer(pointer, previous_pointer);
         forSyncedPanels(function(other) {
           other.translateImage(delta.dx, delta.dy);
         });
       } else {
         moveCursor(pointer);
       }
+      previous_pointer = pointer;
       panel.updated = true;
     }
 
@@ -749,12 +765,12 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
     }
 
     function touchZoom(event) {
-      if (panel.touches.length !== 2) return;
+      if (event.target !== canvas || panel.touches.length !== 2) return;
       var dx = panel.touches[0].x - panel.touches[1].x;
       var dy = panel.touches[0].y - panel.touches[1].y;
       var distance = Math.sqrt(dx * dx + dy * dy);
       event.preventDefault();
-      if (last_touch_distance !== null) zoom(distance - last_touch_distance);
+      if (last_touch_distance !== null && distance !== last_touch_distance) zoom(distance - last_touch_distance);
       last_touch_distance = distance;
     }
 
@@ -776,28 +792,29 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
       duringGesture("mousemove", function(move) {
         if (move.target !== canvas) return;
         move.preventDefault();
-        drag(panel.mouse, move.shiftKey);
+        drag(canvasPoint(move), move.shiftKey);
       });
       duringGesture("mouseup", endGesture);
-      startDrag(panel.mouse, event.shiftKey, event.ctrlKey);
+      startDrag(canvasPoint(event), event.shiftKey, event.ctrlKey);
     });
 
     listen(panel, canvas, "touchstart", function(event) {
       event.preventDefault();
       endGesture();
       canvas.focus();
-      if (viewer.active_panel !== panel) return;
+      if (viewer.active_panel !== panel || !event.touches.length) return;
       duringGesture("touchend", endGesture);
       duringGesture("touchcancel", endGesture);
       if (panel.touches.length === 2) {
+        touchZoom(event);
         duringGesture("touchmove", touchZoom);
       } else {
         duringGesture("touchmove", function(move) {
           if (move.target !== canvas || !panel.touches.length) return;
           move.preventDefault();
-          drag(panel.touches[0], panel.touches.length === 3);
+          drag(canvasPoint(move.touches[0]), panel.touches.length === 3);
         });
-        startDrag(panel.touches[0], panel.touches.length === 3, true);
+        startDrag(canvasPoint(event.touches[0]), panel.touches.length === 3, true);
       }
     });
     listen(panel, canvas, "mousewheel", wheelHandler);
