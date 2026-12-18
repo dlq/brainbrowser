@@ -34,10 +34,11 @@ This is the active plan for the fork. See the [changelog](CHANGELOG.md),
 The [acceptance checks](docs/design/acceptance.md) cover 32 core items
 and six DICOM items. Each has implementation or evaluation evidence.
 The release gates still require independent review and deployment checks.
-Viewer dev.22 and geometry dev.20 preserve registered measurements.
-[3D controls](test/verify-playback.mjs) keep the displayed value during
-paged reads. [Grouped markers](test/surface-retention.test.mjs) select
-their anchor vertex. Both host pilots still pin viewer dev.16.
+Viewer dev.23 and geometry dev.21 release [stalled stream readers](test/progressive-stream.test.mjs)
+and cancel [voxel traces](test/verify-viewer.mjs) during disposal.
+[Classic model replacement](test/surface-lifecycle-test.js) releases the
+old meshes and annotations. [DICOM](docs/formats/dicom.md) ignores prior
+attributes when reading current images. Both host pilots still pin viewer dev.16.
 Review their adapters and repeat the checks below before changing pins.
 
 | Workstream | Implemented and checked | Remaining validation or work |
@@ -51,7 +52,7 @@ Review their adapters and repeat the checks below before changing pins.
 | P2.6–11 · Slices and time | [Linked slices and Lightbox](test/verify-slices.mjs), [three coordinate spaces and keyboard signal inspection](test/verify-voxel-entry.mjs), [header timing](docs/formats/nifti-codec.md#frame-times), [paged playback, pause and restore](test/verify-playback.mjs) and [captioned panel exports](test/verify-png.mjs). [Registered slice overlays](src/viewer/README.md#registered-slice-overlays) support fixed or linked frames, scalar maps, filled labels and boundaries. [Cortical labels](test/registration/check-mgz-overlay.mjs) check alignment, replay and canvas pixels. [Throttled HTTP](docs/guides/benchmark-remote.md) with withheld tails and measured cadence. [Paired classic and modern benchmarks](docs/guides/benchmark-baseline.md) verify visible picks. | Verify end-to-end latency and retained memory on host hardware and real networks. |
 | P3 · Volume rendering | WebGL2 scalar raycasting with shared slice colour maps, [keyboard and pointer picking](docs/guides/embedding.md), camera, linked cutaways and [analytical rays](test/verify-volume3d.mjs) on oblique, reflected and sheared grids. [Registered 3D tint](src/viewer/README.md#tinting-a-volume) with independent whole-volume and cutaway rays on a 256³ FreeSurfer reconstruction. [256³ benchmark](docs/guides/benchmark-viewer.md#measure-the-webgl2-volume-renderer), [paired MGZ measurements](test/registration/README.md#compare-two-viewer-archives), 4 MiB upload staging, context recovery and [slice fallback during cache eviction](test/verify-playback.mjs). [Native and world cuts](docs/guides/cutaway.md) with a comparison of 9,216 off-plane classifications against NiiVue. | Repeat the [Apple M3 Metal checks](docs/guides/benchmark-viewer.md#verify-a-registered-3d-tint) on target devices, including a discrete GPU. Check physical display latency and final controls in each application. |
 | S2–3 · Surfaces | [Worker disposal, independent model colours and stale overlays](test/surface-lifecycle-test.js), [vertex and face checks](docs/guides/classic.md#surface-input-limits) and locked SAX for GIFTI. [Three r187](test/verify-modern-surface.mjs) covers six polygon worker formats, four scalar loaders, disconnected lines, colours, normals, picks, transparency and depth on shared buffers, wireframe, annotations, stereo and all [six classic view presets](src/viewer/README.md#whole-and-split-surface-views) on whole and split meshes. [Dense cortical picks](test/registration/README.md#pick-the-cortical-surfaces-in-a-browser) check original face and vertex IDs, thickness, annotations and linked MGZ samples across 591,030 triangles. [OrbitControls](test/verify-surface-controls.mjs) checks drag, wheel zoom, pan, reset, reprojection and remount. [Retention checks](test/surface-retention.test.mjs) verify that disposed handles and stale callbacks release mesh and annotation data. | Preserve r69 while applications migrate their own scene controls, UI and renderer integrations. |
-| R1 · Distribution | [Clean private build and rollback](docs/guides/migration.md) covering plain, layered and tinted sessions across dev.8 through dev.21. Independent TypeScript rebuilds verify installed modules, types and maps. Package checks validate installed README links. [Lockfile checks](scripts/locked-dependencies.mjs) cover all three dependency trees. The [advisory job](.github/workflows/geometry-package.yml) also checks development packages. [Full vendor notices](scripts/classic-notices.mjs) and a standalone license in the classic directory. Matching archive and [inventory hashes](docs/guides/candidate-inventory.md), notices and offline consumers. | Resolve example permissions, ownership, support windows, signing, registry control and deployment-specific licensing. No public release. |
+| R1 · Distribution | [Clean private build and rollback](docs/guides/migration.md) covering plain, layered and tinted sessions across dev.8 through dev.22. Independent TypeScript rebuilds verify installed modules, types and maps. Package checks validate installed README links. [Lockfile checks](scripts/locked-dependencies.mjs) cover all three dependency trees. The [advisory job](.github/workflows/geometry-package.yml) also checks development packages. [Full vendor notices](scripts/classic-notices.mjs) and a standalone license in the classic directory. Matching archive and [inventory hashes](docs/guides/candidate-inventory.md), notices and offline consumers. | Resolve example permissions, ownership, support windows, signing, registry control and deployment-specific licensing. No public release. |
 
 ## Host pilots and adoption
 
@@ -71,11 +72,11 @@ default. Verify each opt-in path in the running application.
 
 ### Library candidate checks
 
-At [`d51f52c`](https://github.com/dlq/brainbrowser/tree/d51f52c00bf89e126efc9b4c1459ff112dc9ca35),
-[Windows and Ubuntu](https://github.com/dlq/brainbrowser/actions/runs/50195059187)
+At [`7c5a2a8`](https://github.com/dlq/brainbrowser/tree/7c5a2a83c5057aae6dfe9c3c50e1559f9344d317),
+[Windows and Ubuntu](https://github.com/dlq/brainbrowser/actions/runs/50196580466)
 and a clean macOS build produced identical archive and inventory hashes.
 The [upgrade checks](test/verify-upgrade.mjs) compare sessions and 81
-reference tiles with fourteen earlier builds. Check [boundary samples](test/verify-slices.mjs)
+reference tiles with fifteen earlier builds. Check [boundary samples](test/verify-slices.mjs)
 separately and reverify prior [paired findings](docs/guides/review.md#save-and-verify-the-pair).
 
 On an Apple M3, Safari 27.3 passed the five-voxel WebGL2 ray, registered
@@ -88,7 +89,7 @@ native accessibility tree. Human speech and focus trials remain open.
 
 ### Production-mode checks and open issues
 
-The dev.20 and dev.21 checks used synthetic scans in disposable host
+The following checks used synthetic scans in disposable host
 copies. All host patches below are proposals for review. Neither host
 changed its default.
 
@@ -99,9 +100,12 @@ changed its default.
   tie, the higher stored index gave 125 in BrainBrowser and the higher
   RAS index gave 124 in the NiiVue adapter. Record the convention when
   comparing measurements. All 934 ordinary samples agreed in each session.
-  Two additional dev.21 profiles checked all eight cut directions.
+  Two additional dev.22 profiles checked all eight cut directions.
   Across 84 exported images, 23,149 rays matched the reference exactly.
   The comparison excluded 1,127 samples near boundaries.
+  The dev.23 check repeated the 68 trusted cases and both Restricted
+  Mode checks. Separate installed webviews on both versions cancelled
+  all six stalled streams and all twelve interrupted voxel traces.
 - **CBRAIN `d0699037d`.** Eight Chromium and WebKit sessions covered
   enabled and disabled pilots at the root and under `/portal` with SQLite.
   After an interrupted draw, the viewer restored all three panels and
@@ -111,7 +115,9 @@ changed its default.
 - **3D panel sizing.** The portal's canvas width cap and an automatic
   height made the volume shrink to one pixel. Viewer dev.22 keeps the
   canvas sized to its panel. [Resize tests](test/verify-volume3d.mjs)
-  check a capped page and odd widths. Apply host size limits to the
+  check a capped page and odd widths. With the original canvas rule,
+  dev.22 passed centre and off-centre picks in Chromium and WebKit
+  on the local portal. Apply host size limits to the
   [panel](docs/guides/embedding.md#size-the-3d-panel).
 
 The earlier dev.17 trials used public scans in disposable host copies.

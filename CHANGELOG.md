@@ -9,6 +9,14 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- The [DICOM plugin](docs/formats/dicom.md) ignores historical attributes
+  when reading current slice positions, scaling, padding and series identity.
+- The [classic surface viewer](docs/guides/classic.md#surface-input-limits)
+  replaces meshes and annotations together. Give models distinct names
+  to keep both. Split views and hemisphere separation target the named model.
+- Geometry dev.21 and viewer dev.23 release stalled native stream readers
+  on cancellation. The viewer also cancels deferred voxel sampling on
+  disposal and discards a trace cancelled during its final read.
 - Viewer dev.22 keeps the 3D canvas aligned with its panel when the page
   limits canvas widths. Apply size limits to `.brainbrowser-volume`.
 - Viewer dev.21 preserves the displayed value during 3D camera changes
