@@ -65,7 +65,7 @@ export async function verifyVolumeFailures(page) {
     const canvas = HTMLCanvasElement.prototype;
     const getContext = canvas.getContext;
     const live = new Set();
-    let fault, attempts = 0;
+    let fault, onRead, attempts = 0;
     canvas.getContext = function(type, options) {
       if (type !== "webgl2") return getContext.call(this, type, options);
       attempts++;
@@ -104,8 +104,9 @@ export async function verifyVolumeFailures(page) {
       return gl;
     };
     try {
-      await viewer.load(createScalarImage({ dimensions: [3,3,3], frames: 2,
-        affineMM: [[1,0,0,0],[0,1,0,0],[0,0,1,0]], read: i => i }));
+      const scan = createScalarImage({ dimensions: [3,3,3], frames: 2,
+        affineMM: [[1,0,0,0],[0,1,0,0],[0,0,1,0]], read(i) { onRead?.(i); return i; } });
+      await viewer.load(scan);
       viewer.setDisplay({ layout: "axial", window: [0,54] });
       const slice = host.querySelector('[data-plane="axial"]');
       const first = slice.toDataURL();
@@ -205,6 +206,67 @@ export async function verifyVolumeFailures(page) {
       if (r <= g || g !== b) throw Error("Retry exported the base without the red mask");
       await viewer.setVolume("off");
       if (live.size || errors.length || document.activeElement !== slice) throw Error("Incomplete retry cleanup");
+
+      // Leaving 3D must repaint the hidden frame before returning keyboard
+      // focus. A host focus listener can synchronously inspect the canvas.
+      viewer.setOverlay(null);
+      await viewer.setFrame(0);
+      if (!await viewer.setVolume("only")) throw Error("Cannot hide the first frame");
+      await viewer.setFrame(1);
+      const panel = host.querySelector(".brainbrowser-volume canvas");
+      let focusedPixels;
+      slice.addEventListener("focus", () => { focusedPixels = slice.toDataURL(); }, { once: true });
+      onRead = () => { throw Error("slice decoder failed"); };
+      const failed = await viewer.setVolume("off").then(() => false, e => e.message === "slice decoder failed");
+      if (!failed || viewer.volumeMode !== "only" || document.activeElement !== panel ||
+          focusedPixels || viewer.selection.value !== 40 || errors.length) {
+        throw Error("An interrupted exit exposed the hidden frame");
+      }
+      onRead = undefined;
+      await viewer.setVolume("off");
+      if (focusedPixels !== second || live.size) throw Error("Focus returned before the current slices");
+
+      // The host may move the cursor while the borrowed decoder fills the
+      // texture or reads the centre a second time to describe the scene.
+      if (!await viewer.setVolume("only")) throw Error("Cannot test nested edits");
+      for (const stage of ["texture", "readout"]) {
+        await viewer.setFrame(0);
+        viewer.setPosition({ space: "storedVoxel", xyz: [1,1,1] });
+        let reads = 0;
+        onRead = i => {
+          if (stage === "texture" ? i === 27 : i === 40 && ++reads === 2) {
+            onRead = undefined;
+            viewer.setPosition({ space: "storedVoxel", xyz: [0,0,0] });
+          }
+        };
+        await viewer.setFrame(1);
+        const volume = host.querySelector(".brainbrowser-volume canvas");
+        if (onRead || viewer.selection.value !== 27 ||
+            !volume.getAttribute("aria-description").includes("Frame 1. Value 27.")) {
+          throw Error("Superseded cursor during " + stage);
+        }
+        const current = volume.toDataURL();
+        viewer.setPosition({ space: "storedVoxel", xyz: [0,0,0] });
+        if (volume.toDataURL() !== current) throw Error("Superseded pixels during " + stage);
+      }
+
+      // A failed graphics device cannot be kept as a backup if 2D also
+      // fails. Revoke reads and export, then prove the same mount can reload.
+      onRead = () => { throw Error("slice decoder failed"); };
+      fault = "draw";
+      const exported = () => viewer.exportPNG({ panels: "visible" }).then(() => true, () => false);
+      if (await exported() || await exported() || viewer.selection || viewer.image || live.size ||
+          host.querySelector("canvas") || errors.length !== 1 || errors[0].stage !== "load" ||
+          errors[0].cause.message !== "slice decoder failed") throw Error("Exportable stale slices after dual failure");
+      fault = onRead = undefined;
+      if ((await viewer.load(scan)).value !== 13) throw Error("Cannot reload after dual failure");
+      errors.length = 0;
+      if (!await viewer.setVolume("only")) throw Error("Cannot resume 3D");
+      onRead = () => { throw Error("decoder unavailable"); };
+      const advanced = await viewer.setFrame(1).then(() => true, () => false);
+      if (advanced || viewer.selection || live.size || errors.length !== 1 || errors[0].stage !== "load") {
+        throw Error("Reported a successful seek after both renderers failed");
+      }
     } finally {
       canvas.getContext = getContext;
       viewer.dispose();

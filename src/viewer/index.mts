@@ -195,9 +195,21 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     } else if (!waiting || !current) showSlices(!!returnFocus);
   }
   function fallback(cause: unknown) {
+    const item = current, renderer = volume, ticket = id;
+    try {
+      // Draw before showing or focusing a hidden grid. A host can export
+      // from its focus handler as soon as the first canvas becomes active.
+      draw(true);
+    } catch (error) {
+      // Neither renderer can display this measurement. Revoke the scan
+      // instead of exposing an older frame or a partially painted grid.
+      if (current === item && volume === renderer) failLoad(error);
+      return false;
+    }
+    if (current !== item || volume !== renderer) return false;
     releaseVolume();
-    draw();
-    emit("error", { id, stage: "volume", cause });
+    emit("error", { id: ticket, stage: "volume", cause });
+    return true;
   }
   // A one-frame cache may reuse some visible pages during navigation.
   // Keep the existing pixels and readout until a whole frame is available.
@@ -217,10 +229,11 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       if (waiting) showSlices(false);
     }
     if (!slicesOnly && volume && volumeDisplay) {
+      const renderer = volume;
       try {
-        volume.draw(current.image, position, frame, volumeDisplay, display.colorMap, layer?.tint?.(frame));
+        renderer.draw(current.image, position, frame, volumeDisplay, display.colorMap, layer?.tint?.(frame));
       } catch (error) {
-        fallback(error);
+        if (volume === renderer && !fallback(error)) throw error;
       }
     }
   }
@@ -457,8 +470,10 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     const token = ++graphics;
     if (!frameResident()) return !!volume;
     if (next === "off") {
-      releaseVolume();
-      draw();
+      // Unlike device loss, an explicit exit can keep a working 3D view
+      // when the decoder refuses to read the current slices.
+      if (planes.hidden) draw(true);
+      if (token === graphics) releaseVolume();
       return false;
     }
     try {
@@ -475,8 +490,9 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       const focused = next === "only" && activeCanvas(planes);
       if (focused) priorSlice = focused;
       mode = next;
-      planes.hidden = next === "only";
+      if (next === "only") planes.hidden = true;
       draw();
+      if (next === "alongside" && token === graphics) planes.hidden = false;
       if (focused) {
         if (volume) scene.querySelector("canvas")?.focus({ preventScroll: true });
         else focused.focus({ preventScroll: true });

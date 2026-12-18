@@ -9,6 +9,9 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Viewer dev.28 redraws hidden slices before returning focus from 3D.
+  It honours a cursor change during a texture upload or readout. If both
+  renderers fail, the viewer clears the image and blocks export until reload.
 - Viewer dev.27 checks that WebGL drew the requested frame before showing
   its measurement or exporting a PNG. Failed draws and picks restore
   slices and keyboard focus. A failed pick keeps the previous selection.
@@ -16,8 +19,9 @@ when comparing builds. Keep related scripts and workers together.
   overlapping calibration data. MINC 2 checks that metadata belongs to
   the declared file and attribute heap.
 - Classic surface groups that share vertices now keep independent
-  positions and colours. This requires additional memory for expanded
-  faces. Invalid worker results preserve the displayed mesh and notes.
+  positions and overlay colours. Corner colours can also differ within a
+  single group. This requires additional memory for expanded faces.
+  Invalid worker results preserve the displayed mesh and notes.
 - Both classic viewers support standard wheel zoom. Surface rotation and
   panning start with the first drag. Pinching keeps zoom positive and
   automatic rotation waits for the first animation timestamp.

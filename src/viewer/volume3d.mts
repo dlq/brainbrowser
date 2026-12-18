@@ -587,8 +587,16 @@ export function createVolumeView(
     canvas.removeAttribute("aria-description");
     gl.clear(gl.COLOR_BUFFER_BIT);
   }
+  let requested: Scene | undefined;
   function paint(next: Scene) {
     if (!gpu || disposed || gl.isContextLost()) return;
+    // A borrowed decoder may synchronously move the cursor while filling
+    // a texture or reading a label. Finish using the shared upload buffer
+    // before drawing the most recent request.
+    if (requested) {
+      requested = next;
+      return;
+    }
     scene = undefined;
     const width = element.clientWidth || 320, height = element.clientHeight || 320;
     const scale = Math.min(window.devicePixelRatio || 1, 1024 / Math.max(width, height));
@@ -597,14 +605,23 @@ export function createVolumeView(
     if (canvas.width !== w) canvas.width = w;
     if (canvas.height !== h) canvas.height = h;
     try {
-      gpu.draw(next);
-      next.measurement ??= readout(next, next.position);
-      scene = next;
-      describe();
+      requested = next;
+      while (!disposed && gpu) {
+        next = requested;
+        gpu.draw(next);
+        if (disposed || next !== requested) continue;
+        next.measurement ??= readout(next, next.position);
+        if (disposed || next !== requested) continue;
+        scene = next;
+        describe();
+        break;
+      }
     } catch (error) {
       // Never leave stale anatomy visible after a refused frame.
       discard();
       throw error;
+    } finally {
+      requested = undefined;
     }
   }
   function draw(image: ScalarImage, position: Position, frame: number, display: VolumeDisplay,
