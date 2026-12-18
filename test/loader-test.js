@@ -157,4 +157,163 @@
       window.FileReader = reader;
     }
   });
+
+  QUnit.test("a failed start reports once, releases its signal and allows an immediate retry", function(assert) {
+    var XHR = window.XMLHttpRequest, Reader = window.FileReader;
+    var reports = [], aborts = 0, replies = [], fail;
+    var off = BrainBrowser.events.addEventListener("error", function(event) { reports.push(event.message); });
+    var input = { files: [new File(["text"], "private.nii")] };
+    function Transport() {
+      var target = new EventTarget();
+      target.open = function() {};
+      target.abort = function() { aborts++; };
+      target.send = target.readAsArrayBuffer = function() {
+        if (fail) throw new Error("private path or token");
+        target.status = 200;
+        target.readyState = 4;
+        target.response = "text";
+        target.result = new TextEncoder().encode("text").buffer;
+        if (target.onload) target.onload();
+        else target.onreadystatechange();
+        target.dispatchEvent(new Event("loadend"));
+      };
+      return target;
+    }
+    try {
+      window.XMLHttpRequest = window.FileReader = Transport;
+      [loader.loadFromURL, loader.loadFromFile].forEach(function(load) {
+        var controller = new AbortController();
+        var options = { signal: controller.signal, onError: function(error) {
+          replies.push(error.message);
+          if (fail) {
+            fail = false;
+            retry();
+          }
+        } };
+        function retry() {
+          load(load === loader.loadFromURL ? "scan?private" : input, function(result) {
+            replies.push(result);
+            controller.abort();
+          }, options);
+        }
+        fail = true;
+        retry();
+      });
+      assert.deepEqual(reports, ["Unable to load URL.", "Unable to read file."]);
+      assert.deepEqual(replies, [reports[0], "text", reports[1], "text"]);
+      assert.strictEqual(aborts, 0, "a completed read is no longer attached to the signal");
+    } finally {
+      window.XMLHttpRequest = XHR;
+      window.FileReader = Reader;
+      off();
+    }
+  });
+
+  QUnit.test("reader errors settle once even if an earlier load handler is queued", function(assert) {
+    var Reader = window.FileReader;
+    var replies = [];
+    var reader;
+    window.FileReader = function() {
+      reader = this;
+      this.result = new ArrayBuffer(1);
+      this.readAsArrayBuffer = function() {};
+    };
+    try {
+      loader.loadFromFile({ files: [new File([], "test")] }, function() {
+        replies.push("late");
+      }, { onError: function(error) { replies.push(error.message); } });
+      var stale = reader.onload;
+      var fail = reader.onerror;
+      fail();
+      stale();
+      fail();
+      assert.deepEqual(replies, ["Unable to read file."]);
+      assert.strictEqual(reader.onerror, null);
+      assert.strictEqual(reader.onload, null);
+    } finally {
+      window.FileReader = Reader;
+    }
+  });
+
+  QUnit.test("raw and compressed file reads enforce the same decoded byte limits", async function(assert) {
+    var bytes = new Uint8Array([1, 2]);
+    for (var data of [bytes, pako.gzip(bytes)]) {
+      var input = { files: [new File([data], "test")] };
+      for (var limit of [NaN, Infinity, "2", 2.5, 1, 2]) {
+        var result = await new Promise(function(resolve) {
+          loader.loadFromFile(input, resolve, { maxDecodedBytes: limit, result_type: "arraybuffer", onError: resolve });
+        });
+        if (limit === 2) assert.strictEqual(result.byteLength, 2);
+        else assert.ok(result instanceof RangeError, "reject invalid or exceeded limit " + limit);
+      }
+    }
+  });
+
+  QUnit.test("replacing a load from a global error listener suppresses later reports", function(assert) {
+    var Reader = window.FileReader, XHR = window.XMLHttpRequest;
+    var controller;
+    var reports = [];
+    function stale() { reports.push("stale"); }
+    function options() {
+      controller = new AbortController();
+      return { signal: controller.signal, onError: stale, maxDecodedBytes: 0 };
+    }
+    var off = BrainBrowser.events.addEventListener("error", function() {
+      reports.push("error");
+      controller.abort();
+    });
+    document.addEventListener("failedToLoad", stale);
+    try {
+      window.FileReader = function() {
+        this.result = new ArrayBuffer(1);
+        this.readAsArrayBuffer = function(file) {
+          if (file.size) this.onload();
+          else this.onerror();
+        };
+      };
+      window.XMLHttpRequest = function() {
+        this.open = function() {};
+        this.send = function() {
+          this.status = 200;
+          this.readyState = 4;
+          this.onreadystatechange();
+        };
+      };
+      loader.loadFromFile({ files: [new File([], "test")] }, stale, options());
+      loader.loadFromFile({ files: [new File(["x"], "test")] }, stale, options());
+      loader.loadFromURL("data", function() { throw new Error("decode"); }, options());
+      assert.deepEqual(reports, ["error", "error", "error"]);
+    } finally {
+      window.FileReader = Reader;
+      window.XMLHttpRequest = XHR;
+      document.removeEventListener("failedToLoad", stale);
+      off();
+    }
+  });
+
+  QUnit.test("cancelling inside a predicate or before a load suppresses delivery", function(assert) {
+    var XHR = window.XMLHttpRequest;
+    var opens = 0, replies = 0;
+    var controller = new AbortController();
+    window.XMLHttpRequest = function() {
+      var request = new EventTarget();
+      request.open = function() { opens++; };
+      request.abort = function() {};
+      request.send = function() {
+        request.readyState = 4;
+        request.status = 200;
+        request.onreadystatechange();
+      };
+      return request;
+    };
+    function stale() { replies++; }
+    try {
+      var options = { signal: controller.signal, test: function() { controller.abort(); return false; }, onError: stale };
+      loader.loadFromURL("data", stale, options);
+      loader.loadFromURL("data", stale, options);
+      assert.deepEqual([opens, replies], [1, 0]);
+    } finally {
+      window.XMLHttpRequest = XHR;
+    }
+  });
 })();

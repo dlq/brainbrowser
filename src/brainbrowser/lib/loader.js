@@ -27,21 +27,38 @@
 (function() {
   "use strict";
 
-  // XHR and FileReader both signal loadend after success, failure or abort.
-  // Attaching before starting also handles synchronous exceptions from send().
-  function start(request, signal, run) {
-    if (!signal) return run();
-    if (signal.aborted) return;
-    function abort() { request.abort(); }
-    function release() { signal.removeEventListener("abort", abort); }
-    signal.addEventListener("abort", abort, { once: true });
-    request.addEventListener("loadend", release, { once: true });
-    try {
-      run();
-    } catch (error) {
-      release();
-      throw error;
+  function aborted(options) {
+    return !!(options.signal && options.signal.aborted);
+  }
+
+  // Release the active transport before a host callback can abort or retry.
+  // A synchronous start failure never produces a loadend event.
+  function start(request, options, message, run) {
+    var signal = options.signal;
+    var pending = true;
+    function finish() {
+      if (!pending) return false;
+      pending = false;
+      if (signal) signal.removeEventListener("abort", abort);
+      request.onload = request.onerror = null;
+      if (request.onreadystatechange) request.onreadystatechange = null;
+      return true;
     }
+    function abort() {
+      if (finish()) request.abort();
+    }
+    if (aborted(options)) return;
+    if (signal) signal.addEventListener("abort", abort);
+    try {
+      run(finish);
+    } catch (error) {
+      if (!finish()) throw error;
+      requestFailed(options, message);
+    }
+  }
+
+  function checkLimit(limit) {
+    if (!Number.isSafeInteger(limit) || limit < 0) throw new RangeError("Invalid decoded byte limit");
   }
 
   function decodeFile(buffer, limit) {
@@ -49,20 +66,29 @@
     var gzip = bytes[0] === 31 && bytes[1] === 139;
     var zlib = (bytes[0] & 15) === 8 && bytes[0] < 128 && (bytes[0] * 256 + bytes[1]) % 31 === 0;
     if (gzip || zlib) return loader.inflate(bytes, limit).buffer;
-    if (limit !== undefined && buffer.byteLength > limit) throw new RangeError("File exceeds byte limit");
+    if (limit !== undefined) {
+      checkLimit(limit);
+      if (buffer.byteLength > limit) throw new RangeError("File exceeds byte limit");
+    }
     return buffer;
   }
 
   // These notifications reach page-wide listeners. Never include a URL,
   // status text, response body or decoder exception in a public error.
   function requestFailed(options, message, notifyHost) {
-    BrainBrowser.events.triggerEvent("error", { message: message });
-    if (notifyHost) {
-      document.dispatchEvent(new CustomEvent("failedToLoad", { detail: { message: message } }));
+    return reportError(options, new Error(message), notifyHost, true);
+  }
+
+  // Either page-wide listener can abort the load and start a replacement.
+  function reportError(options, error, notifyHost, throwUnhandled) {
+    if (aborted(options)) return;
+    BrainBrowser.events.triggerEvent("error", { message: error.message });
+    if (notifyHost && !aborted(options)) {
+      document.dispatchEvent(new CustomEvent("failedToLoad", { detail: { message: error.message } }));
     }
-    var error = new Error(message);
+    if (aborted(options)) return;
     if (typeof options.onError === "function") return options.onError(error);
-    throw error;
+    if (throwUnhandled) throw error;
   }
 
   var loader = BrainBrowser.loader = {
@@ -70,7 +96,7 @@
     // each chunk. Never reinterpret a corrupt stream as uncompressed voxels.
     inflate: function(bytes, max_bytes) {
       var limit = max_bytes === undefined ? 1024 * 1024 * 1024 : max_bytes;
-      if (!Number.isSafeInteger(limit) || limit < 0) throw new RangeError("Invalid decoded byte limit");
+      checkLimit(limit);
       var codec = new pako.Inflate({ chunkSize: Math.min(65536, limit + 1) });
       var total = 0;
       var append = codec.onData;
@@ -111,44 +137,34 @@
     */
     loadFromURL: function(url, callback, options) {
       options = options || {};
-      var request = new XMLHttpRequest();
-      var result_type = options.result_type;
-      var status;
+      if (aborted(options)) return;
+      var request;
       var filename = url.split(/[?#]/, 1)[0].split("/").pop();
 
       try {
+        request = new XMLHttpRequest();
         request.open("GET", url);
+        if (options.result_type === "arraybuffer") request.responseType = "arraybuffer";
       } catch (error) {
         return requestFailed(options, "Unable to open URL.");
       }
 
-      if (result_type === "arraybuffer") {
-        request.responseType = "arraybuffer";
-      }
-
-      request.onreadystatechange = function() {
-        if (request.readyState === 4 && !(options.signal && options.signal.aborted)) {
-          request.onreadystatechange = null;
-          status = request.status;
-
-          // Based on jQuery's "success" codes.
-          if(status >= 200 && status < 300 || status === 304) {
-            if (!loader.checkCancel(options)) {
-              try {
-                callback(request.response, filename, options);
-              } catch (error) {
-                // Retain the failedToLoad notification used by CBRAIN.
-                requestFailed(options, "Unable to process downloaded data.", true);
-              }
-            }
-          } else {
-            requestFailed(options, status ? "Unable to load URL (HTTP " + status + ")." : "Unable to load URL.");
+      start(request, options, "Unable to load URL.", function(finish) {
+        request.onreadystatechange = function() {
+          if (request.readyState !== 4 || !finish() || loader.checkCancel(options)) return;
+          var status = request.status;
+          if (!(status >= 200 && status < 300 || status === 304)) {
+            return requestFailed(options, status ? "Unable to load URL (HTTP " + status + ")." : "Unable to load URL.");
           }
-        }
-      };
-
-      start(request, options.signal, function() { request.send(); });
-
+          try {
+            callback(request.response, filename, options);
+          } catch (error) {
+            // Retain the failedToLoad notification used by CBRAIN.
+            requestFailed(options, "Unable to process downloaded data.", true);
+          }
+        };
+        request.send();
+      });
     },
 
     /**
@@ -164,7 +180,8 @@
     *
     * @param {object} options Supply an optional cancellation **signal** and **result_type**,
     *   which can be set to **text** or **arraybuffer** (default is **text**).
-    *   Use **onError** to handle read or decode errors locally.
+    *   Use **onError** to handle read or decode errors locally. Set
+    *   **maxDecodedBytes** to limit raw or decompressed bytes.
     *
     * @description
     * Fetch data from a local file and pass the results to a callback.
@@ -176,37 +193,40 @@
     */
     loadFromFile: function(file_input, callback, options) {
       options = options || {};
+      if (aborted(options)) return;
       var file = file_input.files[0];
-      if (options.signal && options.signal.aborted) return;
       if (!file) {
         if (options.onError) options.onError(new Error("No file selected."));
         return;
       }
-      var reader = new FileReader();
-      reader.onload = function() {
-        if (loader.checkCancel(options)) return;
-        var result;
-        try {
-          result = decodeFile(reader.result, options.maxDecodedBytes);
-        } catch (error) {
-          BrainBrowser.events.triggerEvent("error", { message: error.message });
-          if (options.onError) options.onError(error);
-          return;
-        }
-        try {
-          callback(options.result_type === "arraybuffer" ? result : new TextDecoder().decode(result),
-                   file.name, options);
-        } catch (error) {
-          requestFailed(options, "Unable to process file data.");
-        }
-      };
-      reader.onerror = function() {
-        if (options.signal && options.signal.aborted) return;
-        var error = new Error("Unable to read file.");
-        BrainBrowser.events.triggerEvent("error", { message: error.message });
-        if (options.onError) options.onError(error);
-      };
-      start(reader, options.signal, function() { reader.readAsArrayBuffer(file); });
+      var reader;
+      try {
+        reader = new FileReader();
+      } catch (error) {
+        return requestFailed(options, "Unable to read file.");
+      }
+      start(reader, options, "Unable to read file.", function(finish) {
+        reader.onload = function() {
+          if (!finish() || loader.checkCancel(options)) return;
+          var result;
+          try {
+            result = decodeFile(reader.result, options.maxDecodedBytes);
+          } catch (error) {
+            return reportError(options, error);
+          }
+          try {
+            callback(options.result_type === "arraybuffer" ? result : new TextDecoder().decode(result),
+                     file.name, options);
+          } catch (error) {
+            requestFailed(options, "Unable to process file data.");
+          }
+        };
+        reader.onerror = function() {
+          if (!finish() || loader.checkCancel(options)) return;
+          reportError(options, new Error("Unable to read file."));
+        };
+        reader.readAsArrayBuffer(file);
+      });
     },
 
     /**
@@ -300,17 +320,12 @@
         options = { test: options };
       }
 
-      if (options.signal && options.signal.aborted) return true;
-      var cancelTest = options.test;
-      var cancelCleanup = options.cleanup;
-      var cancelled = false;
-
-      if (cancelTest && cancelTest()) {
-        cancelled = true;
-        if (cancelCleanup) cancelCleanup();
-      }
-
-      return cancelled;
+      if (aborted(options)) return true;
+      var test = options.test;
+      var cleanup = options.cleanup;
+      if (!test || !test()) return aborted(options);
+      if (cleanup) cleanup();
+      return true;
     }
 
   };
