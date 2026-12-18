@@ -9,6 +9,12 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Viewer dev.33 rejects invalid stream settings and insufficient initial
+  header budgets before opening a transfer or locking a response body.
+- Classic surface controls ignore retired shape names. If an OBJ file
+  supplies only some normals, the loader fills missing corners from
+  the corresponding triangle. Unused normal declarations no longer
+  prevent the renderer from computing normals.
 - Viewer dev.32 accepts an opener for a sequential byte stream. Forward
   its signal to `fetch` so a replacement or disposal stops the transfer.
   During session restore, newer frame and display commands take precedence.

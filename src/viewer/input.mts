@@ -93,7 +93,6 @@ async function loadMgh(source: AsyncIterable<Uint8Array>, gzip: boolean, config:
   const { signal, maxBytes, chunkBytes, onHeader } = config;
   const blockBytes = 256 * 1024;
   const blocks: DataView[] = [];
-  if (mghHeaderBytes > maxBytes - chunkBytes) throw new RangeError("Insufficient MGH header and staging budget");
   const header = new Uint8Array(mghHeaderBytes);
   let parsed: ReturnType<typeof prepareMgh> | undefined;
   let received = 0;
@@ -180,12 +179,32 @@ export async function readImage(source: ImageSource, options: LoadOptions,
     if (mgh || compression === "gzip") throw new RangeError("Already decoded image");
     return { image: source };
   }
+  if (preference !== undefined && !["auto", "sform", "qform"].includes(preference)) {
+    throw new RangeError("Expected auto, sform or qform");
+  }
+  if (!Number.isSafeInteger(maxPreviewBytes) || maxPreviewBytes < 0) throw new RangeError("Invalid preview budget");
+  let gzip = compression === "gzip";
+  if (source instanceof Uint8Array) {
+    if (compression === undefined) gzip = source[0] === 31 && source[1] === 139;
+    if (!gzip && mode === "sequential") {
+      if (source.length > maxBytes) throw new RangeError("Image exceeds memory budget");
+      return { image: mgh ? decodeMgh(source) : decodeNifti(source, preference) };
+    }
+  }
+  if (mgh && mghHeaderBytes > maxBytes - chunkBytes) {
+    throw new RangeError("Insufficient MGH header and staging budget");
+  }
   const config: ProgressiveOptions<AbortSignal> = {
     maxBytes, chunkBytes, maxPreviewBytes, signal, preference, onPreview, onHeader, allowIndexOnly: true
   };
   if (typeof source === "function" || "getReader" in source) {
     if (mode === "paged") throw new RangeError("Response body requires a sequential read");
-    const consume = (body: ByteStream) => consumeBody(body, compression === "gzip", config, maxCompressedBytes, mgh);
+    // A forward NIfTI stream retains one chunk while the range decoder
+    // fills the initial 352-byte prefix. Check before requesting a body.
+    if (!mgh && 352 + Math.min(352, chunkBytes) > maxBytes - chunkBytes) {
+      throw new RangeError("Insufficient NIfTI header and staging budget");
+    }
+    const consume = (body: ByteStream) => consumeBody(body, gzip, config, maxCompressedBytes, mgh);
     if (typeof source !== "function") return { image: await consume(source) };
     // Cancelling a stream reader alone may leave a fetch waiting on the
     // network. Also stop the host transfer on failure, including standalone
@@ -201,11 +220,9 @@ export async function readImage(source: ImageSource, options: LoadOptions,
       throw error;
     }
   }
-  const local = source instanceof Uint8Array || source instanceof Blob;
-  const reader = local ? fileReader(source) : source;
-  let gzip = compression === "gzip";
-  if (local && compression === undefined) {
-    const [a, b] = source instanceof Uint8Array ? source : await reader.read(0, 2, signal);
+  const reader = source instanceof Uint8Array || source instanceof Blob ? fileReader(source) : source;
+  if (source instanceof Blob && compression === undefined) {
+    const [a, b] = await reader.read(0, 2, signal);
     signal.throwIfAborted();
     gzip = a === 31 && b === 139;
   }
@@ -220,10 +237,6 @@ export async function readImage(source: ImageSource, options: LoadOptions,
       ...config, maxCompressedBytes, maxDecodedBytes: maxBytes, decompress: gzipDecoder(chunkBytes)
     });
     return { image };
-  }
-  if (source instanceof Uint8Array && mode === "sequential") {
-    if (source.length > maxBytes) throw new RangeError("Image exceeds memory budget");
-    return { image: mgh ? decodeMgh(source) : decodeNifti(source, preference) };
   }
   if (mgh) {
     if (!Number.isSafeInteger(reader.size) || reader.size < mghHeaderBytes || reader.size > maxBytes) {

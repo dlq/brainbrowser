@@ -30,7 +30,7 @@ This example limits local maps to 64 MiB and 256³ voxels.
 `npm run pack:local` produces two tarballs. Install the viewer alone in a host.
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.32.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.33.tgz
 ```
 
 ## Mount and unmount
@@ -118,6 +118,9 @@ order and reports `selection.rasVoxel` as null.
   Use `"none"` (the default for remote sources) if the browser already
   decoded HTTP content encoding. The viewer consumes the stream once,
   cancels unfinished reads on failure and releases its lock.
+  It checks preview limits, transform preferences and room for the initial
+  header and staging buffers before calling the opener or locking a body.
+  Further checks depend on the header, including the full image size.
 - `mode: "paged"` reads an uncompressed frame at a time from a seekable
   source. A new seek aborts a superseded range. Without a usable physical
   transform, the viewer permits index inspection and keeps unavailable

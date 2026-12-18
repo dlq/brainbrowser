@@ -5,6 +5,7 @@ import test from "node:test";
 import { gzipSync } from "node:zlib";
 import { reportFixture } from "./report.mjs";
 import { mghFixture } from "./mgh-fixture.mjs";
+import niftiFixture from "./nifti1-fixture.js";
 import { readerChunks } from "../build/viewer/byte-stream.mjs";
 import { readImage } from "../build/viewer/input.mjs";
 import { createIndexedGzipReader, readScalarImage } from "../build/viewer/index.mjs";
@@ -39,6 +40,47 @@ test("sequential openers receive the load signal and release their body", async 
   await assert.rejects(readImage(open, { mode: "paged" }, t.signal), /sequential/);
   await assert.rejects(readScalarImage(open, { signal: AbortSignal.abort() }), { name: "AbortError" });
   assert.equal(calls, 0);
+});
+
+test("invalid stream options neither start a transfer nor disturb an existing response", async t => {
+  const response = new Response(bytes);
+  let calls = 0;
+  const open = () => { calls++; throw Error("unexpected transfer"); };
+  for (const compression of ["none", "gzip"]) {
+    for (const invalid of [
+      { maxBytes: 512, chunkBytes: 512 },
+      { maxBytes: 352 + 2 * 48 - 1, chunkBytes: 48 },
+      { maxBytes: 352 + 352 + 512 - 1, chunkBytes: 512 },
+      { format: "mgh", maxBytes: 284 + 512 - 1, chunkBytes: 512 },
+      { maxPreviewBytes: -1 }, { maxPreviewBytes: 0.5 }, { preference: "unknown" }
+    ]) {
+      const options = { ...invalid, compression };
+      await assert.rejects(readImage(open, options, t.signal), RangeError);
+      await assert.rejects(readImage(response.body, options, t.signal), RangeError);
+      assert.equal(response.bodyUsed, false);
+      assert.equal(response.body.locked, false);
+    }
+    await assert.rejects(readScalarImage(open, { ...mgh, compression, chunkBytes: 1024 }), RangeError);
+  }
+  assert.equal(calls, 0);
+  assert.equal((await readScalarImage(response.body)).sample(point, 3), 3321);
+});
+
+test("sequential header and staging budgets accept their exact lower bounds", async t => {
+  const tiny = new Uint8Array(niftiFixture([1, 1, 1], [1, 1, 1], 1,
+    [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]], () => 42));
+  for (const compression of ["none", "gzip"]) {
+    const open = data => () => new Response(compression === "gzip" ? gzipSync(data) : data).body;
+    for (const chunkBytes of [48, 512]) {
+      const maxBytes = 352 + Math.min(352, chunkBytes) + chunkBytes;
+      const { image } = await readImage(open(tiny), { compression, chunkBytes, maxBytes, maxPreviewBytes: 0 },
+        t.signal, assert.fail);
+      assert.equal(image.sample({ space: "storedVoxel", xyz: [0, 0, 0] }, 0), 42);
+    }
+    const raw = mghFixture();
+    const image = await readScalarImage(open(raw), { ...mgh, compression, maxBytes: raw.length + mgh.chunkBytes });
+    assert.deepEqual(image.surfaceToWorld, (await readScalarImage(raw, mgh)).surfaceToWorld);
+  }
 });
 
 test("abort before headers rejects promptly, then cancels a late body exactly once", { timeout: 3000 }, async () => {
