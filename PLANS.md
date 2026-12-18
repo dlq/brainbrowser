@@ -75,8 +75,8 @@ observations separately in the [host trial results](docs/research/host-trials.md
 
 ### Library candidate checks
 
-At [`9b89f97`](https://github.com/dlq/brainbrowser/tree/9b89f976a549a963ac8c778fed6241e010dcfbb6),
-[Windows and Ubuntu](https://github.com/dlq/brainbrowser/actions/runs/50349626638)
+At [`645a56a`](https://github.com/dlq/brainbrowser/tree/645a56af32c385beafa73f337d7cbaa680f6cabe),
+[Windows and Ubuntu](https://github.com/dlq/brainbrowser/actions/runs/50353532191)
 and a clean macOS build produced identical archive and inventory hashes.
 The [upgrade checks](test/verify-upgrade.mjs) compare sessions and 81
 reference tiles with sixteen earlier builds. Check [boundary samples](test/verify-slices.mjs)
@@ -95,15 +95,17 @@ native accessibility tree. Human speech and focus trials remain open.
 Run [`npm run test:coverage`](test/README.md#runtime-coverage) for the
 annotated HTML, JSON and LCOV reports. The [Chromium job](.github/workflows/browser-tests.yml)
 checks minimum line and branch coverage per component and summarizes the
-results. At `9b89f97`, Node and Chromium on macOS exercised **90.6% of lines,
-86.5% of branches and 94.2% of functions** across 82 runtime files.
-A clean checkout differed by one line and one branch during 3D startup.
-[Linux CI](https://github.com/dlq/brainbrowser/actions/runs/50349626307/job/155323199228)
-matched the clean checkout totals.
+results. At [`c516e44`](https://github.com/dlq/brainbrowser/tree/c516e44fec1f6725e2543151f70e20468419a547)
+Node and Chromium on macOS exercised **92.6% of lines, 87.9% of branches
+and 96.0% of functions** across 82 runtime files. The earlier `9b89f97`
+baseline measured 90.6%, 86.5% and 94.2%. Both the tests and runtime changed.
 
 CI keeps reports for 30 days. [Source links and comparisons](test/coverage/report.mjs)
 connect missed locations to the original source, verify totals against LCOV
 and show file and component changes when the exact base report exists.
+The [first automated comparison](https://github.com/dlq/brainbrowser/actions/runs/50353532476/job/155336756450)
+matched the clean local checkout. The [GPU checks](test/verify-volume-failures.mjs)
+now control when 3D startup resumes after cancellation or frame eviction.
 
 **Next reporting work** includes tracking default branch trends, flagging
 untested lines in a patch and raising component minimums as repeatable tests
@@ -111,18 +113,19 @@ land. Keep browser, hardware, accessibility and independent image checks
 visible alongside the coverage report.
 
 **Test priorities** start with incorrect measurements, stale results and
-resource leaks. The table accounts for all 876 missed lines, 923 missed branch
-outcomes and 81 uncalled functions in that run. Each row lists checks to add.
+resource leaks. The table accounts for all 682 missed lines, 833 missed branch
+outcomes and 56 uncalled functions at `c516e44`. Use `build/coverage/uncovered.md`
+for the individual source locations.
 
 | Area | Lines missed | Branches missed | Functions missed | Next checks |
 | --- | ---: | ---: | ---: | --- |
-| [MINC 2 and HDF5](test/minc-loader.test.mjs) | 258 | 225 | 9 | Exercise deeper and large-attribute indexes, RGB vectors and malformed metadata. Check physical landmarks, channel values and bounded rejection against independent files in source and bundle. |
-| [Other classic volume code](test/volume-lifecycle-test.js) | 199 | 191 | 35 | Drive synchronized pan, resize, touch and cursor events. Check the selected voxel and pixel after each. Cover failed loads, colour maps, overlays and the other format readers. |
-| [Geometry and progressive access](src/geometry/README.md) | 48 | 64 | 2 | Interrupt reads at each await, truncate NIfTI-2 headers and exhaust byte budgets. Check invalid transforms, reslicing, temporal data and finding replay against known values. |
-| [DICOM](test/dicom/README.md) | 12 | 40 | 0 | Vary spacing, direction, pixel length, scaling, window metadata and size limits. Assert the precise rejection or expected patient-space sample and display pixel. |
-| [Typed viewer](src/viewer/README.md) | 105 | 130 | 4 | Cancel 3D startup deterministically, fail overlay texture creation and interrupt playback or restore. Verify slice pixels, focus, callbacks, export and disposal. Reject invalid surface attributes. |
-| [Classic surfaces and workers](test/surface-lifecycle-test.js) | 170 | 191 | 20 | Check expanded normals and colours against vertex IDs, late overlay reads and invalid meshes. Verify picks, effects, screenshots and resource release after repeated view changes. |
-| [Shared classic utilities](src/brainbrowser/lib) | 84 | 82 | 11 | Exercise missing browser capabilities, worker URLs, file errors, colour interpolation and event cleanup. Assert fallback and successful retry. |
+| [MINC 2 and HDF5](test/minc-loader.test.mjs) | 218 | 201 | 7 | Make deeper index checks repeatable. Vary offset sizes, numeric types and malformed metadata. Separate diagnostic code from supported reader paths. |
+| [Other classic volume code](test/volume-lifecycle-test.js) | 118 | 160 | 17 | Check measurement labels near panel edges, local colour-map failures, replacement during loading and fractional picks on oblique layers. |
+| [Geometry and progressive access](test/nifti-codec.test.mjs) | 45 | 61 | 2 | Interrupt cache fills and probes at each asynchronous boundary. Check invalid transforms, reslicing, temporal data and finding replay against known values. |
+| [DICOM](test/dicom/README.md) | 7 | 32 | 0 | Test conflicting per-slice presets, invalid dimensions, unsupported display modes and malformed file inputs. Require precise errors and unchanged samples. |
+| [Typed viewer](src/viewer/README.md) | 103 | 128 | 4 | Interrupt playback and restore. Check invalid camera and surface inputs, empty frames, focus and export after recovery. |
+| [Classic surfaces and workers](test/surface-lifecycle-test.js) | 141 | 181 | 20 | Check local files, colour edits on shared vertices, multi-model intensity selection, annotations and malformed worker replies. |
+| [Shared classic utilities](src/brainbrowser/lib) | 50 | 70 | 6 | Check failed file reads, colour interpolation and limits, numeric arrays and event cleanup. Assert fallback and successful retry. |
 
 For each group, review the remaining uncovered functions and branches after
 the first regression. Add a failing case for each defect before fixing it.

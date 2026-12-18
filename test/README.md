@@ -165,8 +165,8 @@ unmodified builds.
 | --- | ---: | ---: |
 | Geometry | 95% | 93% |
 | Viewer | 92% | 89% |
-| Classic including workers | 80% | 70% |
-| Plugins | 93% | 84% |
+| Classic including workers | 86% | 77% |
+| Plugins | 95% | 87% |
 
 The runner fails if an entire source of counts goes missing (Node,
 browser pages or workers). Use the analytical fixtures below to judge

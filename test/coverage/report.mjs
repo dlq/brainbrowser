@@ -8,8 +8,8 @@ const metrics = ["lines", "branches", "functions"];
 const components = [
   ["Geometry", "build/geometry/", 95, 93],
   ["Viewer", "build/viewer/", 92, 89],
-  ["Classic", "src/brainbrowser/", 80, 70],
-  ["Plugins", "src/plugins/", 93, 84],
+  ["Classic", "src/brainbrowser/", 86, 77],
+  ["Plugins", "src/plugins/", 95, 87],
   ["Total", ""]
 ];
 
