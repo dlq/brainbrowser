@@ -16,7 +16,7 @@ checksums give us a fixed point before the refactoring passes. Compare
 also with [dev.45](https://github.com/dlq/brainbrowser/tree/d9767acb23a9597835080fe5203182da3e090282)
 (geometry dev.31) to isolate changes since the last pass. The
 [module boundaries](docs/design/architecture.md#module-boundaries) apply
-to viewer dev.46 and geometry dev.32. Run the [migration checks](docs/guides/migration.md#rehearse-an-upgrade-and-rollback)
+to the current viewer dev.47 and geometry dev.33. Run the [migration checks](docs/guides/migration.md#rehearse-an-upgrade-and-rollback)
 against both before considering a change to the evaluation pin.
 
 Independent anatomy and screen-reader trials and a discrete GPU replay
@@ -171,9 +171,10 @@ to compare the same scans, builds and hardware under matched conditions.
 the proposed sequence if upstream work resumes.
 
 The [upstream queue](https://github.com/aces/brainbrowser/pulls) was checked
-on 16 December 2026. The upstream default was `master` and the fork default
-was `main`. Recheck both before branching. Keep the integration branch on
-the fork. A PR should be understandable from a fresh upstream checkout.
+on 16 December 2026. The upstream default was `master`. The fork uses
+`dev` for development and keeps `main` aligned with upstream. Recheck
+the upstream default before branching. A PR should be understandable
+from a fresh upstream checkout.
 
 1. **Finish existing reviews.** Keep [#378](https://github.com/aces/brainbrowser/pull/378)
    limited to cyclic axis order in `worldToVoxel()`. Leave the administrative

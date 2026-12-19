@@ -5,33 +5,44 @@ a slice to its stored voxel, world position, time series and registered
 surface vertex. Save a finding and check it against the same source revisions.
 
 This is a [development fork](https://github.com/dlq/brainbrowser) of
-[aces/brainbrowser](https://github.com/aces/brainbrowser). The classic
-viewers remain available. The ESM and TypeScript packages and research
-workflows are experimental. No new public package has been released.
+[aces/brainbrowser](https://github.com/aces/brainbrowser). Use **`dev`**
+for the current code and [contributions](CONTRIBUTING.md). The fork’s
+`main` branch tracks upstream. The classic viewers remain available.
+The ESM and TypeScript packages and research workflows are experimental.
+No new public package has been released.
 
 ## Try the viewer and compare scans
 
-With Git, Node 24 and npm 11, run these commands from the repository root.
+Use Git, Node 24 and npm 11. The demos include synthetic scans.
+You can try them without a dataset or a portal account.
 
 ```sh
+git clone --branch dev https://github.com/dlq/brainbrowser.git
+cd brainbrowser
+npm run doctor
 npm run setup
-npm run review
+npm run dev
 ```
 
-Open [the volume viewer](http://127.0.0.1:8011/viewer/). Pick the bright
-sphere, play the series or try another cutaway. **Open volume** reads local
-`.nii`, `.nii.gz`, `.mgh` and `.mgz` files directly in the tab. Use
-**Open labels** to add a single-frame label map. If WebGL2 is unavailable
-the slices remain interactive.
+Leave the server running and open [the volume viewer](http://127.0.0.1:8011/viewer/).
+Pick the bright sphere, play the series or try another cutaway.
+**Open volume** reads local `.nii`, `.nii.gz`, `.mgh` and `.mgz`
+files directly in the tab. Use **Open labels** to add a single-frame
+label map. If WebGL2 is unavailable the slices remain interactive.
 
 Open [the local review example](http://127.0.0.1:8011/). Select **Difference**
 at the initial point. The two synthetic scans should differ by 80 on frame
 zero. Try **Nonlinear shift**, reopen a saved pair or rotate the folded
 surface. The [walkthrough](docs/guides/review.md) includes keyboard controls.
 
-To reproduce a measurement without a browser, run `npm run report --silent`
-in a second terminal. The sample at stored voxel (1, 2, 3) should be 321
-on frame zero and 3321 on frame three.
+Save a TypeScript change to rebuild and reload the page. Press Ctrl+C
+to stop the server. For a single build served without watching files,
+use `npm run review`.
+
+**Prefer the terminal?** After setup, run `npm run report --silent`.
+Stored voxel (1, 2, 3) should measure 321 on frame zero and 3321 on frame
+three. The [first contribution walkthrough](CONTRIBUTING.md#your-first-contribution)
+shows how to write a regression test without installing a browser.
 
 ## Choose an entry point
 
@@ -45,7 +56,8 @@ on frame zero and 3321 on frame three.
 | Inspect a large scan | [Read selected slices or preview a stream](docs/formats/progressive.md). |
 | Evaluate other formats or registered data | See [formats, workflows and limitations](docs/README.md). |
 | Review compatibility or prepare a local build | See the [changelog](CHANGELOG.md), [migration guide](docs/guides/migration.md) and [private candidate inventory](docs/guides/candidate-inventory.md). |
-| Run the tests or propose a change | Read [Contributing](CONTRIBUTING.md), the [roadmap](PLANS.md) and the [code audit](docs/audit.md). |
+| Find the right test for a change | Use the [test map](test/README.md#find-the-right-test) and [contributor guide](CONTRIBUTING.md). |
+| Understand the project’s direction | Read the [roadmap](PLANS.md) and [code audit](docs/audit.md). |
 
 The [BrainBrowser project website](https://brainbrowser.cbrain.mcgill.ca/)
 hosts the original demonstrations and API documentation. See the repository

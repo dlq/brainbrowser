@@ -1,18 +1,33 @@
 # BrainBrowser tests
 
-Start at the repository root with Node 24.24.0 and npm 11.21.3.
+Run these commands from the repository root on `dev`. Use Node 24 and
+npm 11. See the [setup guide](../CONTRIBUTING.md#set-up-a-checkout)
+for the exact versions and the live development server.
 
 ```sh
+npm run doctor
 npm run setup
 npm run browsers -- chromium
 npm test
 ```
 
-For a change confined to geometry or decoding, start with
-`npm run test:unit`. It needs no browser. To rerun one Node file after
-compilation, use `node --test test/minc-loader.test.mjs` or substitute
-the file you changed. After a classic edit, run `npm run build:classic`
-before `npm test` so the source and bundle agree.
+## Choose a test run
+
+| Command | What it checks | Browsers to install |
+| --- | --- | --- |
+| `npm run test:unit` | TypeScript, Node tests, module boundaries and retained memory | None |
+| `npm run test:browser` | Classic and modern viewer interactions on synthetic data | Chromium |
+| `npm run test:integration` | Synthetic streams, package consumers and live reload after valid and broken edits | Chromium |
+| `npm test` | Lint, formatting, classic bundles, docs, unit and browser tests, synthetic streams and packages | Chromium |
+| `npm run test:extended` | Default suite, live reload, Firefox and WebKit checks and [coverage](#runtime-coverage) | Chromium, Firefox and WebKit |
+
+Install all three with `npm run browsers -- chromium firefox webkit`.
+For a shorter loop, run one file after compilation, for example
+`node --test test/minc-loader.test.mjs`. Rebuild after TypeScript changes
+as shown in the [worked example](../CONTRIBUTING.md#your-first-contribution).
+After a classic edit, run `npm run build:classic` before `npm test` so
+the source and bundle agree. The external reference checks below are
+separate from these commands.
 
 ## Find the right test
 
@@ -197,7 +212,7 @@ changed source lines with any untested statement, branch outcome or
 function. A line counts once even if several counters start there. Lines
 without counters, such as type declarations and comments, do not contribute.
 This check guides review and has no pass threshold. To review a local branch
-run `BB_COVERAGE_DIFF=origin/main npm run test:coverage`. Without an explicit
+run `BB_COVERAGE_DIFF=origin/dev npm run test:coverage`. Without an explicit
 base, local edits are compared to HEAD, including new untracked source files.
 
 The [runner](coverage/run.mjs) copies the working files to a temporary

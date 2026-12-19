@@ -7,7 +7,15 @@ upstream release. The classic directory still uses the historical 2.5.6
 name. Pin a Git revision and [candidate hashes](docs/guides/candidate-inventory.md)
 when comparing builds. Keep related scripts and workers together.
 
+### Contributors
+
+- Start on the fork's `dev` branch. The [first contribution guide](CONTRIBUTING.md)
+  covers setup diagnostics, live reload, formatting and focused test runs.
+
 ### Consumers
+
+- Viewer dev.47 and geometry dev.33 refresh the source formatting included
+  in the private packages. Public imports and behaviour are unchanged.
 
 - Viewer dev.46 and geometry dev.32 keep the public imports, type shapes
   and saved records of dev.43 and dev.45. Shared types moved to the modules

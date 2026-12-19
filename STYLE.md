@@ -1,8 +1,23 @@
 BrainBrowser Coding Style Guidelines
 ====================================
 
-Variable Naming
----------------
+## TypeScript packages
+
+Use strict NodeNext TypeScript in [geometry](src/geometry/) and
+[viewer](src/viewer/). Use explicit `.mjs` extensions for local imports,
+`import type` for types and camelCase for variables and functions. Follow
+the [module boundaries](docs/design/architecture.md#module-boundaries).
+
+Run `npm run lint` and `npm run format:check` from the root. Biome checks
+the top-level `.mts` files in both packages. It uses two spaces, double
+quotes, a 120-column target and no trailing commas. Run `npm run format`
+to apply the formatting, then inspect `git diff`. To skip the first
+formatting pass when tracing a change, use
+`git blame --ignore-revs-file .git-blame-ignore-revs -- path/to/file`.
+
+## Classic JavaScript
+
+### Variable naming
 
 BrainBrowser uses conventions for naming variables that differ somewhat from most JavaScript projects. In particular, we differentiate between **data** and **function** variables. **Function variables** are references to functions. **Data variables** are references to anything else.
 

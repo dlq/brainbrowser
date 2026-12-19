@@ -1,102 +1,147 @@
 # Contributing to BrainBrowser
 
-Start with [the roadmap](PLANS.md), [the audit](docs/audit.md) or a
-reproducible issue. Keep related fixes small enough to test independently.
-See the [documentation index](docs/README.md) for API and format guides.
+Base changes on **`dlq/brainbrowser:dev`**. The fork keeps `main` for
+tracking [upstream](https://github.com/aces/brainbrowser). For a first change,
+try the [worked example](#your-first-contribution). For an existing issue,
+jump to the [source map](#work-in-the-right-layer) or [test map](test/README.md#find-the-right-test).
 
 ## Set up a checkout
 
-Use Git with symlink support, [Node 24.24.0](test/.nvmrc) and
-[npm 11.21.3](test/package.json) to reproduce the CI packages.
-The converter checks also use Python 3 and a POSIX shell. Run from the root.
+Use Git, Node 24 and npm 11. The root
+[.nvmrc](.nvmrc) and [packageManager](package.json) pin the versions
+used in CI. If you already have a checkout on `dev`, start at
+`npm run doctor`. Run commands from the repository root.
 
 ```sh
+git clone --branch dev https://github.com/dlq/brainbrowser.git
+cd brainbrowser
+npm run doctor
 npm run setup
-npm run browsers -- chromium
-npm test
+npm run report --silent
 ```
 
-Run `npm run test:boundaries` to check [module dependencies](docs/design/architecture.md#module-boundaries)
-without compiling or launching a browser. The unit suite runs it too.
+Setup installs the build tools, test tools and standalone geometry compiler
+from three lockfiles with lifecycle scripts disabled. Run
+`npm run doctor -- --ready` to verify the installation. If Git checked
+out symlinks as text files, use `npm run classic` to serve the classic demos.
 
-For a quick check before installing browsers, run `npm run report --silent`
-after setup. The synthetic voxel should measure 321 on frame zero and
-3321 on frame three. See the [test map](test/README.md#find-the-right-test)
-to rerun just the affected component.
+The report measures a synthetic scan. Expect **321** at frame zero and
+**3321** at frame three. No browser or external data is needed for this
+check or the example below.
 
-Setup installs the root build tools, browser tests and geometry compiler
-from three lockfiles with lifecycle scripts disabled. On Linux, Playwright may also need system
-libraries. CI shows its [browser installation](.github/workflows/browser-tests.yml).
+For interactive work, run `npm run dev` and open the [viewer](http://127.0.0.1:8011/viewer/)
+or [comparison demo](http://127.0.0.1:8011/). Save an edit in
+`src/geometry/`, `src/viewer/` or `examples/review/` to rebuild and reload.
+Try changing **Inspect volume** in [viewer.html](examples/review/viewer.html).
+Check the new heading in the viewer, then undo the edit and save.
 
-| Command | What it exercises |
-| --- | --- |
-| `npm run build` | Rebuild classic scripts and workers plus both ESM packages |
-| `npm run docs:api` | Generate the offline reference in `build/viewer/api.html` from the package declarations |
-| `npm run test:classic` | Compare both tracked bundles, pako and every worker against a build in memory |
-| `npm run review` | [Volume viewer](http://127.0.0.1:8011/viewer/) and synthetic comparison demo at [port 8011](http://127.0.0.1:8011/) |
-| `npm run classic` | [Original viewers](http://127.0.0.1:8000/) including workers and gzip assets |
-| `npm run report --silent` | A headless measurement as JSON |
-| `npm run test:unit` | Strict TypeScript, Node tests, retention checks and POSIX converter tests |
-| `npm run test:coverage` | [Runtime coverage](test/README.md#runtime-coverage) by component from Node, Chromium and workers |
-| `npm run test:candidate` | Check the classic outputs, repack both private modules and verify their [inventory](docs/guides/candidate-inventory.md) against the committed inputs |
-| `npm run test:docs` | Local Markdown links and section references |
-| `npm run test:package` | Rebuild twice, compare hashes, install both tarballs offline and run JavaScript and TypeScript clients |
-| `npm test` | Classic output and documentation checks, unit tests, browser workflows, remote loading checks and offline package tests |
+If compilation fails, check the terminal, fix the error and save again.
+For a busy port, use `npm run dev -- --port 0` and open the printed URL.
+Stop the server with Ctrl+C.
 
-Install more engines with `npm run browsers -- firefox webkit`, then set
-`BROWSER_ENGINE=firefox` or `BROWSER_ENGINE=webkit` when running `npm test`.
-See the [test guide](test/README.md) for targeted checks and benchmarks.
+## Your first contribution
 
-Run coverage and API reference generation separately. For local tarballs,
-use `npm run pack:local`. To verify a candidate, run `npm run test:candidate`
-after committing the build inputs. To reproduce the pinned private ZIP,
-follow the [two-checkout recipe](docs/guides/candidate-inventory.md#reproduce-the-private-zip).
-Review the [migration and release checklist](docs/guides/migration.md) before sharing a build.
+A time-series plot groups samples into bins. When the minimum occurs
+twice in one bin, the plot should point to the **earliest frame**. The
+current implementation handles this correctly. Prove that a new test
+can catch a regression by briefly introducing the mistake yourself.
+
+Start in a clean checkout with `git switch -c test/earliest-minimum`.
+Append this case to [test/temporal.test.mjs](test/temporal.test.mjs).
+The file already imports the function and assertion helpers.
+
+```js
+test("a repeated minimum keeps its first frame", () => {
+  const [bin] = temporalEnvelope([5, 2, 8, 2], 1);
+  assert.deepEqual(bin.min, { frame: 1, value: 2 });
+});
+```
+
+In [src/geometry/temporal.mts](src/geometry/temporal.mts), temporarily
+change `value < min.value` to `value <= min.value`. Rebuild and run just
+this test file.
+
+```sh
+npm run build:geometry --prefix test
+node --test test/temporal.test.mjs
+```
+
+The new case should fail. Frames 1 and 3 both contain 2, but the extra
+equals sign lets frame 3 replace frame 1. Restore `value < min.value`
+and rerun **both commands**. All cases should pass. Check `git diff` to
+confirm that only the new test remains. This is a practice exercise.
+Check for existing coverage before proposing a similar change.
 
 ## Work in the right layer
 
-Start with the [source map](docs/design/architecture.md#ownership-and-dependencies)
-and [test map](test/README.md#find-the-right-test). Edit the source under
-`src/`. Run `npm run build:classic` after changing a classic viewer or
-worker. Review the generated diff under `build/brainbrowser-2.5.6/`
-separately. Keep historical distributions in `release/` intact.
+| What you are changing | Where to start |
+| --- | --- |
+| Geometry, sampling or decoding | [src/geometry](src/geometry/) runs without a DOM. Specify coordinate space, units, frame indices and missing values explicitly. |
+| DOM, canvas or WebGL | [src/viewer](src/viewer/) owns rendering. Keep optional renderers separate. Exercise cancellation, failures and disposal. |
+| Classic scripts or workers | [src/brainbrowser](src/brainbrowser/) preserves script globals and callbacks. Run `npm run build:classic` and inspect the [bundle changes](test/README.md#classic-volume-bundle) separately. |
+| Optional format support | [src/plugins](src/plugins/) holds plugins such as DICOM. |
+| Host applications | Keep [BIDS Explorer and CBRAIN](PLANS.md#compatibility-with-host-applications) read-only here. Use isolated fixtures to reproduce library issues through the public API. Hosts own navigation, deployment and backend selection. |
 
-- Keep geometry and sampling independent of the DOM. Use strict TypeScript
-  in [src/geometry](src/geometry/). Match existing files, including explicit
-  coordinate spaces, frame indices, units, invalid samples and ownership.
-  Exercise exports in both the package and consumer tests.
-- Put DOM and graphics code in [src/viewer](src/viewer/). Keep optional
-  renderers separate. Verify selections numerically and exercise failure,
-  cancellation and disposal in a browser. Both ESM packages use strict
-  NodeNext TypeScript, explicit .mjs import paths and two-space indentation.
-- Follow the [classic style guide](STYLE.md) inside [src/brainbrowser](src/brainbrowser/).
-  Keep the callback and script-global APIs working. Optional format plugins
-  live in [src/plugins](src/plugins/). Keep host policy in the host.
-- Treat [BIDS Explorer and CBRAIN](PLANS.md#compatibility-with-host-applications)
-  as read-only references. Exercise installed packages with isolated fixtures.
-  Reproduce library bugs with a minimal public API example. Application
-  adapters, controls, deployment and backend selection belong in each host.
-- Prefer small, synthetic, asymmetric fixtures with expected values calculated
-  independently. Check forward and inverse landmarks, failure paths and edge
-  pixels. Include a failing test before a correction when practical.
-- Follow the [review requirements](docs/design/acceptance.md#release-gates-and-project-practice).
-  Coordinate changes require review by someone familiar with neuroimaging.
-  Renderer changes require a graphics reviewer.
-- Keep identifiers, private notes, image paths and clinical data out of
-  logs and fixtures. Confirm provenance before adding redistributable data.
-- Update the relevant guide when an API changes. Keep one active plan and
-  preserve the historical baseline. Do not edit minified files by hand.
-  For classic changes, [verify the generated bundle](test/README.md#classic-volume-bundle).
+See the [architecture](docs/design/architecture.md#ownership-and-dependencies)
+and [style guide](STYLE.md). The typed packages use strict NodeNext
+TypeScript with explicit `.mjs` imports. Keep historical distributions
+under `release/` intact. Regenerate bundles from source instead of
+editing minified files by hand.
+
+## Choose your checks
+
+| Goal | Command |
+| --- | --- |
+| Check [module boundaries](docs/design/architecture.md#module-boundaries) without a build | `npm run test:boundaries` |
+| Check style and lint | `npm run format:check` and `npm run lint` |
+| Apply formatting and review the changes | `npm run format` followed by `git diff` |
+| Check documentation links | `npm run test:docs` |
+| Run the compiler and Node tests | `npm run test:unit` |
+| Exercise viewer interactions in Chromium | `npm run test:browser` |
+| Check installed packages and synthetic streams | `npm run test:integration` |
+| Run the default suite | `npm test` |
+| Exercise three browsers and measure coverage | `npm run test:extended` |
+
+Before browser tests, run `npm run browsers -- chromium`. For extended
+checks, install all three with `npm run browsers -- chromium firefox webkit`.
+Linux may need additional [Playwright system libraries](.github/workflows/browser-tests.yml).
+Converter checks also use Python 3 and a POSIX shell. See the
+[test guide](test/README.md) for individual engines, optional tools,
+[coverage](test/README.md#runtime-coverage) and external checks.
+
+## Send a change for review
+
+1. Branch from `dev`. Keep the diff small. For a bug, add a failing
+   test first when practical. Use small asymmetric synthetic fixtures
+   and calculate expected results independently. Include edge pixels,
+   forward and inverse landmarks or failure paths as appropriate.
+2. Keep identifiers, private notes, image paths and clinical data out of
+   fixtures and logs. Confirm provenance before adding redistributable data.
+3. Update the relevant [guide](docs/README.md) for API changes. Test public
+   exports in a consumer. Check `git diff --check` and review generated files.
+4. Push the topic branch to a fork you can write to. Open a pull request
+   with **base repository `dlq/brainbrowser` and base branch `dev`**.
+   Describe the problem, expected behaviour, evidence and any skipped checks.
+5. Follow the [review requirements](docs/design/acceptance.md#release-gates-and-project-practice).
+   Coordinate changes need a reviewer familiar with neuroimaging.
+   Renderer changes need a graphics reviewer.
+
+## Build and package
+
+Use `npm run classic` for the [original viewers](http://127.0.0.1:8000/).
+Run `npm run build` to rebuild the classic scripts, workers and both typed
+packages. `npm run docs:api` generates `build/viewer/api.html`.
+For local tarballs use `npm run pack:local`. After committing build inputs,
+verify the [inventory](docs/guides/candidate-inventory.md) with
+`npm run test:candidate`. See the [private ZIP recipe](docs/guides/candidate-inventory.md#reproduce-the-private-zip)
+and [migration checklist](docs/guides/migration.md) before sharing builds.
 
 ## Prepare an upstream change
 
-Keep changes on the personal fork during stabilization. [Upstream submissions
-are deferred](PLANS.md#upstream-contributions). Use this checklist when they resume.
-
-The fork uses `origin` for personal branches and `upstream` for
-[aces/brainbrowser](https://github.com/aces/brainbrowser). Check those
-remotes first. Start from a clean checkout with your integration work saved.
-The following example creates a new topic from the current upstream default.
+[Upstream submissions are deferred](PLANS.md#upstream-contributions).
+When they resume, start from a clean checkout with your integration work
+saved. Verify that `origin` points to your fork and `upstream` points to
+`aces/brainbrowser`. Branch from the current upstream default.
 
 ```sh
 git remote -v
@@ -105,18 +150,14 @@ git remote set-head upstream --auto
 git switch --no-track -c fix/volume-keyboard-bounds upstream/HEAD
 ```
 
-1. Check open issues and the [PR sequence](PLANS.md#upstream-contributions).
-   Keep administrative and infrastructure work separate from imaging fixes.
-2. Port only the smallest relevant source change and a standalone regression.
-   Upstream may lack the fork's harness. Use the tests available on that base
-   and record the command and exact versions. Demonstrate failure before the
-   change and success after it.
-3. Inspect `git diff --check upstream/HEAD...HEAD` and
-   `git diff --stat upstream/HEAD...HEAD`. Check the actual diff too.
-   Exclude generated files unless requested by upstream. If required,
-   regenerate in a separate commit and record how.
-4. Push the topic branch to your fork. Open a PR against the verified upstream
-   base when ready. Include the symptom, expected and observed result, fixture,
-   compatibility impact, checks and remaining limits. Link related work.
-5. Reserve that branch for review changes. Keep new experiments on the fork.
-   After merge, synchronize the fork and rerun its integration suite.
+Check the [upstream queue](PLANS.md#upstream-contributions). Separate
+administrative and infrastructure changes from imaging fixes. Port the
+smallest relevant fix and a standalone regression. Record the commands,
+versions, failure and success using the tests available on that base.
+
+Review `git diff --check upstream/HEAD...HEAD`, `git diff --stat upstream/HEAD...HEAD`
+and the full diff. Include generated files only if requested, in a
+separate commit with reproduction instructions. Send the topic branch
+for review against the verified upstream base. Include the fixture,
+compatibility impact and remaining limits. Reserve the branch for review
+changes. After merge, synchronize the fork and rerun integration tests.
