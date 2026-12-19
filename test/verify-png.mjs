@@ -92,6 +92,21 @@ export async function verifyPNG(page) {
       await reject({ maxSize: 2049 }, "RangeError");
       viewer.setDisplay({ layout: "axial" });
       await reject({ caption, maxSize: 64 }, "RangeError");
+      // Either side of a copy can lose its context before any event fires.
+      const ctx = host.querySelector("canvas").getContext("2d");
+      const proto = CanvasRenderingContext2D.prototype, copy = proto.drawImage;
+      for (const output of [false, true]) {
+        try {
+          proto.drawImage = function() {
+            const lost = output ? this : ctx;
+            lost.isContextLost = () => true;
+          };
+          await reject(222, "Error");
+        } finally {
+          proto.drawImage = copy;
+          delete ctx.isContextLost;
+        }
+      }
       const plain = await png(viewer.exportPNG(222));
       const marked = await png(viewer.exportPNG({ caption: ["A" + "\u0301".repeat(20)], maxSize: 256 }));
       const basePixels = plain.getImageData(0, 0, 222, 222).data;

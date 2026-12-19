@@ -197,19 +197,23 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       if (returnFocus) waiting.focus({ preventScroll: true });
     } else if (!waiting || !current) showSlices(!!returnFocus);
   }
-  function fallback(cause: unknown) {
-    const item = current, renderer = volume, ticket = id;
+  function redrawSlices() {
+    const item = current, renderer = volume, before = visible;
     try {
-      // Draw before showing or focusing a hidden grid. A host can export
-      // from its focus handler as soon as the first canvas becomes active.
+      // A pending seek will repaint when its frame is resident.
       draw(true);
     } catch (error) {
-      // Neither renderer can display this measurement. Revoke the scan
-      // instead of exposing an older frame or a partially painted grid.
-      if (current === item && volume === renderer) failLoad(error);
+      // Revoke the scan if the grid could only be partially restored.
+      if (current === item && volume === renderer && visible === before) failLoad(error);
       return false;
     }
-    if (current !== item || volume !== renderer) return false;
+    return current === item && volume === renderer;
+  }
+  function fallback(cause: unknown) {
+    const ticket = id;
+    // Draw before showing or focusing a hidden grid. A host can export
+    // from its focus handler as soon as the first canvas becomes active.
+    if (!redrawSlices()) return false;
     releaseVolume();
     emit("error", { id: ticket, stage: "volume", cause });
     return true;
@@ -227,7 +231,9 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   function draw(slicesOnly = false) {
     if (!current || !frameResident()) return;
     if (slicesOnly || mode !== "only") {
-      slices ??= createSliceView(planes, setPosition, () => pendingPosition);
+      slices ??= createSliceView(planes, setPosition, () => pendingPosition, () => {
+        if (mode !== "only") redrawSlices();
+      });
       slices.draw(current.image, position, frame, display, layer?.prepare(position, display, frame));
       if (waiting) showSlices(false);
     }

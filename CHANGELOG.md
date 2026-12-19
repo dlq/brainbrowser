@@ -9,6 +9,15 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Geometry dev.28 keeps voxel offsets separate from a shared world origin
+  at half-voxel boundaries. This prevents false differences between
+  matching scans and incorrect partner labels in paired findings.
+- Viewer dev.38 preserves the overlay grid in a saved session after
+  the host releases the image. A lost 2D canvas blocks PNG export until
+  the slices have been repainted.
+- The classic volume viewer ends a drag on focus loss and stops sending
+  shortcuts to a panel that has been replaced.
+
 - Viewer dev.37 revokes the old image before provider cancellation
   callbacks can publish samples under the next load ID. Cancellation
   while reading borrowed metadata or notifying subscribers stops the load.

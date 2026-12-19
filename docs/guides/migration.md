@@ -235,9 +235,21 @@ rejects even if cancellation arrives as the next read starts. When handling
 host cancellation, check the signal before inspecting the rejection value.
 An explicit `null` reason is preserved.
 
+Viewer dev.38 includes geometry dev.28. When two grids share a registered
+origin, a voxel offset can distinguish points that round to the same
+world coordinate. Recheck paired findings at half-voxel boundaries with
+the original scans and registration. An older partner on the wrong side
+of the boundary now fails verification. Use the stored voxel for replay.
+
+A restored slice canvas starts blank. The viewer repaints the current
+resident frame before allowing PNG export. If you use `createSliceView`
+directly, call `draw` again after restoration. You can supply a redraw
+callback as its fourth argument. A failed paint can reject an export or
+require reloading the image.
+
 After setup in a full checkout of the fork, compare the candidate with
-all 29 previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
-through [dev.36](https://github.com/dlq/brainbrowser/commit/461a3f98c100bfc7572b12c7f5625fcc27e601a0).
+all 30 previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
+through [dev.37](https://github.com/dlq/brainbrowser/commit/b8489ab5b5489fa3164e29612325c49226e1ef68).
 The [upgrade script](../../test/verify-upgrade.mjs) rebuilds each revision
 from local Git objects in a temporary directory, verifies its archive
 SHA-256 and packs the current viewer. This requires `tar` and the installed
@@ -252,8 +264,8 @@ inventory before running the [rollback test](../../test/verify-rollback.mjs).
 
 ```sh
 node test/verify-rollback.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.36.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.37.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.37.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.38.tgz
 ```
 
 The check installs each archive offline, runs three isolated pages in
@@ -274,8 +286,8 @@ read individual modules from each archive.
 
 ```sh
 node test/verify-raster.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.36.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.37.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.37.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.38.tgz
 ```
 
 Both versions draw in the same browser with identical fonts, inputs

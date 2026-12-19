@@ -8,6 +8,14 @@ export interface PNGOptions {
   readonly caption?: readonly string[];
 }
 
+// During context loss, canvas writes can silently do nothing. Check again
+// before publishing a frame or handing a completed copy to the encoder.
+export function context2D(canvas: HTMLCanvasElement) {
+  const ctx = canvas.getContext("2d");
+  if (!ctx || ctx.isContextLost?.()) throw new Error("Canvas 2D unavailable");
+  return ctx;
+}
+
 /** Copy all rasters in this task, before a frame change or a GPU buffer swap.
  * Only PNG encoding is asynchronous. Never read page text or host controls. */
 export async function composePNG(panels: readonly HTMLCanvasElement[], columns: number,
@@ -31,8 +39,7 @@ export async function composePNG(panels: readonly HTMLCanvasElement[], columns: 
   output.width = Math.max(1, Math.round(columns * w));
   output.height = Math.max(1, Math.round(rows * h)) + footer;
   if (footer && output.width <= 16) throw new RangeError("PNG too narrow for the caption");
-  const ctx = output.getContext("2d");
-  if (!ctx) throw new Error("Canvas 2D unavailable");
+  const ctx = context2D(output);
   ctx.fillStyle = "#060c15";
   ctx.fillRect(0, 0, output.width, output.height);
   panels.forEach((panel, index) => {
@@ -44,7 +51,7 @@ export async function composePNG(panels: readonly HTMLCanvasElement[], columns: 
     // A lost context can silently contribute transparent pixels before
     // the loss event reaches the viewer. Never encode that blank panel.
     const source = panel.getContext("2d") ?? panel.getContext("webgl2");
-    if (source?.isContextLost?.()) throw new Error("Lost panel image during PNG export");
+    if (!source || source.isContextLost?.()) throw new Error("Lost panel image during PNG export");
   });
   if (footer) {
     ctx.fillStyle = "white";
@@ -60,6 +67,7 @@ export async function composePNG(panels: readonly HTMLCanvasElement[], columns: 
       ctx.restore();
     });
   }
+  context2D(output);
   return new Promise<Blob>((resolve, reject) => {
     output.toBlob(blob => blob ? resolve(blob) : reject(new Error("PNG encoding failed")), "image/png");
   });

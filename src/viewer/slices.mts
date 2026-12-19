@@ -2,7 +2,7 @@
 import type { ScalarImage } from "../geometry/scalar-image.mjs";
 import type { Position } from "../geometry/voxel-geometry.mjs";
 import { activeCanvas, createStatus, describeOverlay, describeVoxel } from "./readout.mjs";
-import { composePNG } from "./png.mjs";
+import { composePNG, context2D } from "./png.mjs";
 import { colorIndex, lookup } from "./palette.mjs";
 import type { OverlayFrame } from "./overlay.mjs";
 import { layoutSlices, sampleTile, normalizeSliceDisplay, pageIndex, type SliceDisplay, type SliceTile } from "./slice-layout.mjs";
@@ -12,12 +12,6 @@ export interface SliceView {
   draw(image: ScalarImage, position: Position, frame: number, display: SliceDisplay, layer?: OverlayFrame): void;
   exportPNG(maxSize?: number, caption?: readonly string[], extraPanel?: HTMLCanvasElement): Promise<Blob>;
   dispose(): void;
-}
-
-function context(canvas: HTMLCanvasElement) {
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Canvas 2D unavailable");
-  return ctx;
 }
 
 function sample(image: ScalarImage, frame: number, tile: SliceTile, range: number[]) {
@@ -42,7 +36,7 @@ function paint(canvas: HTMLCanvasElement, tile: SliceTile, values: Float64Array,
   canvas.dataset.plane = tile.name;
   canvas.dataset.slice = String(tile.slice);
   const caption = tile.name + " " + tile.slice;
-  const ctx = context(canvas);
+  const ctx = context2D(canvas);
   const pixels = ctx.createImageData(span, span);
   const data = pixels.data;
   const background = [6, 12, 21], missing = [54, 43, 70];
@@ -125,8 +119,10 @@ function describe(canvas: HTMLCanvasElement, tile: SliceTile, readout: string,
   attribute(canvas, "aria-current", lightbox && tile.selected ? "true" : null);
 }
 
+/** After canvas restoration, redraw requests a fresh draw from the owner.
+ * PNG export stays unavailable until the owner successfully repaints the grid. */
 export function createSliceView(element: HTMLElement, select: (position: Position) => void,
-                                pendingPosition?: () => Position | undefined): SliceView {
+                                pendingPosition?: () => Position | undefined, redraw?: () => void): SliceView {
   const doc = element.ownerDocument;
   const grid = doc.createElement("div");
   grid.className = "brainbrowser-slices";
@@ -136,6 +132,8 @@ export function createSliceView(element: HTMLElement, select: (position: Positio
   const status = createStatus(grid);
   element.appendChild(grid);
   const canvases: HTMLCanvasElement[] = [];
+  const lost = new Set<HTMLCanvasElement>();
+  let painted = false;
   let tiles: SliceTile[] = [];
   let columns = 1;
   let disposed = false;
@@ -182,6 +180,19 @@ export function createSliceView(element: HTMLElement, select: (position: Positio
     }
     if (target !== index && canvases[index] === activeCanvas(grid)) canvases[target]?.focus();
   }
+  // These events don't bubble. A restored canvas starts blank, so wait
+  // for the whole grid before asking the viewer for the current frame.
+  function contextLost(event: Event) {
+    const canvas = event.target as HTMLCanvasElement;
+    if (!canvases.includes(canvas)) return;
+    lost.add(canvas);
+    painted = false;
+  }
+  function contextRestored(event: Event) {
+    if (lost.delete(event.target as HTMLCanvasElement) && !lost.size) redraw?.();
+  }
+  grid.addEventListener("contextlost", contextLost, true);
+  grid.addEventListener("contextrestored", contextRestored, true);
   grid.addEventListener("click", click);
   grid.addEventListener("focusin", focus);
   grid.addEventListener("keydown", keydown);
@@ -189,6 +200,7 @@ export function createSliceView(element: HTMLElement, select: (position: Positio
   function trim(count: number) {
     while (canvases.length > count) {
       const canvas = canvases.pop()!;
+      lost.delete(canvas);
       canvas.width = canvas.height = 0;
       canvas.remove();
     }
@@ -214,6 +226,7 @@ export function createSliceView(element: HTMLElement, select: (position: Positio
     // replace the image. Only the still-current draw may touch the grid.
     if (disposed || tiles !== previous) return;
     const colors = lookup(settings.colorMap);
+    painted = false;
     tiles = next;
     const active = activeCanvas(grid);
     const focused = active ? canvases.indexOf(active) : -1;
@@ -244,12 +257,15 @@ export function createSliceView(element: HTMLElement, select: (position: Positio
       if (report && tile.selected) message = readouts[index];
       paint(canvas, tile, values[index], window, colors, inverted, layer?.tiles[index]);
     });
+    if (lost.size) throw new Error("Canvas 2D unavailable");
+    canvases.forEach(context2D);
+    painted = true;
     if (status.textContent !== message) status.textContent = message;
     if (focused >= tiles.length) canvases[entry].focus({ preventScroll: true });
   }
 
   async function exportPNG(maxSize?: number, caption?: readonly string[], extraPanel?: HTMLCanvasElement) {
-    if (disposed || !canvases.length) throw new Error("No slice image to export");
+    if (disposed || !painted) throw new Error("No slice image to export");
     if (!extraPanel) return composePNG(canvases, columns, maxSize, caption);
     const panels = [...canvases, extraPanel];
     return composePNG(panels, Math.ceil(Math.sqrt(panels.length)), maxSize, caption);
@@ -258,6 +274,8 @@ export function createSliceView(element: HTMLElement, select: (position: Positio
   function dispose() {
     if (disposed) return;
     disposed = true;
+    grid.removeEventListener("contextlost", contextLost, true);
+    grid.removeEventListener("contextrestored", contextRestored, true);
     grid.removeEventListener("click", click);
     grid.removeEventListener("focusin", focus);
     grid.removeEventListener("keydown", keydown);

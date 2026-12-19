@@ -54,9 +54,10 @@ export async function verifyPlayback(page) {
     async function failedDraw() {
       const node = document.body.appendChild(document.createElement("div"));
       const viewer = createViewer(node, { display: { layout: "axial", window: [0,54] } });
-      let fault, reads = 0, failAt = -1;
+      let fault, onRead, reads = 0, failAt = -1;
       const scan = createScalarImage({ dimensions: [3,3,3], frames: 2,
         affineMM: [[1,0,0,0],[0,1,0,0],[0,0,1,0]], read(i) {
+          onRead?.();
           if (++reads === failAt || i === fault || fault === "all") throw Error("decoder fault");
           return i;
         } });
@@ -119,6 +120,39 @@ export async function verifyPlayback(page) {
         if (interruption !== "paint interrupted" || JSON.stringify([viewer.capture(ref), panels()]) !== baseline) {
           throw Error("A partial paint left mismatched panels");
         }
+        // A lost context can ignore drawing calls without throwing. Simulate
+        // loss during the second paint and recovery by the rollback draw.
+        second.putImageData = () => {
+          second.putImageData = paint;
+          second.isContextLost = () => { delete second.isContextLost; return true; };
+        };
+        const lost = await viewer.setFrame(1).then(() => false, () => true);
+        if (!lost || selections.length || JSON.stringify([viewer.capture(ref), panels()]) !== baseline) {
+          throw Error("Silent loss published an unpainted frame");
+        }
+        // Some engines report loss only via non-bubbling events. The grid
+        // must wait for every panel, then repaint without changing focus.
+        const damaged = [canvas, second.canvas];
+        canvas.focus();
+        for (const c of damaged) {
+          c.dispatchEvent(new Event("contextlost"));
+          c.getContext("2d").clearRect(0, 0, c.width, c.height);
+        }
+        canvas.dispatchEvent(new Event("contextrestored"));
+        if (await viewer.exportPNG().then(() => true, () => false)) throw Error("Exported an unrestored panel");
+        let blocked;
+        onRead = () => {
+          onRead = undefined;
+          blocked = viewer.exportPNG().then(() => false, () => true);
+        };
+        second.canvas.dispatchEvent(new Event("contextrestored"));
+        if (!await blocked) throw Error("Exported a blank grid during restoration");
+        if (document.activeElement !== canvas || selections.length ||
+            JSON.stringify([viewer.capture(ref), panels()]) !== baseline) {
+          throw Error("Idle context restoration lost the displayed measurement or focus");
+        }
+        await viewer.exportPNG(256);
+        second.canvas.dispatchEvent(new Event("contextlost"));
         viewer.setDisplay({ layout: "axial", cursor: true });
         await viewer.setFrame(1);
         viewer.setPosition(point);
@@ -135,6 +169,14 @@ export async function verifyPlayback(page) {
         }
         fault = undefined;
         if ((await viewer.load(scan)).value !== 13) throw Error("Cannot reload after decoder failure");
+        const ctx = node.querySelector("canvas").getContext("2d");
+        ctx.isContextLost = () => true;
+        errors.length = selections.length = 0;
+        if (await viewer.setFrame(1).then(() => true, () => false) || viewer.selection ||
+            node.querySelector("canvas") || selections.length || errors.join() !== "load") {
+          throw Error("Persistent context loss retained an unpaintable image");
+        }
+        if ((await viewer.load(scan)).value !== 13) throw Error("Cannot reload after context loss");
       } finally {
         viewer.dispose();
         node.remove();
@@ -381,6 +423,12 @@ export async function verifyPlayback(page) {
         else if (action === "manual") await viewer.setFrame(3);
         else if (action === "replace") await viewer.load(bytes);
         else if (action === "read-error") {
+          const slice = node.querySelector("canvas");
+          slice.dispatchEvent(new Event("contextlost"));
+          slice.getContext("2d").clearRect(0, 0, slice.width, slice.height);
+          slice.dispatchEvent(new Event("contextrestored"));
+          check(!errors.length && pixels() !== before && await viewer.exportPNG().then(() => false, () => true),
+            "defer restoration until the displayed frame is resident");
           release.resolve();
           await pending;
           check(!viewer.playing && !tick && transitions.join() === "true,false", "pause after failed page");
