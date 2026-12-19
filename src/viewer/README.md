@@ -13,7 +13,7 @@ to try a synthetic scan. If you already have the archive, install it
 from the directory containing your application's `package.json`.
 
 ```sh
-npm install --offline --ignore-scripts ./brainbrowser-viewer-0.0.0-dev.52.tgz
+npm install --offline --ignore-scripts ./brainbrowser-viewer-0.0.0-dev.53.tgz
 ```
 
 The viewer includes geometry. Open `node_modules/@brainbrowser/viewer/dist/api.html`
@@ -365,6 +365,14 @@ function attachPlayback(viewer: Viewer, button: HTMLButtonElement) {
 Attach the control to a loaded series with multiple frames. Disable it
 during replacement and remove the host handler on unmount. Keep the same
 button focused across label changes. Frame values come from `selection`.
+
+If a custom clock fails while starting playback, `play()` throws and the
+failed run stops. Catch the exception at the button handler. A clock
+failure after a queued seek or during playback stops that run and emits
+an `error` event with stage `playback`. Subscribe before starting. Use
+`playing` to refresh the control, keep the last drawn frame available
+when possible and give the user a way to retry. Avoid displaying a raw
+exception or logging source URLs.
 
 ### Pausing a paged series
 

@@ -168,6 +168,120 @@ test("playback reports failed reads once and stops scheduling", async () => {
   assert.equal(control.active, false);
 });
 
+for (const method of ["now", "request"]) {
+  test("a failing clock." + method + " rolls back startup and stops a later tick exactly once", async () => {
+    const failure = Error("Clock unavailable");
+    let tick, broken = true;
+    const clock = {
+      now() { return 0; },
+      request(fn) { tick = fn; return 1; },
+      cancel() { tick = undefined; }
+    };
+    const original = clock[method];
+    clock[method] = (...args) => {
+      if (broken) throw failure;
+      return original(...args);
+    };
+    const errors = [], states = [];
+    const control = playback(clock, assert.fail, e => errors.push(e), playing => states.push(playing));
+    assert.throws(() => control.play(0, 4, 1), error => error === failure);
+    assert.equal(control.active, false);
+    await Promise.resolve();
+    assert.deepEqual(states, []);
+    assert.deepEqual(errors, []);
+
+    // Starting after a manual seek has no synchronous caller to catch the error.
+    control.play(null, 4, 1);
+    control.seekSettled(0);
+    assert.equal(control.active, false);
+    assert.deepEqual(errors, [failure]);
+
+    broken = false;
+    control.play(0, 4, 1);
+    await Promise.resolve();
+    broken = true;
+    await tick();
+    assert.equal(control.active, false);
+    assert.deepEqual(errors, [failure, failure]);
+    assert.deepEqual(states, [true, false]);
+  });
+}
+
+test("a throwing clock cancellation cannot leave a live callback or a phantom replacement", async () => {
+  let tick;
+  const frames = [], states = [];
+  const control = playback({
+    now: () => 0,
+    request(fn) { tick = fn; return 1; },
+    cancel() { throw Error("Clock closed"); }
+  }, async frame => frames.push(frame), assert.fail, playing => states.push(playing));
+  control.play(3, 4, 1);
+  await Promise.resolve();
+  assert.throws(() => control.play(0, 4, 2), /Clock closed/);
+  assert.equal(control.active, false);
+  await tick();
+  assert.deepEqual(frames, []);
+  assert.deepEqual(states, [true, false]);
+});
+
+test("the final frame stops without re-entering the host clock to schedule another interval", async () => {
+  let tick, drawn = false;
+  const errors = [];
+  const control = playback({
+    now() {
+      if (drawn) throw Error("Clock released by the final draw");
+      return tick ? 1000 : 0;
+    },
+    request(fn) { tick = fn; return 1; },
+    cancel() {}
+  }, async frame => { drawn = frame === 1; }, error => errors.push(error));
+  control.play(0, 2, 1, "every-frame");
+  await tick();
+  assert.ok(drawn);
+  assert.equal(control.active, false);
+  assert.deepEqual(errors, []);
+});
+
+test("a clock can replace playback from a host callback without reviving the old run", async () => {
+  for (const phase of ["start", "request", "tick", "throw"]) {
+    const trigger = phase === "throw" ? "start" : phase;
+    const tasks = new Map();
+    let time = 0, replaced = false, sequence = 0;
+    function replace(at) {
+      if (replaced || trigger !== at) return;
+      replaced = true;
+      control.play(1, 4, 1);
+      if (phase === "throw") throw Error("Retired clock");
+    }
+    const control = playback({
+      now() {
+        replace(time ? "tick" : "start");
+        return time;
+      },
+      request(fn) {
+        const id = ++sequence;
+        tasks.set(id, fn);
+        replace("request");
+        return id;
+      },
+      cancel(id) { tasks.delete(id); }
+    }, assert.fail, assert.fail);
+    const start = () => control.play(0, 4, 1);
+    if (phase === "throw") assert.throws(start, /Retired clock/);
+    else start();
+    if (phase === "tick") {
+      const tick = tasks.get(1);
+      tasks.delete(1);
+      time = 1000;
+      await tick();
+    }
+    assert.ok(replaced && control.active);
+    assert.equal(tasks.size, 1);
+    control.pause();
+    assert.equal(tasks.size, 0);
+  }
+});
+
 test("hosts can observe playback without inferring it from frames or polling", async () => {
   const states = [];
   const { control, tick } = fixture(async () => {}, assert.fail, playing => states.push(playing));

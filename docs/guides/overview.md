@@ -12,7 +12,7 @@ The viewer is a private preview. [Get the viewer archive](getting-started.md#get
 and save it beside your app’s `package.json`. Run this command in that folder.
 
 ```sh
-npm install ./brainbrowser-viewer-0.0.0-dev.52.tgz
+npm install ./brainbrowser-viewer-0.0.0-dev.53.tgz
 ```
 
 The package includes TypeScript declarations and geometry.

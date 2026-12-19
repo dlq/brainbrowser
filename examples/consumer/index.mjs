@@ -13,7 +13,6 @@ function closeScan() {
   viewer.dispose(); // Cancels pending loads and removes the canvases and subscriptions.
   viewer = undefined;
   readout.value = "";
-  status.textContent = "Scan closed. Open a file or load the sample.";
   close.disabled = true;
 }
 
@@ -28,11 +27,18 @@ async function openScan(source) {
   });
   try {
     await current.load(source);
-    if (!current.disposed) status.textContent = source instanceof File ? "Local file" : "Synthetic NIfTI";
+    if (current.disposed) return;
+    status.textContent = source instanceof File ? "Local file" : "Synthetic NIfTI";
+    // The load promise handles initial failures. A later fatal redraw can also clear the scan.
+    current.on("error", ({ stage }) => {
+      if (stage !== "load") return;
+      closeScan();
+      status.textContent = "The display was lost. Reopen the scan or load the sample.";
+    });
   } catch {
     if (current.disposed) return; // The user already closed or replaced this scan.
     closeScan();
-    status.textContent = "Could not open the scan. Try a smaller scalar NIfTI file or load the sample.";
+    status.textContent = "Could not open the scan. Check for a complete scalar .nii or .nii.gz file, or load the sample.";
   }
 }
 
@@ -42,7 +48,11 @@ document.querySelector("#file").onchange = event => {
   if (file) openScan(file);
 };
 document.querySelector("#sample").onclick = () => openScan(sample());
-close.onclick = closeScan;
+close.onclick = () => {
+  closeScan();
+  status.textContent = "Scan closed. Open a file or load the sample.";
+  document.querySelector("#sample").focus();
+};
 window.addEventListener("pagehide", event => {
   if (!event.persisted) closeScan();
 });

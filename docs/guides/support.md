@@ -26,6 +26,27 @@ should import names from its root. The [implementation helpers](../design/public
 on eight of those paths have no compatibility guarantee. An entry in the API
 reference describes a name you can import. It does not guarantee stability.
 
+## Beta compatibility
+
+The proposed beta covers the viewer, including its bundled geometry.
+Use the [example checks](../../test/consumer-examples.mjs) and the
+[validation history](../research/validation.md) to reproduce the evidence.
+The environments below describe the evaluation. A minimum supported
+browser version and maintenance window still need maintainer approval.
+
+| Environment | Scope of checks | Limits |
+| --- | --- | --- |
+| Chromium 160, Firefox 162, WebKit 27.2 | Playback, linked slices, saved records, rollback, disposal and file handling | Playwright engines. Browser-specific graphics and screen readers require separate checks. |
+| Safari on hosted macOS | Registered picks, PNG, readouts, saved findings and teardown | Smoke test only. WebKit automation cannot confirm VoiceOver speech. |
+| Linux, Windows, macOS | Offline npm installs, clean reinstall, TypeScript imports, plain HTML, React and Vue examples | Node 24.24.0 and npm 11.21.3 are the build pins. The viewer requires a browser DOM. |
+| Editor webview and portal | [VS Code](webview.md) and [CBRAIN](portal.md) compatibility fixtures | Host deployment, access control and choice of default viewer stay with the application. |
+| WebGL2 volume rendering | Numeric rays, cutaway, picking, context recovery and slice fallback | Experimental. Discrete GPU and physical sleep and resume trials remain open. |
+
+The three [examples](examples.md) support keyboard review on synthetic
+data. Automated tests check narrow layouts and visible focus. Independent
+anatomy, screen-reader and first-use trials remain open. Keep the
+[private reporting instructions](../../SECURITY.md) with evaluation builds.
+
 ## What changes between versions?
 
 The viewer is first in line for a beta. Standalone geometry stays private.

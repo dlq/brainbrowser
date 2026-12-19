@@ -25,7 +25,8 @@ restore.onclick = async () => {
     const finding = await viewer.restoreFinding(source, JSON.parse(record.textContent));
     status.textContent = "Verified and restored voxel " + finding.state.storedVoxel.join(", ") + ".";
   } catch (error) {
-    if (error.name !== "AbortError") status.textContent = "Could not verify this finding against the sample.";
+    if (error.name === "AbortError" || !viewer.selection) return;
+    status.textContent = "Could not verify this finding against the sample. Save a new finding and try again.";
   }
 };
 window.addEventListener("pagehide", event => {
@@ -36,6 +37,12 @@ try {
   await viewer.load(sample());
   save.disabled = false;
   status.textContent = "";
+  viewer.on("error", ({ stage }) => {
+    if (stage !== "load") return;
+    save.disabled = restore.disabled = true;
+    document.querySelector("#readout").value = "";
+    status.textContent = "The display was lost. Reload the page to retry.";
+  });
 } catch {
   status.textContent = "Could not load the sample. Reload the page to retry.";
 }

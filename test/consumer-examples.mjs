@@ -9,9 +9,39 @@ export async function checkExamples(page, base) {
   const readout = page.locator("#readout");
   const canvases = page.locator("#viewer canvas");
   const axial = page.locator('#viewer canvas[data-plane="axial"]');
-  async function checkSource() {
+  const status = page.locator("#status");
+  const viewport = page.viewportSize();
+  const forced = page.context().browser().browserType().name() === "chromium";
+  async function checkAccess(lastControl) {
     const source = page.getByRole("link", { name: "Source and license", exact: true });
     assert.equal(await source.evaluate(link => link.href), base + "support.html#source-and-license");
+    assert.equal(await status.getAttribute("role"), "status");
+    assert.equal(await readout.getAttribute("aria-live"), "off");
+    assert.deepEqual(await page.evaluate(() => [
+      document.documentElement.scrollWidth <= innerWidth,
+      matchMedia("(prefers-reduced-motion: reduce)").matches,
+      document.getAnimations().length
+    ]), [true, true, 0]);
+    if (forced) assert.ok(await page.evaluate(() => matchMedia("(forced-colors: active)").matches));
+    await page.locator(lastControl).focus();
+    await page.keyboard.press("Tab");
+    assert.ok(await canvases.first().evaluate(canvas => {
+      const style = getComputedStyle(canvas);
+      return canvas.matches(":focus-visible") && style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0;
+    }), "Tab reaches the first slice with a focus outline");
+  }
+  // A transient loss preserves the last selection. If repainting fails too,
+  // the scan is revoked and the host must remove its stale measurements.
+  async function failRepaint() {
+    await axial.evaluate(canvas => {
+      canvas.dispatchEvent(new Event("contextlost"));
+      canvas.getContext = () => { throw Error("private-id"); };
+      canvas.dispatchEvent(new Event("contextrestored"));
+    });
+    await status.filter({ hasText: "display was lost" }).waitFor();
+    assert.doesNotMatch(await status.textContent(), /private-id/);
+    assert.equal(await canvases.count(), 0);
+    assert.equal(await readout.textContent(), "");
   }
   const waitForValue = value => readout.filter({ hasText: value }).waitFor();
   const openFile = (name, buffer) => page.locator("#file").setInputFiles({
@@ -19,7 +49,6 @@ export async function checkExamples(page, base) {
   });
 
   await page.goto(base + "examples/");
-  await checkSource();
   await waitForValue(centre);
   assert.equal(await canvases.count(), 3);
   // The example must track the pointer before release, including on Safari.
@@ -35,34 +64,59 @@ export async function checkExamples(page, base) {
   await page.mouse.up();
   await axial.press("ArrowLeft");
   assert.equal(await readout.textContent(), "Voxel 23, 24, 24 · Value 144");
-  await page.locator("#close").click();
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.emulateMedia({ reducedMotion: "reduce", forcedColors: forced ? "active" : null });
+  await checkAccess("#close");
+  await page.locator("#close").press("Enter");
   assert.equal(await canvases.count(), 0);
   assert.equal(await readout.textContent(), "");
+  assert.ok(await page.locator("#sample").evaluate(button => document.activeElement === button));
 
-  await openFile("truncated.nii", Buffer.from("incomplete"));
-  await page.locator("#status").filter({ hasText: "Could not open" }).waitFor();
+  await openFile("private-id.nii", Buffer.from("incomplete"));
+  await status.filter({ hasText: "Could not open" }).waitFor();
+  assert.match(await status.textContent(), /complete scalar/);
+  assert.doesNotMatch(await status.textContent(), /smaller|private-id/);
   assert.equal(await canvases.count(), 0);
   // An asymmetric input distinguishes a successful retry from the sample.
   const bytes = niftiFixture([6, 4, 3], [1, 1, 1], 1,
     [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]], (i, j, k) => i + 10 * j + 100 * k);
   await openFile("valid.nii.gz", gzipSync(Buffer.from(bytes)));
   await waitForValue("Voxel 3, 2, 1 · Value 123");
+  await failRepaint();
   await page.locator("#sample").click();
   await waitForValue(centre);
   assert.equal(await canvases.count(), 3);
 
   await page.getByRole("link", { name: "Playback", exact: true }).click();
-  await checkSource();
   await waitForValue(centre);
+  await checkAccess("#frame");
   await page.locator("#frame").press("End");
   await waitForValue("Voxel 24, 24, 24 · Value 192");
   assert.equal(await page.locator("#counter").textContent(), "4 / 4");
-  await page.getByRole("button", { name: "Play", exact: true }).click();
-  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  // Restart at the final frame so the next tick needs a redraw immediately.
+  const play = page.getByRole("button", { name: "Play", exact: true });
+  await axial.evaluate(canvas => canvas.dispatchEvent(new Event("contextlost")));
+  await play.press("Enter");
+  await status.filter({ hasText: "Playback stopped" }).waitFor();
+  assert.match(await status.textContent(), /Frame 4.*Try Play/);
+  assert.ok(await play.isEnabled());
+  assert.equal(await page.locator("#frame").getAttribute("aria-valuetext"), "Frame 4 of 4");
+  assert.equal(await readout.textContent(), "Voxel 24, 24, 24 · Value 192");
+  await page.locator("#frame").press("Home");
+  await status.filter({ hasText: "Could not change frames" }).waitFor();
+  assert.equal(await page.locator("#frame").inputValue(), "4");
+  await axial.evaluate(canvas => canvas.dispatchEvent(new Event("contextrestored")));
+  await play.press("Enter");
+  await waitForValue(centre);
+  await page.getByRole("button", { name: "Pause", exact: true }).press("Enter");
+  assert.equal(await status.textContent(), "");
+  await failRepaint();
+  assert.equal(await page.locator(".controls :disabled").count(), 2);
+  assert.equal(await page.locator("#counter").textContent(), "");
 
   await page.getByRole("link", { name: "Findings", exact: true }).click();
-  await checkSource();
   await waitForValue(centre);
+  await checkAccess("#save");
   await axial.press("ArrowRight");
   await page.locator("#save").click();
   const finding = JSON.parse(await page.locator("#record").textContent());
@@ -73,6 +127,19 @@ export async function checkExamples(page, base) {
   await page.locator("#restore").click();
   await page.locator("#status").filter({ hasText: "Verified and restored" }).waitFor();
   assert.equal(await readout.textContent(), "Voxel 25, 24, 24 · Value 144");
+  await axial.press("ArrowLeft");
+  finding.state.source.revision = "changed";
+  await page.locator("#record").evaluate((record, changed) => { record.textContent = JSON.stringify(changed); }, finding);
+  await page.locator("#restore").press("Enter");
+  await status.filter({ hasText: "Could not verify" }).waitFor();
+  assert.equal(await readout.textContent(), centre);
+  await page.locator("#save").press("Enter");
+  await page.locator("#restore").press("Enter");
+  await status.filter({ hasText: "Verified and restored" }).waitFor();
+  await failRepaint();
+  assert.equal(await page.locator(".controls :disabled").count(), 2);
+  await page.emulateMedia({ reducedMotion: null, forcedColors: null });
+  await page.setViewportSize(viewport);
 }
 
 // Resolve every guide and reference from the current project path.

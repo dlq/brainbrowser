@@ -33,8 +33,11 @@ export function playback(
     active = next;
     pending = waiting = undefined;
     if (!!previous !== !!next && changed) queueMicrotask(publish);
-    if (handle !== undefined) clock.cancel(handle);
-    previous?.abort();
+    try {
+      if (handle !== undefined) clock.cancel(handle);
+    } finally {
+      previous?.abort();
+    }
   }
   function pause() {
     replace();
@@ -57,10 +60,30 @@ export function playback(
     const job = new AbortController();
     const { signal } = job;
     let first: number, shown: number, start: number | undefined;
-    replace(job);
-    if (signal.aborted) return;
-    if (frame === null) waiting = begin;
-    else begin(frame);
+    try {
+      replace(job);
+      if (signal.aborted) return;
+      if (frame === null) {
+        // A delayed start belongs to playback. Keep its failure out of the seek's result.
+        waiting = index => {
+          try {
+            begin(index);
+          } catch (cause) {
+            fail(cause);
+          }
+        };
+      } else begin(frame);
+    } catch (cause) {
+      // Preserve synchronous exceptions for the caller of play().
+      if (!signal.aborted) pause();
+      throw cause;
+    }
+
+    function fail(cause: unknown) {
+      if (signal.aborted) return;
+      pause();
+      report(cause);
+    }
 
     function begin(index: number) {
       const restart = index === count - 1;
@@ -79,31 +102,28 @@ export function playback(
     async function tick() {
       if (signal.aborted) return;
       pending = undefined;
-      const now = clock.now();
-      start ??= now;
-      const steps = Math.floor(((now - start) * fps) / 1000);
-      const next = Math.min(count - 1, first + (mode === "every-frame" ? Math.min(steps, 1) : steps));
-      if (next !== shown) {
-        try {
-          await move(next, signal);
-        } catch (cause) {
-          if (!signal.aborted) {
-            pause();
-            report(cause);
-          }
-          return;
-        }
+      try {
+        const now = clock.now();
         if (signal.aborted) return;
-        shown = next;
-        // A slow read can span several deadlines. In every-frame mode,
-        // start the next interval only after this frame has been drawn.
-        if (mode === "every-frame") {
-          first = shown;
-          start = clock.now();
+        start ??= now;
+        const steps = Math.floor(((now - start) * fps) / 1000);
+        const next = Math.min(count - 1, first + (mode === "every-frame" ? Math.min(steps, 1) : steps));
+        if (next !== shown) {
+          await move(next, signal);
+          if (signal.aborted) return;
+          if (next === count - 1) return pause();
+          shown = next;
+          // A slow read can span several deadlines. In every-frame mode,
+          // start the next interval only after this frame has been drawn.
+          if (mode === "every-frame") {
+            first = shown;
+            start = clock.now();
+          }
         }
+        schedule();
+      } catch (cause) {
+        fail(cause);
       }
-      if (next === count - 1) pause();
-      else schedule();
     }
   }
   return {

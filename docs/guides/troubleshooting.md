@@ -36,13 +36,20 @@ browser could not display the image. Check the browser console first.
 
 ## A file fails to load
 
+**Check completeness first.** Try the [sample](../../examples/consumer/index.html),
+then retry with a complete copy of the scan. A file can have a valid header
+and still be missing part of the last frame. Check its byte count or checksum
+against a trusted copy. For a remote read, verify that the response contains
+image data and that every requested range comes from the same revision.
+Changing the size limit cannot recover missing bytes.
+
 Local NIfTI files use gzip detection. A network stream needs
 `compression: "gzip"` only when the bytes arriving at the viewer are
 still compressed. If the browser decoded the HTTP content encoding,
 leave the default. Check the response status and body before passing
 the stream to the viewer.
 
-The default `maxBytes` limit is 256 MiB. A small compressed file can
+**Check the decoded size.** The default `maxBytes` limit is 256 MiB. A small compressed file can
 exceed the limit after decoding. For a long, uncompressed NIfTI series
 try `viewer.load(file, { mode: "paged" })` when one frame fits. A single
 gzip stream requires sequential reads. See [large scans](../formats/progressive.md)
@@ -54,6 +61,31 @@ operation and listen for [viewer errors](../../src/viewer/README.md#input-and-ow
 to distinguish loading, playback and 3D failures. Clear stale readouts
 if the viewer clears the image. Replacing a scan can reject the old
 request with `AbortError`. Let the current request update the panel.
+
+## Playback stops or the slider disagrees with the image
+
+Reaching the last frame, hiding the tab or seeking manually stops playback.
+Try [the four-frame example](../../examples/consumer/playback.html). Select
+frame 4 and press **Play**. The first frame should return, with value 144
+at the centre. At the end, the button should read **Play** again.
+
+If a frame fails to load or draw, check `viewer.selection`. A selection
+means the viewer retained a measurement. Restore the slider from
+`selection.frame` and retry when the image is available. If the selection
+is null, clear the value, disable playback and reload the scan.
+
+## My app reports the same failure twice
+
+Use one visible [status message](../../examples/consumer/playback.mjs) with
+`role="status"`. Keep raw exceptions, file names and source URLs private.
+Choose one reporting path for each operation.
+
+| Operation | What the host should handle |
+| --- | --- |
+| Open a scan | Catch the rejected `load()` promise. It can coincide with an error event at stage `load`. The [first image example](../../examples/consumer/index.mjs) subscribes after the promise resolves to catch later display failures. |
+| Seek or restore | Catch the rejection from `setFrame()` or `restoreFinding()`. Ignore a superseded request. Keep the last verified selection if the image is still available. |
+| Start playback | Catch synchronous exceptions from `play()`. A later failure, including a delayed start after a seek, pauses the run and emits an error at stage `playback`. Use the `playback` event to update the button. |
+| Show a volume | If an error arrives at stage `volume`, check `volumeMode` and offer the remaining slices. Avoid a second message for the same fallback. |
 
 ## The point or value looks wrong
 
@@ -76,6 +108,16 @@ The optional renderer needs WebGL2, `ResizeObserver` and a usable
 graphics context. Check that the dynamic module loads and that the
 [3D panel has room](embedding.md#size-the-3d-panel). Keep the keyboard
 focus indicator visible in your host's stylesheet.
+
+## PNG export fails
+
+Wait for the requested frame to finish drawing. Try
+`await viewer.exportPNG(1024)` with slices visible. For a volume-only view,
+use `await viewer.exportPNG({ panels: "visible" })`. If a canvas loses its
+graphics context, wait for the display to recover before retrying. If
+that fails, reopen the scan. A caption needs room inside the requested
+size and can have at most two lines. Keep identifiable text and images
+out of shared examples.
 
 ## Old views or duplicate canvases remain
 

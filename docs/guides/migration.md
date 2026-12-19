@@ -293,14 +293,17 @@ instructions in `NOTICE.txt` and support notes in the offline API reference.
 Keep `NOTICE.txt` and `LICENSE` with the packages. Runtime modules and type
 declarations match dev.51 and dev.36 byte for byte.
 
-Keep viewer dev.43 with geometry dev.29 as the stable reference. Use
-dev.51 with geometry dev.36 as the comparison for the private dev.52 and
-dev.37 candidate. All three use the same public imports,
-typed commands, session format and finding formats.
+Viewer dev.53 keeps geometry dev.37. If a custom clock throws at startup,
+`play()` still throws and the failed run stops. After a queued seek or
+during playback, listen for an `error` with stage `playback`. Refresh the
+button from `viewer.playing`. No import or saved record changes are needed.
+
+Keep viewer dev.43 with geometry dev.29 as the stable reference. Compare
+the candidate with dev.52 and geometry dev.37 to isolate the playback fix.
 
 After setup in a full checkout of the fork, compare the candidate with
-all 44 previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
-through [dev.51](https://github.com/dlq/brainbrowser/commit/cfc2675ca505911d6c11906528e6b5c86dbc540b).
+all 45 previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
+through [dev.52](https://github.com/dlq/brainbrowser/commit/18d7e49f19d6e9b8a1c773ad69956cc8dab67ee5).
 The [upgrade script](../../test/verify-upgrade.mjs) rebuilds each revision
 from local Git objects in a temporary directory, verifies its archive
 SHA-256 and packs the current viewer. This requires `tar` and the installed
@@ -312,12 +315,12 @@ node test/verify-upgrade.mjs chromium firefox webkit
 
 To use retained archives instead, check each SHA-256 against its saved
 inventory before running the [rollback test](../../test/verify-rollback.mjs).
-Run both commands below again using dev.51 as the first argument.
+Run both commands below again using dev.52 as the first argument.
 
 ```sh
 node test/verify-rollback.mjs \
   build/viewer/brainbrowser-viewer-0.0.0-dev.43.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.52.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.53.tgz
 ```
 
 The check installs each archive offline, runs three isolated pages in
@@ -347,7 +350,7 @@ read individual modules from each archive.
 ```sh
 node test/verify-raster.mjs \
   build/viewer/brainbrowser-viewer-0.0.0-dev.43.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.52.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.53.tgz
 ```
 
 Each build uses its own geometry and slice renderer in the same browser
@@ -362,6 +365,40 @@ Readers before dev.5 reject the additional native cut field and the
 `affine` grid form. Keep the original record and its source revision if
 rolling back. Use a reader that understands the recorded geometry to open
 selections from MINC, DICOM or MGH. Never relabel an affine as an sform.
+
+## Beta publication and rollback
+
+**Proposed procedure for the authorized release owners.** Current
+development builds remain private. No workflow publishes npm packages.
+
+1. Record approval for the viewer scope, repository, build environment,
+   support window and security channel. Confirm the license, notices and
+   source offer. Keep standalone geometry private. Assign a reviewer
+   independent of the person preparing the release.
+2. On the proposed release revision, review the changelog, compatibility
+   matrix, API baseline, citation metadata and migration notes. Compare
+   the rollback tests with the previous release. Record the exact version,
+   current registry tags if any and prior verified installer and lockfile.
+3. After approval, prepare a separate public viewer manifest. Change only
+   reviewed fields and update installation **and usage** instructions.
+   Build once from the reviewed tag. Recheck the packed contents, SHA-256,
+   npm integrity, source download, dry run and clean app installs. Stop
+   on unexpected differences. The private simulation does not authorize
+   this step or supply the public tarball.
+4. Require approval for those exact bytes. Use the agreed trusted publishing
+   workflow with provenance and the `next` tag. Leave `latest` unchanged.
+   Independently download that exact version and verify integrity, source
+   revision and provenance. Reinstall into a fresh app, open the sample,
+   check voxel (24, 24, 24) at value 144, close the viewer and repeat
+   with the lockfile. Check the npm README and the live site before
+   announcing availability.
+5. If verification fails, stop promotion and record the affected version.
+   Restore the previous verified `next` target if one exists. For a first
+   beta, withdraw the beta tag without redirecting users to an unrelated
+   package. Notify affected testers through the agreed channel. Restore
+   each application's previous manifest, lockfile and viewer assets,
+   reinstall, then verify the saved selection and original measurement.
+   Issue a corrected version and repeat all checks.
 
 ## Release decisions still required
 
