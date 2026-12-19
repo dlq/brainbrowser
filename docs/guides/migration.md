@@ -247,9 +247,14 @@ directly, call `draw` again after restoration. You can supply a redraw
 callback as its fourth argument. A failed paint can reject an export or
 require reloading the image.
 
+Viewer dev.39 keeps geometry dev.28. Cancelling a Blob or File input
+also releases the wait for its first two bytes during compression
+detection. A replacement or disposal rejects the old load with
+`AbortError`. The browser can finish the original read independently.
+
 After setup in a full checkout of the fork, compare the candidate with
-all 30 previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
-through [dev.37](https://github.com/dlq/brainbrowser/commit/b8489ab5b5489fa3164e29612325c49226e1ef68).
+all 31 previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
+through [dev.38](https://github.com/dlq/brainbrowser/commit/209c4a23a058e64db418ad282372d1d7bd49742c).
 The [upgrade script](../../test/verify-upgrade.mjs) rebuilds each revision
 from local Git objects in a temporary directory, verifies its archive
 SHA-256 and packs the current viewer. This requires `tar` and the installed
@@ -264,8 +269,8 @@ inventory before running the [rollback test](../../test/verify-rollback.mjs).
 
 ```sh
 node test/verify-rollback.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.37.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.38.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.38.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.39.tgz
 ```
 
 The check installs each archive offline, runs three isolated pages in
@@ -286,8 +291,8 @@ read individual modules from each archive.
 
 ```sh
 node test/verify-raster.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.37.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.38.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.38.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.39.tgz
 ```
 
 Both versions draw in the same browser with identical fonts, inputs

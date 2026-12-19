@@ -30,7 +30,7 @@ This example limits local maps to 64 MiB and 256³ voxels.
 `npm run pack:local` produces two tarballs. Install the viewer alone in a host.
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.38.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.39.tgz
 ```
 
 ## Mount and unmount
@@ -99,8 +99,9 @@ order and reports `selection.rasVoxel` as null.
   selection before notifying the old provider of cancellation. A signal
   supplied at load time governs that image's lifetime. Aborting inside
   a loading or header listener stops delivery to subsequent listeners.
-  Forward the signal to your transport. The decoder can release a stalled
-  range reader on cancellation, but only the host can stop its own I/O.
+  Forward the signal to your transport so the host can stop its own I/O.
+  For a Blob or File, cancellation releases the caller even during gzip
+  detection. The browser may finish a pending read. Its result is ignored.
 - Byte inputs default to NIfTI. For MGH and MGZ pass `{ format: "mgh" }`.
   The sequential reader requires explicit scanner geometry, checks the
   header and payload, and waits for the end of the input before displaying

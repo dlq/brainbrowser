@@ -105,6 +105,38 @@ test("abort before headers rejects promptly, then cancels a late body exactly on
   }
 });
 
+test("cancelling a file read releases the load during gzip detection or the first data range", { timeout: 3000 }, async () => {
+  for (const [data, options] of [
+    [bytes, config], [bytes, { ...config, mode: "paged" }], [gzip, config],
+    [mghFixture(), mgh], [gzipSync(mghFixture()), mgh]
+  ]) for (const stall of [1, 2]) {
+    const file = new File([data], "scan");
+    const slice = file.slice.bind(file);
+    const controller = new AbortController();
+    const started = Promise.withResolvers(), pending = Promise.withResolvers();
+    let calls = 0;
+    file.slice = (start, end) => {
+      const part = slice(start, end);
+      if (++calls === stall) part.arrayBuffer = () => {
+        started.resolve();
+        return pending.promise;
+      };
+      return part;
+    };
+    const load = readImage(file, options, controller.signal, assert.fail, assert.fail);
+    await started.promise;
+    const reason = stall === 1 ? new Error("file replaced") : null;
+    controller.abort(reason);
+    await assert.rejects(load, error => error === reason);
+    // Native file I/O can still finish after its consumer is gone.
+    if (stall === 1) pending.resolve(await slice(0, 2).arrayBuffer());
+    else pending.reject(new Error("late file error"));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(calls, stall);
+    assert.equal(getEventListeners(controller.signal, "abort").length, 0);
+  }
+});
+
 test("opening or decoding failure stops the transfer without aborting the caller", async () => {
   const controller = new AbortController();
   for (const open of [() => { throw Error("offline"); }, () => Promise.reject(Error("timeout")),

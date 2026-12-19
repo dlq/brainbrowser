@@ -11,7 +11,8 @@ export async function verifyLoadLifecycle(page) {
       affineMM: [[1,0,0,0], [0,1,0,0], [0,0,1,0]] });
     const point = { space: "storedVoxel", xyz: [1, 2, 3] };
     const results = {};
-    for (const action of ["replace", "dispose", "loading", "header", "preempt", "metadata", "centre"]) {
+    for (const action of ["replace", "dispose", "loading", "header", "preempt", "metadata", "centre",
+      "replaceFile", "disposeFile"]) {
       const node = document.body.appendChild(document.createElement("div"));
       const viewer = createViewer(node, { centerSpace: action === "centre" ? "rasVoxel" : "storedVoxel" });
       const stop = new AbortController();
@@ -24,7 +25,26 @@ export async function verifyLoadLifecycle(page) {
         }
         viewer.on("selection", e => events.push(["selection", e.id, e.value]));
         viewer.on("ready", e => events.push(["ready", e.id]));
-        if (action === "replace" || action === "dispose") {
+        if (action === "replaceFile" || action === "disposeFile") {
+          // A native File read can outlive the mount. Stall only gzip
+          // detection and finish the read after cancellation has settled.
+          const started = Promise.withResolvers(), held = Promise.withResolvers();
+          const file = new File([bytes], "fixture.nii");
+          file.slice = (start, end) => {
+            record.range = [start, end];
+            const part = Blob.prototype.slice.call(file, start, end);
+            part.arrayBuffer = () => { started.resolve(); return held.promise; };
+            return part;
+          };
+          const pending = viewer.load(file).then(() => "unexpected success", error => error.name);
+          await started.promise;
+          if (action === "replaceFile") await viewer.load(scan);
+          else viewer.dispose();
+          record.result = await Promise.race([pending, new Promise(resolve => setTimeout(() => resolve("stalled"), 0))]);
+          held.resolve(bytes.slice(0, 2).buffer);
+          await pending;
+          record.value = viewer.selection?.value ?? null;
+        } else if (action === "replace" || action === "dispose") {
           let sampler;
           const source = { size: bytes.length, async read(start, length, signal) {
             if (!start) signal.addEventListener("abort", () => {
@@ -64,6 +84,9 @@ export async function verifyLoadLifecycle(page) {
   assert.deepEqual(results, {
     replace: { ...retired, events: [["loading", 2], ["selection", 2, 13], ["ready", 2]] },
     dispose: { ...retired, events: [] },
+    replaceFile: { range: [0, 2], result: "AbortError", value: 13,
+      events: [...started, ["loading", 2], ["selection", 2, 13], ["ready", 2]] },
+    disposeFile: { range: [0, 2], result: "AbortError", value: null, events: started },
     loading: { ...cancelled, events: [] },
     header: { ...cancelled, events: started },
     preempt: { ...cancelled, events: [] },

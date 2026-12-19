@@ -9,6 +9,12 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Viewer dev.39 stops waiting for a local file when a load is cancelled
+  during automatic gzip detection. Replacing the file or closing the
+  viewer no longer leaves the original load pending.
+- The optional DICOM loader preserves the first slice's patient position
+  when building the world transform. Recheck samples on oblique voxel
+  boundaries if you used an earlier plugin.
 - Geometry dev.28 keeps voxel offsets separate from a shared world origin
   at half-voxel boundaries. This prevents false differences between
   matching scans and incorrect partner labels in paired findings.

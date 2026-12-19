@@ -42,9 +42,9 @@ function fileReader(file: Blob | Uint8Array): RangeReader<AbortSignal> {
   return {
     size: file.size,
     async read(offset, length, signal) {
-      signal.throwIfAborted();
-      const bytes = await file.slice(offset, offset + length).arrayBuffer();
-      signal.throwIfAborted();
+      // Blob.arrayBuffer has no abort signal. Release the consumer even
+      // during the two-byte gzip check, before a decoder owns the read.
+      const bytes = await waitForInput(signal, () => file.slice(offset, offset + length).arrayBuffer());
       return new Uint8Array(bytes);
     }
   };
