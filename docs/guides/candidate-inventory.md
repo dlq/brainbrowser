@@ -73,6 +73,31 @@ and its lockfiles available. To roll back, restore the matching archives,
 manifest and lockfile together, reinstall and repeat the
 [saved-state checks](migration.md#rehearse-an-upgrade-and-rollback).
 
+### Assemble the dev.52 evaluation kit
+
+Keep the [stable dev.43 ZIP](#reproduce-the-private-zip) intact. Compare
+the candidate with both dev.43 and dev.51 using the [migration checks](migration.md#rehearse-an-upgrade-and-rollback).
+After `npm run test:release`, use Python 3.9 or later from a clean
+checkout of the candidate. Choose a new output path outside the checkout.
+
+```sh
+python3 -I test/private-build/candidate.py ../brainbrowser-dev52.zip
+python3 -I test/private-build/candidate.py --verify ../brainbrowser-dev52.zip
+```
+
+Record the ZIP's SHA-256 separately. The [builder](../../test/private-build/candidate.py)
+checks both package hashes, the example modules and the pinned source
+link. The [workflow](../../.github/workflows/private-build.yml) compares
+digests across Linux, Windows and macOS. No ZIP is uploaded.
+
+Extract privately and follow the included `README.md`. Run
+`node docs/serve.mjs` in the extracted directory for the offline guide
+and three synthetic examples. The two local npm archives live in `docs/`.
+Use `inventory.json` to identify the exact source commit. The inventory
+also describes classic build files that are outside this kit. Keep
+independent anatomy, screen-reader, onboarding and physical GPU trials
+separate from automated build results.
+
 ### Before a future public beta
 
 Keep both manifests private during rehearsal. Resolve the [package review](../design/package-review.md)

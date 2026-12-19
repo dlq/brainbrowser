@@ -1,9 +1,45 @@
-# Validation history through viewer dev.44
+# Validation history through viewer dev.52
 
 This record preserves results for the builds and environments named below.
 See the [active plan](../../PLANS.md) for pending decisions, the
 [acceptance criteria](../design/acceptance.md) for test requirements
 and the [refactor audit](../audit.md) for comparisons with dev.43.
+
+## Viewer dev.52
+
+Compare [viewer dev.52 and geometry dev.37](../design/package-review.md)
+with dev.51 and the fixed dev.43 reference. The [regression cases](https://github.com/dlq/brainbrowser/commit/b62168fdd5a66be3d2f6285e0aa2236b872137f9)
+exercise sheared half-voxel ties in both registration directions, missing
+reslice samples, invalidated paired findings, malformed NIfTI-1 and NIfTI-2
+qforms, world-coordinate overflow and classic DICOM window thresholds.
+
+On macOS, the following automated checks passed with all three viewer
+archives. The [reference data and procedures](../../test/registration/README.md)
+use public scans and annotations. No images are included in the kit.
+
+- NiBabel 5.5.0 and SciPy 1.18.1 reproduced the [NIfTI fixtures](../../test/nifti-reference/README.md)
+  and deformation references. A separate comparison streamed the decoded
+  values in stored order as little-endian doubles, normalizing signed zero.
+  All eight digests matched NiBabel across 91,962,338 samples, including
+  the 137-frame scan. The dev.52 traversal in closest RAS order also matched.
+- The MNI atlas checks reproduced 256 paired findings and 225 displacement
+  probes. Maximum absolute intensity differences for two oblique planes
+  were below 8 × 10⁻¹¹. The test warp brought 19 of 32 landmark pairs closer.
+  Agreement with reference sampling alone cannot validate that registration.
+- The FreeSurfer reconstruction matched expected samples and labels at
+  295,519 cortical midpoints. All 512 reverse probes agreed within
+  2 × 10⁻¹⁶ mm. Chromium, Firefox and WebKit each reopened 64 independently
+  annotated landmarks on two templates and checked three planes in both
+  display conventions. Full and cutaway volume pixels agreed within one
+  level per colour channel.
+- With Metal on the integrated Apple M3 GPU, 24 measured pairs against
+  each reference checked 49,152 full and cutaway rays. Maximum error
+  was one level per RGB channel. This leaves discrete GPUs untested.
+- Dev.52 read and returned saved sessions to each reference in all three
+  engines. All 81 [slice tiles](../../test/verify-raster.mjs) matched
+  byte for byte per comparison. The [macOS accessibility test](../../test/accessibility/README.md)
+  also passed on dev.52. Keep independent anatomy, screen-reader and
+  physical device trials open.
 
 ## Viewer dev.44
 

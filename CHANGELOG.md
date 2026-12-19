@@ -14,9 +14,13 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Viewer dev.52 and geometry dev.37 add credits and source instructions
+  in `NOTICE.txt` and mark experimental APIs and implementation helpers
+  in the installed reference. Runtime modules, declarations and saved
+  formats are unchanged. See the [private evaluation guide](docs/guides/candidate-inventory.md#assemble-the-dev52-evaluation-kit).
 - The [support guide](docs/guides/support.md) identifies the preferred
   imports, experimental 3D controls, source and license. The combined
-  reference flags implementation helpers. Existing archives are unchanged.
+  reference flags implementation helpers.
 - Viewer dev.51 and geometry dev.36 link to the fork's repository,
   documentation and reporting instructions. Both packages
   remain private. Runtime APIs and saved formats are unchanged.

@@ -43,3 +43,48 @@ jobs:
       - run: npm run test:candidate
         working-directory: baseline
       - run: python -I recipe/test/private-build/reproduce.py baseline --check-consumers
+
+  candidate:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    outputs:
+      linux: ${{ steps.kit.outputs.Linux }}
+      windows: ${{ steps.kit.outputs.Windows }}
+      macos: ${{ steps.kit.outputs.macOS }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+      - run: npm run setup
+      - run: npm run test:release
+      - name: Rebuild the local evaluation ZIP and share only its digest
+        id: kit
+        shell: bash
+        env:
+          KIT: ${{ runner.temp }}/candidate.zip
+        run: |
+          python -I test/private-build/candidate.py "$KIT"
+          python -I test/private-build/candidate.py --verify "$KIT"
+          node -p "process.env.RUNNER_OS + '=' + require('node:crypto').hash('sha256', require('node:fs').readFileSync(process.env.KIT))" >> "$GITHUB_OUTPUT"
+
+  compare-kits:
+    needs: candidate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require identical evaluation ZIPs on all three platforms
+        env:
+          LINUX: ${{ needs.candidate.outputs.linux }}
+          WINDOWS: ${{ needs.candidate.outputs.windows }}
+          MACOS: ${{ needs.candidate.outputs.macos }}
+        run: |
+          printf 'Linux %s\nWindows %s\nmacOS %s\n' "$LINUX" "$WINDOWS" "$MACOS"
+          [[ "$LINUX" =~ ^[0-9a-f]{64}$ && "$LINUX" == "$WINDOWS" && "$LINUX" == "$MACOS" ]]
