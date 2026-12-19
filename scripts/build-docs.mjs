@@ -1,0 +1,185 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Compile the same guides people read on GitHub. Only the listed guides,
+// samples and private npm archives belong in the local documentation site.
+import { execFileSync } from "node:child_process";
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, posix, resolve } from "node:path";
+import { Marked, Renderer } from "marked";
+import { writeReference } from "./api-reference.mjs";
+
+const root = resolve(import.meta.dirname, "..");
+const output = join(root, "build/docs");
+const read = path => readFileSync(join(root, path), "utf8");
+const assets = ["api.html"];
+function write(file, data) {
+  writeFileSync(join(output, file), data);
+  assets.push(file);
+}
+const repository = "https://github.com/dlq/brainbrowser";
+const groups = {
+  "Get started": {
+    index: "Overview", "getting-started": "Quick start", examples: "Examples",
+    integrations: "Embed in an app", troubleshooting: "Troubleshooting"
+  },
+  Guides: {
+    viewer: "Viewer controls", embedding: "Plain HTML and CSP", progressive: "Loading large scans",
+    review: "Findings and comparison", inspection: "Time series", cutaway: "3D cutaways",
+    "surface-link": "Linked surfaces", deformation: "Displacement fields",
+    webview: "VS Code webviews", portal: "Research portals", classic: "Classic viewers"
+  },
+  Reference: {
+    api: "API reference", geometry: "Geometry package", "nifti-affine": "Coordinates",
+    "nifti-codec": "NIfTI", mgh: "MGH and FreeSurfer", dicom: "DICOM", migration: "Migration"
+  }
+};
+const formats = ["progressive", "nifti-codec", "nifti-affine", "mgh", "dicom"];
+const pages = new Map();
+for (const group of Object.values(groups)) {
+  for (const [key, title] of Object.entries(group)) {
+    if (key === "api") continue;
+    const source = ["viewer", "geometry"].includes(key) ? `src/${key}/README.md` :
+      `docs/${formats.includes(key) ? "formats" : "guides"}/${key === "index" ? "overview" : key}.md`;
+    pages.set(source, { key, title });
+  }
+}
+
+const packages = ["viewer", "geometry"].map(id => {
+  const { version } = JSON.parse(read("src/" + id + "/package.json"));
+  return { id, version, file: `brainbrowser-${id}-${version}.tgz` };
+});
+const samples = ["index.html", "index.mjs", "sample.mjs", "playback.html", "playback.mjs",
+  "findings.html", "findings.mjs", "examples.css"];
+function installExamples() {
+  const temp = mkdtempSync(join(tmpdir(), "brainbrowser-docs-"));
+  try {
+    writeFileSync(join(temp, "package.json"), '{"private":true,"type":"module"}');
+    const archives = packages.map(({ id, file }) => {
+      const archive = join(root, "build", id, file);
+      copyFileSync(archive, join(output, file));
+      return archive;
+    });
+    execFileSync(process.execPath, [process.env.npm_execpath, "install", "--offline", "--ignore-scripts",
+      "--no-audit", "--no-fund", ...archives], { cwd: temp, stdio: "inherit" });
+    const viewer = join(temp, "node_modules/@brainbrowser/viewer");
+    const dir = join(output, "examples");
+    cpSync(join(viewer, "dist"), join(dir, "vendor"), { recursive: true });
+    copyFileSync(join(viewer, "LICENSE"), join(dir, "LICENSE"));
+    for (const path of samples) {
+      const source = read("examples/consumer/" + path);
+      // The same examples also work standalone, without a parent site.
+      write("examples/" + path, path.endsWith(".html") ?
+        source.replace("<strong>BrainBrowser</strong>", '<a href="../index.html">BrainBrowser Docs</a>') : source);
+    }
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+}
+
+function target(page, href) {
+  if (href === "http://127.0.0.1:8012/examples/") return "examples/index.html";
+  if (href.startsWith(repository + "/blob/dev/")) {
+    const path = href.slice((repository + "/blob/dev/").length);
+    if (pages.has(path)) return pages.get(path).key + ".html";
+  }
+  if (/^(https?:|mailto:|#)/i.test(href)) return href;
+  const [relative, anchor] = href.split("#");
+  const path = posix.join(posix.dirname(page), relative);
+  const suffix = anchor ? "#" + anchor : "";
+  if (pages.has(path)) return pages.get(path).key + ".html" + suffix;
+  if (path.startsWith("examples/consumer/")) return path.replace("examples/consumer/", "examples/") + suffix;
+  if (path === "LICENSE") return "examples/LICENSE";
+  return repository + "/blob/dev/" + path + suffix;
+}
+
+const escape = text => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+function highlight(text, lang) {
+  if (lang === "sh") return text.split("\n").map(line => "<span>" + escape(line) + "</span>").join("\n");
+  if (!["ts", "tsx", "js", "javascript"].includes(lang)) return escape(text);
+  return escape(text).replace(/&quot;.*?&quot;|\b(?:export|import|const|let|async|function|return|await|from|if|try|catch|throw|new)\b|\b\w+(?=\()/g,
+    (word, i, code) => {
+      const type = word.startsWith("&") ? "literal" : code[i + word.length] === "(" ? "call" : "keyword";
+      return '<span class="' + type + '">' + word + "</span>";
+    });
+}
+
+const index = [];
+function render(source, page) {
+  const headings = [];
+  const ids = new Set();
+  const renderer = new Renderer();
+  renderer.link = function(token) {
+    if (page.key === "index" && token.text === "Download the viewer") {
+      return `<a download href="./${packages[0].file}">Download the viewer</a>`;
+    }
+    return Renderer.prototype.link.call(this, { ...token, href: target(source, token.href) });
+  };
+  renderer.html = ({ text }) => escape(text);
+  renderer.heading = function({ tokens, text, depth }) {
+    const title = text.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replaceAll("`", "");
+    const base = title.toLowerCase().replace(/[^\p{L}\p{N}_ -]/gu, "").replaceAll(" ", "-");
+    let id = base;
+    for (let n = 1; ids.has(id); n++) id = base + "-" + n;
+    ids.add(id);
+    if (depth === 2) headings.push({ title, id });
+    return `<h${depth} id="${id}">${this.parser.parseInline(tokens)}</h${depth}>\n`;
+  };
+  renderer.code = ({ text, lang }) => {
+    const type = lang?.split(/\s/)[0];
+    const code = highlight(text, type);
+    return `<div class="snippet"><pre><code class="${type === "sh" ? "shell" : "source"}">${code}</code></pre>` +
+      '<button type="button" aria-label="Copy code" title="Copy code"></button></div>';
+  };
+  let article = new Marked({ renderer }).parse(read(source));
+  if (page.key === "index") article = article.replace(/<p>(<a [^>]+>Open the viewer →.*)<\/p>/,
+    (_, links) => '<p class="actions">' + links.replace(" · ", " ") + "</p>");
+  for (const section of article.split(/(?=<h[123] )/)) {
+    const match = section.match(/^<h[123] id="([^"]*)">(.*?)<\/h[123]>/);
+    if (!match) continue;
+    const plain = html => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+    index.push([page.key + ".html#" + match[1], page.title, plain(match[2]), plain(section).toLowerCase()]);
+  }
+  const navigation = Object.entries(groups).map(([name, links]) => `<h2>${name}</h2>` +
+    Object.entries(links).map(([key, label]) =>
+      `<a href="${key}.html"${key === page.key ? ' aria-current="page"' : ""}>${label}</a>`).join("")).join("");
+  const toc = headings.map(({ title, id }) => `<a href="#${id}">${escape(title)}</a>`).join("");
+  const downloads = packages.map(({ file, id, version }) =>
+    `<a download href="./${file}">${id} ${version.replace("0.0.0-", "")}</a>`).join(" · ");
+  write(page.key + ".html", `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${page.title} · BrainBrowser Docs</title>
+<link rel="icon" href="mark.svg"><link rel="stylesheet" href="docs.css">
+<script defer src="search.js"></script><script defer src="docs.js"></script></head>
+<body><a class="skip" href="#content">Skip to content</a>
+<header>
+  <a class="brand" href="index.html"><img alt="" src="mark.svg" width="40" height="38">BrainBrowser<span>Docs</span></a>
+  <button id="menu" aria-expanded="false" aria-controls="navigation">Menu</button>
+  <div class="search" role="search">
+    <input id="query" type="search" autocomplete="off" aria-label="Search the docs" placeholder="Search the docs…" aria-controls="matches">
+    <kbd>/</kbd><div id="matches" hidden></div>
+  </div>
+  <div class="links"><a href="api.html">API reference</a><a href="${repository}">GitHub ↗</a></div>
+</header>
+<div class="layout">
+  <nav id="navigation" aria-label="Documentation">${navigation}</nav>
+  <main id="content" tabindex="-1"><article>${article}</article>
+  <footer><strong>Private packages</strong> · ${downloads}<br>
+  <a href="examples/LICENSE">AGPL-3.0-or-later</a> · <a href="${repository}/blob/dev/${source}">View source ↗</a></footer></main>
+  <aside>${toc ? "<h2>On this page</h2>" + toc : ""}</aside>
+</div></body></html>`);
+}
+
+mkdirSync(output, { recursive: true });
+installExamples();
+writeReference(root, undefined, "./index.html");
+for (const file of ["docs.css", "docs.js", "mark.svg"]) write(file, read("scripts/docs/" + file));
+for (const [source, page] of pages) render(source, page);
+write("search.js", "const guideIndex = " + JSON.stringify(index) + ";\n");
+assets.push("examples/LICENSE", ...packages.map(pkg => pkg.file));
+for (const path of readdirSync(join(output, "examples/vendor"), { recursive: true })) {
+  if (path.endsWith(".mjs")) assets.push("examples/vendor/" + path.replaceAll("\\", "/"));
+}
+write("routes.json", JSON.stringify(assets.sort()));
+// Keep the dependency-free launcher outside the HTTP routes.
+copyFileSync(join(root, "scripts/docs/serve.mjs"), join(output, "serve.mjs"));
+console.log(`Built ${pages.size} guides, API reference and three examples in build/docs`);

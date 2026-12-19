@@ -6,6 +6,7 @@
     "@biomejs/biome": "2.6.11",
     "jquery": "4.1.0",
     "jquery-ui": "1.14.2",
+    "marked": "18.4.2",
     "pako": "3.0.3",
     "sax": "1.8.1",
     "terser": "5.51.4"
@@ -32,10 +33,14 @@
     "test:package": "npm test --prefix src/geometry && npm test --prefix src/viewer",
     "test:classic": "node scripts/build-classic.mjs --check",
     "build:classic": "node scripts/build-classic.mjs",
+    "docs:serve": "npm run docs:build && node build/docs/serve.mjs",
+    "docs:build": "npm run pack:local && node scripts/build-docs.mjs",
+    "test:frameworks": "node test/integrations/check.mjs",
+    "test:consumer": "npm run docs:build && node test/consumer.mjs",
     "docs:api": "npm run build --prefix src/geometry && npm run build --prefix src/viewer && node scripts/api-reference.mjs",
     "build": "npm run build:classic && npm run docs:api",
     "test:candidate": "npm run test:classic && npm run pack:local && node scripts/candidate-inventory.mjs --check",
-    "pack:local": "npm run pack:local --prefix src/geometry && npm run pack:local --prefix src/viewer"
+    "pack:local": "npm run pack:local --prefix src/geometry && npm run pack:local --prefix src/viewer && node scripts/api-reference.mjs"
   },
   "private": true,
   "packageManager": "npm@11.21.3"

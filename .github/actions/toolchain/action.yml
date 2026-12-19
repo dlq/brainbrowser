@@ -10,6 +10,7 @@ runs:
         cache-dependency-path: |
           package-lock.json
           test/package-lock.json
+          test/integrations/package-lock.json
           src/geometry/package-lock.json
     - shell: bash
       working-directory: ${{ github.workspace }}

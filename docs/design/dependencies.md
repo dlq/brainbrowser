@@ -6,7 +6,10 @@
 
 ## What runs today on the fork
 
-Node 24.24.0 and npm 11.21.3 run three locked installations.
+Node 24.24.0 and npm 11.21.3 run three core installations. A fourth
+[isolated test project](../../test/integrations/package.json) compiles and
+runs the React and Vue guide examples. These frameworks are optional host
+choices. Marked renders the offline documentation at build time.
 [Root tools](../../package.json) use Terser 5.51.4, pako 3.0.3, sax 1.8.1 and the demo-only UI dependencies.
 The [test project](../../test/package.json) uses Playwright 1.66.0 and
 QUnit 3.0.0. It installs Daikon 1.2.45 for optional DICOM tests,
@@ -52,13 +55,13 @@ from the test lockfile. Instrumented scripts and bundles live in a temporary
 copy. The distributed code and both private packages contain no test tooling.
 
 The [advisory job](../../.github/workflows/geometry-package.yml) queries
-the npm registry for all three lockfiles on pushes and pull requests.
+the npm registry for all four lockfiles on pushes and pull requests.
 It checks development tools too. A reported advisory or a registry error
 fails that job independently of the offline candidate checks. To repeat it
 locally, run the following from the repository root.
 
 ```sh
-for project in . test src/geometry; do
+for project in . test src/geometry test/integrations; do
   npm audit --prefix "$project" --include=dev --package-lock-only --audit-level=low
 done
 ```

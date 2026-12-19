@@ -29,6 +29,29 @@ After a classic edit, run `npm run build:classic` before `npm test` so
 the source and bundle agree. The external reference checks below are
 separate from these commands.
 
+## Library consumers
+
+Run `npm run test:consumer` after setup and Chromium installation. This
+builds the guides, downloads and installs both private packages offline,
+and runs the first viewer, playback, findings and plain HTML examples.
+It also checks the copyable TypeScript, JavaScript and geometry recipes.
+The extended suite includes this run.
+
+For framework changes, run these additional commands after the consumer
+check. The separate lockfile keeps React, Vue and the example bundler out
+of the normal install and the published code.
+
+```sh
+npm ci --prefix test/integrations --ignore-scripts
+npm run test:frameworks
+```
+
+TypeScript checks the React component and Vue setup script. Vue compiles
+the template. Chromium loads a scan, replaces a pending read and checks
+unmounting in both hosts. CI runs both consumer checks on all three
+operating systems. The [comparison protocol](../docs/design/positioning.md#make-the-first-use-worth-comparing)
+describes the separate human evaluation.
+
 ## Find the right test
 
 | Change | Start here |

@@ -1,0 +1,189 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Exercise the actual documentation and downloadable archives outside this checkout.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { chromium } from "playwright";
+import { serveDocs } from "../build/docs/serve.mjs";
+import { checkExamples } from "./consumer-examples.mjs";
+import { policy } from "./embedding/assets.mjs";
+import { sample } from "../examples/consumer/sample.mjs";
+
+const read = path => readFileSync(path, "utf8");
+const guide = name => read("docs/guides/" + name + ".md");
+function code(source, lang) {
+  const start = source.indexOf("```" + lang + "\n");
+  assert.ok(start >= 0, "Missing " + lang + " example");
+  return source.slice(start + lang.length + 4).split("\n```")[0];
+}
+
+async function checkSite(page, url) {
+  await page.goto(url);
+  assert.equal(await page.title(), "Overview · BrainBrowser Docs");
+  assert.equal(await page.locator("h1").textContent(), "BrainBrowser for developers");
+  assert.equal((await fetch(url + "package.json")).status, 404);
+  const broken = await page.evaluate(async () => {
+    const docs = new Map();
+    const links = document.querySelectorAll("#navigation a");
+    for (const link of links) {
+      const response = await fetch(link.href);
+      if (!response.ok) throw Error(link.href);
+      const doc = new DOMParser().parseFromString(await response.text(), "text/html");
+      docs.set(link.pathname, doc);
+    }
+    const broken = [];
+    for (const [path, doc] of docs) {
+      for (const link of doc.querySelectorAll("a[href]")) {
+        const target = new URL(link.getAttribute("href"), location.origin + path);
+        if (target.origin !== location.origin || target.pathname.startsWith("/examples/") || link.hasAttribute("download")) continue;
+        const destination = docs.get(target.pathname);
+        if (!destination || target.hash && !destination.getElementById(decodeURIComponent(target.hash.slice(1)))) {
+          broken.push(path + " → " + target.href);
+        }
+      }
+    }
+    return broken;
+  });
+  assert.deepEqual(broken, []);
+  const download = await page.locator("article [download]").getAttribute("href");
+  assert.equal(download, await page.locator("footer [download]").first().getAttribute("href"));
+  assert.ok((await page.locator(".snippet code").first().textContent()).includes(download));
+  await page.getByRole("button", { name: "Copy code" }).first().click();
+  await page.locator(".snippet [data-message]").waitFor();
+  for (const [phrase, target] of [["download viewer", "index.html#install-the-viewer"],
+    ["blank screen", "troubleshooting.html#the-viewer-is-blank"],
+    ["cannot find module", "troubleshooting.html#the-viewer-is-blank"]]) {
+    await page.locator("#query").fill(phrase);
+    assert.equal(await page.locator("#matches a").first().getAttribute("href"), target);
+  }
+  await page.locator("#query").clear();
+  await page.locator("#query").blur();
+  await page.keyboard.press("/");
+  await page.keyboard.type("React");
+  await page.keyboard.press("Enter");
+  await page.waitForURL(url + "integrations.html#react");
+  await page.locator(".links a").first().click();
+  await page.getByRole("searchbox", { name: "Search API" }).fill("viewer.load");
+  await page.locator('#results a[href="#viewer-load"]').click();
+  await page.waitForURL(url + "api.html#viewer-load");
+  await page.setViewportSize({ width: 375, height: 810 });
+  await page.goto(url);
+  await page.locator("#menu").click();
+  await page.locator("#navigation").getByRole("link", { name: "Quick start" }).click();
+  await page.waitForURL(url + "getting-started.html");
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.setViewportSize({ width: 1280, height: 800 });
+}
+
+async function install(page, dir) {
+  const files = [];
+  for (const link of await page.locator("footer a[download]").all()) {
+    const download = page.waitForEvent("download");
+    await link.click();
+    const file = await download;
+    const name = file.suggestedFilename();
+    await file.saveAs(join(dir, name));
+    files.push("./" + name);
+  }
+  assert.equal(files.length, 2);
+  assert.ok(guide("getting-started").includes("npm install --offline --ignore-scripts " + files[0]));
+  const run = (...args) => execFileSync(process.execPath, args, { cwd: dir, encoding: "utf8" });
+  writeFileSync(join(dir, "package.json"), '{"private":true,"type":"module"}');
+  run(process.env.npm_execpath, "install", "--offline", "--ignore-scripts", ...files);
+  const pkg = id => join(dir, "node_modules/@brainbrowser", id);
+  for (const id of ["viewer", "geometry"]) {
+    const { version } = JSON.parse(read(join(pkg(id), "package.json")));
+    assert.ok(read(join(pkg(id), "dist/api.html")).includes(version));
+  }
+  const readme = id => read(join(pkg(id), "README.md"));
+  const geometry = code(readme("geometry"), "js");
+  writeFileSync(join(dir, "point.mjs"), geometry + "\nconsole.log(JSON.stringify(point.worldMM));");
+  assert.deepEqual(JSON.parse(run("point.mjs")), [-107, -16, -12]);
+  writeFileSync(join(dir, "viewer.mts"), code(readme("viewer"), "ts"));
+  writeFileSync(join(dir, "typed.mts"), code(guide("integrations"), "ts"));
+  run(resolve("test/node_modules/typescript/bin/tsc"), "--strict", "--target", "es2022", "--module", "nodenext",
+    "viewer.mts", "typed.mts");
+  assert.deepEqual(read(join(pkg("viewer"), "dist/viewer/index.mjs")), read("build/docs/examples/vendor/viewer/index.mjs"));
+}
+
+// The browser resolves the same bare import as an application bundler.
+// The module tree under /examples/vendor/ is installed by the site build.
+async function checkRecipes(page, url, dir) {
+  const recipes = guide("integrations");
+  const pair = guide("embedding");
+  const assets = {
+    "scan.js": code(recipes, "js"), "main.js": code(recipes, "javascript"),
+    "overview.js": code(guide("overview"), "js"), "viewer.js": read(join(dir, "viewer.mjs")),
+    "typed.js": read(join(dir, "typed.mjs")), "host.mjs": code(pair, "js")
+  };
+  const imports = '{"imports":{"@brainbrowser/viewer":"./vendor/viewer/index.mjs"}}';
+  await page.route(url + "examples/*", route => {
+    const file = route.request().url().split("/").at(-1);
+    if (file === "pair.html") return route.fulfill({ contentType: "text/html", body: code(pair, "html"),
+      headers: { "Content-Security-Policy": policy } });
+    if (file === "app.html") return route.fulfill({ contentType: "text/html",
+      body: code(recipes, "html") + `<output></output><script type="importmap">${imports}</script><script type="module" src="main.js"></script>` });
+    if (Object.hasOwn(assets, file)) return route.fulfill({ contentType: "text/javascript", body: assets[file] });
+    return route.continue();
+  });
+  const file = { name: "example.nii", mimeType: "application/octet-stream", buffer: Buffer.from(sample()) };
+  await page.goto(url + "examples/app.html");
+  await page.locator("#file").setInputFiles(file);
+  await page.locator("canvas").first().waitFor();
+  await page.locator("#close").click();
+  assert.equal(await page.locator("canvas").count(), 0);
+  const outputs = await page.evaluate(async () => {
+    const host = document.querySelector("#viewer");
+    const out = document.querySelector("output");
+    const status = document.querySelector("#status");
+    const file = document.querySelector("#file");
+    const { sample } = await import("./sample.mjs");
+    const scan = new File([sample()], "sample.nii");
+    const current = (await import("./overview.js")).showScan(host, scan);
+    const values = [(await current.ready).value];
+    current.close();
+    for (const name of ["viewer", "typed"]) {
+      const { mount } = await import("./" + name + ".js");
+      const close = name === "viewer" ? mount(host, scan, out) : mount(host, scan, status, out);
+      for (let i = 0; i < 100 && !out.value.includes("144"); i++) await new Promise(r => setTimeout(r, 15));
+      values.push(out.value);
+      close();
+      if (out.value || file.files.length || host.childElementCount || host.getAttribute("aria-label") !== "Brain scan") {
+        throw Error("Host state changed after disposal");
+      }
+    }
+    return values;
+  });
+  assert.deepEqual(outputs, [144, "Value 144", "Frame 1 · Value 144"]);
+  await page.goto(url + "examples/pair.html");
+  await page.locator("#file").setInputFiles(file);
+  await page.locator("#right output").filter({ hasText: "value 144" }).waitFor();
+  assert.equal(await page.locator("canvas").count(), 2);
+  await page.locator("#close").click();
+  assert.equal(await page.locator("canvas").count(), 0);
+}
+
+const dir = mkdtempSync(join(tmpdir(), "brainbrowser reader "));
+const { url, server } = await serveDocs();
+let browser;
+try {
+  browser = await chromium.launch();
+  const page = await browser.newPage();
+  page.setDefaultTimeout(8000);
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  page.on("console", msg => { if (msg.type() === "error") errors.push(msg.text()); });
+  page.on("request", req => { if (!req.url().startsWith(url)) errors.push(req.url()); });
+  await checkSite(page, url);
+  await install(page, dir);
+  await checkExamples(page, url);
+  await checkRecipes(page, url, dir);
+  assert.deepEqual(errors, []);
+  console.log("Docs links, search, downloads, offline installation, first viewer, playback, findings and host recipes passed");
+} finally {
+  await browser?.close();
+  server.close();
+  rmSync(dir, { recursive: true, force: true });
+}

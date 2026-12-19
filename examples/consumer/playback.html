@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Playback · BrainBrowser</title>
+<link rel="stylesheet" href="./examples.css">
+<header>
+  <strong>BrainBrowser</strong>
+  <nav aria-label="Examples">
+    <a href="./index.html">First image</a>
+    <a href="./playback.html" aria-current="page">Playback</a>
+    <a href="./findings.html">Findings</a>
+  </nav>
+</header>
+<main>
+  <h1>Follow a voxel through time</h1>
+  <p>Play the four frames or drag the slider. The centre value rises from 144 to 192 in steps of 16.</p>
+  <div class="controls">
+    <button id="play" class="primary" disabled>Play</button>
+    <label for="frame">Frame</label>
+    <input id="frame" type="range" min="1" max="4" value="1" disabled>
+    <output id="counter" for="frame" aria-live="off"></output>
+  </div>
+  <p id="status" role="status">Loading the sample…</p>
+  <section id="viewer" aria-label="Volume"></section>
+  <output id="readout" aria-live="off"></output>
+  <p>The slider counts from 1. Subtract one to get the frame index for <code>setFrame()</code>.</p>
+</main>
+<footer><a href="./playback.mjs">Playback source</a> · <a href="./sample.mjs">Sample source</a></footer>
+<script type="module" src="./playback.mjs"></script>
+</html>

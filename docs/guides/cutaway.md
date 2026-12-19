@@ -1,5 +1,8 @@
 # Match a cutaway to the displayed slices
 
+In a second terminal, run `npm run review` from the BrainBrowser checkout
+to start the demo on port 8011. Leave the documentation server running.
+
 In the [volume demo](http://127.0.0.1:8011/viewer/) select a corner in
 **Cutaway**, then change **Cut planes** between **World axes** and **Slice
 axes**. Try an oblique image to see the difference. Changing the axes keeps

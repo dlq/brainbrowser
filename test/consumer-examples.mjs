@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import assert from "node:assert/strict";
+import { gzipSync } from "node:zlib";
+import niftiFixture from "./nifti1-fixture.js";
+
+// Drive the same HTML, modules and package files that a reader receives.
+export async function checkExamples(page, base) {
+  const centre = "Voxel 24, 24, 24 · Value 144";
+  const readout = page.locator("#readout");
+  const canvases = page.locator("#viewer canvas");
+  const axial = page.locator('#viewer canvas[data-plane="axial"]');
+  const waitForValue = value => readout.filter({ hasText: value }).waitFor();
+  const openFile = (name, buffer) => page.locator("#file").setInputFiles({
+    name, buffer, mimeType: "application/octet-stream"
+  });
+
+  await page.goto(base + "examples/");
+  await waitForValue(centre);
+  assert.equal(await canvases.count(), 3);
+  await axial.press("ArrowLeft");
+  assert.equal(await readout.textContent(), "Voxel 23, 24, 24 · Value 144");
+  await page.locator("#close").click();
+  assert.equal(await canvases.count(), 0);
+  assert.equal(await readout.textContent(), "");
+
+  await openFile("truncated.nii", Buffer.from("incomplete"));
+  await page.locator("#status").filter({ hasText: "Could not open" }).waitFor();
+  assert.equal(await canvases.count(), 0);
+  // An asymmetric input distinguishes a successful retry from the sample.
+  const bytes = niftiFixture([6, 4, 3], [1, 1, 1], 1,
+    [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]], (i, j, k) => i + 10 * j + 100 * k);
+  await openFile("valid.nii.gz", gzipSync(Buffer.from(bytes)));
+  await waitForValue("Voxel 3, 2, 1 · Value 123");
+  await page.locator("#sample").click();
+  await waitForValue(centre);
+  assert.equal(await canvases.count(), 3);
+
+  await page.getByRole("link", { name: "Playback", exact: true }).click();
+  await waitForValue(centre);
+  await page.locator("#frame").press("End");
+  await waitForValue("Voxel 24, 24, 24 · Value 192");
+  assert.equal(await page.locator("#counter").textContent(), "4 / 4");
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+
+  await page.getByRole("link", { name: "Findings", exact: true }).click();
+  await waitForValue(centre);
+  await axial.press("ArrowRight");
+  await page.locator("#save").click();
+  const finding = JSON.parse(await page.locator("#record").textContent());
+  assert.deepEqual(finding.state.storedVoxel, [25, 24, 24]);
+  assert.equal(finding.value, 144);
+  await axial.press("ArrowLeft");
+  assert.equal(await readout.textContent(), centre);
+  await page.locator("#restore").click();
+  await page.locator("#status").filter({ hasText: "Verified and restored" }).waitFor();
+  assert.equal(await readout.textContent(), "Voxel 25, 24, 24 · Value 144");
+}

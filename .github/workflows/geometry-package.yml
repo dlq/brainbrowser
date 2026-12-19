@@ -14,10 +14,10 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
-      - name: Check all three lockfiles including development tools
+      - name: Check all four lockfiles including development tools
         run: |
           status=0
-          for project in . test src/geometry; do
+          for project in . test src/geometry test/integrations; do
             echo "Auditing $project/package-lock.json"
             npm audit --prefix "$project" --include=dev --package-lock-only --audit-level=low || status=1
           done
@@ -49,6 +49,11 @@ jobs:
       - run: npm run browsers -- --with-deps chromium
       - name: Exercise live edits and recover from a build error
         run: node test/dev-check.mjs
+      - name: Follow the consumer docs and install both private downloads
+        run: npm run test:consumer
+      - run: npm ci --prefix test/integrations --ignore-scripts
+      - name: Compile and run the React and Vue recipes
+        run: npm run test:frameworks
 
   install-and-test:
     outputs:

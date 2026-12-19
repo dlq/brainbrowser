@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Findings · BrainBrowser</title>
+<link rel="stylesheet" href="./examples.css">
+<header>
+  <strong>BrainBrowser</strong>
+  <nav aria-label="Examples">
+    <a href="./index.html">First image</a>
+    <a href="./playback.html">Playback</a>
+    <a href="./findings.html" aria-current="page">Findings</a>
+  </nav>
+</header>
+<main>
+  <h1>Reopen a measurement</h1>
+  <p>Save a finding, pick another voxel, then restore the finding. BrainBrowser checks the source, grid and value.</p>
+  <div class="controls">
+    <button id="save" class="primary" disabled>Save finding</button>
+    <button id="restore" disabled>Restore finding</button>
+  </div>
+  <p id="status" role="status">Loading the sample…</p>
+  <section id="viewer" aria-label="Volume"></section>
+  <output id="readout" aria-live="off"></output>
+  <p>This page keeps one finding in memory. Reloading clears it.</p>
+  <details hidden>
+    <summary>Saved JSON</summary>
+    <pre id="record" tabindex="0"></pre>
+  </details>
+</main>
+<footer><a href="./findings.mjs">Findings source</a> · <a href="./sample.mjs">Sample source</a></footer>
+<script type="module" src="./findings.mjs"></script>
+</html>

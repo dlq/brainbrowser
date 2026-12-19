@@ -10,6 +10,7 @@ function run(engine, ...args) {
 
 run("chromium", process.env.npm_execpath, "test");
 run("chromium", "test/dev-check.mjs");
+run("chromium", process.env.npm_execpath, "run", "test:consumer");
 for (const engine of ["firefox", "webkit"]) {
   run(engine, "test/run-qunit.cjs");
   run(engine, "test/benchmark-remote.mjs", "--verify-only");

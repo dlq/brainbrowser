@@ -1,0 +1,13 @@
+{
+  "name": "brainbrowser-framework-examples",
+  "private": true,
+  "type": "module",
+  "packageManager": "npm@11.21.3",
+  "devDependencies": {
+    "@types/react": "19.3.4",
+    "esbuild": "0.28.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "vue": "3.5.48"
+  }
+}
