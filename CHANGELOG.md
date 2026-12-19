@@ -14,6 +14,9 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Viewer dev.50 updates linked slice crosshairs on mouse press and during
+  dragging. Releasing the mouse no longer repeats the selection. Touch
+  taps and keyboard navigation are unchanged.
 - [BrainBrowser Docs](https://dlq.ca/brainbrowser/) brings the guides,
   three runnable examples and both API references together. Viewer dev.49
   and geometry dev.35 add descriptions and examples to their offline API

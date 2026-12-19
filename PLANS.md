@@ -16,7 +16,7 @@ checksums give us a fixed point before the refactoring passes. Compare
 also with [dev.45](https://github.com/dlq/brainbrowser/tree/d9767acb23a9597835080fe5203182da3e090282)
 (geometry dev.31) to isolate changes since the last pass. The
 [module boundaries](docs/design/architecture.md#module-boundaries) apply
-to the current viewer dev.49 and geometry dev.35. Run the [migration checks](docs/guides/migration.md#rehearse-an-upgrade-and-rollback)
+to the current viewer dev.50 and geometry dev.35. Run the [migration checks](docs/guides/migration.md#rehearse-an-upgrade-and-rollback)
 against both before considering a change to the evaluation pin.
 
 Independent anatomy and screen-reader trials and a discrete GPU replay

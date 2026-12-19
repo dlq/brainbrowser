@@ -23,7 +23,7 @@ Open [the first image](http://127.0.0.1:8012/examples/). Leave the
 terminal running while you explore. Press Ctrl+C when finished.
 
 1. Look for three linked slices and **Voxel 24, 24, 24 · Value 144**.
-   Pick another point or focus a slice with Tab and press an arrow key.
+   Click or drag in a slice, or focus it with Tab and press an arrow key.
 2. Choose **Load sample** to return to the centre. **Open NIfTI** reads
    a local scalar `.nii` or `.nii.gz` file in this tab. **Close scan**
    releases the viewer.
@@ -48,7 +48,7 @@ following command in that folder. Keep the archive available wherever
 you run `npm ci` on the app.
 
 ```sh
-npm install --offline --ignore-scripts ./brainbrowser-viewer-0.0.0-dev.49.tgz
+npm install --offline --ignore-scripts ./brainbrowser-viewer-0.0.0-dev.50.tgz
 ```
 
 The viewer includes geometry. Import `createViewer` from

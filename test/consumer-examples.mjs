@@ -17,6 +17,17 @@ export async function checkExamples(page, base) {
   await page.goto(base + "examples/");
   await waitForValue(centre);
   assert.equal(await canvases.count(), 3);
+  // The example must track the pointer before release, including on Safari.
+  const box = await axial.boundingBox();
+  // The slice fills the middle 7/8 of a square canvas. Aim at voxel centres.
+  const step = box.width * 7 / 8 / 48;
+  const point = i => page.mouse.move(box.x + box.width / 2 + (i - 23.5) * step, box.y + box.height / 2 - step / 2);
+  await point(14);
+  await page.mouse.down();
+  await waitForValue("Voxel 14, 24, 24");
+  await point(24);
+  await waitForValue(centre);
+  await page.mouse.up();
   await axial.press("ArrowLeft");
   assert.equal(await readout.textContent(), "Voxel 23, 24, 24 · Value 144");
   await page.locator("#close").click();

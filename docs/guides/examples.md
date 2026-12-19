@@ -8,8 +8,8 @@ to run them in a browser.
 ## First image
 
 [Open a volume](../../examples/consumer/index.html) and check that the stored
-voxel (24, 24, 24) has value **144**. Move one crosshair to see all three
-slices follow it. Close the scan to dispose the viewer, then reload the
+voxel (24, 24, 24) has value **144**. Press and drag in one slice to see all
+three crosshairs follow the pointer. Close the scan to dispose the viewer, then reload the
 sample or choose a local scalar NIfTI.
 
 [Viewer source](../../examples/consumer/index.mjs) · [Synthetic scan](../../examples/consumer/sample.mjs)

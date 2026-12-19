@@ -13,7 +13,7 @@ to try a synthetic scan. If you already have the archive, install it
 from the directory containing your application's `package.json`.
 
 ```sh
-npm install --offline --ignore-scripts ./brainbrowser-viewer-0.0.0-dev.49.tgz
+npm install --offline --ignore-scripts ./brainbrowser-viewer-0.0.0-dev.50.tgz
 ```
 
 The viewer includes geometry. Open `node_modules/@brainbrowser/viewer/dist/api.html`
@@ -250,6 +250,11 @@ speed has no effect on these measurements.
 | `capture(ref)`, `await restore(ref, state)` | Provide an opaque `{ id, revision }`. Version 1 JSON includes the measurement, display, Lightbox and optional camera and cutaway. Restore validates source and geometry first. The host verifies access to that revision. |
 | `captureFinding(ref, note?)`, `await restoreFinding(ref, input, { signal })` | Record and verify a finite base voxel value. See [portable findings](#portable-findings). |
 | `await reset()` | Stops playback, removes the overlay, releases 3D, restores mount defaults and selects the centre on frame zero. |
+
+Press the primary mouse button in a slice to select a voxel immediately.
+Drag within that slice to move the linked crosshairs. Moving outside the
+image keeps the last valid voxel. Touch taps select on release so a swipe
+can still scroll the page. Focus a slice to step with the arrow keys.
 
 Slice pixels, overlay samples and pointer picks resolve an exact half-voxel
 tie toward the higher **stored** index, including on reversed axes. On load

@@ -26,7 +26,7 @@ npm run pack:local
 ## Show a scan
 
 Give the viewer an empty element and a local NIfTI file. The first view
-shows three slices. A click in one plane updates the other two.
+shows three slices. Click or drag in one plane to update the other two.
 
 ```js
 import { createViewer } from "@brainbrowser/viewer";

@@ -177,17 +177,73 @@ export function createSliceView(
   let announce = false;
   let deferred: Position | undefined;
 
-  function click(event: MouseEvent) {
-    if (!painted) return;
-    const canvas = event.target as HTMLCanvasElement;
+  let mouseClick: HTMLCanvasElement | undefined;
+  let drag: { id: number; canvas: HTMLCanvasElement; last: number; pending?: number; frame?: number } | undefined;
+
+  function hit(canvas: HTMLCanvasElement, event: MouseEvent) {
     const tile = tiles[canvases.indexOf(canvas)];
-    if (!tile) return;
+    if (!painted || !tile) return;
     const box = canvas.getBoundingClientRect();
     if (!box.width || !box.height) return;
     const x = Math.floor(((event.clientX - box.left) * tile.size) / box.width);
     const y = Math.floor(((event.clientY - box.top) * tile.size) / box.height);
     const index = tile.indexAt(x + 0.5, y + 0.5);
-    if (index >= 0) select(tile.position(index));
+    if (index >= 0) return { tile, index };
+  }
+
+  function click(event: MouseEvent) {
+    // Keep touch taps, assistive activation and standalone clicks. A mouse
+    // gesture has already picked on press, even if it was later cancelled.
+    const handled = event.detail > 0 && event.target === mouseClick;
+    mouseClick = undefined;
+    if (handled) return;
+    const pick = hit(event.target as HTMLCanvasElement, event);
+    if (pick) select(pick.tile.position(pick.index));
+  }
+
+  function press(event: PointerEvent) {
+    mouseClick = undefined;
+    if (event.pointerType !== "mouse" || event.button !== 0 || event.ctrlKey || event.defaultPrevented) return;
+    const canvas = event.target as HTMLCanvasElement;
+    const pick = hit(canvas, event);
+    if (!pick) return;
+    stopDrag();
+    canvas.setPointerCapture(event.pointerId);
+    mouseClick = canvas;
+    drag = { id: event.pointerId, canvas, last: pick.index };
+    select(pick.tile.position(pick.index));
+  }
+
+  function move(event: PointerEvent) {
+    if (!drag || drag.id !== event.pointerId) return;
+    const pick = hit(drag.canvas, event);
+    if (!pick) return;
+    // A fast mouse can report several positions between paints. Keep only
+    // the last in-bounds voxel, including when the pointer exits the tile.
+    drag.pending = pick.index;
+    drag.frame ??= requestAnimationFrame(flushDrag);
+  }
+
+  function flushDrag() {
+    if (!drag) return;
+    drag.frame = undefined;
+    const index = drag.pending;
+    drag.pending = undefined;
+    const tile = tiles[canvases.indexOf(drag.canvas)];
+    if (painted && tile && index !== undefined && index !== drag.last) {
+      drag.last = index;
+      select(tile.position(index));
+    }
+  }
+
+  function stopDrag(event?: PointerEvent) {
+    if (!drag || (event && event.pointerId !== drag.id)) return;
+    if (drag.frame !== undefined) cancelAnimationFrame(drag.frame);
+    try {
+      if (event?.type === "pointerup") flushDrag();
+    } finally {
+      drag = undefined;
+    }
   }
 
   // One Tab stop for the whole lightbox. Pointer focus also changes its entry point.
@@ -212,6 +268,7 @@ export function createSliceView(
     const arrow = arrows.includes(key);
     if (!arrow && !paging.includes(key) && !(lightbox && (key === "Enter" || key === " "))) return;
     event.preventDefault();
+    stopDrag();
     const target = lightbox ? pageIndex(index, tiles.length, key) : index;
     // A focus change already reads the destination panel. Otherwise publish
     // just the accepted keyboard selection, never a stream of playback frames.
@@ -231,17 +288,25 @@ export function createSliceView(
   function contextLost(event: Event) {
     const canvas = event.target as HTMLCanvasElement;
     if (!canvases.includes(canvas)) return;
+    stopDrag();
     lost.add(canvas);
     painted = false;
   }
   function contextRestored(event: Event) {
     if (lost.delete(event.target as HTMLCanvasElement) && !lost.size) redraw?.();
   }
-  grid.addEventListener("contextlost", contextLost, true);
-  grid.addEventListener("contextrestored", contextRestored, true);
-  grid.addEventListener("click", click);
-  grid.addEventListener("focusin", focus);
-  grid.addEventListener("keydown", keydown);
+  const lifetime = new AbortController();
+  const listener = { signal: lifetime.signal };
+  grid.addEventListener("contextlost", contextLost, { ...listener, capture: true });
+  grid.addEventListener("contextrestored", contextRestored, { ...listener, capture: true });
+  grid.addEventListener("pointerdown", press, listener);
+  grid.addEventListener("pointermove", move, listener);
+  grid.addEventListener("pointerup", stopDrag, listener);
+  grid.addEventListener("pointercancel", stopDrag, listener);
+  grid.addEventListener("lostpointercapture", stopDrag, listener);
+  grid.addEventListener("click", click, listener);
+  grid.addEventListener("focusin", focus, listener);
+  grid.addEventListener("keydown", keydown, listener);
 
   function trim(count: number) {
     while (canvases.length > count) {
@@ -280,6 +345,10 @@ export function createSliceView(
       throw new PendingSliceContext("Canvas 2D unavailable");
     }
     const colors = lookup(settings.colorMap);
+    if (drag) {
+      const index = canvases.indexOf(drag.canvas);
+      if (previous.length !== next.length || previous[index].plane !== next[index].plane) stopDrag();
+    }
     painted = false;
     tiles = next;
     const active = activeCanvas(grid);
@@ -334,11 +403,9 @@ export function createSliceView(
   function dispose() {
     if (disposed) return;
     disposed = true;
-    grid.removeEventListener("contextlost", contextLost, true);
-    grid.removeEventListener("contextrestored", contextRestored, true);
-    grid.removeEventListener("click", click);
-    grid.removeEventListener("focusin", focus);
-    grid.removeEventListener("keydown", keydown);
+    lifetime.abort();
+    stopDrag();
+    mouseClick = undefined;
     tiles = [];
     trim(0);
     grid.remove();

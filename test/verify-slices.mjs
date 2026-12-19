@@ -300,6 +300,61 @@ async function verifyHalfTies(page) {
   }
 }
 
+async function verifyMouse(page, tiles, picks) {
+  await page.evaluate(() => {
+    const { picks, draw } = window.sliceTest;
+    picks.length = 0;
+    draw({ cursor: true });
+  });
+  const axial = tiles.first();
+  await axial.scrollIntoViewIfNeeded();
+  const box = await axial.boundingBox();
+  const next = await tiles.nth(1).boundingBox();
+  const move = (x, y) => page.mouse.move(box.x + box.width * x, box.y + box.height * y);
+  const frame = () => page.evaluate(() => new Promise(requestAnimationFrame));
+
+  await move(0.1, 0.1);
+  await page.mouse.down();
+  assert.deepEqual(await picks(), [[4, 6, 1]]); // Already selected before release.
+  await page.mouse.up();
+  assert.deepEqual(await picks(), [[4, 6, 1]]); // No second pick from click.
+
+  await move(0.5, 0.5);
+  await page.mouse.down();
+  await move(0.9, 0.9);
+  await frame();
+  const drag = [[4, 6, 1], [2, 3, 1], [0, 0, 1]];
+  assert.deepEqual(await picks(), drag);
+  // Crossing the coronal panel must never switch planes mid-drag.
+  await page.mouse.move(next.x + next.width / 2, next.y + next.height / 2);
+  await frame();
+  assert.deepEqual(await picks(), drag);
+  await move(0.9, 0.1);
+  await page.mouse.up();
+  await frame();
+  assert.deepEqual(await picks(), [...drag, [4, 0, 1]]);
+
+  // Interrupt each move as it bubbles past the grid, before the next paint.
+  for (const action of ["cancel", "dispose"]) {
+    await move(0.5, 0.5);
+    await page.mouse.down();
+    const before = await picks();
+    await page.evaluate(action => {
+      const { host, view } = window.sliceTest;
+      host.addEventListener("pointermove", event => {
+        if (action === "dispose") view.dispose();
+        else event.target.dispatchEvent(new PointerEvent("pointercancel", {
+          bubbles: true, pointerType: "mouse", isPrimary: true, pointerId: event.pointerId
+        }));
+      }, { once: true });
+    }, action);
+    await move(0.1, 0.9);
+    await page.mouse.up();
+    await frame();
+    assert.deepEqual(await picks(), before, action + " discarded the queued move");
+  }
+}
+
 // The stored axes are +A, -R, +S. Although the shape is 5×7×4, each
 // physical side is 7 mm. All three displayed planes should fill a square.
 export async function verifySlices(page) {
@@ -487,13 +542,13 @@ export async function verifySlices(page) {
         normalizeSliceDisplay({ layout: "axial" }));
     });
     assert.match(await tile.getAttribute("aria-description"), /Value unavailable/);
+    await verifyMouse(page, tiles, picks);
     assert.equal(await page.evaluate(() => {
       const { view, host } = window.sliceTest;
       view.dispose();
-      view.dispose();
       return host.childElementCount;
     }), 0);
-    console.log("Slices passed three planes, keyboard focus and readouts, hidden mounts, radiological picks, zoom, maps, lightbox, PNG errors and unknown orientation");
+    console.log("Slices passed three planes, mouse dragging, keyboard focus and readouts, hidden mounts, radiological picks, zoom, maps, lightbox, PNG errors and unknown orientation");
   } finally {
     await page.evaluate(() => {
       window.sliceTest.view.dispose();
