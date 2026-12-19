@@ -182,7 +182,11 @@ export function writeReference(root, part, docsHome) {
   return output;
 }
 
-if (import.meta.main) console.log("Wrote reference to " + writeReference(resolve(import.meta.dirname, ".."), process.argv[2]));
+if (import.meta.main) {
+  const output = writeReference(resolve(import.meta.dirname, ".."), process.argv[2]);
+  // During prepack, npm pack --silent must print only the archive filename.
+  if (!process.argv[2]) console.log("Wrote reference to " + output);
+}
 
 function page(library, nav, entries, docsHome) {
   return `<!doctype html>
