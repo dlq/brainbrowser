@@ -282,6 +282,40 @@ before drawing conclusions about any region. These results describe a
 single pair of population templates and an experimental field. They
 establish neither scanner accuracy nor suitability for patient use.
 
+### Reopen landmarks in the installed viewer
+
+After [generating the references](#reproduce), use the same directory.
+Install the browsers once, then run the [viewer check](check-afids-viewer.mjs)
+offline. Record the printed package hash alongside the browser versions.
+
+```sh
+npm run browsers --prefix test -- chromium firefox webkit
+node test/registration/check-afids-viewer.mjs "$scratch/atlas" chromium firefox webkit
+```
+
+The check builds and installs a fresh viewer tarball. It opens both T1
+files, enters all 64 unrounded AFIDs in RAS millimetres and compares the
+selected voxel, snapped world position and scaled intensity with NiBabel.
+It saves each finding as JSON and reopens it on a fresh page. A finding
+from the other scan must fail even though both grids match.
+
+For each point the test projects the voxel centre onto three 512 px panels
+using the known 1 mm grids. It checks direction labels and a gray pixel
+with the cursor hidden, moves both in-plane coordinates away, then clicks
+the pixel. The original sample must return under both conventions. The
+asymmetric image matters here. A left-right flip can preserve intensities
+on the symmetric template. Values refer to the pinned T1 files on the
+corresponding template grids.
+
+For independent review, first locate asymmetric landmarks in a second
+viewer using the same T1 file. Record the source hash, RAS coordinates
+and side before consulting the published points. In the [volume example](http://127.0.0.1:8011/viewer/)
+served by `npm run review`, open that volume and choose **RAS (mm)**.
+Enter the points, switch conventions and record the stored voxel and any
+disagreement that survives reopening. For a separate control, use rows
+17 and 18 of `Asym.fcsv` at full precision. They should fall on opposite
+sides on axial slice 106. The automated test cannot judge anatomy.
+
 ## Sources and notices
 
 See [MNI's description of the 2009 atlases](https://nist.mni.mcgill.ca/icbm-152-nonlinear-atlases-2009/),

@@ -107,7 +107,14 @@ def landmarks(suffix, image):
         if (row["desc"].startswith("R ") and x <= 0) or (row["desc"].startswith("L ") and x >= 0):
             raise ValueError("Unexpected fiducial laterality")
     ijk = nearest(image, xyz)
-    return dict(ids=ids, xyz=xyz, centres=ijk, values=values(image, ijk))
+    # The browser check projects these two specific 1 mm grids by hand.
+    if image.shape != (193, 229, 193) or not np.array_equal(
+            image.affine[:3], np.c_[np.eye(3), [-96, -132, -78]]):
+        raise ValueError("Unexpected T1 template grid")
+    if np.any(ijk < 0) or np.any(ijk >= image.shape):
+        raise ValueError("Fiducial outside T1 template")
+    return dict(ids=ids, xyz=xyz, centres=ijk, world=apply_affine(image.affine, ijk),
+                values=values(image, ijk))
 
 
 def surface(wm, t1):

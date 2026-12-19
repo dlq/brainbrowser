@@ -5,6 +5,14 @@ on:
     paths: &inputs
       - .github/workflows/atlas.yml
       - .github/actions/ubuntu-archive/**
+      - LICENSE
+      - scripts/prepare-viewer.mjs
+      - test/.nvmrc
+      - test/package*.json
+      - test/embedding/**
+      - test/verify-embedding.mjs
+      - test/verify-accessibility.mjs
+      - test/nifti1-fixture.js
       - test/registration/**
       - test/graphics-browser.mjs
       - src/viewer/**
@@ -59,6 +67,8 @@ jobs:
       - uses: ./.github/actions/ubuntu-archive
       - run: npm run browsers --prefix test -- --with-deps chromium firefox webkit
         timeout-minutes: 12
+      - name: Reopen published landmarks and pick all three planes in the installed viewer
+        run: node test/registration/check-afids-viewer.mjs "$RUNNER_TEMP/atlas" chromium firefox webkit
       - name: Check NiBabel landmarks in the local file viewer
         run: |
           for check in check-mgz-viewer check-cortical-viewer; do

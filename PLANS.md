@@ -110,6 +110,11 @@ updates picks before the next draw and ignores controls for retired shapes.
 preserve original vertex IDs and authored normals. Missing corners in a
 partially specified mesh use the triangle winding.
 
+The [installed viewer test](test/registration/README.md#reopen-landmarks-in-the-installed-viewer)
+checks 64 published landmarks across two T1 templates. It reopens each
+finding and checks the pixel, directions and pointer selection on three
+planes in both display conventions. Independent review remains open.
+
 The 3D suite checks [camera replay, oblique sampling and voxel-face ties](test/verify-volume-camera.mjs)
 alongside [3D readouts and fallback](test/verify-volume-failures.mjs).
 A cursor change during upload must reach the cutaway and the visible
@@ -422,8 +427,8 @@ to compare the same scans, builds and hardware under matched conditions.
 
 ## Next decisions
 
-1. Use the [MGZ browser check](test/registration/README.md#open-the-same-mgz-in-the-browser) and [upgrade rehearsal](docs/guides/migration.md#rehearse-an-upgrade-and-rollback) on each candidate. Validate target hardware using the [benchmark protocol](docs/design/acceptance.md#testing-and-benchmarking). Keep synthetic numerical regressions mandatory.
-2. Run the [screen-reader trial](docs/guides/embedding.md) and [independent landmark review](test/registration/README.md#reproduce-the-label-checks-by-hand). Compare classic and modern scenes in the library examples.
+1. Repeat the [T1 landmark checks](test/registration/README.md#reopen-landmarks-in-the-installed-viewer), [MGZ browser check](test/registration/README.md#open-the-same-mgz-in-the-browser) and [upgrade rehearsal](docs/guides/migration.md#rehearse-an-upgrade-and-rollback) on each candidate. Run the [camera replay](docs/guides/benchmark-viewer.md#repeat-the-volume-camera-regression) on a discrete GPU. Keep synthetic numerical regressions mandatory.
+2. Run the [screen-reader trial](test/accessibility/README.md#manual-screen-reader-trial) and [independent landmark review](test/registration/README.md#reproduce-the-label-checks-by-hand). Compare classic and modern scenes in the library examples.
 3. Repeat the [compatibility checks](#compatibility-with-host-applications) on candidate changes. Publish supported capabilities, limitations and migration steps with the candidate evidence.
 
 ## Upstream contributions
