@@ -35,7 +35,9 @@ jobs:
       matrix:
         engine: [chromium, firefox, webkit]
     steps:
-      - uses: actions/checkout@v7
+      # The portal fixture also reads a pinned jQuery UI blob from our history.
+      - &history
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -58,9 +60,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 24
     steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
+      - *history
       - uses: actions/checkout@v7
         with:
           repository: aces/cbrain
