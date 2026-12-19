@@ -150,92 +150,41 @@
         return !!planes && planes[volume.position[slice.axis]] === slice;
       },
       slice: function(axis, slice_num, time) {
-        slice_num = slice_num === undefined ? volume.position[axis] : slice_num;
-        time = time === undefined ? volume.current_time : time;
-
         var header = volume.header;
+        if (header.order === undefined) return null;
+        if (slice_num === undefined) slice_num = volume.position[axis];
+        time = (time === undefined ? volume.current_time : time) || 0;
 
-        if(header.order === undefined ) {
-          return null;
-        }
+        var frames = cached_slices[axis] || (cached_slices[axis] = []);
+        var planes = frames[time] || (frames[time] = []);
+        if (planes[slice_num] !== undefined) return planes[slice_num];
 
-        time = time || 0;
-
-        cached_slices[axis] = cached_slices[axis] || [];
-        cached_slices[axis][time] =  cached_slices[axis][time] || [];
-
-        if(cached_slices[axis][time][slice_num] !== undefined) {
-          return cached_slices[axis][time][slice_num];
-        }
-
-        var time_offset = header.time ? time * header.time.offset : 0;
-
-        var axis_space = header[axis];
-        var width_space = axis_space.width_space;
-        var height_space = axis_space.height_space;
-
-        var width = axis_space.width;
-        var height = axis_space.height;
-
-        var axis_space_offset = axis_space.offset;
-        var width_space_offset = width_space.offset;
-        var height_space_offset = height_space.offset;
-
-        // Calling the volume data's constructor guarantees that the
-        // slice data buffer has the same type as the volume.
-        //
-        var slice_data = new volume.data.constructor(width * height);
-
-        var slice;
-
-        // Rows and colums of the result slice.
-        var row, col;
-
-        // Indexes into the volume, relative to the slice.
-        // NOT xspace, yspace, zspace coordinates!!!
-        var x, y, z;
-
-        // Linear offsets into volume considering an
-        // increasing number of axes: (t) time,
-        // (z) z-axis, (y) y-axis, (x) x-axis.
-        var tz_offset, tzy_offset, tzyx_offset;
-
-        // Whether the dimension steps positively or negatively.
-        var x_positive = width_space.step  > 0;
-        var y_positive = height_space.step > 0;
-
-        // iterator for the result slice.
-        var i = 0;
-
-        z = displayIndex(axis_space, slice_num);
-        if (z >= 0 && z < axis_space.space_length) {
-          tz_offset = time_offset + z * axis_space_offset;
-
-          for (row = height - 1; row >= 0; row--) {
-            y = y_positive ? row : height - row - 1;
-            tzy_offset = tz_offset + y * height_space_offset;
-
-            for (col = 0; col < width; col++) {
-              x = x_positive ? col : width - col - 1;
-              tzyx_offset = tzy_offset + x * width_space_offset;
-
-              slice_data[i++] = volume.data[tzyx_offset];
+        var plane = header[axis];
+        var horizontal = plane.width_space;
+        var vertical = plane.height_space;
+        var data = new volume.data.constructor(plane.width * plane.height);
+        var z = displayIndex(plane, slice_num);
+        if (z >= 0 && z < plane.space_length) {
+          var start = z * plane.offset + (header.time ? time * header.time.offset : 0);
+          var index = 0;
+          // The first raster row is the top of the displayed plane.
+          for (var row = plane.height - 1; row >= 0; row--) {
+            var offset = start + displayIndex(vertical, row) * vertical.offset;
+            for (var col = 0; col < plane.width; col++) {
+              data[index++] = volume.data[offset + displayIndex(horizontal, col) * horizontal.offset];
             }
           }
         }
 
-        slice = {
+        planes[slice_num] = {
           axis: axis,
-          data: slice_data,
-          width_space: width_space,
-          height_space: height_space,
-          width: width,
-          height: height
+          data: data,
+          width_space: horizontal,
+          height_space: vertical,
+          width: plane.width,
+          height: plane.height
         };
-
-        cached_slices[axis][time][slice_num] = slice;
-
-        return slice;
+        return planes[slice_num];
       },
 
       // With direction columns C, world = C * (start + step * voxel).
@@ -444,9 +393,8 @@
     return native_data;
   }
 
-  function createMincVolume(header, raw_data, callback){
-    var volume = VolumeViewer.createVolume(header,
-                                           createMincData(header, raw_data));
+  function createMincVolume(header, raw_data, callback) {
+    var volume = VolumeViewer.createVolume(header, createMincData(header, raw_data));
     volume.type = "minc";
 
     volume.saveOriginAndTransform(header);
@@ -525,19 +473,19 @@
       axis.direction_cosines = direction.map(number);
     });
 
-    /* Incrementation offsets for each dimension of the volume.
-     * Note that this somewhat format-specific, so it does not
-     * belong in the generic "createVolume()" code.
-     */
-    header[header.order[0]].offset = header[header.order[1]].space_length * header[header.order[2]].space_length;
-    header[header.order[1]].offset = header[header.order[2]].space_length;
-    header[header.order[2]].offset = 1;
+    // The rightmost dimension varies fastest in both MINC containers.
+    var stride = 1;
+    for (var i = order.length - 1; i >= 0; i--) {
+      var axis = header[order[i]];
+      axis.offset = stride;
+      stride *= axis.space_length;
+    }
 
     if (header.time != null) {
       readLength(header.time);
       if (header.time.start !== undefined) header.time.start = number(header.time.start);
       if (header.time.step !== undefined) header.time.step = number(header.time.step);
-      header.time.offset = header.xspace.space_length * header.yspace.space_length * header.zspace.space_length;
+      header.time.offset = stride;
     }
 
     return header;

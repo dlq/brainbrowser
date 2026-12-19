@@ -56,6 +56,47 @@ if (process.env.BB_H5PY) {
 }
 
 for (const [name, files] of Object.entries({ source, bundle })) {
+  test(name + " draws every plane of a two-frame MINC ramp under all 48 axis layouts", () => {
+    const { context } = load(files);
+    const lengths = { x: 2, y: 3, z: 4 };
+    for (const order of ["xyz", "xzy", "yxz", "yzx", "zxy", "zyx"]) {
+      for (let mask = 0; mask < 8; mask++) {
+        const names = [...order].map(axis => axis + "space");
+        const header = { order: ["time", ...names], time: { space_length: 2 }, datatype: "uint16" };
+        // Always encode 1000t + 100z + 10y + x at displayed (x, y, z).
+        const samples = new Uint16Array(48);
+        for (const [i, axis] of [...order].entries()) {
+          const step = mask & (1 << i) ? -1 : 1;
+          const size = lengths[axis];
+          const start = step < 0 ? size - 1 : 0;
+          header[names[i]] = { start, step, space_length: size };
+        }
+        for (let index = 0; index < samples.length; index++) {
+          let n = index;
+          const point = {};
+          for (let i = 2; i >= 0; i--) {
+            const { start, step, space_length } = header[names[i]];
+            point[order[i]] = start + step * (n % space_length);
+            n = Math.floor(n / space_length);
+          }
+          samples[index] = 1000 * n + 100 * point.z + 10 * point.y + point.x;
+        }
+        let volume;
+        context.BrainBrowser.VolumeViewer.volume_loaders.minc({
+          header_source: JSON.stringify(header), raw_data_source: samples.buffer
+        }, result => { volume = result; });
+        for (let t = 0; t < 2; t++) {
+          for (let z = 0; z < 4; z++) for (let y = 0; y < 3; y++) for (let x = 0; x < 2; x++) {
+            const expected = 1000 * t + 100 * z + 10 * y + x;
+            assert.equal(volume.slice("xspace", x, t).data[(3 - z) * 3 + y], expected);
+            assert.equal(volume.slice("yspace", y, t).data[(3 - z) * 2 + x], expected);
+            assert.equal(volume.slice("zspace", z, t).data[(2 - y) * 2 + x], expected);
+          }
+        }
+      }
+    }
+  });
+
   test(name + " reads a sole MINC 1 record variable without inter-frame padding", () => {
     const { utils } = load(files);
     // libnetcdf 4.10.1, CDF-1, short image(time = UNLIMITED, xspace = 3).
@@ -164,6 +205,37 @@ for (const [name, files] of Object.entries({ source, bundle })) {
     attribute.write("irregular", 32);
     hdf.set(attribute, step - 8);
     assert.throws(() => decode(hdf), /irregular MINC spacing for zspace/);
+  });
+
+  test(name + " rejects invalid MINC spatial values before serializing the header", () => {
+    const { decode } = load(files);
+    for (const [field, offset, original, value] of [
+      ["step", 12, -2, 0], ["start", 16, 11, Infinity], ["direction_cosines", 28, 1, NaN]
+    ]) {
+      const file = read("./formats/float32.mnc");
+      const valueAt = file.indexOf(field) + offset;
+      assert.equal(file.readDoubleBE(valueAt), original);
+      file.writeDoubleBE(value, valueAt);
+      assert.throws(() => decode(file), /Invalid MINC .*xspace/, field);
+    }
+
+    // A v3 numeric attribute with a null dataspace has no scalar to read.
+    const file = read("./formats/attributes2.mnc");
+    const space = file.indexOf("step") + 5 + 20;
+    assert.deepEqual([...file.subarray(space, space + 4)], [2, 0, 0, 0]);
+    file[space + 3] = 2;
+    assert.throws(() => decode(file), /Invalid MINC step for zspace/);
+  });
+
+  test(name + " rejects unknown HDF5 attribute versions before assuming a padding rule", () => {
+    const { decode } = load(files);
+    const file = read("./formats/limits2.mnc");
+    const version = file.indexOf("step") - 8;
+    assert.equal(file[version], 1);
+    for (const value of [0, 4]) {
+      file[version] = value;
+      assert.throws(() => decode(file), /HDF5 attribute version/);
+    }
   });
 
   test(name + " requires a single leading record dimension in MINC 1 variables", () => {
@@ -856,9 +928,19 @@ for (const [name, files] of Object.entries({ source, bundle })) {
   });
 }
 
-test("MINC rejects incomplete or misaligned integer calibration before returning samples", () => {
+// Vary one part of a parsed calibration table without hand-editing NetCDF offsets.
+function calibratedScan(change) {
   const { utils, decode } = load(source);
   const readNetCDF = utils.netcdfReader;
+  utils.netcdfReader = (...args) => {
+    const root = readNetCDF(...args);
+    change(Object.fromEntries(root.children.map(link => [link.name, link])));
+    return root;
+  };
+  return decode("signed32");
+}
+
+test("MINC rejects incomplete or misaligned integer calibration before returning samples", () => {
   for (const change of [
     links => { links.image.attributes.valid_range = [5, 5]; },
     links => { links.image.attributes.valid_range = [0, 2 ** 31]; },
@@ -870,49 +952,33 @@ test("MINC rejects incomplete or misaligned integer calibration before returning
     links => { links["image-max"].attributes.dimorder = "yspace"; },
     links => { delete links["image-max"].array; }
   ]) {
-    utils.netcdfReader = (...args) => {
-      const root = readNetCDF(...args);
-      change(Object.fromEntries(root.children.map(link => [link.name, link])));
-      return root;
-    };
-    assert.throws(() => decode("signed32"), /MINC (valid range|calibration)/, change.toString());
+    assert.throws(() => calibratedScan(change), /MINC (valid range|calibration)/, change.toString());
   }
 });
 
 test("MINC gives valid_range priority and supplies each missing integer limit independently", () => {
-  const { utils, decode } = load(source);
-  const readNetCDF = utils.netcdfReader;
   for (const [attrs, lo, hi] of [
     [{ valid_range: [12, -4], valid_min: [1], valid_max: [5] }, -4, 12],
     [{ valid_min: [0] }, 0, 2 ** 31 - 1],
     [{ valid_max: [0] }, -(2 ** 31), 0]
   ]) {
-    utils.netcdfReader = (...args) => {
-      const root = readNetCDF(...args);
-      const image = Array.from(root.children).find(link => link.name === "image");
+    const { header_text, raw_data } = calibratedScan(({ image }) => {
       Object.assign(image.attributes, attrs);
       image.array.set([lo, hi]);
-      return root;
-    };
-    const { header_text, raw_data } = decode("signed32");
+    });
     const Type = JSON.parse(header_text).datatype === "float64" ? Float64Array : Float32Array;
     assert.deepEqual(Array.from(new Type(raw_data, 0, 2)), [-5, 10]);
   }
 });
 
 test("a scalar calibration applies to the whole image without overflowing the interval", () => {
-  const { utils, decode } = load(source);
-  const readNetCDF = utils.netcdfReader;
-  utils.netcdfReader = (...args) => {
-    const root = readNetCDF(...args);
-    const links = Object.fromEntries(root.children.map(link => [link.name, link]));
+  const { raw_data } = calibratedScan(links => {
     for (const [name, sign] of [["image-min", -1], ["image-max", 1]]) {
       Object.assign(links[name], { attributes: {}, dims: [], array: [sign * Number.MAX_VALUE] });
     }
     links.image.attributes.valid_range = [-2, 2];
     links.image.array[12] = 0;
-    return root;
-  };
-  const values = new Float64Array(decode("signed32").raw_data);
+  });
+  const values = new Float64Array(raw_data);
   assert.deepEqual([values[0], values[12], values[23]], [-Number.MAX_VALUE, 0, Number.MAX_VALUE]);
 });

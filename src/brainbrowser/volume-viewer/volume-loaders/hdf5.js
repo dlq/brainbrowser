@@ -703,7 +703,9 @@
     }
 
     function hdf5MsgAttribute(sz, link) {
+      var end = tell() + sz;
       var ver = getU8();
+      if (ver < 1 || ver > 3) throw new Error("Unsupported HDF5 attribute version");
       var flags = getU8();
       // Earlier versions pad each field separately to an eight-byte boundary.
       function fieldLength() {
@@ -723,7 +725,7 @@
       // The message length can include alignment padding after the
       // attribute. Only the declared elements belong to its value.
       var val_len = val_type.width * n_items;
-      if (!Number.isSafeInteger(val_len) || val_len > sz - ((ver < 3 ? 8 : 9) + nm_len + dt_len + ds_len)) {
+      if (!Number.isSafeInteger(val_len) || val_len > end - tell()) {
         throw new RangeError("Incomplete HDF5 attribute");
       }
       link.attributes[att_name] = val_type.Type ? getArray(val_type, val_len) : getString(val_len);
@@ -1112,10 +1114,7 @@
       }
     }
 
-    var blockSize = 1;
-    for (i = low.dims.length; i < image.dims.length; i++) {
-      blockSize *= image.dims[i];
-    }
+    var blockSize = shapeProduct(image.dims.slice(low.dims.length));
     if (blockSize * blocks !== voxels.length) {
       throw new Error("MINC calibration does not cover the image");
     }
@@ -1134,23 +1133,9 @@
     });
   }
 
-  /**
-   * @doc function
-   * @name hdf5.isRgbVolume
-   * @param {object} header The header object representing the structure 
-   * of the MINC file.
-   * @param {object} image The typed array object used to represent the
-   * image data.
-   * @returns {boolean} True if this is an RGB volume.
-   * @description
-   * A MINC volume is an RGB volume if all three are true:
-   * 1. The voxel type is unsigned byte.
-   * 2. It has a vector_dimension in the last (fastest-varying) position.
-   * 3. The vector dimension has length 3.
-   */
-  function isRgbVolume(header, image) {
+  // Expand the three interleaved channels to the viewer's packed RGBA.
+  function rgbVoxels(header, image) {
     var order = header.order;
-    if (!header.vector_dimension) return false;
     // Treating an unsupported vector as a scalar image would drop a
     // spatial axis or interpret channels as neighbouring voxels.
     var spatial = order.slice(order[0] === "time" ? 1 : 0, -1);
@@ -1158,37 +1143,16 @@
         order[order.length - 1] !== "vector_dimension" || spatial.sort().join() !== "xspace,yspace,zspace") {
       throw new Error("Expected a trailing MINC RGB vector of three unsigned bytes");
     }
-    var count = shapeProduct(image.dims);
-    if (count !== image.array.length) throw new Error("Invalid MINC RGB data length");
-    return true;
-  }
-
-  /**
-   * @doc function
-   * @name hdf5.rgbVoxels
-   * @param {object} image The 'link' object created using createLink(),
-   * that corresponds to the image within the HDF5 or NetCDF file.
-   * @returns {object} A new ArrayBuffer that contains the original RGB 
-   * data augmented with alpha values.
-   * @description
-   * This function copies the RGB voxels to the destination buffer.
-   * Essentially we just convert from 24 to 32 bits per voxel. This
-   * is another MINC-specific function.
-   */
-  function rgbVoxels(image) {
-    var im = image.array;
-    var n = im.length;
-    var new_abuf = new ArrayBuffer(n / 3 * 4);
-    var new_byte = new Uint8Array(new_abuf);
-    var i, j = 0;
-    for (i = 0; i < n; i += 3) {
-      new_byte[j+0] = im[i+0];
-      new_byte[j+1] = im[i+1];
-      new_byte[j+2] = im[i+2];
-      new_byte[j+3] = 255;
-      j += 4;
+    var rgb = image.array;
+    if (shapeProduct(image.dims) !== rgb.length) throw new Error("Invalid MINC RGB data length");
+    var rgba = new Uint8Array(rgb.length / 3 * 4);
+    for (var src = 0, dst = 0; src < rgb.length; src += 3, dst += 4) {
+      rgba[dst] = rgb[src];
+      rgba[dst + 1] = rgb[src + 1];
+      rgba[dst + 2] = rgb[src + 2];
+      rgba[dst + 3] = 255;
     }
-    return new_abuf;
+    return rgba;
   }
 
   // Normalize an individual NetCDF or HDF5 dimension for the classic reader.
@@ -1206,14 +1170,24 @@
     if (sizes.length !== 1 || sizes[0] !== expected || sizes[0] < 1) {
       throw new Error("Invalid MINC dimension length for " + name);
     }
-    var axis = {
-      step: defined(attrs.step) ? attrs.step[0] : 1,
-      start: defined(attrs.start) ? attrs.start[0] : 0,
-      space_length: sizes[0]
-    };
+    // Validate values before JSON serialization can turn nonfinite numbers
+    // into null or omit a missing scalar from a present attribute.
+    function scalar(field, fallback) {
+      var values = attrs[field];
+      if (!defined(values)) return fallback;
+      if (values.length !== 1 || !Number.isFinite(values[0]) ||
+          (field === "step" && spatial >= 0 && values[0] === 0)) {
+        throw new Error("Invalid MINC " + field + " for " + name);
+      }
+      return values[0];
+    }
+    var axis = { step: scalar("step", 1), start: scalar("start", 0), space_length: sizes[0] };
     if (defined(attrs.direction_cosines)) {
       // Emit an ordinary JSON array even if the file stored a typed array.
       axis.direction_cosines = Array.from(attrs.direction_cosines);
+      if (spatial >= 0 && (axis.direction_cosines.length !== 3 || !axis.direction_cosines.every(Number.isFinite))) {
+        throw new Error("Invalid MINC direction for " + name);
+      }
     } else if (spatial >= 0) {
       axis.direction_cosines = [0, 0, 0];
       axis.direction_cosines[spatial] = 1;
@@ -1252,20 +1226,15 @@
       header[name] = mincDimension(groups.dimensions, name, image.dims[index]);
     });
 
-    var new_abuf;
-
-    if (isRgbVolume(header, image)) {
+    var samples;
+    if (header.vector_dimension) {
+      samples = rgbVoxels(header, image);
       header.order.pop();
-      header.datatype = 'rgb8';
-      new_abuf = rgbVoxels(image);
+      header.datatype = "rgb8";
+    } else {
+      samples = scaleVoxels(groups.images, image, header.order);
+      header.datatype = samples instanceof Float64Array ? "float64" : "float32";
     }
-    else {
-      var scaled = scaleVoxels(groups.images, image, header.order);
-      header.datatype = scaled instanceof Float64Array ? 'float64' : 'float32';
-      new_abuf = scaled.buffer;
-    }
-
-    return { header_text: JSON.stringify(header),
-             raw_data: new_abuf};
+    return { header_text: JSON.stringify(header), raw_data: samples.buffer };
   };
 }());

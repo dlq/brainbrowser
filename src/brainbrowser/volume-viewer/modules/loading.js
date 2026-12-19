@@ -416,8 +416,10 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
   // Reserve the slot when a load starts so out-of-order replies preserve
   // insertion order. Batch identity also protects against non-abortable loaders.
   function appendVolume(description, callback) {
-    var loader = VolumeViewer.volume_loaders[description.type];
-    if (!loader) {
+    var loaders = VolumeViewer.volume_loaders;
+    var type = description.type;
+    var loader = Object.prototype.hasOwnProperty.call(loaders, type) && loaders[type];
+    if (typeof loader !== "function") {
       var message = "Unsupported Volume Type";
       BrainBrowser.events.triggerEvent("error", { message: message });
       throw new Error(message);
@@ -617,27 +619,12 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
     }
   }
 
-  function getTemplate(dom_element, vol_id, template_id, viewer_insert_class) {
-    var template = document.getElementById(template_id).innerHTML.replace(/\{\{VOLID\}\}/gm, vol_id);
-    var temp = document.createElement("div");
-    temp.innerHTML = template;
-    
-    var template_elements = temp.childNodes;
-    var viewer_insert = temp.getElementsByClassName(viewer_insert_class)[0];
-
-    var i, count;
-    var node;
-
-    for (i = 0, count = dom_element.childNodes.length; i < count; i++) {
-      node = dom_element.childNodes[i];
-      if (node.nodeType === 1) {
-        viewer_insert.appendChild(node);
-        i--;
-        count--;
-      }
-    }
-
-    return template_elements;
+  function getTemplate(container, vol_id, options) {
+    var template = document.createElement("div");
+    template.innerHTML = document.getElementById(options.element_id).innerHTML.replace(/\{\{VOLID\}\}/g, vol_id);
+    var target = template.getElementsByClassName(options.viewer_insert_class)[0];
+    while (container.firstElementChild) target.appendChild(container.firstElementChild);
+    return template.childNodes;
   }
 
   // Create canvases and add mouse interface.
@@ -678,7 +665,7 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
     }
 
     if (template_options.element_id && template_options.viewer_insert_class) {
-      template = getTemplate(container, vol_id, template_options.element_id, template_options.viewer_insert_class);
+      template = getTemplate(container, vol_id, template_options);
       if (!current()) return;
 
       if (typeof template_options.complete === "function") {
@@ -686,7 +673,8 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
         if (!current()) return;
       }
 
-      Array.prototype.forEach.call(template, function(node) {
+      // Moving a child shortens the live NodeList passed to the UI hook.
+      Array.from(template).forEach(function(node) {
         if (node.nodeType === 1) {
           container.appendChild(node);
         }
@@ -695,23 +683,12 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
   
     display.forEach(bindPanelControls);
 
-    viewer.containers[vol_id] = container;
-
-    /* See if a subsequent volume has already been loaded. If so we want
-     * to be sure that this container is inserted before the subsequent
-     * container. This guarantees the ordering of elements.
-     */
+    // Replies can arrive out of order and cancelled slots leave gaps.
     var containers = viewer.containers;
-    var next_id;
-    for (next_id = vol_id + 1; next_id < containers.length; next_id++) {
-      if (next_id in containers) {
-        dom_element.insertBefore(container, containers[next_id]);
-        break;
-      }
-    }
-    if (next_id === containers.length) {
-      dom_element.appendChild(container);
-    }
+    containers[vol_id] = container;
+    var next = vol_id + 1;
+    while (next < containers.length && !containers[next]) next++;
+    dom_element.insertBefore(container, containers[next] || null);
     // A custom element can replace the batch in connectedCallback.
     if (!current()) return;
     viewer.triggerEvent("volumeuiloaded", {
