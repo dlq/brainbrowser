@@ -36,6 +36,10 @@ The expected inventory content digest is
 | Viewer dev.40 | `400bf3d2e6955c5d606921dda332b08b1b921f703d96f86a9eeb4346caa8c339` |
 | Geometry dev.29 | `07552d2ca881b110f957031fbfb4d9fc5ff92160404a8963c7a12925253964a1` |
 
+Viewer dev.41 is under test for a [canvas recovery defect](docs/guides/migration.md).
+In dev.40, editing the view while a panel is still lost can clear the
+scan. Wait for all panels to repaint before editing the evaluation build.
+
 ## What works on the fork
 
 - The [classic viewers](docs/guides/classic.md) load slices and meshes.

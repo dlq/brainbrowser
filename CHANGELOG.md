@@ -9,6 +9,9 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Viewer dev.41 preserves the loaded scan when a frame or overlay edit
+  encounters a slice panel awaiting context restoration. Retry the edit
+  after the panels repaint. PNG export stays blocked until then.
 - Geometry dev.29 and viewer dev.40 preserve which side of a voxel
   boundary a stored cursor occupies when only an unrelated axis changes
   origin. This keeps the label consistent across probes, resliced planes

@@ -22,7 +22,7 @@ In a separate host project, install the resulting archive. Adjust the
 checkout path and package version for the build you want to test.
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.40.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.41.tgz
 ```
 
 Bundlers can import `createViewer` from `@brainbrowser/viewer`. For plain
@@ -141,11 +141,12 @@ clear the warning on a successful retry. Ignore superseded requests
 (`AbortError`). If recovery fails, the viewer emits a load error and
 clears the image. Disable the slider and clear the host readouts too.
 
-When several 2D canvases lose their contexts, the viewer waits for the
+When several 2D canvases report context loss, the viewer waits for the
 last panel to recover before repainting the grid. [PNG export](../../test/verify-playback.mjs)
-rejects while a panel is blank. An edit during partial recovery can fail
-both the new draw and the rollback. On a `load` error, reload the scan
-before retrying the edit or exporting an image.
+rejects while a panel is blank. From dev.41, a frame or layer edit that
+needs a lost panel rejects and preserves the prior selection. Retry after
+recovery. With dev.40 an edit during recovery can also clear the scan.
+On a `load` error, reload the scan before retrying.
 
 ## Size the 3D panel
 

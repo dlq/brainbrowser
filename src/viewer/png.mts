@@ -8,6 +8,10 @@ export interface PNGOptions {
   readonly caption?: readonly string[];
 }
 
+// Only a reported loss before a draw can wait for contextrestored.
+// An unreported failure below still requires a real rollback.
+export class PendingSliceContext extends Error {}
+
 // During context loss, canvas writes can silently do nothing. Check again
 // before publishing a frame or handing a completed copy to the encoder.
 export function context2D(canvas: HTMLCanvasElement) {

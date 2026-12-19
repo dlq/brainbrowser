@@ -10,7 +10,7 @@ import type { VolumeDisplay, createVolumeView } from "./volume3d.mjs";
 import { imageAccess, sampleTrace, traceReader } from "./image-access.mjs";
 import { readImage, type ImageSource, type LoadedImage, type LoadOptions } from "./input.mjs";
 import { playback, type PlaybackClock, type PlaybackMode } from "./playback.mjs";
-import { composePNG, type PNGOptions } from "./png.mjs";
+import { composePNG, PendingSliceContext, type PNGOptions } from "./png.mjs";
 import { activeCanvas } from "./readout.mjs";
 import { prepareOverlay, type PreparedOverlay, type SliceOverlay, type OverlaySource, type OverlaySample } from "./overlay.mjs";
 import { restoreViewerState, type SourceRef } from "../geometry/viewer-state.mjs";
@@ -201,7 +201,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     const item = current, renderer = volume, before = visible;
     try {
       // A pending seek will repaint when its frame is resident.
-      draw(true);
+      draw("off");
     } catch (error) {
       // Revoke the scan if the grid could only be partially restored.
       if (current === item && volume === renderer && visible === before) failLoad(error);
@@ -228,16 +228,16 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     for (let k = 0; k < nz; k += depth) if (!series.isResident(frame, k)) return false;
     return true;
   }
-  function draw(slicesOnly = false) {
+  function draw(panels: VolumeMode = mode) {
     if (!current || !frameResident()) return;
-    if (slicesOnly || mode !== "only") {
+    if (panels !== "only") {
       slices ??= createSliceView(planes, setPosition, () => pendingPosition, () => {
         if (mode !== "only") redrawSlices();
       });
       slices.draw(current.image, position, frame, display, layer?.prepare(position, display, frame));
       if (waiting) showSlices(false);
     }
-    if (!slicesOnly && volume && volumeDisplay) {
+    if (panels !== "off" && volume && volumeDisplay) {
       const renderer = volume;
       try {
         renderer.draw(current.image, position, frame, volumeDisplay, display.colorMap, layer?.tint?.(frame));
@@ -245,10 +245,14 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
         if (volume === renderer && !fallback(error)) throw error;
       }
     }
+    // A cursor queued during page eviction can outlive the seek if a
+    // panel is lost. The first successful redraw may also be a layout
+    // change that removes that panel, with no contextrestored event.
+    if (!seek && pendingPosition) setPosition(pendingPosition);
   }
   function changed(reason: Selection["origin"], slicesOnly = false, verify?: () => void) {
     const item = current, before = visible;
-    draw(slicesOnly);
+    draw(slicesOnly ? "off" : mode);
     if (current !== item || visible !== before) return;
     const next = snapshot(reason);
     // The host can cancel during a decoder call. Keep this inside editView
@@ -274,10 +278,15 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
         ({ frame, position, display, layer } = previous);
         if (renderer === volume) volumeDisplay = previous.volumeDisplay;
         if (target && target === seek?.target) target.layer = staged;
+        // The grid rejected this edit before touching any panel. A second
+        // draw would encounter the same lost context and revoke the scan.
+        if (cause instanceof PendingSliceContext) throw cause;
         try {
           draw(); // If pages were evicted, navigate recovers them first.
         } catch (error) {
-          if (current === item && visible === before) failLoad(error);
+          // An invalid request (for example an out-of-range Lightbox)
+          // can fail validation before the grid checks its contexts.
+          if (!(error instanceof PendingSliceContext) && current === item && visible === before) failLoad(error);
         }
       }
       throw cause;
@@ -376,12 +385,18 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
         // A superseding seek owns the cache now. A failed restore may
         // have reloaded every page but still owe the user a cursor edit.
         if (!job.signal.aborted && (pendingPosition || !frameResident())) {
+          let point: Position | undefined;
           try {
             await item.owned.loadFrame(frame, job.signal);
             job.signal.throwIfAborted();
-            if (pendingPosition) setPosition(pendingPosition);
+            point = pendingPosition;
+            if (point) setPosition(point);
             else draw();
           } catch (error) {
+            if (error instanceof PendingSliceContext && !job.signal.aborted) {
+              pendingPosition ??= point;
+              throw cause;
+            }
             if (!job.signal.aborted) failLoad(error);
             throw error;
           }
@@ -513,13 +528,19 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     if (next === "off") {
       // Unlike device loss, an explicit exit can keep a working 3D view
       // when the decoder refuses to read the current slices.
-      if (planes.hidden) draw(true);
+      if (planes.hidden) draw("off");
       if (token === graphics) releaseVolume();
       return false;
     }
     try {
       const { createVolumeView, defaultVolumeDisplay } = await import("./volume3d.mjs");
       if (!active() || !current) return false;
+      // Keep the previous renderer and focus until the linked slices
+      // are ready. A borrowed decoder can supersede this request.
+      if (next === "alongside") {
+        draw("off");
+        if (!active() || !current) return false;
+      }
       if (!frameResident()) return !!volume;
       scene.hidden = false;
       const settings = restoring?.settings ?? overrides;
@@ -533,7 +554,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       if (focused) priorSlice = focused;
       mode = next;
       if (next === "only") planes.hidden = true;
-      draw();
+      draw("only");
       if (next === "alongside" && token === graphics) planes.hidden = false;
       if (focused) {
         if (volume) scene.querySelector("canvas")?.focus({ preventScroll: true });
@@ -541,6 +562,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       }
       return !!volume;
     } catch (cause) {
+      if (cause instanceof PendingSliceContext) throw cause;
       if (active()) fallback(cause);
       return false;
     }

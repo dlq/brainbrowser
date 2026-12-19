@@ -258,9 +258,15 @@ can map to a different label than in dev.39. Recheck affected paired
 findings with the original images and registration. A world point that
 already rounded to an exact tie still selects the higher stored index.
 
+Viewer dev.41 keeps geometry dev.29. When a 2D canvas reports context
+loss, an edit requiring that panel rejects without clearing the scan.
+Retry after the grid repaints. A queued cursor move can finish when
+the panel recovers or a layout change removes it. Saved sessions keep
+the same format.
+
 After setup in a full checkout of the fork, compare the candidate with
-all 32 previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
-through [dev.39](https://github.com/dlq/brainbrowser/commit/3d650315b8bccd8bd3035e05942564b1e368867b).
+all 33 previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
+through [dev.40](https://github.com/dlq/brainbrowser/commit/11a70b2c005ebb9e019950cacf81eddea2351b7b).
 The [upgrade script](../../test/verify-upgrade.mjs) rebuilds each revision
 from local Git objects in a temporary directory, verifies its archive
 SHA-256 and packs the current viewer. This requires `tar` and the installed
@@ -275,8 +281,8 @@ inventory before running the [rollback test](../../test/verify-rollback.mjs).
 
 ```sh
 node test/verify-rollback.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.39.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.40.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.40.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.41.tgz
 ```
 
 The check installs each archive offline, runs three isolated pages in
@@ -297,8 +303,8 @@ read individual modules from each archive.
 
 ```sh
 node test/verify-raster.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.39.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.40.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.40.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.41.tgz
 ```
 
 Both versions draw in the same browser with identical fonts, inputs

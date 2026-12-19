@@ -2,7 +2,7 @@
 import type { ScalarImage } from "../geometry/scalar-image.mjs";
 import type { Position } from "../geometry/voxel-geometry.mjs";
 import { activeCanvas, createStatus, describeOverlay, describeVoxel } from "./readout.mjs";
-import { composePNG, context2D } from "./png.mjs";
+import { composePNG, context2D, PendingSliceContext } from "./png.mjs";
 import { colorIndex, lookup } from "./palette.mjs";
 import type { OverlayFrame } from "./overlay.mjs";
 import { layoutSlices, sampleTile, normalizeSliceDisplay, pageIndex, type SliceDisplay, type SliceTile } from "./slice-layout.mjs";
@@ -142,6 +142,7 @@ export function createSliceView(element: HTMLElement, select: (position: Positio
   let deferred: Position | undefined;
 
   function click(event: MouseEvent) {
+    if (!painted) return;
     const canvas = event.target as HTMLCanvasElement;
     const tile = tiles[canvases.indexOf(canvas)];
     if (!tile) return;
@@ -159,6 +160,7 @@ export function createSliceView(element: HTMLElement, select: (position: Positio
   }
 
   function keydown(event: KeyboardEvent) {
+    if (!painted) return;
     const index = canvases.indexOf(event.target as HTMLCanvasElement);
     const key = event.key;
     if (index < 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
@@ -225,6 +227,11 @@ export function createSliceView(element: HTMLElement, select: (position: Positio
     // A borrowed decoder can synchronously draw a newer selection or
     // replace the image. Only the still-current draw may touch the grid.
     if (disposed || tiles !== previous) return;
+    // A smaller layout can discard the lost panels. Otherwise preserve
+    // the last complete layout, readouts and pixels until restoration.
+    if (lost.size && canvases.some((canvas, i) => i < next.length && lost.has(canvas))) {
+      throw new PendingSliceContext("Canvas 2D unavailable");
+    }
     const colors = lookup(settings.colorMap);
     painted = false;
     tiles = next;
