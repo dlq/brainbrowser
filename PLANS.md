@@ -5,6 +5,11 @@ images and surfaces, then reproduce the measurement in another application.
 CBRAIN and BIDS Explorer are independent hosts. They own navigation, access,
 archives, registration pipelines and persistence.
 
+**Project priorities** — Make BrainBrowser easy to use, embed and contribute
+to. Give [open science and reproducibility](#open-science-and-reproducibility)
+equal weight when choosing features, reviewing changes and preparing releases.
+Someone outside the project should be able to check how we got a result.
+
 This is the active plan for the fork. See the [changelog](CHANGELOG.md),
 [decision records](docs/design/decisions.md), [audit](docs/audit.md) and
 [acceptance criteria](docs/design/acceptance.md).
@@ -17,8 +22,16 @@ also with [dev.51](https://github.com/dlq/brainbrowser/tree/cfc2675ca505911d6c11
 (geometry dev.36) to isolate changes since the last pass. The
 [module boundaries](docs/design/architecture.md#module-boundaries) apply
 to the [private candidate](docs/guides/candidate-inventory.md#assemble-the-dev52-evaluation-kit)
+at [`18d7e49`](https://github.com/dlq/brainbrowser/tree/18d7e49f19d6e9b8a1c773ad69956cc8dab67ee5)
 with viewer dev.52 and geometry dev.37. Run the [migration checks](docs/guides/migration.md#rehearse-an-upgrade-and-rollback)
 against both before considering a change to the evaluation pin.
+
+To reproduce the dev.52 ZIP, start at that exact commit. The
+[Linux, Windows and macOS builders](https://github.com/dlq/brainbrowser/actions/runs/50536349467)
+matched the local SHA-256
+`092d6f4282ab0fd1646517edefa27ed86a99de1e88650de6ddd77fb8acf06fac`.
+Later roadmap edits leave the [package hashes](docs/design/package-review.md)
+unchanged but produce a different ZIP because it records the checkout.
 
 Independent anatomy and screen-reader trials and a discrete GPU replay
 remain open. Keep the evaluation ZIP, its source revision and its hashes intact.
@@ -91,6 +104,39 @@ still depends on example permissions, package ownership and support terms.
 
 The [validation history](docs/research/validation.md) records earlier builds,
 individual regression tests, device details and measurements.
+
+## Open science and reproducibility
+
+**Acceptance question** — Can another researcher reproduce the measurement
+from documented inputs, explain what it means and tell when it is invalid?
+Apply this to numerical changes, examples, benchmarks and published claims.
+
+- **Make the first result checkable.** Give users a generated sample and an
+  expected answer. At stored voxel (24, 24, 24) the [playback example](docs/guides/examples.md#playback)
+  gives 144, 160, 176 and 192. For developers, the separate synthetic
+  `npm run report --silent` example maps (1, 2, 3) to (12, 26, 42) mm
+  and returns 321 and 3321 at zero-based frames 0 and 3.
+- **Explain the measurement.** Document how to save and independently
+  replay a [finding](docs/guides/examples.md#reproducible-findings). Record
+  input and transform revisions, coordinate space, units, frame, registration
+  direction, interpolation, missing values and software versions. Show a
+  changed input being rejected. Keep the record usable outside the UI.
+- **Make the evidence repeatable.** Ask contributors for a minimal fixture,
+  a command, expected values and justified tolerances. Prefer an analytical
+  answer or an independent tool. Turn the [dev.52 whole-image comparison](docs/research/validation.md#viewer-dev52)
+  into a repeatable check against NiBabel in stored and RAS order. Report
+  disagreements, skipped cases and hardware limits alongside successes.
+- **Respect data access and credit.** Prefer synthetic inputs. For public
+  data, record the source, version, checksum, citation and reuse terms.
+  Provide download steps when redistribution is restricted. Keep private
+  scans, paths, identifiers and sensitive findings out of public examples,
+  logs and reports. Use a synthetic substitute for confidential cases.
+- **Make releases citable.** Before public distribution, add a reviewed
+  `CITATION.cff`, credit software and dataset contributors and plan a
+  durable archive with a version-specific DOI. Link each release to its
+  source, locked tools, [build inventory](docs/guides/candidate-inventory.md),
+  checksums, methods and machine-readable results. Ask an independent
+  contributor to reproduce a finding from a clean checkout and record gaps.
 
 ## User and developer experience
 
