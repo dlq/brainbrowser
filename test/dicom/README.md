@@ -8,7 +8,7 @@ The upstream dev Daikon script matches the unminified browser distribution of
 
 **Recommendation.** Retain the upstream work as an experimental loader. Correct the sagittal buffer layout and preserve the patient transform before enabling linked navigation or overlays. Quantitative use also needs an explicit distinction between stored and rescaled values.
 
-The [source review](review.md) complements this browser experiment. Both [dev at a2c5e9e](https://github.com/aces/brainbrowser/tree/a2c5e9e0e1741061f2262938bc6c8a7677f71d2c) and [PR #376 at 46dfaeb](https://github.com/aces/brainbrowser/tree/46dfaeb406dd1b6fc7810c160ce8dfd7ad0b191d) produced the same findings. Their DICOM loader is identical. The Daikon bundles match after removing the PR's 36-line banner and trailing whitespace. The exact Daikon release is unrecorded.
+The [source review](review.md) complements this browser experiment. Both [dev at a2c5e9e](https://github.com/aces/brainbrowser/tree/a2c5e9e0e1741061f2262938bc6c8a7677f71d2c) and [PR #376 at 46dfaeb](https://github.com/aces/brainbrowser/tree/46dfaeb406dd1b6fc7810c160ce8dfd7ad0b191d) produced the same findings. Their DICOM loader is identical. The Daikon bundles match after removing the PR's 36-line banner and trailing whitespace.
 
 ## Method and findings
 
@@ -23,8 +23,6 @@ The [generator](phantom.cjs) writes small Explicit VR Little Endian, signed 16-b
 | Slope 2, intercept −7 | All 105 samples returned stored values. The raw landmark 1021 remained 1021 instead of the rescaled 2035. |
 | Sagittal stack | 52 of 105 samples were zero despite every input being nonzero. Only 53 distinct nonzero values remained. |
 | Two single-slice series in either order | Only one series was returned. Reversing the input switched the first sampled value from 1064 to 2064 in this run. The first completed read can determine the chosen series. |
-
-The sagittal input totals 2,634 bytes across three files and the output voxel array occupies 210 bytes. The probe reports those two quantities independently. It does not estimate peak memory, parser copies or safe size limits. The reviewed loader starts all reads together and retains parsed images while allocating the output. Include concurrent file-count limits in follow-up testing.
 
 The axial landmark at column 1, row 2, slice 0 should remain at LPS (12, 26, 30), equivalent to RAS (−12, −26, 30), regardless of slice count. The candidate instead centres each volume on zero and resets direction cosines. A successful coordinate round trip inside that centred frame cannot establish patient-space correctness.
 
@@ -54,9 +52,42 @@ The offset change recovered the complete set of 105 raw values, but the original
 
 The [compact results](observations.json) cover nine synthetic inputs for each of six runs. Each entry records the digest of the scripts evaluated, plus axial and sagittal error counts. Each count array follows the top-level case order. Null means the check did not apply. The two baseline result sets agreed, as did both runs with the inverse fix. Mixed-series ordering may vary between runs because reads complete asynchronously.
 
+## Sampled decoder memory
+
+On macOS arm64 with Node 24.24.0, Playwright 1.66.0 and headless Chromium
+160.0.8195.19, we ran all nine inputs once per candidate with memory sampling
+and once without. The script hashes matched the original [observations](observations.json).
+The input bytes matched the [original generator](https://github.com/dlq/brainbrowser/tree/226c769/test/dicom)
+in file order. A single slice used 878 input bytes and 70 output voxel
+bytes. Each shuffled stack used 2,634 input bytes and 210 output bytes.
+
+| Revision and input | V8 heap baseline → sampled peak (bytes) | Backing storage baseline → sampled peak (bytes) |
+| --- | ---: | ---: |
+| dev single | 5,891,280 → 6,603,932 | 3,763,939 → 3,789,480 |
+| PR single | 5,895,248 → 6,608,012 | 3,767,793 → 3,793,334 |
+| dev axial | 5,966,276 → 6,769,332 | 3,769,795 → 3,846,414 |
+| PR axial | 5,970,244 → 6,773,412 | 3,773,649 → 3,850,268 |
+| dev sagittal | 5,966,260 → 6,769,240 | 3,769,795 → 3,846,414 |
+| PR sagittal | 5,970,228 → 6,773,320 | 3,773,649 → 3,850,268 |
+
+`--memory` loads the scripts in a fresh page per case and requests garbage
+collection before creating the files. Chromium pauses at loader entry
+with the files ready (baseline), each Daikon parse, output allocation,
+coordinate normalization and the completion callback before voxel checks.
+The probe records `Runtime.getHeapUsage` at each pause and takes separate
+maxima for used JavaScript heap and backing storage for ArrayBuffers and
+external strings. Each input digest covers the concatenated files.
+
+These isolate-wide counts include browser harness and debugger overhead.
+They can miss transient peaks between pauses and exclude process-wide
+native memory. They cannot establish a safe file count or a memory
+advantage for either revision. Both still lost 52 sagittal samples,
+failed 102 inverse checks and returned 105 incorrect values on the scaled
+axial stack, with and without sampling.
+
 ## Reproduction
 
-Use Node 24 and Playwright 1.62.1 with Chromium installed as described in the [test guide](../README.md). Run from the fork root with the two candidate commits and the fork fix available locally. If needed, fetch the candidate refs with `git fetch upstream dev refs/pull/376/head` and verify the pinned revisions below before testing. Only source code is extracted. The script executes the selected browser sources, so use reviewed revisions. No patient files, DICOM servers or installed DICOM libraries are involved.
+Use Node 24 and the locked Playwright and Chromium from the [test guide](../README.md). The original Chromium 151 run used Playwright 1.62.1. Run from the fork root with the two candidate commits and the fork fix available locally. If needed, fetch the candidate refs with `git fetch upstream dev refs/pull/376/head` and verify the pinned revisions below before testing. Only source code is extracted. The script executes the selected browser sources, so use reviewed revisions. No patient files, DICOM servers or installed DICOM libraries are involved.
 
 ```sh
 set -e
@@ -67,11 +98,12 @@ do
   mkdir "$out/$ref"
   git archive "$ref" src/brainbrowser | tar -x -C "$out/$ref"
   node test/dicom/evaluate.cjs "$out/$ref/src/brainbrowser"
+  node test/dicom/evaluate.cjs "$out/$ref/src/brainbrowser" --memory > "$out/$ref-memory.json"
   node test/dicom/evaluate.cjs "$out/$ref/src/brainbrowser" "$out/fixed.js"
 done
 ```
 
-For the offset experiment repeat the two Node commands with `--header-strides` appended. This substitutes only the three offset terms in the evaluated script in memory and fails if the expected expressions are absent or duplicated. The default path runs the unmodified candidate.
+For the offset experiment repeat the two Node commands without memory sampling with `--header-strides` appended. This substitutes only the three offset terms in the evaluated script in memory and fails if the expected expressions are absent or duplicated. The default path runs the unmodified candidate.
 
 The [probe](evaluate.cjs) emits JSON including a SHA-256 of the concatenated script contents, header-order dimensions, first samples, distinct counts, zero counts and inverse mismatches. The landmark field appears when raw 1021 was found. The `missingStored` count compares the set of raw input values with the returned samples. The `valueErrors` count compares each axial or sagittal position to its expected quantitative value. A successful exit means the probe ran. Known discrepancies remain visible in the results. This is a characterization tool outside the passing default suite.
 

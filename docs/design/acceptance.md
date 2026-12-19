@@ -131,7 +131,7 @@ The original [upstream dev](https://github.com/aces/brainbrowser/tree/a2c5e9e) a
 
 | Task | Acceptance check |
 | --- | --- |
-| D1. [Evaluate the candidate](../../test/dicom/review.md) | Run [both revisions](../../test/dicom/evaluate.cjs) with the same synthetic single file and shuffled series. Record supported transfer syntaxes, failure behavior, memory and licensing gaps. Coordinate findings with #376 |
+| D1. [Evaluate the candidate](../../test/dicom/review.md) | Run [both revisions](../../test/dicom/evaluate.cjs) with the same synthetic single file and shuffled series. Record supported transfer syntaxes, failure behavior, [sampled decoder memory](../../test/dicom/README.md#sampled-decoder-memory) and licensing gaps. Coordination with #376 is deferred with upstream submissions |
 | D2. [Group and order slices](../../test/dicom/verify.cjs) | Use series and frame-of-reference identifiers plus compatible geometry. Sort by projected position along the slice normal. Detect duplicates, gaps, irregular spacing and incompatible stacks. Offer explicit selection for multiple series |
 | D3. Preserve spatial geometry | Check pixel spacing, position, direction cosines and LPS to RAS conversion with asymmetric landmarks. Match an [independently encoded NIfTI phantom](../../test/dicom/verify.cjs) across reflections and oblique orientations |
 | D4. [Preserve pixel values](../../test/dicom/pilot.cjs) | Verify signedness, bits stored, slope/intercept, padding, windowing and MONOCHROME1 inversion. Keep display inversion separate from quantitative sampling |

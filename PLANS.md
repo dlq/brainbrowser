@@ -76,6 +76,9 @@ even if the first two bytes never arrive during gzip detection.
 The optional [DICOM plugin](src/plugins/dicom.js) preserves the first
 slice's patient position at [oblique voxel boundaries](test/dicom/pilot.cjs).
 The plugin is available separately in the source checkout.
+[Memory samples](test/dicom/README.md#sampled-decoder-memory) cover the
+two historical DICOM candidates. Their sagittal errors persisted with
+and without the debugger. These small phantoms cannot set a file limit.
 
 The viewer keeps a [snapshot of an overlay grid](test/verify-overlay.mjs)
 after the host releases its arrays. A lost 2D canvas blocks [PNG export](test/verify-png.mjs)
@@ -251,6 +254,10 @@ after overwrites, resizing and symbol deletion.
 | [Classic surfaces and workers](test/surface-lifecycle-test.js) | 32 | 97 | 0 | Exercise failures during scene replacement, allocation limits and unusual annotation and line geometry. |
 | [Shared classic utilities](src/brainbrowser/lib) | 6 | 20 | 0 | Probe nested settings and removal of a target while an event is in flight. |
 
+The [paged reader checks](test/series.test.mjs) cancel a split scalar
+and a short final page before it can evict valid samples. The
+[two-panel recovery checks](test/verify-playback.mjs) compare the visible
+slices, saved selection and exported PNG after a layer or frame changes.
 The [HTTP checks](test/benchmark-remote.mjs) interrupt a two-byte sample
 after one incorrect byte. The viewer must discard that byte and retry.
 On a [72-frame diffusion scan](test/registration/ranges.md) repacked as

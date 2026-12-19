@@ -1,5 +1,6 @@
 // Evaluate the candidate DICOM loader in a browser without reading any imaging files.
 const { chromium } = require("playwright");
+const assert = require("node:assert/strict");
 const { join } = require("node:path");
 const { readFileSync } = require("node:fs");
 const { createHash } = require("node:crypto");
@@ -24,7 +25,7 @@ const cases = {
   reversed: [phantom(0, { series: 2 }), phantom(0)]
 };
 
-async function inspect({ name, input }) {
+async function inspect({ name, input, memory }) {
   const files = input.map((data, i) => new File(
     [Uint8Array.from(atob(data), c => c.charCodeAt(0))], i + ".dcm"
   ));
@@ -34,6 +35,7 @@ async function inspect({ name, input }) {
       dicom_file: files.length === 1 ? files[0] : files
     }, result => {
       clearTimeout(timer);
+      if (memory) debugger; // Final sample before the analytical checks allocate anything.
       resolve(result);
     });
   });
@@ -87,19 +89,57 @@ async function inspect({ name, input }) {
   };
 }
 
+// Polling can miss an entire synchronous decode. Pause at function entries
+// in the original scripts, including each file read and the output allocation.
+async function measure(page, task, images) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Debugger.enable");
+  const points = new Map();
+  for (const [phase, expression] of Object.entries({
+    baseline: "BrainBrowser.VolumeViewer.volume_loaders.dicom",
+    parse: "daikon.Series.parseImage",
+    allocate: "BrainBrowser.VolumeViewer.utils.extractNativeDicomData",
+    normalize: "BrainBrowser.VolumeViewer.utils.normalizeVolumeCoordinates"
+  })) {
+    const { result } = await cdp.send("Runtime.evaluate", { expression });
+    const { breakpointId } = await cdp.send("Debugger.setBreakpointOnFunctionCall", { objectId: result.objectId });
+    points.set(breakpointId, phase);
+  }
+  const samples = [];
+  let failure;
+  cdp.on("Debugger.paused", async ({ hitBreakpoints = [] }) => {
+    try {
+      const phase = hitBreakpoints.length ? points.get(hitBreakpoints[0]) : "callback";
+      const { usedSize, backingStorageSize } = await cdp.send("Runtime.getHeapUsage");
+      assert([usedSize, backingStorageSize].every(Number.isSafeInteger), "Missing Chromium memory counters");
+      samples.push({ phase, heapBytes: usedSize, backingBytes: backingStorageSize });
+    } catch (error) {
+      failure ??= error;
+    } finally {
+      await cdp.send("Debugger.resume");
+    }
+  });
+  await cdp.send("HeapProfiler.collectGarbage");
+  const result = await task();
+  if (failure) throw failure;
+  assert.deepEqual(samples.map(s => s.phase),
+    ["baseline", ...images.map(() => "parse"), "allocate", "normalize", "callback"]);
+  const peak = key => Math.max(...samples.map(s => s[key]));
+  result.inputSha256 = createHash("sha256").update(Buffer.concat(images)).digest("hex");
+  result.memory = { samples, peakHeapBytes: peak("heapBytes"), peakBackingBytes: peak("backingBytes") };
+  return result;
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const headerStrides = args.includes("--header-strides");
-  const [sourceRoot, override] = args.filter(arg => arg !== "--header-strides");
+  const memory = args.includes("--memory");
+  const [sourceRoot, override] = args.filter(arg => arg !== "--header-strides" && arg !== "--memory");
   if (!sourceRoot) throw new Error("Expected src/brainbrowser directory and optional minc.js override");
   const browser = await chromium.launch();
   try {
-    const page = await browser.newPage();
-    // No remote resources or data providers are required.
-    await page.route("**/*", route => route.abort());
-    page.on("pageerror", error => { console.error(error.message); process.exitCode = 1; });
     const hash = createHash("sha256");
-    for (const name of sources) {
+    const scripts = sources.map(name => {
       const path = override && name.endsWith("/minc.js") ? override : join(sourceRoot, name);
       let content = readFileSync(path, "utf8");
       // Reproduce the offset experiment in memory without editing the candidate.
@@ -111,11 +151,21 @@ async function main() {
         }
       }
       hash.update(content);
-      await page.addScriptTag({ content });
-    }
+      return content;
+    });
     const results = {};
+    let page;
     for (const [name, images] of Object.entries(cases)) {
-      results[name] = await page.evaluate(inspect, { name, input: images.map(b => b.toString("base64")) });
+      if (!page || memory) {
+        await page?.close();
+        page = await browser.newPage();
+        await page.route("**/*", route => route.abort());
+        page.on("pageerror", error => { console.error(error.message); process.exitCode = 1; });
+        for (const content of scripts) await page.addScriptTag({ content });
+      }
+      const input = images.map(b => b.toString("base64"));
+      const run = () => page.evaluate(inspect, { name, input, memory });
+      results[name] = memory ? await measure(page, run, images) : await run();
     }
     console.log(JSON.stringify({ browser: browser.version(), headerStrides, inverseOverride: Boolean(override), sha256: hash.digest("hex"), results }, null, 2));
   } finally {
