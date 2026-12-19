@@ -13,7 +13,7 @@ a browser-free application. Its offline API reference is included at
 ## Install in an ESM consumer
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/geometry/brainbrowser-geometry-0.0.0-dev.36.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/geometry/brainbrowser-geometry-0.0.0-dev.37.tgz
 ```
 
 ```js
@@ -55,7 +55,6 @@ Import individual modules through the `/affine`, `/nifti-affine`, `/nifti-volume
 serve the compiled directory intact and import `index.mjs` directly.
 TypeScript applications can use NodeNext or bundler module resolution.
 Check for unavailable physical coordinates or missing samples before use.
-The package includes TypeScript sources and the GNU AGPL license.
 
 ## Build and test from the BrainBrowser repository root
 
@@ -71,7 +70,7 @@ npm run pack:local --prefix src/geometry
 The test runs npm pack, installs the tarball offline in a temporary consumer,
 checks the source, maps, declarations and license, then runs a JavaScript
 example and compiles a strict TypeScript client. The last command retains
-`build/geometry/brainbrowser-geometry-0.0.0-dev.36.tgz` for local use.
+`build/geometry/brainbrowser-geometry-0.0.0-dev.37.tgz` for local use.
 The package build writes to `src/geometry/dist`. The separate browser test
 build can continue to emit modules into `build/geometry`.
 
@@ -171,3 +170,10 @@ is optional. Invalid locations or frames reject. Nonfinite values return
 Aborting the series rejects pending and queued reads with the abort reason.
 The closed handle releases the reader and signal. New reads through that
 handle fail as disposed. Open a new series to resume.
+
+## Source and license
+
+This package includes the TypeScript sources and compiler configuration
+in the package root. See `LICENSE` for AGPL-3.0-or-later
+and `NOTICE.txt` for credits, dated changes and instructions for rebuilding
+from the exact source revision in the private evaluation inventory.

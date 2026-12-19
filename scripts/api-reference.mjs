@@ -145,9 +145,7 @@ function render(root, part, docsHome) {
     const { name, id, paths = [], guide, comment } = item;
     const { text, returns, errors, example: code } = typeof guide === "string" ? { text: guide } : guide || {};
     const description = text || comment?.replace(/^@internal /, "Internal helper. ") || (item.type && typeNotes[name]);
-    // The support policy accompanies the combined docs. The individual
-    // archives keep the exact standalone references they shipped with.
-    const note = !part && supportNote(name);
+    const note = supportNote(name);
     const summary = description ? `<p>${escape(description)}</p>` : "";
     const from = paths.map(mod => link(mod.id, mod.path)).join(" · ");
     const js = part === "viewer" ? code?.replaceAll('"@brainbrowser/geometry"', '"@brainbrowser/viewer/geometry"') : code;

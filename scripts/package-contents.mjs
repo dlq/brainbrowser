@@ -13,6 +13,10 @@ import { dirname, join, posix } from "node:path";
 // with the package review whenever the project's terms change.
 const license = "AGPL-3.0-or-later";
 const licenseSha256 = "f6d95a08e9bf34f0131eab7c44b09628a67be3e9e2158f19405990b0df0873f5";
+const noticeSha256 = {
+  viewer: "d4dc9be66fcfd95cd4c75e191468b87503a88dafd9b088596182b4565dd3c2fa",
+  geometry: "6409e9a72b3beab16b94a3b9c0dd4cb9a803354f1419ec05208d620a5b616547"
+};
 
 export function packageFiles(root, id, manifest) {
   assert(["geometry", "viewer"].includes(id));
@@ -28,6 +32,7 @@ export function packageFiles(root, id, manifest) {
   }
   const dir = "src/" + id;
   const expected = new Map([["LICENSE", "LICENSE"], ["README.md", dir + "/README.md"],
+    ["NOTICE.txt", dir + "/NOTICE.txt"],
     ["package.json", dir + "/package.json"], ["dist/api.html", dir + "/dist/api.html"]]);
   const viewer = id === "viewer";
   for (const group of viewer ? ["geometry", "viewer"] : ["geometry"]) {
@@ -71,9 +76,10 @@ export function verifyBuild(root, id, expected) {
       const target = join(scratch, source);
       mkdirSync(dirname(target), { recursive: true });
       copyFileSync(join(root, source), target);
-      if (source === "LICENSE") {
-        assert.equal(createHash("sha256").update(readFileSync(target)).digest("hex"), licenseSha256,
-          "Changed package LICENSE");
+      if (source === "LICENSE" || source === project + "/NOTICE.txt") {
+        const digest = createHash("sha256").update(readFileSync(target)).digest("hex");
+        assert.equal(digest, source === "LICENSE" ? licenseSha256 : noticeSha256[id],
+          "Changed package " + posix.basename(source));
       } else if (source.endsWith(".mts")) {
         assert.equal(readFileSync(target, "utf8").split(/\r?\n/, 1)[0], "// SPDX-License-Identifier: " + license,
           "Missing or changed SPDX notice in " + source);

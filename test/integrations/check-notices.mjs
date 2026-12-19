@@ -13,8 +13,6 @@ import { packageFiles } from "../../scripts/package-contents.mjs";
 
 const root = resolve(import.meta.dirname, "../..");
 const credit = readFileSync(join(root, "license-header.txt"), "utf8");
-const change = "16–19 December 2026 · The dlq/brainbrowser fork added the TypeScript geometry library and viewer.";
-const viridis = "Viridis colour data (CC0) by Nathaniel J. Smith, Stefan van der Walt and Eric Firing.";
 const entries = {
   viewer: `
     import { createViewer, readScalarImage } from "@brainbrowser/viewer";
@@ -62,24 +60,24 @@ async function check(dir, id, contents) {
   if (id === "viewer") assert.ok(chunks.some(f => f.startsWith("volume3d-")), "Missing lazy 3D chunk");
   for (const chunk of chunks) assert.ok(readFileSync(join(outdir, chunk), "utf8").startsWith(banner), chunk);
 
-  // This host supplies the historical credit from the checkout. The package
-  // files below cover BrainBrowser only, excluding host code and build tools.
-  const noticePath = join(outdir, "NOTICE.txt");
-  const credits = id === "viewer" ? change + "\n" + viridis : change;
-  writeFileSync(noticePath, "BrainBrowser component " + component + "\n" + credits + "\n\nHistorical credit\n" + credit);
-  const notice = readFileSync(noticePath, "utf8");
-  assert.ok(notice.includes(change) && notice.endsWith(credit));
-  assert.match(notice, /Copyright \(C\) 2011[\s\S]*McGill University/);
-  if (id === "viewer") assert.ok(notice.includes(viridis));
+  // Supply the installed component notices and source files alongside the
+  // minified chunks. The host's own source and build tools are separate.
   let sources = 0;
   for (const [path, original] of packageFiles(root, id, manifest)) {
-    if (path !== "LICENSE" && (!original.startsWith("src/") || original.includes("/dist/"))) continue;
-    const output = path === "LICENSE" ? join(outdir, path) : join(outdir, "source", original);
+    const notice = path === "LICENSE" || path === "NOTICE.txt";
+    if (!notice && (!original.startsWith("src/") || original.includes("/dist/"))) continue;
+    const output = notice ? join(outdir, path) : join(outdir, "source", original);
     mkdirSync(dirname(output), { recursive: true });
     copyFileSync(join(installed, path), output);
     assert.deepEqual(readFileSync(output), readFileSync(join(root, original)), path);
     if (original.endsWith(".mts")) sources++;
   }
+  const notice = readFileSync(join(outdir, "NOTICE.txt"), "utf8");
+  assert.ok(notice.includes(credit.trim()) && notice.includes(manifest.name));
+  assert.match(notice, /16–19 December 2026/);
+  assert.match(notice, /source\.commit.*inventory\.json/);
+  assert.equal(notice.includes("Viridis"), id === "viewer");
+  if (id === "viewer") assert.match(notice, /CC0 data by Nathaniel J\. Smith,\s+Stefan van der Walt and Eric Firing/);
   const { inspect } = await import(pathToFileURL(join(outdir, "app.js")));
   assert.equal(await inspect(sample()), 144);
   console.log(id, version, "default SPDX chunks", notices.length + "/" + plain.length,

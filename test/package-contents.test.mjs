@@ -48,6 +48,7 @@ test("installed bytes, source files and an independent TypeScript build must agr
     writeFileSync(join(dir, "index.mts"), "// SPDX-License-Identifier: AGPL-3.0-or-later\n" + code);
   }
   copyFileSync(join(import.meta.dirname, "../LICENSE"), join(root, "LICENSE"));
+  copyFileSync(join(import.meta.dirname, "../src/viewer/NOTICE.txt"), join(project, "NOTICE.txt"));
   const readme = "# Test\n[terms](LICENSE) [here](#test)";
   writeFileSync(join(project, "README.md"), readme);
   writeFileSync(join(project, "package.json"), JSON.stringify(manifest));
@@ -64,6 +65,7 @@ test("installed bytes, source files and an independent TypeScript build must agr
   // The upstream inputs and installed copies can lose the same notice.
   for (const [file, corrupt, message] of [
     ["LICENSE", text => text.slice(0, 100), /Changed package LICENSE/],
+    ["NOTICE.txt", text => text.replace("McGill University", ""), /Changed package NOTICE/],
     ["dist/source/geometry/index.mts", text => text.slice(text.indexOf("\n") + 1), /SPDX.*geometry\/index/],
     ["dist/source/viewer/index.mts", text => text.replace("or-later", "only"), /SPDX.*viewer\/index/]
   ]) {
@@ -78,7 +80,7 @@ test("installed bytes, source files and an independent TypeScript build must agr
   for (const dir of [project, installed]) writeFileSync(join(dir, "README.md"), "[terms](../../LICENSE)");
   assert.throws(() => verifyInstalled(root, installed, files), /outside documentation root/);
   for (const dir of [project, installed]) writeFileSync(join(dir, "README.md"), readme);
-  for (const file of ["LICENSE", "README.md", "package.json", "dist/source/geometry/index.mts", "dist/api.html",
+  for (const file of ["LICENSE", "NOTICE.txt", "README.md", "package.json", "dist/source/geometry/index.mts", "dist/api.html",
     "dist/viewer/index.mjs", "dist/viewer/index.mjs.map", "dist/geometry/index.d.mts", "dist/geometry/index.d.mts.map"]) {
     const target = join(installed, file);
     const original = readFileSync(target);

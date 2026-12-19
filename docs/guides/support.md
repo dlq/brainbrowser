@@ -40,6 +40,10 @@ BrainBrowser uses [AGPL-3.0-or-later](../../LICENSE). You may copy, modify
 and redistribute the software under those terms. It comes without warranty.
 Read the [full license and application instructions](https://spdx.org/licenses/AGPL-3.0-or-later.html).
 
+- Look for `NOTICE.txt` and `LICENSE` in the installed package directory.
+  The viewer includes TypeScript sources in `dist/source/`. Standalone
+  geometry includes them at the package root. Use the kit's `inventory.json`
+  to match the archive hash and find the source commit for build scripts.
 - [Download the source ZIP](https://github.com/dlq/brainbrowser/archive/refs/heads/dev.zip)
   for this documentation build. Follow the [setup instructions](../../CONTRIBUTING.md#set-up-a-checkout),
   then run `npm run docs:pages` to rebuild the public examples. A local

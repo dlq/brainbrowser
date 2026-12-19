@@ -1,6 +1,6 @@
 # Private npm archive review
 
-19 December 2026 · [Reviewed packages](https://github.com/dlq/brainbrowser/tree/cfc2675ca505911d6c11906528e6b5c86dbc540b) · [Consumer guide](../guides/support.md)
+19 December 2026 · [Evaluation kit](../guides/candidate-inventory.md#assemble-the-dev52-evaluation-kit) · [Consumer guide](../guides/support.md)
 
 **Keep AGPL-3.0-or-later for this fork.** The evidence below covers two
 private archives and a sample build. It cannot establish rights ownership
@@ -9,15 +9,13 @@ remain private pending the [release decisions](../../PLANS.md#npm-release-strate
 
 | Archive | Bytes | Files | SHA-256 |
 | --- | ---: | ---: | --- |
-| `build/viewer/brainbrowser-viewer-0.0.0-dev.51.tgz` | 330,974 | 241 | `8a98937bc0d8736669f5d131723adcee5556c38692ff12b9adb35a0f8b0b6e81` |
-| `build/geometry/brainbrowser-geometry-0.0.0-dev.36.tgz` | 171,014 | 150 | `65f250eb90fe1e37f11bfeb7c2d3c70ff5aae31726883e34fe2a89ffc1b47529` |
+| `build/viewer/brainbrowser-viewer-0.0.0-dev.52.tgz` | 332,411 | 242 | `98d7a40633914edebfddc2f75419ee2318cb34d74521dfa89bf9f9f362622be0` |
+| `build/geometry/brainbrowser-geometry-0.0.0-dev.37.tgz` | 172,251 | 151 | `3e9ead57b609ae0a6810c0170c43802000cae34b9cdd9bfc6d0dc73654d6a7be` |
 
-Compared with viewer dev.50 and geometry dev.35 from
-[the previous checkout](https://github.com/dlq/brainbrowser/tree/157594f7e3918b2bbe798e032199633135707c99),
-only `package.json`, `README.md` and `dist/api.html` changed in each archive.
-All source modules, runtime JavaScript, type declarations and maps match
-their predecessors byte for byte. The new metadata points to the fork,
-the package guide and the [reporting instructions](../guides/troubleshooting.md#ask-for-help).
+Compared with [viewer dev.51 and geometry dev.36](https://github.com/dlq/brainbrowser/tree/cfc2675ca505911d6c11906528e6b5c86dbc540b),
+each package adds `NOTICE.txt` and updates `package.json`, `README.md`
+and `dist/api.html`. All source modules, runtime JavaScript, type
+declarations and maps match their predecessors byte for byte.
 
 ## Contents and attribution
 
@@ -30,7 +28,8 @@ the package guide and the [reporting instructions](../guides/troubleshooting.md#
   and the same 32,349-byte [LICENSE](../../LICENSE). Both declare
   `AGPL-3.0-or-later`, matching every shipped TypeScript source header.
   The [independent build check](../../scripts/package-contents.mjs) pins
-  the license bytes and rejects missing or changed source notices.
+  the license and both notice files and rejects missing or changed
+  source notices.
 - Neither archive declares runtime dependencies or install hooks. The
   [surface adapter](../../src/viewer/surface.mts) accepts Three.js from
   the host. Neither contains Three.js, classic bundles or workers, sample
@@ -45,8 +44,11 @@ left sections 0–17 in `LICENSE` and dropped the closing marker and
 application instructions. Compare the [earlier copy](https://github.com/aces/brainbrowser/blob/e0d37adecae1055fbc34d7bb3b59b2de67393b73/LICENSE)
 and [SPDX text](https://spdx.org/licenses/AGPL-3.0-or-later.html). The hash
 check preserves the current bytes. It does not decide which copy to
-distribute. Neither tarball carries the historical McGill notice or a
-dated account of the fork changes.
+distribute. The [viewer notice](../../src/viewer/NOTICE.txt) and
+[geometry notice](../../src/geometry/NOTICE.txt) preserve the historical
+credit, warranty disclaimer and dated changes. Both identify the NIfTI
+reference and point to the kit's source commit and rebuild commands.
+Only the viewer includes the Viridis table and credit.
 
 | Material | Evidence and limit of the review |
 | --- | --- |
@@ -75,7 +77,7 @@ The [locked bundler](../../test/integrations/package.json) uses esbuild
 0.28.2 with browser ESM, splitting and minification. Each client installs
 one local archive. The default build retained no BrainBrowser SPDX line.
 The second build adds a banner to each chunk and includes the license,
-a dated notice with the historical credit, and matching package sources.
+the notice copied from the installed package and matching package sources.
 
 | Package | Default chunks with SPDX | With explicit banner | Verified typed sources | Centre voxel |
 | --- | ---: | ---: | ---: | ---: |
@@ -92,9 +94,9 @@ links to a moving HEAD, so retain the inventory and exact revision.
 ## Before a public beta
 
 1. **Review the final notices.** Resolve attribution and reused code,
-   including the NIfTI question above. Confirm the license copy and
-   include historical credits, dated changes and warranty information in
-   the next package. Review interface notices under [sections 4 and 5](https://spdx.org/licenses/AGPL-3.0-or-later.html).
+   including the NIfTI question above. Confirm the license copy,
+   credits, change dates and warranty text against the final packages.
+   Review interface notices under [sections 4 and 5](https://spdx.org/licenses/AGPL-3.0-or-later.html).
    Version any changed archive and repeat the checks.
 2. **Test access to matching source.** For downloadable code, including
    JavaScript served to browsers, check the [sections 1 and 6](../../LICENSE)

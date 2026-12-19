@@ -78,9 +78,9 @@ the inferred `createViewer` result.
 
 The checker also guards root parity, helper aliases and new subpath-only
 exports independently of the saved signature hashes. Review changes to
-the [helper lists](../../scripts/api-support.mjs) separately. The combined
-reference labels these helpers and experimental 3D calls. The original
-per-package references still describe the preview exports as built.
+the [helper lists](../../scripts/api-support.mjs) separately. Both the combined
+reference and each package's offline reference label the relevant helpers
+and experimental 3D calls.
 
 The digest uses the first 16 hexadecimal characters of SHA-256 over the
 declaration tokens. Ordinary comments and formatting do not affect it.
@@ -105,7 +105,7 @@ checks. Include the baseline change alongside its source and regression test.
 
 ## Versioning and deprecation
 
-- **Private previews and beta.** Pin exact versions. Give each changed
+- **Private previews and beta.** [Pin exact versions](../../PLANS.md#versions-and-revisions). Give each changed
   archive a new version and record breaking changes and migration steps.
   Name experimental APIs explicitly. Document changes to them even when
   no compatibility guarantee applies.

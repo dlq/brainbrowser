@@ -1,6 +1,6 @@
 {
   "name": "@brainbrowser/geometry",
-  "version": "0.0.0-dev.36",
+  "version": "0.0.0-dev.37",
   "description": "Experimental BrainBrowser geometry, portable findings and linked comparison",
   "private": true,
   "homepage": "https://dlq.ca/brainbrowser/geometry.html",
@@ -43,7 +43,8 @@
     "dist",
     "*.mts",
     "tsconfig.json",
-    "LICENSE"
+    "LICENSE",
+    "NOTICE.txt"
   ],
   "scripts": {
     "build": "node scripts/prepare-dist.mjs && tsc -p . --outDir dist && node ../../scripts/api-reference.mjs geometry",

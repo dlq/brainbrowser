@@ -1,6 +1,6 @@
 {
   "name": "@brainbrowser/viewer",
-  "version": "0.0.0-dev.51",
+  "version": "0.0.0-dev.52",
   "description": "Embeddable linked slice and WebGL2 volume viewer",
   "private": true,
   "homepage": "https://dlq.ca/brainbrowser/",
@@ -23,7 +23,7 @@
     "./volume3d": "./dist/viewer/volume3d.mjs",
     "./geometry": "./dist/geometry/index.mjs"
   },
-  "files": ["dist", "LICENSE"],
+  "files": ["dist", "LICENSE", "NOTICE.txt"],
   "scripts": {
     "build": "node ../../scripts/prepare-viewer.mjs && node ../../scripts/api-reference.mjs viewer",
     "prepack": "npm run build",

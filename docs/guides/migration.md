@@ -288,14 +288,19 @@ Viewer dev.51 and geometry dev.36 add repository, documentation and
 reporting links. Update your local archive paths and lockfile together.
 No imports, saved data or runtime modules changed from dev.50 and dev.35.
 
-Keep viewer dev.43 with geometry dev.29 as the evaluation baseline. Use
-dev.45 with geometry dev.31 as the second comparison. The current candidate
-pairs dev.51 with geometry dev.36. All three use the same public imports,
+Viewer dev.52 and geometry dev.37 include dated credits, source and rebuild
+instructions in `NOTICE.txt` and support notes in the offline API reference.
+Keep `NOTICE.txt` and `LICENSE` with the packages. Runtime modules and type
+declarations match dev.51 and dev.36 byte for byte.
+
+Keep viewer dev.43 with geometry dev.29 as the stable reference. Use
+dev.51 with geometry dev.36 as the comparison for the private dev.52 and
+dev.37 candidate. All three use the same public imports,
 typed commands, session format and finding formats.
 
 After setup in a full checkout of the fork, compare the candidate with
-all 43 previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
-through [dev.50](https://github.com/dlq/brainbrowser/commit/157594f7e3918b2bbe798e032199633135707c99).
+all 44 previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
+through [dev.51](https://github.com/dlq/brainbrowser/commit/cfc2675ca505911d6c11906528e6b5c86dbc540b).
 The [upgrade script](../../test/verify-upgrade.mjs) rebuilds each revision
 from local Git objects in a temporary directory, verifies its archive
 SHA-256 and packs the current viewer. This requires `tar` and the installed
@@ -307,12 +312,12 @@ node test/verify-upgrade.mjs chromium firefox webkit
 
 To use retained archives instead, check each SHA-256 against its saved
 inventory before running the [rollback test](../../test/verify-rollback.mjs).
-Run both commands below again using dev.45 as the first argument.
+Run both commands below again using dev.51 as the first argument.
 
 ```sh
 node test/verify-rollback.mjs \
   build/viewer/brainbrowser-viewer-0.0.0-dev.43.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.51.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.52.tgz
 ```
 
 The check installs each archive offline, runs three isolated pages in
@@ -342,7 +347,7 @@ read individual modules from each archive.
 ```sh
 node test/verify-raster.mjs \
   build/viewer/brainbrowser-viewer-0.0.0-dev.43.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.51.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.52.tgz
 ```
 
 Each build uses its own geometry and slice renderer in the same browser

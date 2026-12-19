@@ -13,7 +13,7 @@ to try a synthetic scan. If you already have the archive, install it
 from the directory containing your application's `package.json`.
 
 ```sh
-npm install --offline --ignore-scripts ./brainbrowser-viewer-0.0.0-dev.51.tgz
+npm install --offline --ignore-scripts ./brainbrowser-viewer-0.0.0-dev.52.tgz
 ```
 
 The viewer includes geometry. Open `node_modules/@brainbrowser/viewer/dist/api.html`
@@ -617,3 +617,10 @@ Use `@brainbrowser/viewer/geometry` for measurement, sampling and review
 functions without importing a second copy of the core. The separate
 `@brainbrowser/geometry` package suits headless clients. These package
 names and versions are provisional.
+
+## Source and license
+
+This package includes the TypeScript sources and compiler configuration
+in `dist/source/`. See `LICENSE` for AGPL-3.0-or-later
+and `NOTICE.txt` for credits, dated changes and instructions for rebuilding
+from the exact source revision in the private evaluation inventory.

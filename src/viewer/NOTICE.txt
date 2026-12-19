@@ -1,0 +1,49 @@
+BrainBrowser · @brainbrowser/viewer
+SPDX-License-Identifier: AGPL-3.0-or-later
+
+16–19 December 2026 · The dlq/brainbrowser fork added the TypeScript
+linked slice and volume viewer, surface adapter and geometry library.
+
+The NIfTI quaternion conversion has a reference implementation in
+nifti_clib (nifti_quatern_to_mat44).
+https://github.com/NIFTI-Imaging/nifti_clib/blob/449a7d474645dc87782350d021a61bdef6d4293d/niftilib/nifti1_io.c#L1466-L1511
+
+The nine Viridis colour stops use CC0 data by Nathaniel J. Smith,
+Stefan van der Walt and Eric Firing.
+https://github.com/BIDS/colormap/blob/bc549477db0c12b54a5928087552ad2cf274980f/colormaps.py
+
+Matching source
+
+The TypeScript sources and compiler configuration are in
+dist/source/viewer and dist/source/geometry. For the build scripts and lockfiles,
+use source.commit from the evaluation kit's inventory.json. Check out
+that exact revision of https://github.com/dlq/brainbrowser and run
+npm run setup followed by npm run pack:local with Node 24.24.0 and
+npm 11.21.3. Compare the archive SHA-256 with the inventory.
+
+Original BrainBrowser notice
+
+/*
+* BrainBrowser: Web-based Neurological Visualization Tools
+* (https://brainbrowser.cbrain.mcgill.ca)
+*
+* Copyright (C) 2011
+* The Royal Institution for the Advancement of Learning
+* McGill University
+*
+* This program is free software: you can redistribute it and/or modify
+* it under the terms of the GNU Affero General Public License as
+* published by the Free Software Foundation, either version 3 of the
+* License, or (at your option) any later version.
+*
+* This program is distributed in the hope that it will be useful,
+* but WITHOUT ANY WARRANTY; without even the implied warranty of
+* MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+* GNU Affero General Public License for more details.
+*
+* You should have received a copy of the GNU Affero General Public License
+* along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+See LICENSE in this package and the full license with application guidance at
+https://spdx.org/licenses/AGPL-3.0-or-later.html

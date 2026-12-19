@@ -65,9 +65,13 @@ test("offline reference covers the actual public modules, methods and linked typ
       for (const name of expected) assert.match(entries.get(name), /<p>[^<]+<\/p>/, module + " " + name);
     }
     if (part === "viewer") {
+      assert.match(entries.get("viewer-setVolume"), /Experimental 3D API/);
       assert.doesNotMatch(html, /@brainbrowser\/geometry/);
       assert.deepEqual([...html.matchAll(/data-name="viewer\.(\w+)"/g)].map(m => m[1]).sort(), Object.keys(methods).sort());
-    } else assert.doesNotMatch(html, /@brainbrowser\/viewer/);
+    } else {
+      assert.match(entries.get("parseNiftiPrefix"), /Implementation helper/);
+      assert.doesNotMatch(html, /@brainbrowser\/viewer/);
+    }
   }
   const html = read(writeReference(root));
   assert.equal(read(writeReference(root)), html);

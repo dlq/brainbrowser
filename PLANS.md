@@ -13,10 +13,11 @@ This is the active plan for the fork. See the [changelog](CHANGELOG.md),
 
 Keep **dev.43** as the stable private reference. Its archived ZIP and
 checksums give us a fixed point before the refactoring passes. Compare
-also with [dev.45](https://github.com/dlq/brainbrowser/tree/d9767acb23a9597835080fe5203182da3e090282)
-(geometry dev.31) to isolate changes since the last pass. The
+also with [dev.51](https://github.com/dlq/brainbrowser/tree/cfc2675ca505911d6c11906528e6b5c86dbc540b)
+(geometry dev.36) to isolate changes since the last pass. The
 [module boundaries](docs/design/architecture.md#module-boundaries) apply
-to the current viewer dev.51 and geometry dev.36. Run the [migration checks](docs/guides/migration.md#rehearse-an-upgrade-and-rollback)
+to the [private candidate](docs/guides/candidate-inventory.md#assemble-the-dev52-evaluation-kit)
+with viewer dev.52 and geometry dev.37. Run the [migration checks](docs/guides/migration.md#rehearse-an-upgrade-and-rollback)
 against both before considering a change to the evaluation pin.
 
 Independent anatomy and screen-reader trials and a discrete GPU replay
@@ -131,6 +132,37 @@ API to the controls, readouts and announcements in the examples.
   playback, 3D fallback and failed exports. Include a tested host example
   that handles both events and rejected operations without reporting twice.
 
+## Versions and revisions
+
+Use the viewer version as shorthand for a private evaluation. Always record
+both full package versions, the Git commit and the SHA-256 of each archive
+and review ZIP in the release evidence. Keep the role of a build separate
+from its number. Promoting a tested build changes the evaluation pin
+without rebuilding the packages.
+
+| Role | Viewer | Standalone geometry |
+| --- | --- | --- |
+| Stable private reference | `0.0.0-dev.43` | `0.0.0-dev.29` |
+| Comparison | `0.0.0-dev.51` | `0.0.0-dev.36` |
+| Next private evaluation | `0.0.0-dev.52` | `0.0.0-dev.37` |
+
+- **Git revisions** identify the checkout. Tests, CI and site-only edits
+  can advance the revision without changing either package.
+- **Package versions** identify immutable archives. Increment each
+  `dev.N` independently when its contents change, including packaged docs,
+  license notices or metadata. A geometry change that ships inside the
+  viewer also needs a viewer bump. Rebuilding identical bytes keeps the
+  same version. Preserve previous hashes for upgrade and rollback tests.
+- **Evaluation ZIPs** have their own checksums. A new review guide can
+  change the ZIP while leaving both package versions alone.
+- **Public releases** depend on the name and ownership decision below.
+  For a new `@brainbrowser/viewer` package, propose `1.0.0-beta.1` under
+  `next`, then `1.0.0` under `latest` after evaluation and support sign-off.
+  Keep classic BrainBrowser at `2.5.6`. If ACES instead chooses to replace
+  the classic package under its existing name, propose a `3.0.0` major
+  release with a migration guide. Follow the [API versioning and deprecation
+  policy](docs/design/public-api.md#versioning-and-deprecation) for supported releases.
+
 ## npm release strategy
 
 Keep previews private and prepare a reproducible release candidate on the
@@ -168,7 +200,7 @@ with the candidate. The rehearsal grants no publishing authority.
 The [archive and licensing review](docs/design/package-review.md) found
 that minification can drop every BrainBrowser notice. Run the [bundle
 test](test/README.md#library-consumers) on each release build. Before a
-beta, confirm attribution, include dated notices in the next archive,
+beta, confirm attribution, review the dated notices in both archives,
 verify access to matching source and review the intended distribution.
 Keep independent anatomy, accessibility, discrete GPU and ownership checks
 open. Revisit the standalone [implementation helpers](docs/design/public-api.md#implementation-helpers)
