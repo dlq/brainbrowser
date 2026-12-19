@@ -90,11 +90,17 @@ Robert D. Vincent identified `nifti1_io.c` in his [17 February 2015
 translation](https://github.com/aces/brainbrowser/blob/5b51d70b45f94ec125c6da9068f2814ad8cf7e52/src/brainbrowser/volume-viewer/volume-loaders/nifti1.js#L234-L291).
 The calculation matches `nifti_quatern_to_mat44` from the [20 July 2010
 nifticlib 2.0.0 release](https://sourceforge.net/projects/niftilib/files/nifticlib/nifticlib_2_0_0/).
-Several revisions could share this calculation. Vincent's exact source
-revision remains unknown.
 
-The C file's first 24 lines credit Robert W. Cox and revisions by Mark
-Jenkinson, Rick Reynolds and Kate Fissell. They include a public-domain
+Two weeks before the translation, Vincent [edited the MINC to NIfTI
+converter](https://github.com/BIC-MNI/minc-tools/commit/0cf34998c588c5a717d8bead0b847163baecb78c).
+That revision includes [another copy of the same calculation](https://github.com/BIC-MNI/minc-tools/blob/0cf34998c588c5a717d8bead0b847163baecb78c/conversion/nifti1/nifti1_io.c#L1292-L1336)
+in the same directory. Its [version string](https://github.com/BIC-MNI/minc-tools/blob/0cf34998c588c5a717d8bead0b847163baecb78c/conversion/nifti1/nifti1_io.c#L296)
+identifies NIfTI library version 1.21 dated 5 September 2006.
+Both copies match the original and current JavaScript after normalization.
+The matches alone cannot identify which revision Vincent consulted.
+
+The first 24 lines of the 2010 release's C file credit Robert W. Cox and
+revisions by Mark Jenkinson, Rick Reynolds and Kate Fissell. They include a public-domain
 statement and an NIH disclaimer. The archive also includes a project
 `LICENSE`. The [classic loader](../../src/brainbrowser/volume-viewer/volume-loaders/nifti1.js)
 and minified volume bundle carry a [checked attribution](../../scripts/classic-notices.mjs).
@@ -136,4 +142,14 @@ lines = [line.strip() for line in current.splitlines()]
 first = lines.index(b"a = 1.0 - (b * b + c * c + d * d);") + 1
 last = lines.index(b"m[2][3] = qz;") + 1
 assert reference == calculation(original, 254, 288) == calculation(current, first, last)
+```
+
+To check the MINC Tools copy, save the [raw file](https://raw.githubusercontent.com/BIC-MNI/minc-tools/0cf34998c588c5a717d8bead0b847163baecb78c/conversion/nifti1/nifti1_io.c)
+as `/tmp/minc-nifti1_io.c`. Its Git blob ID is
+`f2453d923b9db90579739967d49d38c3ab3139c1`. In the same Python session,
+compare lines 1305–1334 with the reference.
+
+```python
+minc = Path("/tmp/minc-nifti1_io.c").read_bytes()
+assert calculation(minc, 1305, 1334) == reference
 ```
