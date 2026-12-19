@@ -92,8 +92,13 @@ async function exercise(page, native, gpu) {
   assert.deepEqual(coordinates.physical, [-76,-7.5,-12]);
   assert.deepEqual(trace.values, [100,104,108,112,116,120,124,128]);
   assert.deepEqual(trace.x, [0,2,4,6,8,10,12,14]);
-  for (let i = 0; i < 3; i++) await get("frame").press("ArrowRight");
-  await marker([9,17,8], 112);
+  // The sidebar applies each asynchronous reply to its slider. Wait for
+  // the rendered frame so an earlier reply cannot undo the next keypress.
+  for (let frame = 2; frame <= 4; frame++) {
+    await get("frame").press("ArrowRight");
+    await wait(n => document.getElementById("frame-value").textContent === n + " / 8", frame);
+    await marker([9,17,8], trace.values[frame - 1]);
+  }
   await get("crosshair").uncheck();
   await display("crosshair", false);
   await get("minimum").fill("0");

@@ -26,6 +26,32 @@ permissions:
   contents: read
 
 jobs:
+  # A browser launch failure should only require replaying that engine.
+  upgrade:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 24
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - &node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: test/.nvmrc
+      - &npm
+        run: npm install --global npm@11.21.3
+      - run: npm ci --ignore-scripts --prefix test
+      - uses: ./.github/actions/ubuntu-archive
+      - run: npm run browsers --prefix test -- --with-deps ${{ matrix.engine }}
+        timeout-minutes: 12
+      - name: Rebuild previous viewers and check paired findings, session rollback and slice pixels
+        run: node test/verify-upgrade.mjs ${{ matrix.engine }}
+
   references:
     # Match the webview matrix. The downloaded editor could not start
     # its Electron sandbox on the 24.04 runner.
@@ -35,7 +61,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-          fetch-depth: 0
       - uses: actions/checkout@v7
         with:
           repository: aces/cbrain
@@ -66,13 +91,11 @@ jobs:
             media
             prototype/web
             prototype/icons
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: test/.nvmrc
+      - *node
       - uses: actions/setup-python@v7
         with:
           python-version: '3.14'
-      - run: npm install --global npm@11.21.3
+      - *npm
       - run: npm ci --ignore-scripts --prefix test
       - run: npm run build:viewer --prefix test
       - uses: ./.github/actions/ubuntu-archive
@@ -84,8 +107,6 @@ jobs:
           BB_EXPLORER_SOURCE: ${{ github.workspace }}/explorer-source
           BB_FINDING_DIR: ${{ runner.temp }}/handoff
         run: xvfb-run -a npm run test:vscode --prefix test
-      - name: Rebuild previous viewers and check paired findings, session rollback and slice pixels
-        run: node test/verify-upgrade.mjs chromium firefox webkit
       - name: Replay pinned CBRAIN scripts with synthetic fragments
         run: node test/portal/check.mjs portal-source chromium firefox webkit
       - name: Render the pinned CBRAIN quality control action and ERB templates
