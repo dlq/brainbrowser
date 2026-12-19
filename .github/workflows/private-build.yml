@@ -42,4 +42,4 @@ jobs:
         working-directory: baseline
       - run: npm run test:candidate
         working-directory: baseline
-      - run: python -I recipe/test/private-build/reproduce.py baseline
+      - run: python -I recipe/test/private-build/reproduce.py baseline --check-consumers

@@ -4,9 +4,12 @@ import argparse
 import hashlib
 import io
 import json
+import os
+import shutil
 import subprocess
 import zipfile
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 REVISION = "8ae0c458b60d817b2bc9666beeeff2d71a8d8a82"
 INVENTORY = "cf4b423a4dc695fc2a92c9585f6c56a6c1d3c306436c3c02fe591126cfb5318c"
@@ -61,12 +64,47 @@ def reproduce(root):
     return result
 
 
+def check_consumers(content, root):
+    npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
+    if not npm:
+        raise SystemExit("npm is required to check offline consumers")
+    with TemporaryDirectory(prefix="brainbrowser-consumers-") as work:
+        # Only extract after reproduce() verifies the complete pinned ZIP.
+        with zipfile.ZipFile(io.BytesIO(content)) as archive:
+            archive.extractall(work)
+        release = Path(work) / f"brainbrowser-private-{REVISION[:7]}"
+        sums = release / "SHA256SUMS"
+        actual = sorted(
+            f"{digest(path.read_bytes())}  {path.relative_to(release).as_posix()}"
+            for path in Path(work).rglob("*") if path.is_file() and path != sums
+        )
+        if actual != sorted(sums.read_text("ascii").splitlines()):
+            raise SystemExit("SHA256SUMS must match every extracted file")
+
+        packages = json.loads((release / "inventory.json").read_bytes())["packages"]
+        if sorted(pkg["name"] for pkg in packages) != ["@brainbrowser/geometry", "@brainbrowser/viewer"]:
+            raise SystemExit("Expected both private packages")
+        for pkg in packages:
+            project = Path(work) / pkg["name"].split("/")[-1]
+            project.mkdir()
+            (project / "package.json").write_text('{"private":true}', encoding="ascii")
+            shutil.copyfile(Path(__file__).with_name("consumer.mjs"), project / "consumer.mjs")
+            shutil.copyfile(root / "test/nifti1-fixture.js", project / "nifti1-fixture.cjs")
+            subprocess.run([npm, "install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund",
+                            "--no-save", "--no-package-lock", "--cache", project / "cache", release / pkg["path"]],
+                           cwd=project, check=True)
+            subprocess.run(["node", "consumer.mjs", pkg["name"], pkg["version"]], cwd=project, check=True)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkout", type=Path, help="pinned checkout after npm run test:candidate")
     parser.add_argument("output", type=Path, nargs="?", help="optional new ZIP file")
+    parser.add_argument("--check-consumers", action="store_true", help="verify checksums and install each package offline")
     args = parser.parse_args()
     content = reproduce(args.checkout)
+    if args.check_consumers:
+        check_consumers(content, args.checkout)
     if args.output:
         with args.output.open("xb") as handle:
             handle.write(content)

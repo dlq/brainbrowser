@@ -28,18 +28,22 @@ libraries. CI shows its [browser installation](.github/workflows/browser-tests.y
 | `npm run review` | [Volume viewer](http://127.0.0.1:8011/viewer/) and synthetic comparison demo at [port 8011](http://127.0.0.1:8011/) |
 | `npm run classic` | [Original viewers](http://127.0.0.1:8000/) including workers and gzip assets |
 | `npm run report --silent` | A headless measurement as JSON |
-| `npm run test:unit` | Strict TypeScript, Node geometry tests and converter checks |
+| `npm run test:unit` | Strict TypeScript, Node tests, retention checks and POSIX converter tests |
 | `npm run test:coverage` | [Runtime coverage](test/README.md#runtime-coverage) by component from Node, Chromium and workers |
 | `npm run test:candidate` | Check the classic outputs, repack both private modules and verify their [inventory](docs/guides/candidate-inventory.md) against the committed inputs |
 | `npm run test:docs` | Local Markdown links and section references |
 | `npm run test:package` | Rebuild twice, compare hashes, install both tarballs offline and run JavaScript and TypeScript clients |
-| `npm test` | All the checks above plus browser QUnit, navigation and review workflows |
+| `npm test` | Classic output and documentation checks, unit tests, browser workflows, remote loading checks and offline package tests |
 
 Install more engines with `npm run browsers -- firefox webkit`, then set
 `BROWSER_ENGINE=firefox` or `BROWSER_ENGINE=webkit` when running `npm test`.
 See the [test guide](test/README.md) for targeted checks and benchmarks.
-Run `npm run pack:local` for private tarballs. See the
-[migration and release checklist](docs/guides/migration.md) before sharing them.
+
+Run coverage and API reference generation separately. For local tarballs,
+use `npm run pack:local`. To verify a candidate, run `npm run test:candidate`
+after committing the build inputs. To reproduce the pinned private ZIP,
+follow the [two-checkout recipe](docs/guides/candidate-inventory.md#reproduce-the-private-zip).
+Review the [migration and release checklist](docs/guides/migration.md) before sharing a build.
 
 ## Work in the right layer
 
@@ -61,6 +65,9 @@ Run `npm run pack:local` for private tarballs. See the
 - Prefer small, synthetic, asymmetric fixtures with expected values calculated
   independently. Check forward and inverse landmarks, failure paths and edge
   pixels. Include a failing test before a correction when practical.
+- Follow the [review requirements](docs/design/acceptance.md#release-gates-and-project-practice).
+  Coordinate changes require review by someone familiar with neuroimaging.
+  Renderer changes require a graphics reviewer.
 - Keep identifiers, private notes, image paths and clinical data out of
   logs and fixtures. Confirm provenance before adding redistributable data.
 - Update the relevant guide when an API changes. Keep one active plan and
@@ -68,6 +75,9 @@ Run `npm run pack:local` for private tarballs. See the
   For classic changes, [verify the generated bundle](test/README.md#classic-volume-bundle).
 
 ## Prepare an upstream change
+
+Keep changes on the personal fork during stabilization. [Upstream submissions
+are deferred](PLANS.md#upstream-contributions). Use this checklist when they resume.
 
 The fork uses `origin` for personal branches and `upstream` for
 [aces/brainbrowser](https://github.com/aces/brainbrowser). Check those

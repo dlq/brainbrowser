@@ -47,10 +47,10 @@ git clone --no-checkout . ../brainbrowser-baseline
 git -C ../brainbrowser-baseline checkout --detach 8ae0c458b60d817b2bc9666beeeff2d71a8d8a82
 npm --prefix ../brainbrowser-baseline run setup
 npm --prefix ../brainbrowser-baseline run test:candidate
-python3 -I test/private-build/reproduce.py ../brainbrowser-baseline ../brainbrowser-private-8ae0c45.zip
+python3 -I test/private-build/reproduce.py ../brainbrowser-baseline ../brainbrowser-private-8ae0c45.zip --check-consumers
 ```
 
-Omit the output path to check the ZIP in memory. The script writes only
+Omit the output path to skip saving the ZIP. The script writes only
 to a new file after verifying SHA-256
 `e3093f71883eff56cf9974d35397e4c93e91465964f74ecf6fbf869f2b2d2c59`.
 To compare a copy you already have, use `shasum -a 256` on macOS,
@@ -61,9 +61,17 @@ with the [dev.40 checkout](https://github.com/dlq/brainbrowser/tree/11a70b2c005e
 Its ZIP has SHA-256
 `da1afe6cb713478e381b3c5bc33457da2a9c65a0a02aabf944e6288670532eb4`.
 
+After the ZIP hash matches, `--check-consumers` extracts it in a temporary
+directory and verifies every file against `SHA256SUMS`. It installs each
+tarball offline in a separate project with its own empty npm cache.
+The [consumer](../../test/private-build/consumer.mjs) imports every public
+entry point. Geometry reads ranges and the viewer reads gzip bytes from
+the same reflected scan. Both must recover (4, 26, 42) mm and the four
+samples 323, 1323, 2323 and 3323. Omit the flag to skip extraction and installation.
+
 The [private build workflow](../../.github/workflows/private-build.yml)
-repeats the pinned build on Linux, Windows and macOS when the recipe
-changes or on manual dispatch. It keeps the ZIP in memory. The ordinary
+repeats the pinned build and offline checks on Linux, Windows and macOS
+when the recipe changes or on manual dispatch. The ordinary
 package workflow continues to test the current branch on every push.
 
 ## Reading the report
