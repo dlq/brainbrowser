@@ -1,0 +1,45 @@
+name: Reproduce the private ZIP
+
+on:
+  push:
+    paths: &recipe
+      - .github/workflows/private-build.yml
+      - test/private-build/**
+  pull_request:
+    paths: *recipe
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  reproduce:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: recipe
+          persist-credentials: false
+          sparse-checkout: test/private-build
+      - uses: actions/checkout@v7
+        with:
+          path: baseline
+          persist-credentials: false
+          ref: 11a70b2c005ebb9e019950cacf81eddea2351b7b
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: baseline/test/.nvmrc
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+      - run: npm install --global npm@11.21.3
+      - run: npm run setup
+        working-directory: baseline
+      - run: npm run test:candidate
+        working-directory: baseline
+      - run: python -I recipe/test/private-build/reproduce.py baseline

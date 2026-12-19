@@ -119,7 +119,7 @@ separate from private evaluation.
 | S1 | Freeze format and scene baselines | Check [MINC, MGH and PNG](../../test/verify-formats.mjs), [overlay coordinates](../../test/volume-coordinates-test.js) and [mesh scalars and pick IDs](../../test/verify-mesh.mjs) |
 | S2 | Isolate surface worker ownership and disposal | [Cancel parsing](../../test/verify-mesh.mjs), [reload and unmount](../../test/surface-lifecycle-test.js) without residual workers, URLs or orphan GL objects |
 | S3 | Port one r69 dependency at a time against #372 | Compare [layer order, annotation anchors, wireframe and scalar updates](../../test/verify-modern-surface.mjs) at equal effective opacity. Account for [vertex alpha](../guides/surface-link.md) before retiring r69 |
-| R1 | Produce a release candidate and compatibility guide | Rebuild from clean checkout, inspect [package contents and notices](../guides/candidate-inventory.md), smoke-test both consumers and [rollback](../../test/verify-upgrade.mjs) |
+| R1 | Produce a release candidate and compatibility guide | [Reproduce the private ZIP](../guides/candidate-inventory.md#reproduce-the-private-zip) from a clean checkout, inspect [package contents and notices](../guides/candidate-inventory.md), smoke-test both consumers and [rollback](../../test/verify-upgrade.mjs) |
 
 ## DICOM support
 

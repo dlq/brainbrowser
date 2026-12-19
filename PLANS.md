@@ -25,7 +25,9 @@ npm 11.21.3. Run `npm run setup` followed by `npm run test:candidate`.
 Compare the [inventory](docs/guides/candidate-inventory.md) and both
 package hashes with the [Windows and Linux builds](https://github.com/dlq/brainbrowser/actions/runs/50421652212).
 A fresh macOS checkout with an empty npm cache reproduced both archives,
-all 15 classic files and the complete inventory byte for byte.
+all 15 classic files and the complete inventory byte for byte. Use the
+[private ZIP recipe](docs/guides/candidate-inventory.md#reproduce-the-private-zip)
+to check the entire 21-file evaluation ZIP using a separate clean checkout.
 The expected inventory content digest is
 `25a379217667dbfe41cd9e7cdde136b57329914460fb5672f2ba427a0cddb90d`.
 
