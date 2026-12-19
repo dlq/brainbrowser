@@ -31,6 +31,11 @@ separate from these commands.
 
 ## Library consumers
 
+From a clean checkout after setup, `npm run test:release` rehearses the
+[private release](../docs/guides/candidate-inventory.md#rehearse-a-private-release)
+without a browser. It checks the [API baseline](../docs/design/public-api.md),
+the exact tarballs, npm installation and a clean reinstall in a second app.
+
 After setup and Chromium installation, `npm run test:pages` builds and
 checks the [public site](../docs/design/pages.md) under a project path.
 It checks the published files, followable links, both API searches and

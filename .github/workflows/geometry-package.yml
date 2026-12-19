@@ -82,7 +82,8 @@ jobs:
         run: npm run test:boundaries --prefix ../..
       - run: npm test --prefix ../viewer
       - run: node ../../scripts/api-reference.mjs
-      - run: npm run test:candidate --prefix ../..
+      - name: Rehearse the private release offline and reinstall each archive
+        run: npm run test:release --prefix ../..
       - name: Record the verified content digest
         id: inventory
         shell: bash

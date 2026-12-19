@@ -4,16 +4,22 @@
 import { writeReference } from "./api-reference.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, posix } from "node:path";
+
+// A matching tarball can reproduce a damaged notice. Revisit these pins
+// with the package review whenever the project's terms change.
+const license = "AGPL-3.0-or-later";
+const licenseSha256 = "f6d95a08e9bf34f0131eab7c44b09628a67be3e9e2158f19405990b0df0873f5";
 
 export function packageFiles(root, id, manifest) {
   assert(["geometry", "viewer"].includes(id));
   assert.equal(manifest.name, "@brainbrowser/" + id);
   assert(/^[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+$/.test(manifest.version), "Expected private candidate version");
   assert.equal(manifest.private, true);
-  assert.equal(manifest.license, "AGPL-3.0-or-later");
+  assert.equal(manifest.license, license);
   for (const key of ["dependencies", "optionalDependencies", "bundleDependencies", "bundledDependencies", "peerDependencies"]) {
     assert.equal(manifest[key], undefined, "Unexpected runtime dependency field " + key);
   }
@@ -65,6 +71,13 @@ export function verifyBuild(root, id, expected) {
       const target = join(scratch, source);
       mkdirSync(dirname(target), { recursive: true });
       copyFileSync(join(root, source), target);
+      if (source === "LICENSE") {
+        assert.equal(createHash("sha256").update(readFileSync(target)).digest("hex"), licenseSha256,
+          "Changed package LICENSE");
+      } else if (source.endsWith(".mts")) {
+        assert.equal(readFileSync(target, "utf8").split(/\r?\n/, 1)[0], "// SPDX-License-Identifier: " + license,
+          "Missing or changed SPDX notice in " + source);
+      }
     }
     const args = [compiler, "-p", ".", "--outDir", "dist"];
     if (viewer) args.push("--sourceRoot", "../source");

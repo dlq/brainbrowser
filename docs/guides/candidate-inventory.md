@@ -36,6 +36,56 @@ after edits to the classic viewer. Without `--check`, the inventory only
 reads existing files and Git metadata. Neither mode installs packages,
 extracts archives or contacts a registry.
 
+## Rehearse a private release
+
+Use a clean Git checkout with the [pinned tools](../../CONTRIBUTING.md#set-up-a-checkout).
+After setup, run the following from the repository root.
+
+```sh
+npm run test:release
+node scripts/candidate-inventory.mjs > build/candidate-inventory.json
+```
+
+The [package workflow](../../.github/workflows/geometry-package.yml) runs
+the rehearsal on Linux and Windows with read-only repository permissions.
+Keep the inventory, logs and two archives together outside the public site.
+Record the source commit, platform, Node and npm versions, and compare
+the content and archive hashes across builders.
+
+1. The candidate check above rebuilds the packages and verifies their file
+   inventories, source, declarations, license and source notices. The
+   [API check](../design/public-api.md) compares runtime exports and typed
+   signatures with the reviewed baseline.
+2. The [private rehearsal](../../scripts/check-private-release.mjs) checks
+   fork metadata and requires private development versions. It runs npm's
+   publication dry run on each exact tarball with the `next` tag, offline
+   mode, disabled scripts, isolated settings and a reserved invalid registry.
+   It compares npm's file list, sizes and integrity with the verified bytes.
+   It cannot check scope access, name availability or registry provenance.
+3. Each package goes into a separate empty application. The test moves
+   only the manifest, lockfile and tarball to a new directory and runs
+   `npm ci` with a fresh cache. It verifies a reflected 4D scan, every
+   import path and strict TypeScript resolution. Run the [browser and
+   framework checks](../../test/README.md#library-consumers) separately.
+
+Reject mismatched bytes or a broken consumer. Keep the last verified pair
+and its lockfiles available. To roll back, restore the matching archives,
+manifest and lockfile together, reinstall and repeat the
+[saved-state checks](migration.md#rehearse-an-upgrade-and-rollback).
+
+### Before a future public beta
+
+Keep both manifests private during rehearsal. Resolve the [package review](../design/package-review.md)
+and [release decisions](migration.md#release-decisions-still-required) first.
+After ownership is agreed, review a separate release workflow that binds
+the approved repository, tag, workflow and environment to an npm
+[trusted publisher](https://docs.npmjs.com/trusted-publishers/). Require
+approval for the exact archive and restrict identity permissions to that
+job. Verify the registry integrity, provenance and fresh installation
+before announcing the beta. If verification fails, pause promotion,
+restore the previous verified tag when available and document the affected
+version. Issue a corrected build under a new version.
+
 ## Reproduce the private ZIP
 
 The [dev.43 recipe](../../test/private-build/reproduce.py) checks the

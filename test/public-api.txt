@@ -1,0 +1,271 @@
+@brainbrowser/geometry -> ./dist/index.mjs
+@brainbrowser/geometry/acquisition -> ./dist/acquisition.mjs
+@brainbrowser/geometry/affine -> ./dist/affine.mjs
+@brainbrowser/geometry/comparison -> ./dist/comparison.mjs
+@brainbrowser/geometry/deformation -> ./dist/deformation.mjs
+@brainbrowser/geometry/finding -> ./dist/finding.mjs
+@brainbrowser/geometry/measurement -> ./dist/measurement.mjs
+@brainbrowser/geometry/nifti-affine -> ./dist/nifti-affine.mjs
+@brainbrowser/geometry/nifti-codec -> ./dist/nifti-codec.mjs
+@brainbrowser/geometry/nifti-volume -> ./dist/nifti-volume.mjs
+@brainbrowser/geometry/paired-finding -> ./dist/paired-finding.mjs
+@brainbrowser/geometry/progressive -> ./dist/progressive.mjs
+@brainbrowser/geometry/qc -> ./dist/qc.mjs
+@brainbrowser/geometry/reslice -> ./dist/reslice.mjs
+@brainbrowser/geometry/stream -> ./dist/stream.mjs
+@brainbrowser/geometry/surface-finding -> ./dist/surface-finding.mjs
+@brainbrowser/geometry/surface-link -> ./dist/surface-link.mjs
+@brainbrowser/geometry/temporal -> ./dist/temporal.mjs
+@brainbrowser/geometry/viewer-state -> ./dist/viewer-state.mjs
+@brainbrowser/geometry/voxel-geometry -> ./dist/voxel-geometry.mjs
+@brainbrowser/viewer -> ./dist/viewer/index.mjs
+@brainbrowser/viewer/geometry -> ./dist/geometry/index.mjs
+@brainbrowser/viewer/slices -> ./dist/viewer/slices.mjs
+@brainbrowser/viewer/surface -> ./dist/viewer/surface.mjs
+@brainbrowser/viewer/volume3d -> ./dist/viewer/volume3d.mjs
+
+geometry/acquisition ContrastEntry 855a2cdafcddd096 type geometry geometry/acquisition viewer/geometry
+geometry/acquisition ContrastParameter f6e1007c43e12138 type geometry geometry/acquisition viewer/geometry
+geometry/acquisition ContrastReadout 15ecd2359865ab49 type geometry geometry/acquisition viewer/geometry
+geometry/acquisition DiffusionFrame 349b15637036e3a0 type geometry geometry/acquisition viewer/geometry
+geometry/acquisition DiffusionInput bf539704ee2e670e type geometry geometry/acquisition viewer/geometry
+geometry/acquisition DiffusionMotion 9dc4879a0125cc32 type geometry geometry/acquisition viewer/geometry
+geometry/acquisition Rotation e6f419a18b5f055b type geometry geometry/acquisition viewer/geometry
+geometry/acquisition diffusionTable 52f0f96a9958524a function geometry geometry/acquisition viewer/geometry
+geometry/acquisition inspectContrasts 8f4de8b8f6b3fe23 function geometry geometry/acquisition viewer/geometry
+geometry/acquisition reorderDiffusion 352818717257e836 function geometry geometry/acquisition viewer/geometry
+geometry/acquisition rotateDiffusion a9073310906e3638 function geometry geometry/acquisition viewer/geometry
+geometry/acquisition rotateDiffusionByFrame 6a069fa0d13d37cb function geometry geometry/acquisition viewer/geometry
+geometry/affine CheckedAffine 698fdef3659df56e type geometry geometry/affine viewer/geometry
+geometry/affine InvalidReason b092e1d931ac26f5 type geometry geometry/affine viewer/geometry
+geometry/affine Matrix 35ff8d0348c787ab type geometry geometry/affine viewer/geometry
+geometry/affine MatrixInput 9ad4dd4a8e63149f type geometry geometry/affine viewer/geometry
+geometry/affine Row 068d51939bd61757 support
+geometry/affine SpatialUnits acd21cdbeacabf12 type geometry geometry/affine viewer/geometry
+geometry/affine toMillimeters 35392289ca863153 function geometry geometry/affine viewer/geometry
+geometry/affine validateAffine 715de00feb16eff2 function geometry geometry/affine viewer/geometry
+geometry/classic Axis c0674f70709ae28a support
+geometry/classic ClassicVolume 5190c186e5b0a6a8 type geometry viewer/geometry
+geometry/classic createClassicImage 5f96514005bf658b function geometry viewer/geometry
+geometry/comparison Comparison 69748905c5112acc type geometry geometry/comparison viewer/geometry
+geometry/comparison ComparisonOptions a26a07c41039e4d4 type geometry geometry/comparison viewer/geometry
+geometry/comparison ComparisonProbe 48f5a4d6bb283dbd type geometry geometry/comparison viewer/geometry
+geometry/comparison ComparisonReadout 1aaf86330c3343c2 type geometry geometry/comparison viewer/geometry
+geometry/comparison ComparisonResult 79e6ede56e1b6a8f type geometry geometry/comparison viewer/geometry
+geometry/comparison ComparisonVolume 195a0ddd1e82dc2e type geometry geometry/comparison viewer/geometry
+geometry/comparison LinkIssue 692852fa3439f724 support
+geometry/comparison Registration 3559f5d8ff724b81 type geometry geometry/comparison viewer/geometry
+geometry/comparison checkedRegistration abd498579310159c function geometry/comparison
+geometry/comparison createComparison c65faa612dbafb37 function geometry geometry/comparison viewer/geometry
+geometry/comparison mapRegisteredPoint 0f38014a3608fe24 function geometry/comparison
+geometry/comparison registeredPosition d29443ff0ad8a484 function geometry/comparison
+geometry/deformation DeformationRegistration fa48e6f11e1ab4b1 type geometry geometry/deformation viewer/geometry
+geometry/deformation DisplacementField 3f09f874b5f112c7 type geometry geometry/deformation viewer/geometry
+geometry/deformation DisplacementFieldInput b1a2352e8d8a5cda type geometry geometry/deformation viewer/geometry
+geometry/deformation checkedDeformation 17e78616d5feea45 function geometry/deformation
+geometry/deformation createDisplacementField c58fd703115910be function geometry geometry/deformation viewer/geometry
+geometry/deformation displacedPoint fe04eb0c5cf1cd8a function geometry/deformation
+geometry/deformation displacement 076344da062b9a4d function geometry/deformation
+geometry/finding Finding 62868ed5906fcad3 type geometry geometry/finding viewer viewer/geometry
+geometry/finding captureFinding 3cde1cef277d9e85 function geometry geometry/finding viewer/geometry
+geometry/finding parseFinding e71e5c930463930f function geometry geometry/finding viewer/geometry
+geometry/finding plainText 80970ca3939b76ef function geometry/finding
+geometry/finding verifyFinding a8a2a6fe44fc6009 function geometry geometry/finding viewer/geometry
+geometry/measurement MeasurementReport cc0dc9f21b466cc4 type geometry geometry/measurement viewer/geometry
+geometry/measurement measureVoxel d92b0e993a0296a6 function geometry geometry/measurement viewer/geometry
+geometry/mgh MghImage c2e978a2c7948f98 type geometry viewer viewer/geometry
+geometry/mgh decodeMgh aa5c4842574b5d07 function geometry viewer/geometry
+geometry/nifti-affine CheckedForm 0c69bf0eba8f4399 support
+geometry/nifti-affine Form 9b20abf9208a8f61 support
+geometry/nifti-affine FormName 10b35caf87726c78 support
+geometry/nifti-affine NiftiTransform aef60fcce3572952 type geometry geometry/nifti-affine viewer/geometry
+geometry/nifti-affine selectNiftiAffine 03b47a68aaa587a5 function geometry geometry/nifti-affine viewer/geometry
+geometry/nifti-codec NiftiHeader 39ba7f5971605be8 type geometry geometry/nifti-codec viewer/geometry
+geometry/nifti-codec createNiftiSampler 7f90728e897f2f10 function geometry geometry/nifti-codec viewer/geometry
+geometry/nifti-codec decodeNifti 5aaf4ab5a8af9221 function geometry geometry/nifti-codec viewer/geometry
+geometry/nifti-codec niftiHeaderSize fb3b4a74a338eaf3 function geometry geometry/nifti-codec viewer/geometry
+geometry/nifti-codec parseNiftiHeader 09a0a0a40d720617 function geometry geometry/nifti-codec viewer/geometry
+geometry/nifti-codec parseNiftiPrefix 0d974b357cf12c7c @internal function geometry/nifti-codec
+geometry/nifti-volume Form 1beb9c3d4fd204db support
+geometry/nifti-volume NiftiGeometry 97b6aae0a5a2fd32 type geometry geometry/nifti-volume viewer/geometry
+geometry/nifti-volume NiftiTiming a6dc660c15e357d1 type geometry geometry/nifti-volume viewer/geometry
+geometry/nifti-volume NiftiVolume 6a1246d67a720ba4 type geometry geometry/nifti-volume viewer/geometry
+geometry/nifti-volume createNiftiGeometry b619a553125c6941 function geometry geometry/nifti-volume viewer/geometry
+geometry/nifti-volume createSampledNiftiGeometry 10a609680c19ba77 function geometry/nifti-volume
+geometry/paired-finding PairSettings 92e598592100ffeb support
+geometry/paired-finding PairedFinding bebebef64d7733d2 type geometry geometry/paired-finding viewer/geometry
+geometry/paired-finding PairedFindingOptions abf9430b7ace9b18 type geometry geometry/paired-finding viewer/geometry
+geometry/paired-finding PairedFindingSources e60e30f60de7175e type geometry geometry/paired-finding viewer/geometry
+geometry/paired-finding PairedFindingView ea830a7e7ad33467 type geometry geometry/paired-finding viewer/geometry
+geometry/paired-finding SavedRegistration 4650d483de01c738 type geometry geometry/paired-finding viewer/geometry
+geometry/paired-finding capturePairedFinding 394dfe18cadf1034 function geometry geometry/paired-finding viewer/geometry
+geometry/paired-finding parsePairedFinding e41a386c06ce7bf7 function geometry geometry/paired-finding viewer/geometry
+geometry/paired-finding verifyPairedFinding 5bf88456bc94d687 function geometry geometry/paired-finding viewer/geometry
+geometry/progressive CancellationSignal 088ace25dea026c0 type geometry geometry/progressive viewer/geometry
+geometry/progressive NiftiSeries d1180e73449f7df3 type geometry geometry/progressive viewer/geometry
+geometry/progressive ProgressiveHeader 77b2ed132a2bb9fe type geometry geometry/progressive viewer/geometry
+geometry/progressive ProgressiveOptions d119b6d04488b848 type geometry geometry/progressive viewer/geometry
+geometry/progressive RangeReader 490d5cda9757ebb7 type geometry geometry/progressive viewer/geometry
+geometry/progressive SeriesOptions 1bbe985f6cae56d8 type geometry geometry/progressive viewer/geometry
+geometry/progressive SignalOptions d96c0d6eca8c26f4 type geometry geometry/progressive viewer/geometry
+geometry/progressive abortReason 85dfb98579590034 @internal function geometry/progressive
+geometry/progressive loadProgressiveNifti 1c62109361afe543 function geometry geometry/progressive viewer/geometry
+geometry/progressive loadSequentialNifti b7a1f5b703829b67 @internal function geometry/progressive
+geometry/progressive openNiftiSeries 240fa479692c1e16 function geometry geometry/progressive viewer/geometry
+geometry/qc Landmark 1021426a9e37a674 type geometry geometry/qc viewer/geometry
+geometry/qc LandmarkReport d960689249a8d53c type geometry geometry/qc viewer/geometry
+geometry/qc LandmarkResidual 551883982c32a21d type geometry geometry/qc viewer/geometry
+geometry/qc checkerboard 513a44c307b2e8c9 function geometry geometry/qc viewer/geometry
+geometry/qc compareLandmarks 1bfc002d81988109 function geometry geometry/qc viewer/geometry
+geometry/qc differencePlane d1eb6c470cb808f0 function geometry geometry/qc viewer/geometry
+geometry/qc segmentationBoundaries 40e06c634ed8968a function geometry geometry/qc viewer/geometry
+geometry/record SourceRef 863312b0fa5d2986 type geometry geometry/viewer-state viewer viewer/geometry
+geometry/reslice ResliceOptions 8f62828fd41e1ff5 type geometry geometry/reslice viewer/geometry
+geometry/reslice ReslicePlane 44cb821d3e438a63 type geometry geometry/reslice viewer/geometry
+geometry/reslice ResliceResult 132439ae3d1c7e50 type geometry geometry/reslice viewer/geometry
+geometry/reslice ResliceVolume 126d00c03f3eaacd type geometry geometry/reslice viewer/geometry
+geometry/reslice createGridSampler b28136fb3b7f9af7 function geometry geometry/reslice viewer/geometry
+geometry/reslice reslice 8c42b12e91345d45 function geometry geometry/reslice viewer/geometry
+geometry/sampling Location 4320a16edf7a123c type geometry geometry/voxel-geometry viewer/geometry
+geometry/sampling Point f66d126b6b907fb4 type geometry geometry/voxel-geometry viewer viewer/geometry
+geometry/sampling Position 7346ab1c7eb1f379 type geometry geometry/voxel-geometry viewer viewer/geometry
+geometry/sampling Projection 70e39d3a3b61fe03 support
+geometry/sampling ProjectionContext 281581a3b4ee9e23 support
+geometry/sampling RegisteredPosition 489c4e9a7440a6f6 support
+geometry/sampling RegistrationContext d795cb03056dda30 support
+geometry/sampling VoxelGeometry 1b9d36813415cf1d type geometry geometry/voxel-geometry viewer/geometry
+geometry/sampling projectionContext e7f1faa5947855ff support
+geometry/sampling registrationContext 9917aea09c72826e support
+geometry/scalar-image ImageAffine 6d92d64e46e650bf type geometry viewer/geometry
+geometry/scalar-image ScalarImage cd140a4ef9d9ebde type geometry viewer/geometry
+geometry/scalar-image createScalarImage 48f1b08c28ebb227 function geometry viewer/geometry
+geometry/stream GzipOptions ea51bdd8c854c5d7 type geometry geometry/stream viewer/geometry
+geometry/stream SnapshotOptions 89c4087b5b8f922c type geometry geometry/stream viewer/geometry
+geometry/stream SnapshotResponse ab1a061158d3db75 type geometry geometry/stream viewer/geometry
+geometry/stream StreamOptions 1291d12d00ae818e type geometry geometry/stream viewer/geometry
+geometry/stream createSnapshotReader e491d2ad5f938494 function geometry geometry/stream viewer/geometry
+geometry/stream loadGzipNifti 1a0f7b3d16d5a7a9 function geometry geometry/stream viewer/geometry
+geometry/stream loadNiftiStream e7064292237b2ac3 function geometry geometry/stream viewer/geometry
+geometry/surface-finding Mapping e5dc50eb12f74165 support
+geometry/surface-finding SurfaceFinding 3ff57b5eb9cb3af5 type geometry geometry/surface-finding viewer/geometry
+geometry/surface-finding SurfaceReview 2ff744f2247918ee type geometry geometry/surface-finding viewer/geometry
+geometry/surface-finding SurfaceReviewOptions 946c067944d46c0a type geometry geometry/surface-finding viewer/geometry
+geometry/surface-finding SurfaceSelection f399ec95d519f132 type geometry geometry/surface-finding viewer/geometry
+geometry/surface-finding createSurfaceReview 5f50953edfbaf63a function geometry geometry/surface-finding viewer/geometry
+geometry/surface-finding parseSurfaceFinding 2c373486b081b4cf function geometry geometry/surface-finding viewer/geometry
+geometry/surface-index LinkIssue 6eb35293110dd8f0 support
+geometry/surface-index SurfaceLink c0c5dce1e3935fb6 type geometry geometry/surface-link viewer/geometry
+geometry/surface-index SurfaceLinkOptions 38999560419360f8 type geometry geometry/surface-link viewer/geometry
+geometry/surface-index SurfaceMesh 693139cd6ecebb3a type geometry geometry/surface-link viewer/geometry
+geometry/surface-index SurfaceProbe ae10eb014bbcfb2e type geometry geometry/surface-link viewer/geometry
+geometry/surface-link createSurfaceLink 41ce6d69297e55b3 function geometry geometry/surface-link viewer/geometry
+geometry/temporal Samples 5d7b83683669c3f7 support
+geometry/temporal TemporalBin 88e4a0f9a63c43ac type geometry geometry/temporal viewer/geometry
+geometry/temporal TemporalEvent 3d0ea1df46731900 type geometry geometry/temporal viewer/geometry
+geometry/temporal TemporalExtremum 4b1f053abe6f2f2e type geometry geometry/temporal viewer/geometry
+geometry/temporal TemporalFrame 9e829c91c14376a6 type geometry geometry/temporal viewer/geometry
+geometry/temporal TemporalSeries fffe44fe48766f7b type geometry geometry/temporal viewer/geometry
+geometry/temporal inspectFrame b4f3f8765c8be2b4 function geometry geometry/temporal viewer/geometry
+geometry/temporal temporalEnvelope 1b262c60f6041f35 function geometry geometry/temporal viewer/geometry
+geometry/viewer-state DisplayState bee14dac2e86377e type geometry geometry/viewer-state viewer/geometry
+geometry/viewer-state Grid 1be5d0de2377fff9 support
+geometry/viewer-state ViewerSelection d58ba3fad7de2d96 type geometry geometry/viewer-state viewer/geometry
+geometry/viewer-state ViewerState cf37e97f1a7c42ba type geometry geometry/viewer-state viewer/geometry
+geometry/viewer-state captureViewerState e3957833fd15e9fc function geometry geometry/viewer-state viewer/geometry
+geometry/viewer-state parseViewerState 1a9c47f8b3454c28 function geometry geometry/viewer-state viewer/geometry
+geometry/viewer-state restoreViewerState 81db436a9654e376 function geometry geometry/viewer-state viewer/geometry
+geometry/viewer-state sourceRef 8b815ad2d15faa1a function geometry/viewer-state
+geometry/voxel-geometry createVoxelGeometry 0f7187bb8dafca31 function geometry geometry/voxel-geometry viewer/geometry
+geometry/voxel-geometry nearestTransformed 67c682e0de496ad3 function geometry/voxel-geometry
+viewer.capture 620d9e49bff4c224
+viewer.captureFinding a79351da86e2b069
+viewer.display a86c19e59dd99552
+viewer.dispose 96ca5d007d9595e0
+viewer.disposed dead5677896119ee
+viewer.exportPNG c1d84e1875cf8696
+viewer.image 145170765262325f
+viewer.load 6ab0edf7f23430b4
+viewer.on ca5ba445f2140a7c
+viewer.pause c4a14d961c16deea
+viewer.play 9b6d48688158c569
+viewer.playing 74b34de965af413c
+viewer.reset 9e4e8ee0ca3cac26
+viewer.restore 18149cc1041c12c9
+viewer.restoreFinding e4944e7cdf2104cc
+viewer.sampleSeries 11d936b936c98077
+viewer.selection 24accba212b3beef
+viewer.setDisplay 613688cfefa81a64
+viewer.setFrame 1c109909d7df27b2
+viewer.setOverlay 42305629aae469f9
+viewer.setPosition 7c66acf62cd0655a
+viewer.setVolume 65cf18e452822e1a
+viewer.sliceCounts 9d78205f47000566
+viewer.timing 8f26c7e10415a9dc
+viewer.volumeMode f5fbac13cd086565
+viewer/index Selection 761dd1fdf521079d type viewer
+viewer/index Viewer 415820e15e30d5bd type viewer
+viewer/index ViewerEvents ce4cfa8ef82622a9 type viewer
+viewer/index ViewerOptions caf7d8ae60f3d2fa type viewer
+viewer/index createViewer a097176990f0ce74 function viewer
+viewer/indexed-gzip GzipMember 90dd696d65a3aa76 type viewer
+viewer/indexed-gzip IndexedGzipOptions a94698f2137448a7 type viewer
+viewer/indexed-gzip createIndexedGzipReader 4268d63d158b39a0 function viewer
+viewer/input ByteStream c68c2bdd37f83356 support
+viewer/input ImageSource a77a9749acf8392f type viewer
+viewer/input LoadOptions 8f4fad38be7b09b3 type viewer
+viewer/input ReadOptions 71c646c58cdb02ab support
+viewer/input readScalarImage 13011ffbf762c7b7 function viewer
+viewer/overlay OverlayFrame cbe9d9f359f2be0b support
+viewer/overlay OverlaySample d4ad182d830cd68d type viewer
+viewer/overlay OverlaySettings c2b96f1ef63208af support
+viewer/overlay OverlaySource 0ef7cc386c777b6d type viewer
+viewer/overlay OverlayState 25b3c8c66100466c type viewer
+viewer/overlay OverlayStyle 9dbd26c3c61a42de type viewer
+viewer/overlay PreparedOverlay 744e6f433748292b support
+viewer/overlay SliceOverlay e5ee4bdc0ffd14e0 type viewer
+viewer/overlay VolumeTint 71f5809f9c1fc888 support
+viewer/overlay prepareOverlay e7a4d9c7dbff49a6 support
+viewer/palette ColorMap ae539c2465f43a83 support
+viewer/palette palettes eba6db7c7e196465 support
+viewer/playback PlaybackClock 361d2941fd50273d type viewer
+viewer/playback PlaybackMode 04be0139cd42fef8 type viewer
+viewer/png PNGOptions de9b341bebc15c5b type viewer
+viewer/slice-layout SliceDisplay 191b97bbb9e52275 type viewer viewer/slices
+viewer/slice-layout SlicePlane dfe796f5a4dbbed7 type viewer viewer/slices
+viewer/slice-layout defaultSliceDisplay e0a8349dd6f438e9 object viewer viewer/slices
+viewer/slice-layout normalizeSliceDisplay 887c2d9e3b80cbf7 function viewer/slices
+viewer/slices SliceView 5e0b8e4cbbd30a8c type viewer/slices
+viewer/slices createSliceView 37116549aa92f6d8 function viewer/slices
+viewer/state Octant 44175f9265b1694e type viewer viewer/volume3d
+viewer/state SessionState aa3b1654efbb014e type viewer
+viewer/state VolumeCamera 1680d6ffe621f7fc type viewer viewer/volume3d
+viewer/state VolumeDisplay 4f4e54b391eb5e7b type viewer viewer/volume3d
+viewer/state VolumeMode 2d7e0f82093f7ba8 type viewer
+viewer/surface Attribute 1f1f5b3a77f16a9d support
+viewer/surface AttributeConstructor d09d2065dc4f0a3c support
+viewer/surface Box 11d09d09510d88d4 support
+viewer/surface Geometry d23c2bcc357f920f support
+viewer/surface Group 44c1447cc1c55c8f support
+viewer/surface IndexedShape 6fa594db7656cb97 type viewer/surface
+viewer/surface IndexedSurface 8e04219069c97699 type viewer/surface
+viewer/surface Intersection a41ea6b239fcb0a9 support
+viewer/surface Material 42c4e23b6e92e9dc support
+viewer/surface MeshEngine 0770f017768d7e2d support
+viewer/surface MeshMaterial 5f12d5a7bdfbdb05 support
+viewer/surface Node 81c7f1a858e55f6f support
+viewer/surface Renderable b4fe3fbc6d635202 support
+viewer/surface ShapeHandle 68e59567ed83feed type viewer/surface
+viewer/surface Sphere ee0ecd8ebb3140c7 support
+viewer/surface SurfaceHandle 0838cd932cb78a9f type viewer/surface
+viewer/surface SurfaceModel 1db077f5c8fbeca4 type viewer/surface
+viewer/surface SurfaceModelInput f47aee5ad95605a6 type viewer/surface
+viewer/surface SurfacePart 7eae5345c8842cd9 type viewer/surface
+viewer/surface SurfaceVertex 8b9f49d8977c5725 type viewer/surface
+viewer/surface SurfaceView 5b3f162a380cc0c1 type viewer/surface
+viewer/surface Vector d7c2baca2fb402fe support
+viewer/surface createLineSegments 43a4773e238e6eb2 function viewer/surface
+viewer/surface createSurface fccb377231ca7368 function viewer/surface
+viewer/surface createSurfaceModel ad28422aff387fa5 function viewer/surface
+viewer/volume3d createVolumeView d532a809becf8bab function viewer/volume3d
+viewer/volume3d defaultVolumeDisplay bc3651c8c9f44560 object viewer/volume3d
+viewer/volume3d faceOctant 98fc0ce8cfce6e11 function viewer/volume3d
