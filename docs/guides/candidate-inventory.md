@@ -45,12 +45,17 @@ extracts archives or contacts a registry.
 - `packages` identifies each private archive by name, version, size and
   SHA-256. Each member has its own path, size and SHA-256. The checker
   compares every member with its intended source, licence or compiled
-  output and checks that public entry points exist.
+  output. Each public entry point must name an emitted JavaScript module
+  with a matching declaration. The package root must use its own index
+  and point to that index's types.
   The [offline consumer tests](../../scripts/check-tarball.mjs) use the
   same [file list and independent build](../../scripts/package-contents.mjs)
   and compare all installed bytes before running an import.
 - `dependencies` lists all three npm lockfiles by installation path,
-  including optional binaries for other platforms. Each row records
+  including optional binaries for other platforms. The checker verifies
+  the version, OS and CPU of each compiler binary that TypeScript declares.
+  The [lockfile tests](../../test/locked-dependencies.test.mjs) compare
+  both build trees with the installed compiler's platform list. Each row records
   version, source, SHA-512 integrity, direct or transitive status and
   the observed license expression. Roles distinguish the classic viewer,
   demo, build tools and tests. The two private packages have no runtime

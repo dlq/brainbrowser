@@ -8,6 +8,26 @@ import test from "node:test";
 import { verifyInstalled } from "../scripts/check-tarball.mjs";
 import { packageFiles, verifyBuild } from "../scripts/package-contents.mjs";
 
+test("package entry points resolve to runtime modules with matching declarations", () => {
+  const root = join(import.meta.dirname, "..");
+  for (const id of ["geometry", "viewer"]) {
+    const manifest = JSON.parse(readFileSync(join(root, "src", id, "package.json"), "utf8"));
+    const entry = manifest.exports["."];
+    const subpath = Object.keys(manifest.exports).find(key => key !== ".");
+    const second = manifest.exports[subpath];
+    assert.doesNotThrow(() => packageFiles(root, id, manifest));
+    for (const change of [
+      { exports: {} }, { exports: { [subpath]: second } },
+      { exports: { ".": manifest.types } }, { exports: { ".": entry + ".map" } },
+      { exports: { ".": entry, [subpath]: second + ".map" } },
+      { exports: { ".": entry, [subpath]: "./dist/missing.mjs" } },
+      { types: entry }, { types: second.replace(/\.mjs$/, ".d.mts") }
+    ]) {
+      assert.throws(() => packageFiles(root, id, { ...manifest, ...change }), /export|declaration/);
+    }
+  }
+});
+
 test("installed bytes, source files and an independent TypeScript build must agree", t => {
   // A two-module package built outside the checkout.
   const root = mkdtempSync(join(tmpdir(), "brainbrowser-contents-"));

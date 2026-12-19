@@ -1,6 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from "node:assert/strict";
 
+// TypeScript resolves one native compiler by OS and CPU. npm may omit
+// other platforms from node_modules, but the lock must retain each one.
+function checkCompilers(packages) {
+  const compiler = packages["node_modules/typescript"];
+  const binaries = Object.entries(compiler.optionalDependencies ?? {});
+  assert(binaries.length, "Missing TypeScript platform dependencies");
+  for (const [name, version] of binaries) {
+    const platform = /^@typescript\/typescript-(\w+)-(\w+)$/.exec(name);
+    assert(platform, "Unexpected TypeScript dependency " + name);
+    const binary = packages["node_modules/" + name];
+    assert.equal(version, compiler.version, "Unexpected compiler version for " + name);
+    assert.equal(binary?.version, version, "Missing or mismatched compiler " + name);
+    assert.equal(binary.optional, true, "Expected optional compiler " + name);
+    assert.deepEqual(binary.os, [platform[1]], "Unexpected OS for " + name);
+    assert.deepEqual(binary.cpu, [platform[2]], "Unexpected CPU for " + name);
+  }
+}
+
 // Report each installation path separately, including optional binaries
 // for platforms other than the one performing the check.
 export function lockedDependencies(lockfile, lock, manifest, verifyNotice) {
@@ -13,6 +31,7 @@ export function lockedDependencies(lockfile, lock, manifest, verifyNotice) {
     assert.equal(packages[path]?.version, version, "Expected pinned " + name);
     direct.add(path);
   }
+  if (manifest.devDependencies.typescript) checkCompilers(packages);
   return Object.keys(packages).filter(Boolean).sort().map(path => {
     const { version, integrity, resolved, license, dev, optional } = packages[path];
     const name = path.split("node_modules/").at(-1);

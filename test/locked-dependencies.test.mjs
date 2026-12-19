@@ -36,3 +36,35 @@ test("unknown license gaps, changed notices, unpinned or unexpected download sou
     assert.throws(() => check(lock), assert.AssertionError);
   }
 });
+
+test("geometry and viewer builds lock the same compiler and every platform it declares", () => {
+  const compiler = json("test/node_modules/typescript/package.json");
+  const geometry = json("src/geometry/package-lock.json").packages;
+  const viewer = json("test/package-lock.json").packages;
+  // The installed compiler manifest also catches a platform removed from
+  // both the optional dependency list and the corresponding lock entries.
+  assert.deepEqual(viewer["node_modules/typescript"].optionalDependencies, compiler.optionalDependencies);
+  for (const name of ["typescript", ...Object.keys(compiler.optionalDependencies)]) {
+    const path = "node_modules/" + name;
+    assert.equal(viewer[path]?.version, compiler.version, name);
+    assert.deepEqual(geometry[path], viewer[path], name);
+  }
+});
+
+test("a platform compiler must remain installable even when checking on another platform", () => {
+  const name = "@typescript/typescript-win32-x64", binary = "node_modules/" + name;
+  for (const dir of ["src/geometry/", "test/"]) {
+    const path = dir + "package-lock.json", manifest = json(dir + "package.json");
+    const check = (change, reason = /typescript-win32-x64/) => {
+      const lock = json(path);
+      change(lock.packages);
+      assert.throws(() => lockedDependencies(path, lock, manifest), reason);
+    };
+    check(packages => { delete packages["node_modules/typescript"].optionalDependencies; }, /platform dependencies/);
+    check(packages => { delete packages[binary]; });
+    check(packages => { packages["node_modules/typescript"].optionalDependencies[name] = "0.0.0"; });
+    for (const change of [{ version: "0.0.0" }, { optional: false }, { os: ["linux"] }, { cpu: ["arm64"] }, { dev: false }]) {
+      check(packages => Object.assign(packages[binary], change));
+    }
+  }
+});

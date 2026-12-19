@@ -36,8 +36,16 @@ export function packageFiles(root, id, manifest) {
       }
     }
   }
-  for (const target of [manifest.types, ...Object.values(manifest.exports)]) {
-    assert(target.startsWith("./dist/") && expected.has(target.slice(2)), "Unknown export " + target);
+  // A declaration or source map can be present in the tarball but cannot
+  // serve an ESM import. Check both sides of each public entry point.
+  const entry = viewer ? "./dist/viewer/index.mjs" : "./dist/index.mjs";
+  assert.equal(manifest.exports?.["."], entry, "Missing or incorrect root export");
+  for (const [key, target] of Object.entries(manifest.exports)) {
+    assert(typeof target === "string" && target.startsWith("./dist/") && target.endsWith(".mjs") &&
+      expected.has(target.slice(2)), "Invalid runtime export " + key);
+    const types = target.replace(/\.mjs$/, ".d.mts");
+    assert(expected.has(types.slice(2)), "Missing declaration for " + key);
+    if (key === ".") assert.equal(manifest.types, types, "Mismatched root declaration");
   }
   return expected;
 }
