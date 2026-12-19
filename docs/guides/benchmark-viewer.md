@@ -254,3 +254,25 @@ The same flag works with the Chromium [MGZ and cortical checks](../../test/regis
 and [Explorer replay](../../test/explorer/README.md). The default
 Playwright launch may select SwiftShader on the same computer. Keep the
 driver record with the corresponding results.
+
+### Repeat the volume camera regression
+
+Run the [offline camera test](../../test/verify-camera-replay.mjs) from the
+repository root with a trusted local viewer archive and Playwright Chromium.
+Use the second command on macOS to require Metal.
+
+```sh
+node test/verify-camera-replay.mjs build/viewer/brainbrowser-viewer-0.0.0-dev.42.tgz
+BB_REQUIRE_METAL=1 node test/verify-camera-replay.mjs build/viewer/brainbrowser-viewer-0.0.0-dev.42.tgz
+```
+
+The test captures a session after drag, keyboard and wheel input. It draws
+295 views of each ramp (identity, oblique and permuted), resets the viewer,
+restores the session in a fresh WebGL2 context and repeats the views.
+At 320 × 160 all 45,312,000 pick IDs must match. Each RGBA channel may
+change by at most one level. The comparison is within each device.
+
+Keep the archive digest, Chromium version, driver and canvas renderer with
+the results. For a discrete GPU trial, verify the active renderer against
+the machine's hardware inventory. A Metal run alone can use integrated
+graphics. A SwiftShader run supplies software evidence only.
