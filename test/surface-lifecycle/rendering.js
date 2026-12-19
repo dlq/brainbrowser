@@ -21,10 +21,44 @@
       assert.throws(function() { v.setEffect("BrokenEffect"); }, /draw failed/);
       v.drawDot(1, 2, 3);
       assert.strictEqual(v.canvasDataURL(), previous.domElement.toDataURL());
+      v.setEffect("None");
+      assert.strictEqual(v.canvasDataURL(), previous.domElement.toDataURL(), "explicit return to mono");
       v.dispose();
       assert.strictEqual(releases, 2, "registered and failed effects each released once");
     } finally {
       delete THREE.BrokenEffect;
+    }
+  });
+
+  QUnit.test("an effect may dispose its viewer during setup, selection or a frame", function(assert) {
+    try {
+      for (const phase of ["constructor", "resize", "switch", "prime", "frame"]) {
+        const v = mount();
+        let released = 0, draws = 0;
+        v.render();
+        v.addEventListener("draw", function() { draws++; });
+        THREE.ClosingEffect = function() {
+          this.dispose = function() { released++; };
+          this.setSize = function() {
+            if (phase === "resize" || phase === "switch" && this.ready) v.dispose();
+            this.ready = true;
+          };
+          this.render = function() {
+            if (phase === "prime" || this.primed) v.dispose();
+            this.primed = true;
+          };
+          if (phase === "constructor") v.dispose();
+        };
+        v.addEffect("ClosingEffect");
+        v.setEffect("ClosingEffect");
+        if (phase === "frame") frames.at(-1)(10);
+        assert.true(v.disposed, phase);
+        assert.strictEqual(released, 1, "release exactly once");
+        assert.strictEqual(draws, 0, "no drawing notification after teardown");
+        assert.strictEqual(Object.keys(frames).length, 0);
+      }
+    } finally {
+      delete THREE.ClosingEffect;
     }
   });
 
@@ -102,6 +136,11 @@
 
   QUnit.test("grids, axes and lines release their own resources on clear", function(assert) {
     var v = mount(), released = 0;
+    var defaults = v.drawGrid(undefined, undefined, { color_center_line: 0, color_grid: 0x123456 });
+    assert.strictEqual(defaults.geometry.vertices.length, 84);
+    assert.strictEqual(defaults.color1.getHex(), 0);
+    assert.strictEqual(defaults.color2.getHex(), 0x123456);
+    v.removeShape(defaults);
     var axes = v.drawAxes(5, { center: new THREE.Vector3(1, 2, 3), complete: true, x_color: 0 });
     assert.strictEqual(axes.children.length, 6);
     assert.strictEqual(axes.children[0].material.color.getHex(), 0);

@@ -47,7 +47,13 @@
     });
     v.autorotate = { x: true, y: true, z: true };
     v.render();
+    v.setCameraPosition(10, 25, 0);
+    assert.strictEqual(v.zoom, 1, "a clipped depth cannot create infinite zoom");
     v.setCameraPosition(10, 25, 250);
+    v.zoom = 0;
+    v.canvasDataURL();
+    assert.strictEqual(v.getCameraPosition().z, 250, "an invalid zoom cannot move the camera outside its clipping planes");
+    v.zoom = 2;
     v.setClearColor(0x123456);
     v.setClearColor(0, 0);
     v.canvasDataURL();
@@ -56,7 +62,9 @@
     assert.deepEqual(v.getCameraPosition().toArray(), [10, 25, 250], "draws respect all three coordinates");
     assert.deepEqual(v.model.rotation.toArray().slice(0, 3), [0.015, 0.015, 0.015]);
     v.dispose();
+    v.resetView();
     v.setClearColor(0xffffff);
+    assert.deepEqual(v.getCameraPosition().toArray(), [10, 25, 250], "disposed controls stay inert");
     assert.deepEqual(colors, [[0x123456, 1], [0, 0]]);
   });
 
@@ -232,6 +240,19 @@
       HTMLCanvasElement.prototype.getContext = getContext;
       BrainBrowser.WEBGL_ENABLED = enabled;
     }
+  });
+
+  QUnit.test("worker setup permits a viewer without optional intensity formats", function(assert) {
+    var formats = BrainBrowser.config.get("intensity_data_types");
+    try {
+      BrainBrowser.config.set("intensity_data_types", null);
+      var v = mount();
+      assert.ok(v.worker_urls.mniobj_model);
+      assert.notOk(v.worker_urls.text_intensity);
+    } finally {
+      BrainBrowser.config.set("intensity_data_types", formats);
+    }
+    assert.ok(mount().worker_urls.text_intensity, "restoring the formats affects the next mount");
   });
 
   QUnit.test("direct worker paths remain usable when blob URL creation fails", function(assert) {

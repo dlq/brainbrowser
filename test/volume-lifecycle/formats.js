@@ -15,6 +15,15 @@
     viewer.dispose();
   });
 
+  QUnit.test("a missing MINC dimension order prevents reuse of a cached slice", function(assert) {
+    loaders.minc(fixture(), function(volume) {
+      var slice = volume.slice("zspace", 1);
+      assert.strictEqual(slice.data.length, 16);
+      delete volume.header.order;
+      assert.strictEqual(volume.slice("zspace", 1), null);
+    });
+  });
+
   QUnit.test("MINC JSON requires distinct axes and complete dimension values", function(assert) {
     function invalid(edit) {
       var input = fixture();

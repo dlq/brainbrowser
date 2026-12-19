@@ -40,6 +40,30 @@
     }
   });
 
+  QUnit.test("an earlier reply inserts before the next live scan across a cancelled slot", function(assert) {
+    var viewer = mount();
+    var cancel = new AbortController();
+    var reply;
+    loaders.delayed = function(options, done) { reply = done; };
+    try {
+      viewer.loadVolume({ type: "delayed", views: ["zspace"] });
+      viewer.loadVolume(Object.assign(fixture(), { signal: cancel.signal }));
+      viewer.loadVolume(fixture());
+      var middle = viewer.containers[1];
+      var last = viewer.containers[2];
+      cancel.abort();
+      assert.strictEqual(middle.parentNode, null);
+      loaders.minc(fixture(), reply);
+      assert.strictEqual(viewer.containers[1], undefined);
+      assert.strictEqual(viewer.containers[2], last, "the later scan keeps its ID");
+      assert.strictEqual(viewer.dom_element.firstChild, viewer.containers[0]);
+      assert.strictEqual(viewer.dom_element.lastChild, last);
+    } finally {
+      delete loaders.delayed;
+      viewer.dispose();
+    }
+  });
+
   QUnit.test("replacement aborts a pending batch and ignores a non-cooperative loader", function(assert) {
     var done = assert.async();
     var viewer = mount();

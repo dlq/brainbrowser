@@ -4,6 +4,19 @@
 
   const { surface, THREE, requests, workers, mount, respond, loadSurface, loadSharedGroups, nextTurn, intensity } = surfaceFixtures;
 
+  QUnit.test("an unknown format cannot replace a displayed mesh", function(assert) {
+    var v = mount(), errors = [];
+    loadSurface(v, "scan", 0);
+    var mesh = v.pickByVertex(0).object;
+    v.loadModelFromURL("private.obj", {
+      name: "scan", format: "unknown", onError: function(error) { errors.push(error.message); }
+    });
+    respond(requests.at(-1));
+    assert.deepEqual(errors, ["Unable to process downloaded data."]);
+    assert.strictEqual(v.pickByVertex(0).object, mesh);
+    assert.strictEqual(workers.length, 1);
+  });
+
   QUnit.test("an aborted replacement cannot cancel another load of the same name", function(assert) {
     var v = mount(), aborted = AbortSignal.abort();
     v.loadModelFromURL("a.obj", { name: "scan", format: "freesurferbin" });

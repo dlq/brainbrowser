@@ -60,6 +60,7 @@ export async function verifyLoadLifecycle(page) {
           const source = { size: bytes.length, async read(start, length, signal) {
             if (!start) signal.addEventListener("abort", () => {
               record.detached = !viewer.image && !viewer.selection && !node.querySelector("canvas");
+              record.metadata = [viewer.timing, viewer.sliceCounts];
               try { record.sample = sampler.sample(point); } catch (error) { record.sample = error.name; }
               if (!viewer.disposed && viewer.image) viewer.setPosition(point);
             }, { once: true });
@@ -69,8 +70,10 @@ export async function verifyLoadLifecycle(page) {
           sampler = viewer.image;
           record.initial = sampler.sample(point);
           events.length = 0;
-          if (action === "replace") await viewer.load(scan);
-          else viewer.dispose();
+          if (action === "replace") {
+            await viewer.load(scan);
+            record.replacement = [viewer.timing, viewer.sliceCounts];
+          } else viewer.dispose();
         } else {
           if (action === "preempt") stop.abort();
           // Decoded images are borrowed. Even metadata access can run host code.
@@ -89,12 +92,12 @@ export async function verifyLoadLifecycle(page) {
     }
     return results;
   }, [...reportFixture()]);
-  const retired = { initial: 321, sample: "InvalidStateError", detached: true };
+  const retired = { initial: 321, sample: "InvalidStateError", detached: true, metadata: [null, null] };
   const cancelled = { rejected: "AbortError", detached: true };
   const started = [["loading", 1]];
   assert.deepEqual(results, {
     clockFailure: { detached: true, error: "Host clock closed", sample: "InvalidStateError", events: [] },
-    replace: { ...retired, events: [["loading", 2], ["selection", 2, 13], ["ready", 2]] },
+    replace: { ...retired, replacement: [null, [3,3,3]], events: [["loading", 2], ["selection", 2, 13], ["ready", 2]] },
     dispose: { ...retired, events: [] },
     replaceFile: { range: [0, 2], result: "AbortError", value: 13,
       events: [...started, ["loading", 2], ["selection", 2, 13], ["ready", 2]] },

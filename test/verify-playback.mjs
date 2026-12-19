@@ -680,19 +680,26 @@ export async function verifyPlayback(page) {
       const node = document.body.appendChild(document.createElement("div"));
       const viewer = createViewer(node);
       const started = Promise.withResolvers(), release = Promise.withResolvers();
+      const recovery = Promise.withResolvers(), late = Promise.withResolvers();
       let recovering = false, probeReads = 0;
       try {
-        await viewer.load({ size: bytes.length, async read(offset, length) {
+        await viewer.load({ size: bytes.length, async read(offset, length, signal) {
           if (length === 2) probeReads++;
           if (offset === 772) {
             started.resolve();
             await release.promise;
-            if (outcome === "recovered" || outcome === "failure") {
+            if (["recovered", "failure", "superseded"].includes(outcome)) {
               recovering = true;
               throw Error("seek failed");
             }
           }
-          if (recovering && offset === 352 && outcome === "failure") throw Error("recovery failed");
+          if (recovering && offset === 352) {
+            if (outcome === "failure") throw Error("recovery failed");
+            if (outcome === "superseded") {
+              recovery.resolve(signal);
+              await late.promise;
+            }
+          }
           return bytes.slice(offset, offset + length);
         } }, { mode: "paged", maxBytes: 422, chunkBytes: 70 });
         viewer.setPosition({ space: "storedVoxel", xyz: [1, 2, 0] });
@@ -726,6 +733,14 @@ export async function verifyPlayback(page) {
         const rejection = outcome === "finding" && viewer.restoreFinding(ref, { ...finding, value: 99 })
           .then(() => "accepted", error => error.name);
         release.resolve();
+        if (outcome === "superseded") {
+          // The failed seek evicted frame zero's first page. Seek again
+          // while the host is still holding that page for recovery.
+          const signal = await recovery.promise;
+          await viewer.setFrame(3);
+          if (!signal.aborted) throw Error("New seek left the recovery read active");
+          late.resolve();
+        }
         const result = await pending;
         if (await stale !== "AbortError" || probeReads) throw Error("Read a stale cursor trace");
         if (rejection && await rejection !== "RangeError") throw Error("Restored a changed finding");
@@ -740,8 +755,8 @@ export async function verifyPlayback(page) {
           if (outcome === "trim") viewer.setDisplay({ layout: "axial" });
           else panel.dispatchEvent(new Event("contextrestored"));
         }
-        const frame = outcome === "success" || outcome === "edit" ? 1 : 0;
-        const expected = { success: "ready", recovered: "seek failed", paint: "paint failed",
+        const frame = { success: 1, edit: 1, superseded: 3 }[outcome] ?? 0;
+        const expected = { success: "ready", recovered: "seek failed", superseded: "AbortError", paint: "paint failed",
           edit: "paint failed", finding: "AbortError", lost: "Canvas 2D unavailable", trim: "Canvas 2D unavailable" };
         const values = outcome === "edit" ? [23, 1023, 2023, 3023] : [22, 1022, 2022, 3022];
         const trace = await viewer.sampleSeries();
@@ -751,6 +766,7 @@ export async function verifyPlayback(page) {
         }
       } finally {
         release.resolve();
+        late.resolve();
         viewer.dispose();
         node.remove();
       }
@@ -848,7 +864,7 @@ export async function verifyPlayback(page) {
     for (const outcome of ["resume", "cursor", "recovery", "dispose", "reload"]) {
       await timed("trace during seek " + outcome, () => traceDuringSeek(outcome));
     }
-    for (const outcome of ["success", "recovered", "failure", "paint", "edit", "finding", "lost", "trim"]) {
+    for (const outcome of ["success", "recovered", "failure", "superseded", "paint", "edit", "finding", "lost", "trim"]) {
       await timed("pending cursor " + outcome, () => pendingCursor(outcome));
     }
     for (const moveFocus of [false, true]) {

@@ -855,6 +855,18 @@ for (const [name, files] of Object.entries({ source, bundle })) {
     }
   });
 
+  test(name + " rejects a compact MINC 2 RGB array shorter than its spatial grid", () => {
+    const { decode } = load(files);
+    const file = read("./formats/rgb2.mnc");
+    // The 31-byte v3 layout message can hold a four-byte compact header
+    // and nine complete RGB triplets. The image dataspace requires 24.
+    const layout = file.indexOf(Buffer.from([8, 31, 0, 0, 3, 2, 5]));
+    assert.ok(layout > 0);
+    file.set([3, 0, 27, 0], layout + 4);
+    file.fill(0, layout + 8, layout + 35);
+    assert.throws(() => decode(file), /Invalid MINC RGB data length/);
+  });
+
   test(name + " rejects malformed and unsupported MINC vectors before scalar conversion", () => {
     const { decode } = load(files);
     const file = read("./formats/rgb2.mnc");
