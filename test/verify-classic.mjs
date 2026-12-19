@@ -261,8 +261,82 @@ async function bigBrainOverlays(page) {
   assert.equal(await page.locator(".select-cell, .per_vertex_class").count(), 0);
   assert.deepEqual(await page.evaluate(() => [viewer.model_data.count(), viewer.model.children.length]), [0, 0]);
   await right();
+  await page.evaluate(() => $("#opacity-slider-0").slider("value", 47));
+  await page.locator("#searchshapes").fill("1");
+  await page.locator("#gosearch").click();
+  const pick = () => page.evaluate(() => {
+    const marker = viewer.model.getObjectByName("marker");
+    return [$("#pick-index").text(), marker.position.clone().add(viewer.model.userData.model_center_offset).toArray()];
+  });
+  assert.deepEqual(await pick(), ["1", [40, 0, 0]]);
   await left();
+  assert.deepEqual(await pick(), ["1", [40, 0, 0]], "a new rotation center keeps the picked vertex marked");
+  await page.locator("#clearsearch").click();
+  assert.equal(await page.evaluate(() => viewer.model.children[0].material.opacity), 0.47);
   assert.equal(await page.locator(".shape-name").count(), 2, "full reload resets shape indices");
+  await bigBrainVisibility(page);
+}
+
+async function bigBrainVisibility(page) {
+  const tab = number => page.locator("#tabid-" + number).click();
+  const toggle = async number => {
+    await tab(number);
+    await page.locator('label[for="hidetab-' + number + '"]').click();
+  };
+  const opacity = () => page.evaluate(() => viewer.model.children
+    .filter(shape => shape.userData.original_data).map(shape => shape.material.opacity));
+  const scale = page.locator("#grid_partitions");
+  const axes = page.locator('label[for="toggle-axes"]');
+  assert.deepEqual(await page.evaluate(() => viewer.model.children.map(shape => shape.position.toArray())),
+    [[0, 0, 0], [0, 0, 0]], "both patches stay aligned around their common center");
+  await axes.click();
+  assert.equal(await scale.inputValue(), "5"); // Both patches span 80 x 80 x 0.
+  await page.evaluate(() => { window.originalAxes = window.axesbox; });
+  const custom = page.locator('label[for="toggleopacitycustom"]');
+  for (const [index, value] of [[0, 47], [1, 69]]) {
+    await tab(index + 1);
+    await page.evaluate(([i, v]) => $("#opacity-slider-" + i).slider("value", v + 1), [index, value]);
+    await page.locator("#opacity-slider-" + index + " .ui-slider-handle").press("ArrowLeft");
+  }
+  assert.deepEqual(await opacity(), [0.47, 0.69]);
+  await toggle(1);
+  assert.deepEqual(await opacity(), [0, 0.69]);
+  assert.equal(await scale.inputValue(), "3"); // The remaining patch spans 40 x 40 x 0.
+  await toggle(2);
+  assert.deepEqual(await opacity(), [0, 0]);
+  await toggle(1);
+  assert.deepEqual(await opacity(), [0.47, 0], "one tab restores only its own opacity");
+  await toggle(2);
+  assert.deepEqual(await opacity(), [0.47, 0.69]);
+  assert.equal(await scale.inputValue(), "5");
+
+  const label = await page.locator("#shapes-2 .shape-name").textContent();
+  await page.locator("#searchshapes").fill(label);
+  await page.locator("#gosearch").click();
+  assert.deepEqual(await opacity(), [0, 1]);
+  await custom.click();
+  await page.locator("#clearsearch").click();
+  assert.deepEqual(await opacity(), [1, 1]);
+  await custom.click();
+  assert.deepEqual(await opacity(), [0.47, 0.69], "global opacity cannot revive a cleared search");
+  await page.locator("#searchshapes").fill("1");
+  await page.locator("#gosearch").click();
+  assert.equal(await page.locator("#pick-name").textContent(), label);
+  assert.equal(await page.locator("#pick-y").textContent(), "-40.00", "vertex IDs belong to the selected tab");
+  await page.locator("#clearsearch").click();
+  await toggle(1);
+  await custom.click();
+  await toggle(1);
+  await custom.click();
+  assert.deepEqual(await opacity(), [0.47, 0.69], "a tab shown during global opacity stays visible");
+  await page.locator("#individualtoggleopacity-0").press("Enter");
+  await toggle(1);
+  await toggle(1);
+  assert.deepEqual(await opacity(), [0, 0.69], "a shape already hidden stays hidden when its tab returns");
+  assert.equal(await page.evaluate(() => window.axesbox === originalAxes), true);
+  await page.locator("#clearshapes").click();
+  assert.equal(await page.evaluate(() => originalAxes.disposed), true);
+  assert.equal(await page.locator("#grid, #axes, .shape-name").count(), 0);
 }
 
 async function surface(page, demo) {

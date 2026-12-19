@@ -35,10 +35,6 @@
 $(function() {
   "use strict";
 
-  function shapeSlider(index) {
-    return $("#opacity-slider-" + index);
-  }
-
   var THREE = BrainBrowser.SurfaceViewer.THREE;
 
   // Hide or display loading icon.
@@ -59,85 +55,31 @@ $(function() {
 
     var picked_object = null;
     var picked_coords;
-    var atlas_labels = {};
-    var searchshapes_value = "";
-    var searchshapes_value_long = "";
-    var autoshapes = [];
-    var autoshapes_long = [];
-    var autoshapes_norepeats = [];
-    var focus_toggle = "off";
-    var opacity_toggle_oncustom = "on";
-    var opacity_toggle_customoff_1 = "custom";
-    var opacity_toggle_customoff_2 = "custom";
-    var axes_toggle = "off";
-    var slider_backup = Object.create(null);
-    var on_off_backup = {};
-    var marker = "";
-    var axes_length = 100;
-    var current_count;
-    var legend_div = "";
-    var bgcolor = "black";
-    var m = 0;
-    var m_index_begin = [0];
-    var m_index_end = [0];
-    var total_children = 0;
-    var two_models_toggle = 0;
-    var offset_old = new THREE.Vector3( 0, 0, 0 );
-    var offset_diff_total = new THREE.Vector3( 0, 0, 0 );
-    var m_selected = 0;
-    var m1_model_data_get;
-    var m2_model_data_get;
+    var shapes = [];
+    var active_model;
     var model_files = new WeakMap();
-    var m1_offset = 0;
-    var grid_backup;
+    var selection, focus;
+    var marker, grid, grid_bounds;
+    var bgcolor = "black";
+    var axes_length = 100;
     var grid_length = 100;
-    var grid_partitions = Math.round(grid_length/10);
-    var user_defined_grid_length = "no";
-    var user_defined_grid_partitions = "no";
-    var toggle_grid_XY = "on";
-    var toggle_grid_XZ = "on";
-    var toggle_grid_YZ = "on";
-    var opacity_grid_toggle = "on";
-    var grid_auto_toggle = "on";
-    var bounding_box_min_x = [];
-    var bounding_box_max_x = [];
-    var bounding_box_min_y = [];
-    var bounding_box_max_y = [];
-    var bounding_box_min_z = [];
-    var bounding_box_max_z = [];
+    var grid_partitions = 10;
+    var custom_length = false;
+    var custom_scale = false;
+    var grid_auto = true;
+    var planes = { XY: true, XZ: true, YZ: true };
 
-    // Add the three.js 3D anaglyph effect to the viewer.
     viewer.addEffect("AnaglyphEffect");
-
-    ///////////////////////////////////
-    // Event Listeners
-    ///////////////////////////////////
-
-    // If something goes wrong while loading, we don't
-    // want the loading icon to stay on the screen.
     BrainBrowser.events.addEventListener("error", hideLoading);
 
-    // When a new model is added to the viewer, create a transparency slider
-    // for each shape that makes up the model.
+    // Keep each control attached to its actual mesh. The scene also
+    // contains temporary markers and grids, and skips empty file groups.
     viewer.addEventListener("displaymodel", function(event) {
-      // The renderer skips empty groups, including Wavefront's default
-      // group. Keep tabs, sliders and grid bounds in the same order.
-      var displayed = {
-        name: event.model_data.name,
-        shapes: event.model_data.shapes.filter(function(group) { return group.indices.length; })
-      };
+      var model = event.model_data;
+      var number = viewer.model_data.count();
+      var groups = model.shapes.filter(function(group) { return group.indices.length; });
 
-      // Temporarily disable grid if it was turned on before model is loaded
-      viewer.model.children.forEach(function(child,i) {
-        if (child.name === "grid") {
-          grid_backup = viewer.model.children.splice(i, 1);
-          viewer.updated = true;
-          user_defined_grid_partitions = "no";
-          user_defined_grid_length = "no";
-        }
-      });
-
-      if (m < 1){
+      if (number === 1) {
         var select_div = $("<div class=\"select-cell\"><div id=\"select\" class=\"box-bottom full-box \">" +
           "<h3>Select a point on the surface<BR>(shift-click or touch)</h3>" +
           "<div>Shape name: <span id=\"pick-name\" class=\"pick-data\"></span></div>" +
@@ -158,660 +100,203 @@ $(function() {
           "</div>" +
           "</div></div>");
         select_div.appendTo("#views");
-        m_selected = 1;
-        m1_model_data_get = displayed;
-        $("<ul class=\"tabs\"><br><div id=\"shape-tab-titles\"></div></ul><div id=\"shape-wrap\"></div>").appendTo("#select");
+        $('<ul class="tabs" id="shape-tab-titles"></ul><div id="shape-wrap"></div>').appendTo("#select");
+        $("#gosearch").click(searchShapes);
+        $("#clearsearch").click(clearSearch);
+        $("#focus-shape").click(toggleFocus);
       }
 
-      m = m + 1;
-
-      if (m > 1){
-        $("ul.tabs li").removeClass("current");
-        $(".tab-content").removeClass("current");
-        two_models_toggle = 1;
-        clearShape("marker");
-        m_selected = m;
-        m2_model_data_get = displayed;
-      }
-
-      var tab_div = $('<li class="tab-link current"></li>').attr("id", "tabid-" + m)
-        .attr("data-tab", "shapes-" + m).data("model", event.model_data).text(event.model_data.name);
-      tab_div.appendTo("#shape-tab-titles");
-
-      var shapes_div = $("<div id=\"shapes-" + m + "\" class=\"tab-content current\"></div>");
-      shapes_div.appendTo("#shape-wrap");
-
-      tab_div.click(function(){
-        var tab_id = $(this).attr("data-tab");
-        $("ul.tabs li").removeClass("current");
-        $(".tab-content").removeClass("current");
-        $(this).addClass("current");
-        $("#"+tab_id).addClass("current");
-        m_selected = parseInt(tab_id.slice("shapes-".length), 10);
+      var tab = $('<li class="tab-link"></li>').attr("id", "tabid-" + number)
+        .attr("data-tab", "shapes-" + number).data("model", model).text(model.name)
+        .appendTo("#shape-tab-titles");
+      var panel = $('<div class="tab-content"></div>').attr("id", "shapes-" + number).appendTo("#shape-wrap");
+      tab.click(function() {
+        $("#shape-tab-titles li, #shape-wrap .tab-content").removeClass("current");
+        tab.add(panel).addClass("current");
+        active_model = model;
         showVertexRanges();
       });
+      tab.trigger("click");
 
-      var slider_div, slider_div_end;
-      var children = displayed.shapes;
-      current_count = $("#shapes-" + m).children().length;
-      m_index_begin[m] = total_children;
-      m_index_end[m] = total_children + children.length;
-      total_children = m_index_end[m];
+      var toggle = $('<input type="checkbox" class="icon">').attr("id", "hidetab-" + number);
+      var label = $('<label><img src="img/toggle_opacity_icon_onoff.png"></label>').attr("for", toggle.attr("id"));
+      $('<p class="alignright" title="Show/Hide Opacity for all of this tab"></p>').append(toggle, label).appendTo(panel);
+      groups.forEach(function(group, index) {
+        shapes.push(addShape(group, event.new_shapes[index], panel, tab, number, toggle[0]));
+      });
 
-      if(children.length - current_count > 0 ) {
-        children.slice(current_count).forEach(function(shape, i) {
-          var j = i;
-          if (m > 1){
-            j = m_index_end[m-1] + i;
-          }
-
-          autoshapes[j] = viewer.model.children[j].name;
-          autoshapes_long[j] = viewer.model.children[j].name + "-" + j;
-
-          slider_div = $("<div id=\"shape-" + j + "\" class=\"shape\">" +
-            "<h4> <p class=\"alignleft\"></p></h4>" +
-            "<div id=\"top-" + j + "\" style=\"visibility: hidden\"><p class=\"alignright\">" +
-            "<input type=\"button\" onClick=\"window.location.hash='#shapes-" + m + "';window.location.hash='#views'\" value=\"back to top\"/></p></div><br />" +
-            "<div style=\"clear: both;\">" +
-            "Name: <span class='shape-name'></span><br />" +
-            "<p class=\"alignleft\"> Opacity: </p></div>");
-          shape.name = shape.name || viewer.model.children[j].name;
-          slider_div.find(".shape-name").text(shape.name);
-          shape.name += "-" + j;
-          var slider = $('<div class="opacity-slider aligncenter slider"></div>').attr("id", "opacity-slider-" + j)
-            .attr("data-shape-name", shape.name);
-          slider_div_end = $("<p class=\"alignright\"><button type=\"button\" class=\"on-off-button\" id=\"individualtoggleopacity-" + j + "\">On</button></p>");
-          slider.slider({
-            value: 100,
-            min: 0,
-            max: 100,
-            slide: function(event, ui) {
-              var target = event.target;
-              var shape_name = $(target).attr('data-shape-name');
-              var alpha = ui.value;
-              alpha = Math.min(100, Math.max(0, alpha)) / 100.0;
-              viewer.setTransparency(alpha, {
-                shape_name: shape_name
-              });
-
-              if ((window.axesbox !== undefined) && (window.axesbox.model.name === "axes_on")) {
-                slider_backup[viewer.model.children[j].name] = alpha * 100;
-                toggle_grid_XY = ((document.getElementById("toggle_grid_XY")) && (document.getElementById("toggle_grid_XY").checked === true)) ? "off" : "on";
-                toggle_grid_YZ = ((document.getElementById("toggle_grid_YZ")) && (document.getElementById("toggle_grid_YZ").checked === true)) ? "off" : "on";
-                toggle_grid_XZ = ((document.getElementById("toggle_grid_XZ")) && (document.getElementById("toggle_grid_XZ").checked === true)) ? "off" : "on";
-
-                if ((document.getElementById("grid_auto_toggle")) && ($("#grid_auto_toggle").html() === "Off")){
-                  grid_auto_toggle = "off";
-                }
-              }
-
-              // Only call buildGrid if usefull
-              if (toggle_grid_XY === "off" || toggle_grid_YZ === "off" || toggle_grid_XZ === "off" || axes_toggle === "on") {
-                if (picked_coords !== undefined){
-                  clearShape("grid");
-                  buildGrid( picked_coords.x, picked_coords.y, picked_coords.z, toggle_grid_XY, toggle_grid_XZ, toggle_grid_YZ);
-                } else {
-                  clearShape("grid");
-                  buildGrid( 0, 0, 0, toggle_grid_XY, toggle_grid_XZ, toggle_grid_YZ);
-                }
-              }
-
-              if ((marker !== "") && (shape_name === picked_object.name)){
-                viewer.setTransparency(picked_object.material.opacity, {shape_name: "marker"});
-                //TEMP FIX FOR MARKER OPACITY
-                if (viewer.model.children[viewer.model.children.length-1].name === "marker"){
-                  viewer.model.children[viewer.model.children.length-1].renderDepth = 1;
-                } else if (viewer.model.children[viewer.model.children.length-2].name === "marker"){
-                  viewer.model.children[viewer.model.children.length-2].renderDepth = 1;
-                }
-                //END TEMP FIX
-              }
-              slider_backup[shape.name] = ui.value;
-            }
+      toggle.change(function() {
+        if (this.checked) {
+          // Draw other transparent meshes after the hidden model.
+          shapes.forEach(function(item) {
+            if (item.tab !== tab) item.mesh.renderDepth = 1;
           });
-
-          slider_div_end.appendTo(slider_div);
-          slider.appendTo(slider_div);
-          slider_div.appendTo("#shapes-" + m);
-          slider_backup[shape.name] = slider.slider("value");
-          $("#individualtoggleopacity-" + j).click(function() {
-
-            if ($(this).html() === "On"){
-              slider_backup[shape.name] = slider.slider("value");
-              viewer.setTransparency(0, {shape_name: shape.name});
-              $(this).html("Off");
-              document.getElementById("individualtoggleopacity-" + j).style.backgroundColor = "red";
-              document.getElementById("opacity-slider-" + j).style.visibility = "hidden";
-              if ((window.axesbox !== undefined) && (window.axesbox.model.name === "axes_on")){
-                toggle_grid_XY = ((document.getElementById("toggle_grid_XY")) && (document.getElementById("toggle_grid_XY").checked === true)) ? "off" : "on";
-                toggle_grid_YZ = ((document.getElementById("toggle_grid_YZ")) && (document.getElementById("toggle_grid_YZ").checked === true)) ? "off" : "on";
-                toggle_grid_XZ = ((document.getElementById("toggle_grid_XZ")) && (document.getElementById("toggle_grid_XZ").checked === true)) ? "off" : "on";
-
-                if ((document.getElementById("grid_auto_toggle")) && ($("#grid_auto_toggle").html() === "Off")){
-                  grid_auto_toggle = "off";
-                }
-
-                $( ".axes_class" ).remove();
-                $( ".axes_legend_class" ).remove();
-                $( ".grid_class" ).remove();
-                clearShape("axes");
-                clearShape("grid");
-                window.axesbox = undefined;
-                if (picked_coords !== undefined){
-                  buildAxes( axes_length, picked_coords.x, picked_coords.y, picked_coords.z, toggle_grid_XY, toggle_grid_XZ, toggle_grid_YZ );
-                } else {
-                  buildAxes( axes_length, 0, 0, 0, toggle_grid_XY, toggle_grid_XZ, toggle_grid_YZ );
-                }
-                opacity_grid_toggle = "off";
-              }
-            } else {
-              var alpha = slider_backup[shape.name] / 100;
-              viewer.setTransparency(alpha, {shape_name: shape.name});
-              slider.slider("value", slider_backup[shape.name]);
-              $(this).html("On");
-              document.getElementById("individualtoggleopacity-" + j).style.backgroundColor = "green";
-              document.getElementById("opacity-slider-" + j).style.visibility = "visible";
-              if (marker !== ""){
-                marker = viewer.drawDot(picked_coords.x, picked_coords.y, picked_coords.z, 0.3);
-                marker.name = "marker";
-                viewer.setTransparency(picked_object.material.opacity, {shape_name: "marker"});
-              }
-              if ((window.axesbox !== undefined) && (window.axesbox.model.name === "axes_on")){
-                toggle_grid_XY = ((document.getElementById("toggle_grid_XY")) && (document.getElementById("toggle_grid_XY").checked === true)) ? "off" : "on";
-                toggle_grid_YZ = ((document.getElementById("toggle_grid_YZ")) && (document.getElementById("toggle_grid_YZ").checked === true)) ? "off" : "on";
-                toggle_grid_XZ = ((document.getElementById("toggle_grid_XZ")) && (document.getElementById("toggle_grid_XZ").checked === true)) ? "off" : "on";
-
-                if ((document.getElementById("grid_auto_toggle")) && ($("#grid_auto_toggle").html() === "Off")){
-                  grid_auto_toggle = "off";
-                }
-
-                $( ".axes_class" ).remove();
-                $( ".axes_legend_class" ).remove();
-                $( ".grid_class" ).remove();
-                clearShape("axes");
-                clearShape("grid");
-                window.axesbox = undefined;
-                if (picked_coords !== undefined){
-                  buildAxes( axes_length, picked_coords.x, picked_coords.y, picked_coords.z, toggle_grid_XY, toggle_grid_XZ, toggle_grid_YZ );
-                } else {
-                  buildAxes( axes_length, 0, 0, 0, toggle_grid_XY, toggle_grid_XZ, toggle_grid_YZ );
-                }
-                opacity_grid_toggle = "on";
-              }
-            }
-          });
-          viewer.model.children[j].model = m;
-          viewer.model.children[j].name  = shape.name;
-
-          // Change opacity slider background to same color as the shape it represents
-          var r,g,b;
-          var color = [0,0,0];
-          if (m === 1){
-            if (m1_model_data_get.shapes[i].color !== undefined) { color = m1_model_data_get.shapes[i].color;}
-            r = Math.round(255*color[0]);
-            g = Math.round(255*color[1]);
-            b = Math.round(255*color[2]);
-            document.getElementById("opacity-slider-" + j).style.background = "rgb("+ r + ", " + g + ", " + b + ")";
-          } else if (m === 2){
-            if (m2_model_data_get.shapes[i].color !== undefined) { color = m2_model_data_get.shapes[i].color;}
-            r = Math.round(255*color[0]);
-            g = Math.round(255*color[1]);
-            b = Math.round(255*color[2]);
-            document.getElementById("opacity-slider-" + j).style.background = "rgb("+ r + ", " + g + ", " + b + ")";
-          }
-        });
-
-        //If grid was on before model was loaded but was temporarily disabled to load model, bring it back
-        if (grid_backup !== undefined) {
-          $( ".axes_legend_class" ).remove();
-          $( ".grid_class" ).remove();
-          clearShape("axes");
-          clearShape("grid");
-          buildAxes( axes_length, 0, 0, 0, toggle_grid_XY, toggle_grid_XZ, toggle_grid_YZ );
-          grid_backup = undefined;
         }
-
-        //If 2 models, get rid of duplicates in list that user sees in search box
-        var o = {}, i, l = autoshapes.length;
-        for(i=0; i<l;i+=1) o[autoshapes[i]] = autoshapes[i];
-        for(i in o) autoshapes_norepeats.push(o[i]);
-
-        var toggle_opacity_icon_onoff=("<p class=\"alignright\"><span title=\"Show/Hide Opacity for all of this tab\"><input id=\"hidetab-" + m + "\" class=\"icon\" type=\"checkbox\">" +
-        "<label for=\"hidetab-" + m + "\"><img src=\"img/toggle_opacity_icon_onoff.png\"></label></span></p>");
-
-        $("#shapes-" + m).prepend(toggle_opacity_icon_onoff);
-
-//        // USEFUL FOR DEBUGGING - PLACES RED SPHERE AT CENTER OF ROTATION
-//        var cyl_material = new THREE.MeshBasicMaterial( { color: 0xff0000 } );
-//        var cyl_width = 1;
-//        var cyl_height = 5;
-//        var cylGeometry = new THREE.CylinderGeometry(cyl_width, cyl_width, cyl_height, 20, 1, false);
-//        cylGeometry.applyMatrix( new THREE.Matrix4().makeTranslation( 0, cyl_height/2, 0 ) );
-//        var cylinder = new THREE.Mesh(cylGeometry, cyl_material);
-
-//        viewer.model.parent.add( cylinder );
-//        cylinder.rotation.x = 0.5*Math.PI;
-
-        //  If model 2 is loaded and if model 1 has already been recentered, move model 2's origin to be the same as model 1's original origin
-        if ((m === 2) && (m1_offset === 1)){
-          viewer.model.children[m_index_begin[2]].geometry.applyMatrix(new THREE.Matrix4().makeTranslation( -offset_old.x, -offset_old.y, -offset_old.z ) );
-        }
-
-        // This is a little hack to make sure that none of the shapes slip outside of the original radius
-        // after the geometry is translated to the center of a previous shape.
-        // Can also set boundingSphere to null but this seems to slow down the performance too much.
-        viewer.model.children.forEach(function(child) {
-          if ((child.name !== "axes") && (children.name !== "marker") && (child.name !== "grid")){
-            child.geometry.computeBoundingSphere();
-            var orig_boundingSphere = child.geometry.boundingSphere.radius;
-            child.geometry.boundingSphere.radius = orig_boundingSphere*5;
-          }
-        });
-
-        // Toggle / hide opacity for a tab (custom vs. off).
-        $("#hidetab-" + m).click(function() {
-          if (eval("opacity_toggle_customoff_" + m) === "custom") {
-            var m_unselected;
-            if (m_selected === 1) { m_unselected = 2;}
-            else if (m_selected === 2) {m_unselected = 1;}
-            viewer.model.children.forEach(function(child,i) {
-              if ((child.name !== "axes") && (child.name !== "marker") && (child.name !== "grid") && (i >= m_index_begin[m_selected]) && (i < m_index_end[m_selected])){
-                slider_backup[child.name] = shapeSlider(i).slider("value");
-                on_off_backup[i] = $("#individualtoggleopacity-" + i).html();
-                viewer.setTransparency(0, {shape_name: child.name});
-                document.getElementById("individualtoggleopacity-" + i).style.backgroundColor = "red";
-                document.getElementById("opacity-slider-" + i).style.visibility = "hidden";
-                $("#individualtoggleopacity-" + i).html("Off");
-
-                if ((picked_object !== null) && (picked_object.name === child.name) && (marker !== "")){
-                  viewer.setTransparency(0, {shape_name: "marker"});
-                }
-              //Have to reorder rendering of other model so that its transparent shapes are not cutoff / intersected by model that is being hidden
-              } else if ((child.name !== "axes") && (child.name !== "marker") && (child.name !== "grid") && (i >= m_index_begin[m_unselected]) && (i < m_index_end[m_unselected])){
-                child.renderDepth = 1;
-                viewer.updated = true;
-              }
-            });
-            eval("opacity_toggle_customoff_" + m + " = \"off\"");
-          } else if (eval("opacity_toggle_customoff_" + m) === "off") {
-            viewer.model.children.forEach(function(child,i) {
-              if ((child.name !== "axes") && (child.name !== "marker") && (child.name !== "grid") && (i >= m_index_begin[m_selected]) && (i < m_index_end[m_selected])){
-                var alpha = slider_backup[child.name] / 100;
-                viewer.setTransparency(alpha, {shape_name: child.name});
-                shapeSlider(i).slider("value", slider_backup[child.name]);
-                $("#individualtoggleopacity-" + i).html(on_off_backup[i]);
-                if (on_off_backup[i] === "On"){
-                  document.getElementById("individualtoggleopacity-" + i).style.backgroundColor = "green";
-                  document.getElementById("opacity-slider-" + i).style.visibility = "visible";
-                } else {
-                  document.getElementById("individualtoggleopacity-" + i).style.backgroundColor = "red";
-                  document.getElementById("opacity-slider-" + i).style.visibility = "hidden";
-                  viewer.setTransparency(0, {shape_name: child.name});
-                }
-              }
-            });
-            if (marker !== ""){
-              viewer.setTransparency(picked_object.material.opacity, {shape_name: "marker"});
-            }
-            eval("opacity_toggle_customoff_" + m + " = \"custom\"");
-          }
-        });
-
-        if ((m>1) && (marker !== "")){
-          marker = viewer.drawDot(picked_coords.x, picked_coords.y, picked_coords.z, 0.3);
-          marker.name = "marker";
-          viewer.setTransparency(picked_object.material.opacity, {shape_name: "marker"});
-        }
-      }
+        refreshOpacity();
+      });
 
       $("#searchshapes").autocomplete({
-        source: autoshapes_norepeats
+        source: Array.from(new Set(shapes.map(function(item) { return item.label; })))
       }).autocomplete("widget").addClass("fixed-height");
-      current_count = $("#shapes").children().length;
 
-      $("#gosearch").click(function() {
-
-        if (two_models_toggle < 2){
-
-          clearShape("marker");
-          marker = "";
-
-          var input_searchshapes = $("#searchshapes").val();
-          // Only do the following if string is not blank & contains some text (i.e. not strictly numeric)
-          if ((input_searchshapes !== "") && (!/^\d+$/.test(input_searchshapes))){
-
-            $("#pick-name").html("");
-            $("#pick-shape-number").html("");
-            $("#pick-x").html("");
-            $("#pick-y").html("");
-            $("#pick-z").html("");
-            $("#pick-index").html("");
-
-            for (var i = m_index_begin[m_selected]; i < m_index_end[m_selected]; i++) {
-              if (input_searchshapes === autoshapes[i]){
-                searchshapes_value_long = autoshapes_long[i];
-              }
-            }
-
-            viewer.model.children.forEach(function(child,i) {
-              if ((child.name !== "axes") && (child.name !== "marker") && (child.name !== "grid")){
-                on_off_backup[i] = $("#individualtoggleopacity-" + i).html();
-                slider_backup[child.name] = shapeSlider(i).slider("value");
-                if (child.name === searchshapes_value_long) {
-
-                  var offset       = viewer.model.userData.model_center_offset || new THREE.Vector3(0,0,0);
-                  var shape_center = {};
-                  viewer.model_data.forEach(function(model_data, model_name){
-                    viewer.model_data.get(model_name).shapes.forEach(function(shape){
-                        if (shape.name !== child.name) {
-                          return;
-                        }
-                        shape_center = shape.centroid;
-                      });
-                  });
-
-                  var center = new THREE.Vector3(shape_center.x + -offset.x , shape_center.y + -offset.y, shape_center.z + -offset.z);
-                  picked_coords = shape_center;
-                  changeCenterRotation(center);
-
-                  $("#pick-shape-number").html(i+1);
-                  $("#pick-name").text(input_searchshapes);
-                  window.location.hash = "#shape-" + i;
-                  window.location.hash = "#views";
-                  document.getElementById("shape-" + i).style.backgroundColor = "#1E8FFF";
-                  document.getElementById("top-" + i).style.visibility = "visible";
-                  viewer.setTransparency(1, {shape_name: child.name});
-                  shapeSlider(i).slider("value", 100);
-                  document.getElementById("opacity-slider-" + i).style.visibility = "visible";
-                  document.getElementById("individualtoggleopacity-" + i).style.backgroundColor = "green";
-                  $("#individualtoggleopacity-" + i).html("On");
-                } else {   //focus selected object, no need for shift-click
-                  document.getElementById("shape-" + i).style.backgroundColor = "#333333";
-                  document.getElementById("top-" + i).style.visibility = "hidden";
-                  viewer.setTransparency(0, {shape_name: child.name});
-                  document.getElementById("opacity-slider-" + i).style.visibility = "hidden";
-                  document.getElementById("individualtoggleopacity-" + i).style.backgroundColor = "red";
-                  $("#individualtoggleopacity-" + i).html("Off");
-                }
-              }
-            });
-
-            if (window.axesbox !== undefined && window.axesbox.model.name === "axes_on"){
-              toggle_grid_XY = ((document.getElementById("toggle_grid_XY")) && (document.getElementById("toggle_grid_XY").checked === true)) ? "off" : "on";
-              toggle_grid_YZ = ((document.getElementById("toggle_grid_YZ")) && (document.getElementById("toggle_grid_YZ").checked === true)) ? "off" : "on";
-              toggle_grid_XZ = ((document.getElementById("toggle_grid_XZ")) && (document.getElementById("toggle_grid_XZ").checked === true)) ? "off" : "on";
-
-              if ((document.getElementById("grid_auto_toggle")) && ($("#grid_auto_toggle").html() === "Off")){
-                grid_auto_toggle = "off";
-              }
-
-              $( ".axes_class" ).remove();
-              $( ".axes_legend_class" ).remove();
-              $( ".grid_class" ).remove();
-              clearShape("axes");
-              clearShape("grid");
-              window.axesbox = undefined;
-              if (picked_coords !== undefined){
-                buildAxes( axes_length, picked_coords.x, picked_coords.y, picked_coords.z, toggle_grid_XY, toggle_grid_XZ, toggle_grid_YZ );
-              } else {
-                buildAxes( axes_length, 0, 0, 0, toggle_grid_XY, toggle_grid_XZ, toggle_grid_YZ );
-              }
-            }
-            // If strictly numeric, search by vertex number
-          } else if ((input_searchshapes !== "") && (/^\d+$/.test(input_searchshapes)))  {
-            pick(viewer.x, viewer.y, input_searchshapes);
-            searchshapes_value_long = picked_object.name;
-
-            viewer.model.children.forEach(function(child,i) {
-              if ((i >= m_index_begin[m_selected]) && (i < m_index_end[m_selected])) {
-                if (searchshapes_value_long === autoshapes_long[i]){
-                  searchshapes_value = autoshapes[i];
-                }
-              }
-
-              if ((child.name !== "axes") && (child.name !== "marker") && (child.name !== "grid")){
-                on_off_backup[i] = $("#individualtoggleopacity-" + i).html();
-                slider_backup[viewer.model.children[i].name] = shapeSlider(i).slider("value");
-                if (child.name === picked_object.name) {
-                  window.location.hash = "#shape-" + i;
-                  window.location.hash = "#views";
-                  document.getElementById("shape-"+ i).style.backgroundColor = "#1E8FFF";
-                  document.getElementById("top-" + i).style.visibility = "visible";
-                  viewer.setTransparency(1, {shape_name: child.name});
-                  shapeSlider(i).slider("value", 100);
-                  document.getElementById("opacity-slider-" + i).style.visibility = "visible";
-                  document.getElementById("individualtoggleopacity-" + i).style.backgroundColor = "green";
-                  $("#individualtoggleopacity-" + i).html("On");
-                  // Change center of roration
-                  var offset = viewer.model.userData.model_center_offset || new THREE.Vector3(0,0,0);
-                  var center = new THREE.Vector3(parseFloat($("#pick-x").html()) + -offset.x, parseFloat($("#pick-y").html()) + -offset.y, parseFloat($("#pick-z").html()) + -offset.z);
-                  changeCenterRotation(center);
-                } else {   //focus selected object, no need for shift-click
-                  document.getElementById("shape-" + i).style.backgroundColor = "#333333";
-                  document.getElementById("top-" + i).style.visibility = "hidden";
-                  viewer.setTransparency(0, {shape_name: child.name});
-                  document.getElementById("opacity-slider-" + i).style.visibility = "hidden";
-                  document.getElementById("individualtoggleopacity-" + i).style.backgroundColor = "red";
-                  $("#individualtoggleopacity-" + i).html("Off");
-                }
-              }
-            });
-
-            if (m_selected === 1 ){
-              picked_coords.subVectors(picked_coords, offset_diff_total);
-            } else if (m_selected === 2){
-              if (two_models_toggle === 1){
-                two_models_toggle = 2;
-                picked_coords.subVectors(picked_coords, offset_old);
-              }
-            }
-            clearShape("marker");
-            marker = viewer.drawDot(picked_coords.x, picked_coords.y, picked_coords.z, 0.3);
-            marker.name = "marker";
-            viewer.setTransparency(picked_object.material.opacity, {shape_name: "marker"});
-            if (window.axesbox !== undefined && window.axesbox.model.name === "axes_on"){
-              toggle_grid_XY = ((document.getElementById("toggle_grid_XY")) && (document.getElementById("toggle_grid_XY").checked === true)) ? "off" : "on";
-              toggle_grid_YZ = ((document.getElementById("toggle_grid_YZ")) && (document.getElementById("toggle_grid_YZ").checked === true)) ? "off" : "on";
-              toggle_grid_XZ = ((document.getElementById("toggle_grid_XZ")) && (document.getElementById("toggle_grid_XZ").checked === true)) ? "off" : "on";
-
-              if ((document.getElementById("grid_auto_toggle")) && ($("#grid_auto_toggle").html() === "Off")){
-                grid_auto_toggle = "off";
-              }
-
-              $( ".axes_class" ).remove();
-              $( ".axes_legend_class" ).remove();
-              $( ".grid_class" ).remove();
-              clearShape("axes");
-              clearShape("grid");
-              window.axesbox = undefined;
-              buildAxes( axes_length, picked_coords.x, picked_coords.y, picked_coords.z, toggle_grid_XY, toggle_grid_XZ, toggle_grid_YZ );
-            }
-          }
-          focus_toggle = "on";
-          if (two_models_toggle === 1) {
-            two_models_toggle = 2;
-          }
-        } else if (two_models_toggle === 2) {
-          two_models_toggle = 1;
-        }
-      });
-
-      // If Search box "Clear" button pressed
-      $("#clearsearch").click(function() {
-
-        clearShape("marker");
-        document.getElementById("searchshapes").value = "";
-        viewer.model.children.forEach(function(child,i) {
-          if ((child.name !== "axes") && (child.name !== "marker") && (child.name !== "grid")){
-            window.location.hash = "#surface-choice";
-            document.getElementById("shape-" + i).style.backgroundColor = "#333333";
-            document.getElementById("top-" + i).style.visibility = "hidden";
-            var alpha = slider_backup[child.name] / 100;
-            viewer.setTransparency(alpha, {shape_name: child.name});
-            shapeSlider(i).slider("value", slider_backup[child.name]);
-            $("#individualtoggleopacity-" + i).html(on_off_backup[i]);
-            if (on_off_backup[i] === "Off"){
-              document.getElementById("individualtoggleopacity-" + i).style.backgroundColor = "red";
-              document.getElementById("opacity-slider-" + i).style.visibility = "hidden";
-              viewer.setTransparency(0, {shape_name: child.name});
-            } else {
-              document.getElementById("individualtoggleopacity-" + i).style.backgroundColor = "green";
-              document.getElementById("opacity-slider-" + i).style.visibility = "visible";
-            }
-          }
-
-          // Add logic to update grid
-          if (toggle_grid_XY === "off" || toggle_grid_YZ === "off" || toggle_grid_XZ === "off" || axes_toggle === "on") {
-            clearShape("grid");
-            if (picked_coords !== undefined){
-              buildGrid( picked_coords.x, picked_coords.y, picked_coords.z, toggle_grid_XY, toggle_grid_XZ, toggle_grid_YZ );
-            } else {
-              buildGrid( 0, 0, 0, toggle_grid_XY, toggle_grid_XZ, toggle_grid_YZ );
-            }
-          }
-
-        });
-
-
-
-        focus_toggle = "off";
-        // searchshapes.value = "";
-        // searchshapes.value_long = "";
-        $("#pick-name").html("");
-        $("#pick-shape-number").html("");
-        $("#pick-x").html("");
-        $("#pick-y").html("");
-        $("#pick-z").html("");
-        $("#pick-index").html("");
-      });
-
-      $("#focus-shape").click(function() {
-        var name = searchshapes_value_long;
-        var ct=1;
-
-        if ((focus_toggle === "off") && (ct < viewer.model.children.length) && (two_models_toggle < 2)){
-          viewer.model.children.forEach(function(child,i) {
-            if ((child.name !== "axes") && (child.name !== "marker") && (child.name !== "grid")){
-              if (child.name !== name) {
-                ct = ct+1;
-                slider_backup[child.name] = shapeSlider(i).slider("value");
-                viewer.setTransparency(0, {shape_name: child.name});
-                shapeSlider(i).slider("value", 0);
-                document.getElementById("opacity-slider-" + i).style.visibility = "hidden";
-                document.getElementById("individualtoggleopacity-" + i).style.backgroundColor = "red";
-                $("#individualtoggleopacity-" + i).html("Off");
-              }
-            }
-          });
-
-          if (window.axesbox !== undefined && window.axesbox.model.name === "axes_on"){
-            toggle_grid_XY = ((document.getElementById("toggle_grid_XY")) && (document.getElementById("toggle_grid_XY").checked === true)) ? "off" : "on";
-            toggle_grid_YZ = ((document.getElementById("toggle_grid_YZ")) && (document.getElementById("toggle_grid_YZ").checked === true)) ? "off" : "on";
-            toggle_grid_XZ = ((document.getElementById("toggle_grid_XZ")) && (document.getElementById("toggle_grid_XZ").checked === true)) ? "off" : "on";
-
-            if ((document.getElementById("grid_auto_toggle")) && ($("#grid_auto_toggle").html() === "Off")){
-              grid_auto_toggle = "off";
-            }
-
-            clearShape("grid");
-            if (picked_coords !== undefined){
-              buildGrid( picked_coords.x, picked_coords.y, picked_coords.z, toggle_grid_XY, toggle_grid_XZ, toggle_grid_YZ );
-            } else {
-              buildGrid( 0, 0, 0, toggle_grid_XY, toggle_grid_XZ, toggle_grid_YZ );
-            }
-          }
-
-          focus_toggle = "on";
-          if (two_models_toggle === 1){
-            two_models_toggle = 2;
-          }
-        } else if ((focus_toggle === "on") && (ct < viewer.model.children.length) && (two_models_toggle < 2)){
-          viewer.model.children.forEach(function(child,i) {
-            if ((child.name !== "axes") && (child.name !== "marker") && (child.name !== "grid")){
-              if (child.name !== name) {
-                ct=ct+1;
-                var alpha = slider_backup[child.name] / 100;
-                viewer.setTransparency(alpha, {shape_name: child.name});
-                shapeSlider(i).slider("value", slider_backup[child.name]);
-                document.getElementById("opacity-slider-" + i).style.visibility = "visible";
-                document.getElementById("individualtoggleopacity-" + i).style.backgroundColor = "green";
-                $("#individualtoggleopacity-" + i).html("On");
-              }
-            }
-          });
-
-          if (window.axesbox !== undefined && window.axesbox.model.name === "axes_on"){
-            toggle_grid_XY = ((document.getElementById("toggle_grid_XY")) && (document.getElementById("toggle_grid_XY").checked === true)) ? "off" : "on";
-            toggle_grid_YZ = ((document.getElementById("toggle_grid_YZ")) && (document.getElementById("toggle_grid_YZ").checked === true)) ? "off" : "on";
-            toggle_grid_XZ = ((document.getElementById("toggle_grid_XZ")) && (document.getElementById("toggle_grid_XZ").checked === true)) ? "off" : "on";
-
-            if ((document.getElementById("grid_auto_toggle")) && ($("#grid_auto_toggle").html() === "Off")){
-              grid_auto_toggle = "off";
-            }
-            clearShape("grid");
-            user_defined_grid_partitions = "no";
-            user_defined_grid_length     = "no";
-            if (picked_coords !== undefined){
-              buildGrid( picked_coords.x, picked_coords.y, picked_coords.z, toggle_grid_XY, toggle_grid_XZ, toggle_grid_YZ );
-            } else {
-              buildGrid( 0, 0, 0, toggle_grid_XY, toggle_grid_XZ, toggle_grid_YZ );
-            }
-          }
-
-          focus_toggle = "off";
-          if (two_models_toggle === 1){
-            two_models_toggle = 2;
-          }
-        } else if (two_models_toggle === 2){
-          two_models_toggle = 1;
-        }
-      });
+      if (grid) custom_scale = custom_length = false;
     });
 
-    // When the screen is cleared, remove all UI related
-    // to the displayed models.
+    function addShape(group, mesh, panel, tab, number, tab_toggle) {
+      var index = shapes.length;
+      var label = group.name || mesh.name;
+      mesh.name = group.name = label + "-" + index;
+      mesh.model = number;
+      // Preserve the demo's culling margin when rotating about another shape.
+      mesh.geometry.computeBoundingSphere();
+      mesh.geometry.boundingSphere.radius *= 5;
+
+      var row = $('<div class="shape">' +
+        '<h4><p class="alignleft"></p></h4>' +
+        '<div class="top" style="visibility: hidden"><p class="alignright">' +
+        '<input type="button" value="back to top"></p></div>' +
+        '<div style="clear: both;">Name: <span class="shape-name"></span><br>' +
+        '<p class="alignleft">Opacity: </p></div></div>').attr("id", "shape-" + index).appendTo(panel);
+      row.find(".shape-name").text(label);
+      row.find(".top").attr("id", "top-" + index);
+      row.find("input").click(function() {
+        window.location.hash = panel.attr("id");
+        window.location.hash = "#views";
+      });
+      var button = $('<button type="button" class="on-off-button">On</button>')
+        .attr("id", "individualtoggleopacity-" + index).appendTo($('<p class="alignright"></p>').appendTo(row));
+      var color = group.color || [0, 0, 0];
+      var rgb = [0, 1, 2].map(function(i) { return Math.round(255 * color[i]); });
+      var slider = $('<div class="opacity-slider aligncenter slider"></div>')
+        .attr("id", "opacity-slider-" + index).attr("data-shape-name", mesh.name)
+        .css("background", "rgb(" + rgb.join(",") + ")").appendTo(row);
+      var item = { mesh: mesh, group: group, label: label, tab: tab, row: row,
+        slider: slider, button: button, enabled: true, tab_toggle: tab_toggle, index: index };
+      slider.slider({
+        value: 100, min: 0, max: 100,
+        slide: function(event, ui) {
+          applyOpacity(item, ui.value);
+          redrawGrid();
+        }
+      });
+      button.click(function() {
+        item.enabled = !item.enabled;
+        refreshOpacity();
+      });
+      return item;
+    }
+
+    function applyOpacity(item, value) {
+      var alpha = value / 100;
+      viewer.setTransparency(alpha, { shape_name: item.mesh.name });
+      if (marker && item.mesh === picked_object) {
+        viewer.setTransparency(alpha, { shape_name: "marker" });
+        marker.renderDepth = 1;
+      }
+    }
+
+    // Derive visibility from the current controls. Restoring a snapshot of
+    // another temporary mode can bring back a cleared search or a hidden tab.
+    function refreshOpacity() {
+      var all = $("#toggleopacitycustom").is(":checked");
+      shapes.forEach(function(item) {
+        var full = all || (focus === "search" && item === selection);
+        var visible = all || (!item.tab_toggle.checked && (!focus || item === selection) && (item.enabled || full));
+        if (full && item.custom === undefined) {
+          item.custom = item.slider.slider("value");
+          item.slider.slider("value", 100);
+        } else if (!full && item.custom !== undefined) {
+          item.slider.slider("value", item.custom);
+          item.custom = undefined;
+        }
+        item.button.text(visible ? "On" : "Off").css("background-color", visible ? "green" : "red");
+        item.slider.css("visibility", visible ? "visible" : "hidden");
+        applyOpacity(item, visible ? item.slider.slider("value") : 0);
+      });
+      redrawGrid();
+    }
+
+    function highlight(item) {
+      selection = item;
+      shapes.forEach(function(other) {
+        other.row.css("background-color", other === item ? "#1E8FFF" : "#333333");
+        other.row.find(".top").css("visibility", other === item ? "visible" : "hidden");
+      });
+      if (!item) return;
+      window.location.hash = item.row.attr("id");
+      window.location.hash = "#views";
+    }
+
+    function toggleFocus() {
+      if (!selection) return;
+      focus = focus ? null : "shape";
+      if (!focus) custom_scale = custom_length = false;
+      refreshOpacity();
+    }
+
+    function clearMarker() {
+      if (marker) viewer.removeShape(marker);
+      marker = null;
+    }
+
+    function showSelection(item, point) {
+      highlight(item);
+      picked_coords = point;
+      var offset = viewer.model.userData.model_center_offset || new THREE.Vector3();
+      custom_scale = custom_length = false;
+      viewer.changeCenterRotation(new THREE.Vector3().subVectors(point, offset));
+      if (picked_object) {
+        marker = viewer.drawDot(point.x, point.y, point.z, 0.3);
+        marker.name = "marker";
+        viewer.setTransparency(item.mesh.material.opacity, { shape_name: "marker" });
+      }
+    }
+
+    function searchShapes() {
+      var term = $("#searchshapes").val();
+      if (!term || !active_model) return;
+      clearMarker();
+      var item;
+      if (/^\d+$/.test(term)) {
+        item = pick(viewer.pickByVertex(term, { model_name: active_model.name }));
+        if (!item) return;
+        showSelection(item, picked_coords);
+      } else {
+        item = shapes.find(function(shape) {
+          return shape.mesh.userData.model_name === active_model.name && shape.label === term;
+        });
+        if (!item) return;
+        picked_object = null;
+        $(".pick-data").empty();
+        $("#pick-shape-number").text(item.index + 1);
+        $("#pick-name").text(term);
+        showSelection(item, item.group.centroid);
+      }
+      focus = "search";
+      refreshOpacity();
+    }
+
+    function clearSearch() {
+      clearMarker();
+      $("#searchshapes").val("");
+      $(".pick-data").empty();
+      highlight(null);
+      focus = null;
+      window.location.hash = "#surface-choice";
+      refreshOpacity();
+    }
+
     viewer.addEventListener("clearscreen", function() {
-      m = total_children = two_models_toggle = m_selected = 0;
-      m1_model_data_get = m2_model_data_get = null;
-      autoshapes = [];
-      autoshapes_long = [];
-      autoshapes_norepeats = [];
+      shapes = [];
+      active_model = selection = picked_object = picked_coords = marker = null;
+      focus = null;
+      disposeAxes();
+      grid_bounds = null;
+      custom_scale = custom_length = false;
+      $("#toggle-axes, #toggleopacitycustom").prop("checked", false);
       $(".select-cell, .per_vertex_class").remove();
       $("#objfile").val("");
-      $("#data-range-box").hide();
-      $("#color-map-box").hide();
-      $("#vertex-data-wrapper").hide();
-      $("#pick-value-wrapper").hide();
-      $("#pick-label-wrapper").hide();
-      $("#pick-x").html("");
-      $("#pick-y").html("");
-      $("#pick-z").html("");
-      $("#pick-index").html("");
-      $("#pick-value").val("");
-      $("#pick-color").css("background-color", "transparent");
-      $("#pick-label").html("");
-      $("#intensity-data-export").hide();
-      $("#annotation-media").html("");
-      $("#annotation-display").hide();
-      $("#annotation-wrapper").hide();
-      viewer.annotations.reset();
-      picked_object = null;
-      marker = "";
-      focus_toggle = "off";
-      opacity_toggle_oncustom    = "off";
-      opacity_toggle_customoff_1 = "custom";
-      opacity_toggle_customoff_2 = "custom";
-      axes_toggle= "off";
-      clearShape("marker");
-      clearShape("axes");
-      clearShape("grid");
-      $( ".legend" ).empty();
-      $( ".grid_class" ).remove();
     });
-
-    function selectedModel() {
-      return $("#tabid-" + m_selected).data("model");
-    }
 
     function showSpectrum(intensity_data) {
       if (!intensity_data || !viewer.color_map) return;
@@ -821,18 +306,18 @@ $(function() {
     }
 
     viewer.addEventListener("changeintensityrange", function(event) {
-      if (event.model_data === selectedModel()) showSpectrum(event.intensity_data);
+      if (event.model_data === active_model) showSpectrum(event.intensity_data);
     });
     viewer.addEventListener("updatecolors", function(event) {
-      if (event.model_data === selectedModel()) showSpectrum(event.model_data.intensity_data[0]);
+      if (event.model_data === active_model) showSpectrum(event.model_data.intensity_data[0]);
     });
     viewer.addEventListener("loadintensitydata", function(event) {
-      if (event.model_data === selectedModel()) showVertexRanges();
+      if (event.model_data === active_model) showVertexRanges();
     });
 
     // Each model tab owns its ranges. Rebuild the controls for its layers.
     function showVertexRanges() {
-      var model_data = selectedModel();
+      var model_data = active_model;
       var data_set = model_data.intensity_data;
       $(".data-range-class").toggle(data_set.length > 0);
       if (!data_set.length) return;
@@ -932,124 +417,33 @@ $(function() {
     // UI
     ///////////////////////////////////
 
-    // Set the background color.
-    $("#clear_color").change(function(e){
-
-      bgcolor = parseInt($(e.target).val(), 16);
+    $("#clear_color").change(function() {
+      bgcolor = parseInt(this.value, 16);
       viewer.setClearColor(bgcolor);
-
-      if (window.axesbox !== undefined && window.axesbox.model.name === "axes_on"){
-        toggle_grid_XY = ((document.getElementById("toggle_grid_XY")) && (document.getElementById("toggle_grid_XY").checked === true)) ? "off" : "on";
-        toggle_grid_YZ = ((document.getElementById("toggle_grid_YZ")) && (document.getElementById("toggle_grid_YZ").checked === true)) ? "off" : "on";
-        toggle_grid_XZ = ((document.getElementById("toggle_grid_XZ")) && (document.getElementById("toggle_grid_XZ").checked === true)) ? "off" : "on";
-
-        if ((document.getElementById("grid_auto_toggle")) && ($("#grid_auto_toggle").html() === "Off")){
-          grid_auto_toggle = "off";
-        }
-        $( ".axes_class" ).remove();
-        $( ".axes_legend_class" ).remove();
-        $( ".grid_class" ).remove();
-        clearShape("axes");
-        clearShape("grid");
-        window.axesbox = undefined;
-        if (picked_coords !== undefined){
-          buildAxes( axes_length, picked_coords.x, picked_coords.y, picked_coords.z, toggle_grid_XY, toggle_grid_XZ, toggle_grid_YZ );
-        } else {
-          buildAxes( axes_length, 0, 0, 0, toggle_grid_XY, toggle_grid_XZ, toggle_grid_YZ );
-        }
+      if (window.axesbox) {
+        disposeAxes();
+        buildAxes(axes_length);
       }
-
     });
 
-    // Reset to the default view.
     $("#resetview").click(function() {
-
-      clearShape("marker");
-
-      // Setting the view to its current view type will
-      // automatically reset its position and opacity is reset to 100% for all shapes.
+      clearMarker();
+      highlight(null);
+      focus = null;
+      $("#toggleopacitycustom, #shape-wrap .icon").prop("checked", false);
       viewer.model.userData.model_center_offset = undefined;
       viewer.setView($("[name=hem_view]:checked").val());
-
-      viewer.model.children.forEach(function(child,i) {
-        if ((child.name !== "axes") && (child.name !== "marker") && (child.name !== "grid")){
-          viewer.setTransparency(1, {shape_name: child.name});
-          shapeSlider(i).slider("value", 100);
-          document.getElementById("individualtoggleopacity-" + i).style.backgroundColor = "green";
-          $("#individualtoggleopacity-" + i).html("On");
-          document.getElementById("opacity-slider-" + i).style.visibility = "visible";
-          document.getElementById("shape-" + i).style.backgroundColor = "#333333";
-          document.getElementById("top-" + i).style.visibility = "hidden";
-        }
+      shapes.forEach(function(item) {
+        item.enabled = true;
+        item.custom = undefined;
+        item.slider.slider("value", 100);
       });
       window.location.hash = "#shape-0";
       window.location.hash = "#surface_choice";
-
-      if (window.axesbox !== undefined && window.axesbox.model.name === "axes_on"){
-        toggle_grid_XY = ((document.getElementById("toggle_grid_XY")) && (document.getElementById("toggle_grid_XY").checked === true)) ? "off" : "on";
-        toggle_grid_YZ = ((document.getElementById("toggle_grid_YZ")) && (document.getElementById("toggle_grid_YZ").checked === true)) ? "off" : "on";
-        toggle_grid_XZ = ((document.getElementById("toggle_grid_XZ")) && (document.getElementById("toggle_grid_XZ").checked === true)) ? "off" : "on";
-
-        if ((document.getElementById("grid_auto_toggle")) && ($("#grid_auto_toggle").html() === "Off")){
-          grid_auto_toggle = "off";
-        }
-        $( ".axes_class" ).remove();
-        $( ".axes_legend_class" ).remove();
-        $( ".grid_class" ).remove();
-        clearShape("axes");
-        clearShape("grid");
-        window.axesbox = undefined;
-        if (picked_coords !== undefined){
-          buildAxes( axes_length, picked_coords.x, picked_coords.y, picked_coords.z, toggle_grid_XY, toggle_grid_XZ, toggle_grid_YZ );
-        } else {
-          buildAxes( axes_length, 0, 0, 0, toggle_grid_XY, toggle_grid_XZ, toggle_grid_YZ );
-        }
-      }
-
+      refreshOpacity();
     });
 
-    // Toggle opacity (custom vs. on).
-    $("#toggleopacitycustom").click(function() {
-
-      if (  opacity_toggle_oncustom === "custom") {
-        viewer.model.children.forEach(function(child,i) {
-          if ((child.name !== "axes") && (child.name !== "marker") && (child.name !== "grid")){
-            var alpha = slider_backup[child.name] / 100;
-            viewer.setTransparency(alpha, {shape_name: child.name});
-            shapeSlider(i).slider("value", slider_backup[child.name]);
-            $("#individualtoggleopacity-" + i).html(on_off_backup[i]);
-            if (on_off_backup[i] === "On"){
-              document.getElementById("individualtoggleopacity-" + i).style.backgroundColor = "green";
-              document.getElementById("opacity-slider-" + i).style.visibility = "visible";
-            } else {
-              document.getElementById("individualtoggleopacity-" + i).style.backgroundColor = "red";
-              document.getElementById("opacity-slider-" + i).style.visibility = "hidden";
-              viewer.setTransparency(0, {shape_name: child.name});
-            }
-          }
-        });
-        if (marker !== ""){
-          viewer.setTransparency(picked_object.material.opacity, {shape_name: "marker"});
-        }
-        opacity_toggle_oncustom = "on";
-      } else if (  opacity_toggle_oncustom === "on"){
-        if (marker !== ""){
-          viewer.setTransparency(1, {shape_name: "marker"});
-        }
-        viewer.model.children.forEach(function(child,i) {
-          if ((child.name !== "axes") && (child.name !== "marker") && (child.name !== "grid")){
-            slider_backup[child.name] = shapeSlider(i).slider("value");
-            on_off_backup[i] = $("#individualtoggleopacity-" + i).html();
-            viewer.setTransparency(1, {shape_name: child.name});
-            shapeSlider(i).slider("value", 100);
-            document.getElementById("individualtoggleopacity-" + i).style.backgroundColor = "green";
-            $("#individualtoggleopacity-" + i).html("On");
-            document.getElementById("opacity-slider-" + i).style.visibility = "visible";
-          }
-        });
-        opacity_toggle_oncustom = "custom";
-      }
-    });
+    $("#toggleopacitycustom").change(refreshOpacity);
 
     // Set the visibility of the currently loaded model.
     $(".visibility").change(function() {
@@ -1167,145 +561,33 @@ $(function() {
 
     });
 
-    // Control autorotation.
-    $("#autorotate-controls").children().change(function() {
-      viewer.autorotate.x = $("#autorotateX").is(":checked");
-      viewer.autorotate.y = $("#autorotateY").is(":checked");
-      viewer.autorotate.z = $("#autorotateZ").is(":checked");
-      window.axesbox.autorotate.x = $("#autorotateX").is(":checked");
-      window.axesbox.autorotate.y = $("#autorotateY").is(":checked");
-      window.axesbox.autorotate.z = $("#autorotateZ").is(":checked");
+    function syncRotation() {
+      ["x", "y", "z"].forEach(function(axis) {
+        var rotate = $("#autorotate" + axis.toUpperCase()).is(":checked");
+        viewer.autorotate[axis] = rotate;
+        if (window.axesbox) window.axesbox.autorotate[axis] = rotate;
+      });
+    }
+
+    $("#autorotate-controls").children().change(syncRotation);
+    $("#toggle-axes").change(function() {
+      if (this.checked) buildAxes(axes_length);
+      else disposeAxes();
     });
 
-    // Toggle axes.
-    $("#toggle-axes").click(function() {
-      if (axes_toggle === "off"){
-        if (picked_coords !== undefined){
-          buildAxes( axes_length, picked_coords.x, picked_coords.y, picked_coords.z, toggle_grid_XY, toggle_grid_XZ, toggle_grid_YZ );
-        } else {
-          buildAxes( axes_length, 0, 0, 0, toggle_grid_XY, toggle_grid_XZ, toggle_grid_YZ );
-        }
-        axes_toggle = "on";
-      } else {
-        toggle_grid_XY = ((document.getElementById("toggle_grid_XY")) && (document.getElementById("toggle_grid_XY").checked === true)) ? "off" : "on";
-        toggle_grid_YZ = ((document.getElementById("toggle_grid_YZ")) && (document.getElementById("toggle_grid_YZ").checked === true)) ? "off" : "on";
-        toggle_grid_XZ = ((document.getElementById("toggle_grid_XZ")) && (document.getElementById("toggle_grid_XZ").checked === true)) ? "off" : "on";
-
-        if ((document.getElementById("grid_auto_toggle")) && ($("#grid_auto_toggle").html() === "Off")){
-          grid_auto_toggle = "off";
-        }
-        $( ".axes_class" ).remove();
-        $( ".axes_legend_class" ).remove();
-        $( ".grid_class" ).remove();
-        clearShape("axes");
-        clearShape("grid");
-        window.axesbox = undefined;
-        axes_toggle = "off";
-        if (marker !== ""){
-          marker = viewer.drawDot(picked_coords.x, picked_coords.y, picked_coords.z, 0.3);
-          marker.name = "marker";
-          viewer.setTransparency(picked_object.material.opacity, {shape_name: "marker"});
-        }
-      }
-    });
-
-    // Remove currently loaded models.
     $("#clearshapes").click(function() {
       viewer.clearScreen();
       hideLoading();
     });
 
     $("#brainbrowser").click(function(event) {
-      if (!event.shiftKey && !event.ctrlKey) return;
-      if (viewer.model.children.length === 0) return;
-
-      if (two_models_toggle < 2) {
-        // searchshapes.value = "";
-
-        clearShape("marker");
-
-        viewer.model.children.forEach(function(child, i) {
-          if ((child.name !== "axes") && (child.name !== "marker") && (child.name !== "grid")){
-            slider_backup[child.name] = shapeSlider(i).slider("value");
-          }
-        });
-
-        pick(viewer.mouse.x, viewer.mouse.y, event.ctrlKey);
-
-        if (picked_object === null) {
-          marker = "";
-          clearShape("marker");
-          return;
-        } else {
-          searchshapes_value_long = picked_object.name;
-
-          viewer.model.children.forEach(function(child,i) {
-            if ((child.name !== "axes") && (child.name !== "marker") && (child.name !== "grid")){
-              if (child.name === picked_object.name) {
-                for (var n = 1; n < m+1; n++) {
-                  $("#shapes-" + n + " .shape").each(function() {
-                    if (this.id === "shape-" + i){
-                      $("ul.tabs li").removeClass("current");
-                      $(".tab-content").removeClass("current");
-                      $("#tabid-"+n).addClass("current");
-                      $("#shapes-"+n).addClass("current");
-                    }
-                  });
-                }
-                window.location.hash = "#shape-" + i;
-                window.location.hash = "#views";
-                document.getElementById("shape-" + i).style.backgroundColor = "#1E8FFF";
-                document.getElementById("top-" + i).style.visibility        = "visible";
-
-                // Change Center of roration
-                var offset = viewer.model.userData.model_center_offset || new THREE.Vector3(0,0,0);
-                var center = new THREE.Vector3(parseFloat($("#pick-x").html()) + -offset.x, parseFloat($("#pick-y").html()) + -offset.y, parseFloat($("#pick-z").html()) + -offset.z);
-                changeCenterRotation(center);
-//viewer.model.children[i].renderDepth = 1;
-              } else {   //focus selected object, no need for shift-click
-                document.getElementById("shape-" + i).style.backgroundColor = "#333333";
-                document.getElementById("top-" + i).style.visibility = "hidden";
-//viewer.model.children[i].renderDepth = null;
-              }
-            }
-          });
-        }
-
-        if (m_selected === 1 ){
-          picked_coords.subVectors(picked_coords, offset_old);
-        } else if (m_selected === 2){
-          if (two_models_toggle === 1){
-            picked_coords.subVectors(picked_coords, offset_old);
-          }
-        }
-        focus_toggle = "on";
-        clearShape("marker");
-        if ((viewer.model.children[viewer.model.children.length-1].name !== "marker") && (viewer.model.children[viewer.model.children.length-2].name !== "marker")){
-          marker = viewer.drawDot(picked_coords.x, picked_coords.y, picked_coords.z, 0.3);
-          marker.name = "marker";
-          viewer.setTransparency(picked_object.material.opacity, {shape_name: "marker"});
-          focus_toggle = "off";
-          if (window.axesbox !== undefined && window.axesbox.model.name === "axes_on"){
-            toggle_grid_XY = ((document.getElementById("toggle_grid_XY")) && (document.getElementById("toggle_grid_XY").checked === true)) ? "off" : "on";
-            toggle_grid_YZ = ((document.getElementById("toggle_grid_YZ")) && (document.getElementById("toggle_grid_YZ").checked === true)) ? "off" : "on";
-            toggle_grid_XZ = ((document.getElementById("toggle_grid_XZ")) && (document.getElementById("toggle_grid_XZ").checked === true)) ? "off" : "on";
-
-            if ((document.getElementById("grid_auto_toggle")) && ($("#grid_auto_toggle").html() === "Off")){
-              grid_auto_toggle = "off";
-            }
-
-            $( ".axes_class" ).remove();
-            $( ".axes_legend_class" ).remove();
-            $( ".grid_class" ).remove();
-            clearShape("axes");
-            clearShape("grid");
-            window.axesbox = undefined;
-            buildAxes( axes_length, picked_coords.x, picked_coords.y, picked_coords.z, toggle_grid_XY, toggle_grid_XZ, toggle_grid_YZ );
-          }
-        }
-      } else if (two_models_toggle === 2) {
-        two_models_toggle = 1;
-      }
+      if ((!event.shiftKey && !event.ctrlKey) || !shapes.length) return;
+      clearMarker();
+      var item = pick(viewer.pick(viewer.mouse.x, viewer.mouse.y));
+      if (!item) return;
+      if (item.mesh.userData.model_name !== active_model.name) item.tab.trigger("click");
+      showSelection(item, picked_coords);
+      redrawGrid();
     });
 
     function loadSelectedModel(format, auto_load) {
@@ -1329,7 +611,8 @@ $(function() {
 
       $(".per_vertex_class").remove();
       if (format === "unknown") return;
-      viewer.model.userData.model_center_offset = undefined;
+      // The loader applies the current pivot to each new shape before
+      // modelCentric() recenters the complete scene.
       showLoading();
       viewer.loadModelFromFile(input, {
         name: file.name,
@@ -1338,7 +621,11 @@ $(function() {
           model_files.set(viewer.model_data.get(file.name), file);
           hideLoading();
           viewer.modelCentric();
-          picked_coords = viewer.model.userData.model_center;
+          // A dot is a helper, so modelCentric moves only the meshes.
+          // Keep the picked point in file coordinates as the pivot changes.
+          if (marker) marker.position.subVectors(picked_coords, viewer.model.userData.model_center_offset);
+          else picked_coords = viewer.model.userData.model_center;
+          redrawGrid();
         }
       });
       setupVertexData(format, auto_load);
@@ -1366,7 +653,7 @@ $(function() {
 
     function loadVertexData() {
       var file = document.getElementById("datafile");
-      var model = selectedModel();
+      var model = active_model;
       if (!model || !file.files.length) return;
       if (!$(".data-range-class").length) setupVertexRange();
       viewer.loadIntensityDataFromFile(file, {
@@ -1439,186 +726,41 @@ $(function() {
       return false;
     });
 
-    $("#pick-value").change(function() {
-      var index = parseInt($("#pick-index").html(), 10);
-      var value = parseFloat(this.value);
-      var intensity_data = viewer.model_data.getDefaultIntensityData();
-
-      if (BrainBrowser.utils.isNumeric(index) && BrainBrowser.utils.isNumeric(value)) {
-        viewer.setIntensity(intensity_data, index, value);
-      }
-    });
-
-    $("#paint-value").change(function() {
-      var value = parseFloat(this.value);
-      var intensity_data = viewer.model_data.getDefaultIntensityData();
-
-      if (BrainBrowser.utils.isNumeric(value)) {
-        $("#paint-color").css("background-color", "#" + viewer.color_map.colorFromValue(value, {
-          hex: true,
-          min: intensity_data.range_min,
-          max: intensity_data.range_max
-        }));
-      }
-    });
-
-    $("#annotation-save").click(function() {
-      var vertex_num = parseInt($("#pick-index").html(), 10);
-
-      var annotation, annotation_data;
-      var vertex;
-
-      if (BrainBrowser.utils.isNumeric(vertex_num)) {
-        annotation = viewer.annotations.get(vertex_num, {
-          model_name: picked_object.model_name
-        });
-
-        if (annotation) {
-          annotation_data = annotation.annotation_info.data;
-        } else {
-          annotation_data = {};
-          viewer.annotations.add(vertex_num, annotation_data, {
-            model_name: picked_object.model_name
-          });
-        }
-
-        vertex = viewer.getVertex(vertex_num);
-
-        annotation_data.image = $("#annotation-image").val();
-        annotation_data.url   = $("#annotation-url").val();
-        annotation_data.text  = $("#annotation-text").val();
-
-        window.SurfaceDemoUI.showAnnotation(annotation_data);
-      }
-    });
-
-    function pick(x, y, vertex) {
-      if (viewer.model.children.length === 0) return;
-
-      var model_data_get_selected;
-
-      if (m_selected === 1 ){
-        model_data_get_selected = m1_model_data_get;
-      } else if (m_selected === 2 ){
-        model_data_get_selected = m2_model_data_get;
-      }
-
-      // Get information about picked vertex
-      var pick_info;
-      if (vertex !== undefined && !((/^\d+$/.test(vertex) ))) {
-        pick_info = viewer.pick(x, y);
-      } else if (vertex !== undefined && ((/^\d+$/.test(vertex) ))) {
-        pick_info = viewer.pickByVertex(vertex, {model_name: model_data_get_selected.name});
-      }
-
-      var model_data, intensity_data;
-      var annotation_info;
-      var value;
-
-      if (pick_info) {
-
-        //Remove trailing shape number after the last dash if it hasn't been done already (just for display purposes to the user)
-        searchshapes_value =  pick_info.object.name;
-        var obj_name_short;
-        var matches = pick_info.object.name.match(/-/g);
-        if (matches.length === 2){
-          var n = pick_info.object.name.lastIndexOf("-");
-          obj_name_short = pick_info.object.name.substr(0,n);
-        }
-
-        $("#pick-name").text(obj_name_short);
-        $("#pick-shape-number").html(shapeNumber(pick_info.object.name));
-        $("#pick-x").html(pick_info.point.x.toPrecision(4));
-        $("#pick-y").html(pick_info.point.y.toPrecision(4));
-        $("#pick-z").html(pick_info.point.z.toPrecision(4));
-        $("#pick-index").html(pick_info.index);
-        $("#annotation-wrapper").show();
-        picked_object  = pick_info.object;
-        picked_coords  = pick_info.point;
-        model_data     = viewer.model_data.get(picked_object.userData.model_name);
-        intensity_data = model_data.intensity_data[0];
-
-        if (intensity_data) {
-          if (event.ctrlKey) {
-            value = parseFloat($("#paint-value").val());
-
-            if (BrainBrowser.utils.isNumeric(value)) {
-              viewer.setIntensity(intensity_data, pick_info.index, value);
-            }
-          }
-
-          value = intensity_data.values[pick_info.index];
-          $("#pick-value").val(value.toString().slice(0, 7));
-          $("#pick-color").css("background-color", "#" + viewer.color_map.colorFromValue(value, {
-            hex: true,
-            min: intensity_data.range_min,
-            max: intensity_data.range_max
-          }));
-          window.SurfaceDemoUI.showLabel(atlas_labels[value]);
-        }
-
-        annotation_info = pick_info.object.userData.annotation_info;
-
-        if (annotation_info) {
-          viewer.annotations.activate(annotation_info.vertex, {
-            model_name: annotation_info.model_name
-          });
-        } else {
-          annotation_info = { data : {} };
-        }
-
-        $("#annotation-image").val(annotation_info.data.image);
-        $("#annotation-url").val(annotation_info.data.url);
-        $("#annotation-text").val(annotation_info.data.text);
-
-        window.SurfaceDemoUI.showAnnotation(annotation_info.data);
-
-      } else {
+    function pick(info) {
+      var note = info && info.object.userData.annotation_info;
+      if (note) info = viewer.pickByVertex(note.vertex, { model_name: note.model_name });
+      var item = info && shapes.find(function(entry) { return entry.mesh === info.object; });
+      if (!item) {
         picked_object = null;
-
-        $("#pick-name").html("");
-        $("#pick-shape-number").html("");
-        $("#pick-x").html("");
-        $("#pick-y").html("");
-        $("#pick-z").html("");
-        $("#pick-index").html("");
-        $("#annotation-wrapper").hide();
+        $(".pick-data").empty();
+        return;
       }
+
+      picked_object = item.mesh;
+      picked_coords = info.point;
+      $("#pick-name").text(item.label);
+      $("#pick-shape-number").text(item.index + 1);
+      $("#pick-x").text(info.point.x.toPrecision(4));
+      $("#pick-y").text(info.point.y.toPrecision(4));
+      $("#pick-z").text(info.point.z.toPrecision(4));
+      $("#pick-index").text(info.index);
+      if (note) viewer.annotations.activate(note.vertex, { model_name: note.model_name });
+      return item;
     }
 
-    function shapeNumber(name) {
-      var children = viewer.model.children;
-      var i, count;
-
-      for (i = 0, count = children.length; i < count; i++) {
-        if (children[i].name === name) {
-          return i + 1;
-        }
+    function disposeAxes() {
+      if (grid) viewer.removeShape(grid);
+      grid = null;
+      if (window.axesbox) {
+        delete viewer.model_data.related_models;
+        window.axesbox.dispose();
+        window.axesbox = undefined;
       }
+      $(".axes_class, .axes_legend_class, .grid_class").remove();
     }
+    viewer.addEventListener("eventmodelcleanup", disposeAxes);
 
-    function clearShape(name) {
-      var axesbox = window.axesbox;
-      if ((name === "axes") && (axesbox !== undefined)){
-        axesbox.model.children.forEach(function(child,i) {
-
-          if (child.name === name) {
-            axesbox.model.children.splice(i, 1);
-            axesbox.updated = true;
-          }
-        });
-      } else {  //marker or grid
-        viewer.model.children.forEach(function(child,i) {
-
-          if (child.name === name) {
-            viewer.model.children.splice(i, 1);
-            viewer.updated = true;
-          }
-        });
-      }
-    }
-
-    function buildAxes( length, x, y, z, toggle_grid_XY, toggle_grid_XZ, toggle_grid_YZ ) {
+    function buildAxes(length) {
 
       var font_color;
 
@@ -1642,26 +784,21 @@ $(function() {
       axes_all.add( buildAxis( new THREE.Vector3( 0, origin_y, 0 ), new THREE.Vector3( 0, origin_y, -length ),     colors.three_z, true ) );  // -Z ventral
 
       var axes_div = $("<div class=\"axes_class\"><div id=\"axes\"></div></div><div class=\"axes_legend_class\"><div id=\"axes_legend\"></div></div>");
-      axes_div.appendTo("#vertex-data-wrapper");
-
-      if (window.axesbox === undefined){
-        window.axesbox = BrainBrowser.SurfaceViewer.start("axes", function(axesbox) {
-          axesbox.render();
-          axesbox.setClearColor(0, 0);
-          axesbox.updated = true;
-        });
-        window.axesbox.model_data.related_models = [viewer.model];
-        viewer.model_data.related_models         = [window.axesbox.model];
-      }
-
+      $("#vertex-data-wrapper").show().append(axes_div);
+      window.axesbox = BrainBrowser.SurfaceViewer.start("axes", function(axesbox) {
+        axesbox.render();
+        axesbox.setClearColor(0, 0);
+        axesbox.updated = true;
+      });
+      window.axesbox.model_data.related_models = [viewer.model];
+      viewer.model_data.related_models = [window.axesbox.model];
+      axes_all.children.forEach(window.axesbox.trackShape);
       window.axesbox.model.add(axes_all);
-      window.axesbox.model.rotation.x = viewer.model.rotation.x;
-      window.axesbox.model.rotation.y = viewer.model.rotation.y;
-      window.axesbox.model.rotation.z = viewer.model.rotation.z;
+      window.axesbox.model.rotation.copy(viewer.model.rotation);
       window.axesbox.model.name = "axes_on";
-      window.axesbox.setClearColor(0, 0);
+      syncRotation();
 
-      legend_div = $("<div class=\"legend\"><div id=\"dorsal_legend\"><p class=\"alignleft\">Dorsal</p><p class=\"alignright\"><canvas id=\"dorsal\"></canvas></p></div><div style=\"clear: both;\"></div>" +
+      var legend_div = $("<div class=\"legend\"><div id=\"dorsal_legend\"><p class=\"alignleft\">Dorsal</p><p class=\"alignright\"><canvas id=\"dorsal\"></canvas></p></div><div style=\"clear: both;\"></div>" +
         "<div id=\"ventral_legend\"><p class=\"alignleft\">Ventral</p><p class=\"alignright\"><canvas id=\"ventral\"></canvas></p></div><div style=\"clear: both;\"></div>" +
         "<div id=\"anterior_legend\"><p class=\"alignleft\">Anterior</p><p class=\"alignright\"><canvas id=\"anterior\"></canvas></p></div><div style=\"clear: both;\"></div>" +
         "<div id=\"posterior_legend\"><p class=\"alignleft\">Posterior</p><p class=\"alignright\"><canvas id=\"posterior\"></canvas></p></div><div style=\"clear: both;\"></div>" +
@@ -1691,102 +828,46 @@ $(function() {
       var grid_length_div = $("<br><div id=\"grid_length\"><p class=\"alignleft\">Grid length: <span title=\"Type in value to change default of 100\">" +
                        "<input id=\"grid_length_user_input\" type=\"text\" value=\"" + grid_length + "\" style=\"width: 70px;\"></span>" +
                        " units</p><div style=\"clear: both;\"></div>" +
-                       "<br>Grid plane toggle: <span id=\"autorotate-controls\" class=\"buttonset\"><input type=\"checkbox\" id=\"toggle_grid_YZ\" class=\"icon\"><label for=\"toggle_grid_YZ\">X</label>" +
-                       "<span id=\"autorotate-controls\" class=\"buttonset\"> <input type=\"checkbox\" id=\"toggle_grid_XZ\" class=\"icon\"><label for=\"toggle_grid_XZ\">Y</label>" +
-                       "<span id=\"autorotate-controls\" class=\"buttonset\"> <input type=\"checkbox\" id=\"toggle_grid_XY\" class=\"icon\"><label for=\"toggle_grid_XY\">Z</label></span>" +
+                       "<br>Grid plane toggle: <span class=\"buttonset\"><input type=\"checkbox\" id=\"toggle_grid_YZ\" class=\"icon\"><label for=\"toggle_grid_YZ\">X</label>" +
+                       "<input type=\"checkbox\" id=\"toggle_grid_XZ\" class=\"icon\"><label for=\"toggle_grid_XZ\">Y</label>" +
+                       "<input type=\"checkbox\" id=\"toggle_grid_XY\" class=\"icon\"><label for=\"toggle_grid_XY\">Z</label></span>" +
                        "<br><br>Grid auto-resize toggle: <a id=\"grid_auto_toggle\" class=\"on-off-button\">On</a></div>");
 
       grid_div.appendTo("#vertex-data-wrapper");
       grid_length_div.appendTo("#grid");
 
-      if (toggle_grid_XY === "off"){
-        document.getElementById("toggle_grid_XY").checked = true;
-      }
-      if (toggle_grid_YZ === "off"){
-        document.getElementById("toggle_grid_YZ").checked = true;
-      }
-      if (toggle_grid_XZ === "off"){
-        document.getElementById("toggle_grid_XZ").checked = true;
-      }
+      $("#grid, #grid_length").css("color", font_color);
 
-      if (grid_auto_toggle === "off"){
-        document.getElementById("grid_auto_toggle").style.backgroundColor = "red";
-        $("#grid_auto_toggle").html("Off");
+      function updateAutoToggle() {
+        $("#grid_auto_toggle").text(grid_auto ? "On" : "Off")
+          .css("background-color", grid_auto ? "green" : "red");
       }
-
+      updateAutoToggle();
       $("#grid_auto_toggle").click(function() {
-        if ($(this).html() === "On"){
-          document.getElementById("grid_auto_toggle").style.backgroundColor = "red";
-          $(this).html("Off");
-          grid_auto_toggle = "off";
-        } else if ($(this).html() === "Off"){
-          document.getElementById("grid_auto_toggle").style.backgroundColor = "green";
-          $(this).html("On");
-          grid_auto_toggle = "on";
-        }
+        grid_auto = !grid_auto;
+        updateAutoToggle();
       });
 
-      document.getElementById("grid").style.color        = font_color;
-      document.getElementById("grid_length").style.color = font_color;
-
-      $("#grid_partitions").keyup(function(event){
-        if(event.keyCode === 13){  //if enter key is pressed
-          user_defined_grid_partitions = "yes";
-          if (document.getElementById("grid_partitions").value !== ""){
-            grid_partitions = parseInt(document.getElementById("grid_partitions").value,10);
-            clearShape("grid");
-            buildGrid(x, y, z, toggle_grid_XZ, toggle_grid_XY, toggle_grid_YZ);
-          }
-        }
-      });
-
-      $("#grid_length_user_input").keyup(function(event){
-        if(event.keyCode === 13){  // if enter key is pressed
-          if (document.getElementById("grid_length_user_input").value !== ""){
-            user_defined_grid_length = "yes";
-            grid_length = parseInt(document.getElementById("grid_length_user_input").value,10);
-            clearShape("grid");
-            buildGrid(x, y, z, toggle_grid_XZ, toggle_grid_XY, toggle_grid_YZ);
-          }
-          else {
-            user_defined_grid_length = "no";
-            clearShape("grid");
-            buildGrid(x, y, z, toggle_grid_XZ, toggle_grid_XY, toggle_grid_YZ);
-          }
-        }
-      });
-
-      $("#toggle_grid_XY").click(function() {
-        if (toggle_grid_XY === "on"){
-          toggle_grid_XY = "off";
+      $("#grid_partitions, #grid_length_user_input").keyup(function(event) {
+        if (event.key !== "Enter") return;
+        var value = parseInt(this.value, 10);
+        if (this.value && !(value > 0 && Number.isFinite(value))) return;
+        if (this.id === "grid_partitions") {
+          custom_scale = !!this.value;
+          if (custom_scale) grid_partitions = value;
         } else {
-          toggle_grid_XY = "on";
+          custom_length = !!this.value;
+          if (custom_length) grid_length = value;
         }
-        clearShape("grid");
-        buildGrid(x, y, z, toggle_grid_XZ, toggle_grid_XY, toggle_grid_YZ);
+        redrawGrid();
       });
-
-      $("#toggle_grid_XZ").click(function() {
-        if (toggle_grid_XZ === "on"){
-          toggle_grid_XZ = "off";
-        } else {
-          toggle_grid_XZ = "on";
-        }
-        clearShape("grid");
-        buildGrid(x, y, z, toggle_grid_XZ, toggle_grid_XY, toggle_grid_YZ);
+      Object.keys(planes).forEach(function(plane) {
+        $("#toggle_grid_" + plane).prop("checked", !planes[plane]).change(function() {
+          planes[plane] = !this.checked;
+          redrawGrid();
+        });
       });
-
-      $("#toggle_grid_YZ").click(function() {
-        if (toggle_grid_YZ === "on"){
-          toggle_grid_YZ = "off";
-        } else {
-          toggle_grid_YZ = "on";
-        }
-        clearShape("grid");
-        buildGrid(x, y, z, toggle_grid_XZ, toggle_grid_XY, toggle_grid_YZ);
-      });
-
-      buildGrid(x, y, z, toggle_grid_XZ, toggle_grid_XY, toggle_grid_YZ);
+      redrawGrid();
     }
 
     function getColorAxes () {
@@ -1814,204 +895,62 @@ $(function() {
       return colors;
     }
 
-    function buildGrid(x, y, z, toggle_grid_XZ, toggle_grid_XY, toggle_grid_YZ){
+    // Keep the last bounds when auto-resize is off or every mesh is hidden.
+    function gridBounds() {
+      if (!grid_auto && grid_bounds) return grid_bounds;
+      var bounds = new THREE.Box3();
+      if (!custom_length) {
+        shapes.forEach(function(item) {
+          if (item.mesh.material.opacity <= 0.25) return;
+          var box = item.group.bounding_box;
+          bounds.expandByPoint(new THREE.Vector3(box.min_x, box.min_y, box.min_z));
+          bounds.expandByPoint(new THREE.Vector3(box.max_x, box.max_y, box.max_z));
+        });
+      }
+      if (bounds.empty()) {
+        if (!custom_length && grid_bounds) return grid_bounds;
+        bounds.min.set(-grid_length, -grid_length, -grid_length);
+        bounds.max.set(grid_length, grid_length, grid_length);
+      } else if (!custom_scale) {
+        var size = bounds.size();
+        var extent = Math.round(size.x + size.y + size.z);
+        grid_partitions = Math.max(1, Math.round(extent / 30));
+        $("#grid_partitions").val(grid_partitions);
+        $("#grid_length_user_input").val("");
+      }
+
+      ["x", "y", "z"].forEach(function(axis) {
+        bounds.min[axis] = grid_partitions * Math.floor(bounds.min[axis] / grid_partitions);
+        bounds.max[axis] = grid_partitions * Math.ceil(bounds.max[axis] / grid_partitions);
+      });
+      return bounds;
+    }
+
+    function redrawGrid() {
+      if (!window.axesbox) return;
+      if (grid) viewer.removeShape(grid);
+      grid_bounds = gridBounds();
+      var point = picked_coords || new THREE.Vector3();
+      var min = grid_bounds.min.clone().sub(point);
+      var max = grid_bounds.max.clone().sub(point);
+      var offset = viewer.model.userData.model_center_offset || new THREE.Vector3();
       var colors = getColorAxes();
 
-      if (grid_auto_toggle === "on") {
-        bounding_box_min_x = [];
-        bounding_box_max_x = [];
-        bounding_box_min_y = [];
-        bounding_box_max_y = [];
-        bounding_box_min_z = [];
-        bounding_box_max_z = [];
-
-        var j=0;
-
-        if ((viewer.model.children.length !== 0) && (user_defined_grid_length === "no")){
-          for (i = 0; i < m1_model_data_get.shapes.length; i++) {
-            if ((viewer.model.children[i].name !== "axes") && (viewer.model.children[i].name !== "marker") && (viewer.model.children[i].name !== "grid")){
-              // Include this shape for computing bounding box of visible shapes if opacity >25% and if not turned off
-              if ((viewer.model.children[i].material.opacity > 0.25) && (document.getElementById("opacity-slider-" + i).style.visibility !== "hidden")){
-                bounding_box_min_x[i] = m1_model_data_get.shapes[i].bounding_box.min_x;
-                bounding_box_max_x[i] = m1_model_data_get.shapes[i].bounding_box.max_x;
-                bounding_box_min_y[i] = m1_model_data_get.shapes[i].bounding_box.min_y;
-                bounding_box_max_y[i] = m1_model_data_get.shapes[i].bounding_box.max_y;
-                bounding_box_min_z[i] = m1_model_data_get.shapes[i].bounding_box.min_z;
-                bounding_box_max_z[i] = m1_model_data_get.shapes[i].bounding_box.max_z;
-              } else {  // Or else set to fake values so extreme in the wrong direction that they won't influence max / mins (this is a hack because using null returned 0)
-                bounding_box_min_x[i] = 1000000;
-                bounding_box_max_x[i] = -1000000;
-                bounding_box_min_y[i] = 1000000;
-                bounding_box_max_y[i] = -1000000;
-                bounding_box_min_z[i] = 1000000;
-                bounding_box_max_z[i] = -1000000;
-              }
-            }
-          }
-
-          if ( m > 1 ) {
-            for (var i = m1_model_data_get.shapes.length; i < (m1_model_data_get.shapes.length + m2_model_data_get.shapes.length); i++) {
-              if ((viewer.model.children[i].name !== "axes") && (viewer.model.children[i].name !== "marker") && (viewer.model.children[i].name !== "grid")){
-                if ((viewer.model.children[i].material.opacity > 0.25) && (document.getElementById("opacity-slider-" + i).style.visibility !== "hidden")){ //Include this shape for computing bounding box of visible shapes if opacity >25% and if not turned off
-                  bounding_box_min_x[i] = m2_model_data_get.shapes[j].bounding_box.min_x;
-                  bounding_box_max_x[i] = m2_model_data_get.shapes[j].bounding_box.max_x;
-                  bounding_box_min_y[i] = m2_model_data_get.shapes[j].bounding_box.min_y;
-                  bounding_box_max_y[i] = m2_model_data_get.shapes[j].bounding_box.max_y;
-                  bounding_box_min_z[i] = m2_model_data_get.shapes[j].bounding_box.min_z;
-                  bounding_box_max_z[i] = m2_model_data_get.shapes[j].bounding_box.max_z;
-                } else {  // Or else set to fake values so extreme in the wrong direction that they won't influence max / mins (this is a hack because using null returned 0)
-                  bounding_box_min_x[i] = 1000000;
-                  bounding_box_max_x[i] = -1000000;
-                  bounding_box_min_y[i] = 1000000;
-                  bounding_box_max_y[i] = -1000000;
-                  bounding_box_min_z[i] = 1000000;
-                  bounding_box_max_z[i] = -1000000;
-                }
-              }
-              j=j+1;
-            }
-          }
-
-          bounding_box_min_x = Math.min.apply(null, bounding_box_min_x) - offset_diff_total.x;
-          bounding_box_max_x = Math.max.apply(null, bounding_box_max_x) - offset_diff_total.x;
-          bounding_box_min_y = Math.min.apply(null, bounding_box_min_y) - offset_diff_total.y;
-          bounding_box_max_y = Math.max.apply(null, bounding_box_max_y) - offset_diff_total.y;
-          bounding_box_min_z = Math.min.apply(null, bounding_box_min_z) - offset_diff_total.z;
-          bounding_box_max_z = Math.max.apply(null, bounding_box_max_z) - offset_diff_total.z;
-
-//USEFUL FOR DEBUGGING BOUNDING BOX
-//var material = new THREE.LineBasicMaterial({ color: 0x0000ff});
-
-//var geometry = new THREE.Geometry();
-//geometry.vertices.push(new THREE.Vector3(bounding_box_min_x, bounding_box_max_y, bounding_box_max_z));
-//geometry.vertices.push(new THREE.Vector3(bounding_box_max_x, bounding_box_max_y, bounding_box_max_z));
-//geometry.vertices.push(new THREE.Vector3(bounding_box_max_x, bounding_box_min_y, bounding_box_max_z));
-//geometry.vertices.push(new THREE.Vector3(bounding_box_min_x, bounding_box_min_y, bounding_box_max_z));
-//geometry.vertices.push(new THREE.Vector3(bounding_box_min_x, bounding_box_max_y, bounding_box_max_z));
-//geometry.vertices.push(new THREE.Vector3(bounding_box_min_x, bounding_box_max_y, bounding_box_min_z));
-//geometry.vertices.push(new THREE.Vector3(bounding_box_max_x, bounding_box_max_y, bounding_box_min_z));
-//geometry.vertices.push(new THREE.Vector3(bounding_box_max_x, bounding_box_min_y, bounding_box_min_z));
-//geometry.vertices.push(new THREE.Vector3(bounding_box_min_x, bounding_box_min_y, bounding_box_min_z));
-//geometry.vertices.push(new THREE.Vector3(bounding_box_min_x, bounding_box_max_y, bounding_box_min_z));
-//geometry.vertices.push(new THREE.Vector3(bounding_box_min_x, bounding_box_min_y, bounding_box_min_z));
-//geometry.vertices.push(new THREE.Vector3(bounding_box_min_x, bounding_box_min_y, bounding_box_max_z));
-//geometry.vertices.push(new THREE.Vector3(bounding_box_min_x, bounding_box_max_y, bounding_box_max_z));
-//geometry.vertices.push(new THREE.Vector3(bounding_box_max_x, bounding_box_max_y, bounding_box_max_z));
-//geometry.vertices.push(new THREE.Vector3(bounding_box_max_x, bounding_box_max_y, bounding_box_min_z));
-//geometry.vertices.push(new THREE.Vector3(bounding_box_max_x, bounding_box_min_y, bounding_box_min_z));
-//geometry.vertices.push(new THREE.Vector3(bounding_box_max_x, bounding_box_min_y, bounding_box_max_z));
-
-//var line = new THREE.Line(geometry, material);
-//viewer.model.add( line);
-
-          if (user_defined_grid_partitions === "no"){
-            //Set grid partitions to (somewhat arbitrary) 1/10th of the average distance between bounding box limits for x,y,z
-            var bounding_box_length_avg = Math.round(Math.abs(bounding_box_max_x - bounding_box_min_x) + Math.abs(bounding_box_max_y - bounding_box_min_y) + Math.abs(bounding_box_max_z - bounding_box_min_z))/3;
-            grid_partitions = Math.round(bounding_box_length_avg/10);
-            document.getElementById("grid_partitions").value = grid_partitions;
-            document.getElementById("grid_length_user_input").value = "";
-          }
-        } else {
-          bounding_box_min_x = -grid_length;
-          bounding_box_max_x =  grid_length;
-          bounding_box_min_y = -grid_length;
-          bounding_box_max_y =  grid_length;
-          bounding_box_min_z = -grid_length;
-          bounding_box_max_z =  grid_length;
-        }
-
-        // Round down or up (for mins and maxes) to make sure that all bounding boxes contain an even number of partitions (not a fraction of one)
-        bounding_box_min_x = grid_partitions*Math.floor(bounding_box_min_x/grid_partitions);
-        bounding_box_max_x = grid_partitions*Math.ceil(bounding_box_max_x/grid_partitions);
-        bounding_box_min_y = grid_partitions*Math.floor(bounding_box_min_y/grid_partitions);
-        bounding_box_max_y = grid_partitions*Math.ceil(bounding_box_max_y/grid_partitions);
-        bounding_box_min_z = grid_partitions*Math.floor(bounding_box_min_z/grid_partitions);
-        bounding_box_max_z = grid_partitions*Math.ceil(bounding_box_max_z/grid_partitions);
-      }
-
-      var gridXZ;
-      var gridXY;
-      var gridYZ;
-      var picked_coords_grid;
-
-      if (picked_coords !== undefined){
-        picked_coords_grid = picked_coords;
-      } else {
-        picked_coords_grid = new THREE.Vector3( 0, 0, 0 );
-      }
-
-      var step = grid_partitions;
-
-      // Z axes
-      gridXY = viewer.gridHelper(
-        -bounding_box_max_y + picked_coords_grid.y, // horizontal_from
-        -bounding_box_min_y + picked_coords_grid.y, // horizontal_to
-         bounding_box_min_x - picked_coords_grid.x, // x1
-         bounding_box_max_x - picked_coords_grid.x, // x2
-         colors.three_x,                                       // horizontal_color
-         bounding_box_min_x - picked_coords_grid.x, // vertical_from
-         bounding_box_max_x - picked_coords_grid.x, // vertical_to
-        -bounding_box_min_y + picked_coords_grid.y, // z1
-        -bounding_box_max_y + picked_coords_grid.y, // z2
-         colors.three_y,                            // vertical_color
-         step
-      );
-
-      // Y axes
-      gridXZ = viewer.gridHelper(
-         bounding_box_min_z - picked_coords_grid.z, // horizontal_from
-         bounding_box_max_z - picked_coords_grid.z, // horizontal_to
-         bounding_box_min_x - picked_coords_grid.x, // x1
-         bounding_box_max_x - picked_coords_grid.x, // x2
-         colors.three_x,                            // horizontal_color
-         bounding_box_min_x - picked_coords_grid.x, // vertical_from
-         bounding_box_max_x - picked_coords_grid.x, // vertical_to
-         bounding_box_min_z - picked_coords_grid.z, // z1
-         bounding_box_max_z - picked_coords_grid.z, // z2
-         colors.three_z,                            // vertical_color
-         step
-      );
-
-      // X axes
-      gridYZ = viewer.gridHelper(
-         bounding_box_min_z - picked_coords_grid.z, // horizontal_from
-         bounding_box_max_z - picked_coords_grid.z, // horizontal_to
-         bounding_box_min_y - picked_coords_grid.y, // x1
-         bounding_box_max_y - picked_coords_grid.y, // x2
-         colors.three_y,                            // horizontal_color
-         bounding_box_min_y - picked_coords_grid.y, // vertical_from
-         bounding_box_max_y - picked_coords_grid.y, // vertical_to
-         bounding_box_min_z - picked_coords_grid.z, // z1
-         bounding_box_max_z - picked_coords_grid.z, // z2
-         colors.three_z,                            // vertical_color
-         step
-      );
-
-      var offset = viewer.model.userData.model_center_offset || new THREE.Vector3(0,0,0);
-      gridXZ.position.set(x - offset.x, y - offset.y, z - offset.z);
-
-      gridXY.rotation.x = Math.PI/2;
-      gridXY.position.set(x - offset.x, y - offset.y, z - offset.z);
-
-      gridYZ.rotation.z = Math.PI/2;
-      gridYZ.position.set(x - offset.x, y - offset.y, z - offset.z);
-
-      var grid = new THREE.Object3D();
+      grid = new THREE.Object3D();
       grid.name = "grid";
 
-      if (toggle_grid_XZ === "on"){
-        grid.add(gridXZ);
+      // The grid helper draws in XZ. Rotate a local plane for XY and YZ.
+      function addPlane(from, to, left, right, colorX, colorZ, rotation) {
+        var plane = viewer.gridHelper(from, to, left, right, colorX, left, right, from, to, colorZ, grid_partitions);
+        if (rotation) plane.rotation[rotation] = Math.PI / 2;
+        plane.position.subVectors(point, offset);
+        grid.add(plane);
       }
-
-      if (toggle_grid_XY === "on"){
-        grid.add(gridXY);
-      }
-
-      if (toggle_grid_YZ === "on"){
-        grid.add(gridYZ);
-      }
+      if (planes.XZ) addPlane(min.z, max.z, min.x, max.x, colors.three_x, colors.three_z);
+      if (planes.XY) addPlane(-max.y, -min.y, min.x, max.x, colors.three_x, colors.three_y, "x");
+      if (planes.YZ) addPlane(min.z, max.z, min.y, max.y, colors.three_y, colors.three_z, "z");
       viewer.model.add(grid);
-      return [bounding_box_min_x, bounding_box_max_x, bounding_box_min_y, bounding_box_max_y, bounding_box_min_z, bounding_box_max_z, grid_partitions];
+      viewer.updated = true;
     }
 
     function buildAxis( src, dst, colorHex, dashed ) {
@@ -2030,16 +969,6 @@ $(function() {
       var axis = new THREE.Line( geom, mat, THREE.LinePieces );
 
       return axis;
-    }
-
-    function changeCenterRotation(center) {
-      user_defined_grid_partitions = "no";
-      user_defined_grid_length     = "no";
-      if ( two_models_toggle >= 2) {
-        return;
-      }
-      viewer.changeCenterRotation(center);
-      // picked_coords = center;
     }
 
     function drawDashed(name,color,width) {
