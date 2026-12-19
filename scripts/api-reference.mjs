@@ -263,7 +263,7 @@ button{position:absolute;top:.7rem;right:.7rem;padding:.28rem .66rem;color:#efff
   .to-top{position:fixed;bottom:1rem;right:1rem;background:white;padding:.35rem .8rem;border:1px solid #8baba9;border-radius:.4rem}
   body:not(:has(:target)) .to-top{display:none}
 }
-</style>
+</style>${docsHome ? '\n<link rel="stylesheet" href="api.css">' : ""}
 </head>
 <body>
 <header id="top">

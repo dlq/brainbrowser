@@ -17,7 +17,7 @@ async function preview(page) {
     if (file.isDirectory()) continue;
     const path = join(file.parentPath, file.name);
     const name = path.slice(output.length + 1).replaceAll("\\", "/");
-    assert.ok(file.isFile() && /^(?:[\w-]+\.html|docs\.(?:css|js)|search\.js|mark\.svg|examples\/(?:LICENSE|\w+\.(?:html|mjs|css)|vendor\/(?:geometry|viewer)\/[\w-]+\.mjs))$/.test(name),
+    assert.ok(file.isFile() && /^(?:[\w-]+\.html|(?:docs|api)\.css|(?:docs|search)\.js|examples\/(?:LICENSE|\w+\.(?:html|mjs|css)|vendor\/(?:geometry|viewer)\/[\w-]+\.mjs))$/.test(name),
       "Unexpected public file " + name);
     if (name.endsWith(".html")) {
       assert.doesNotMatch(readFileSync(path, "utf8"), /<a [^>]*(?:\bdownload\b|href="(?:https?:\/\/(?:127\.0\.0\.1|localhost)|\/|[^"]*\.tgz))/i);
@@ -43,6 +43,7 @@ try {
   page.on("response", res => { if (res.status() >= 400) errors.push(res.url()); });
   if (!live) await preview(page);
   await page.goto(base);
+  assert.equal(await page.getByRole("link", { name: "BrainBrowser Docs", exact: true }).count(), 1);
   assert.equal(await page.locator(".links a").last().getAttribute("href"), repository);
   assert.ok((await page.locator("article code").first().innerText()).includes(repository + ".git"));
   assert.equal(await page.locator("a[download]").count(), 0);

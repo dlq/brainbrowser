@@ -90,7 +90,7 @@ function installExamples() {
       const source = read("examples/consumer/" + path);
       // The same examples also work standalone, without a parent site.
       write("examples/" + path, path.endsWith(".html") ?
-        source.replace("<strong>BrainBrowser</strong>", '<a href="../index.html">BrainBrowser Docs</a>') : source);
+        source.replace("<strong>BrainBrowser</strong>", '<a href="../index.html"><span>Brain</span>Browser Docs</a>') : source);
     }
   } finally {
     rmSync(temp, { recursive: true, force: true });
@@ -186,11 +186,11 @@ function render(source, page) {
   write(page.key + ".html", `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${page.title} · BrainBrowser Docs</title>
-<link rel="icon" href="mark.svg"><link rel="stylesheet" href="docs.css">
+<link rel="stylesheet" href="docs.css">
 <script defer src="search.js"></script><script defer src="docs.js"></script></head>
 <body><a class="skip" href="#content">Skip to content</a>
 <header>
-  <a class="brand" href="index.html"><img alt="" src="mark.svg" width="40" height="38">BrainBrowser<span>Docs</span></a>
+  <a class="brand" href="index.html"><b>Brain</b>Browser <span>Docs</span></a>
   <button id="menu" aria-expanded="false" aria-controls="navigation">Menu</button>
   <div class="search" role="search">
     <input id="query" type="search" autocomplete="off" aria-label="Search the docs" placeholder="Search the docs…" aria-controls="matches">
@@ -212,7 +212,7 @@ mkdirSync(output, { recursive: true });
 installExamples();
 writeReference(root, undefined, "./index.html", output);
 writeClassicReference(root, output, blobBase);
-for (const file of ["docs.css", "docs.js", "mark.svg"]) write(file, read("scripts/docs/" + file));
+for (const file of ["docs.css", "api.css", "docs.js"]) write(file, read("scripts/docs/" + file));
 for (const [source, page] of pages) render(source, page);
 write("search.js", "const guideIndex = " + JSON.stringify(index) + ";\n");
 if (!publishing) {

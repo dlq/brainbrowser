@@ -7,7 +7,7 @@ import { extname, resolve, sep } from "node:path";
 
 const directory = import.meta.dirname;
 const types = { ".html": "text/html", ".css": "text/css", ".js": "text/javascript",
-  ".mjs": "text/javascript", ".svg": "image/svg+xml", ".tgz": "application/gzip" };
+  ".mjs": "text/javascript", ".tgz": "application/gzip" };
 
 function policy(html) {
   // The reference is also a self-contained file. Allow its exact script and stylesheet.

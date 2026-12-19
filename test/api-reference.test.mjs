@@ -48,7 +48,7 @@ test("offline reference covers the actual public modules, methods and linked typ
     const manifest = JSON.parse(read(join(dir, "package.json")));
     const html = read(writeReference(root, part));
     assert.ok(html.includes(manifest.version));
-    assert.doesNotMatch(html, /classic-api\.html/);
+    assert.doesNotMatch(html, /classic-api\.html|<link rel="stylesheet"/);
     const entries = new Map([...html.matchAll(/<article id="([^"]+)"[\s\S]*?<\/article>/g)].map(m => [m[1], m[0]]));
     for (const [path, target] of Object.entries(manifest.exports)) {
       const module = manifest.name + path.slice(1);
@@ -74,6 +74,7 @@ test("offline reference covers the actual public modules, methods and linked typ
   const site = read(writeReference(root, undefined, "./index.html"));
   assert.match(site, /href="\.\/index\.html"/);
   assert.match(site, /href="classic-api\.html"/);
+  assert.match(site, /href="api\.css"/);
   const output = join(root, "public");
   assert.equal(writeReference(root, undefined, "./index.html", output), join(output, "api.html"));
   assert.equal(read(join(output, "api.html")), site);
