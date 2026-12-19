@@ -37,122 +37,73 @@ $(function() {
   window.viewer = BrainBrowser.VolumeViewer.start("brainbrowser", function(viewer) {
     var loading_div = $("#loading");
 
-    ///////////////////////////
-    // Set up global UI hooks.
-    ///////////////////////////
+    // Each load has its own template options. A single scan fills the row,
+    // while a comparison also installs a synchronized overlay.
+    function volumeTemplate() {
+      return { element_id: "volume-ui-template", viewer_insert_class: "volume-viewer-display" };
+    }
+
+    function minc(name) {
+      return {
+        type: "minc",
+        header_url: "models/" + name + ".mnc.header",
+        raw_data_url: "models/" + name + ".mnc.raw"
+      };
+    }
+
+    function loadSingle(description) {
+      var png = description.type === "png";
+      description.template = volumeTemplate();
+      viewer.loadVolume(description, function(volume) {
+        $(".slice-display").css("display", "inline");
+        $(".volume-controls").css("width", "auto");
+        if (png && volume.header.datatype === "uint8") {
+          $("#color-map-select-0").val("color-maps/gray-scale.txt").trigger("change");
+        }
+      });
+    }
+
+    function loadPair(volumes, complete) {
+      var options = {
+        volumes: volumes,
+        overlay: {
+          template: { element_id: "overlay-ui-template", viewer_insert_class: "overlay-viewer-display" }
+        }
+      };
+      volumes.forEach(function(volume) { volume.template = volumeTemplate(); });
+      if (complete) options.complete = complete;
+      viewer.loadVolumes(options);
+    }
+
+    function samplePair(type) {
+      if (type === "structural_minc") return [minc("structural1"), minc("structural2")];
+      if (type === "NIfTI-1") return [
+        { type: "nifti1", nii_url: "models/functional.nii" },
+        { type: "nifti1", nii_url: "models/structural.nii" }
+      ];
+      if (type === "MGH") return [
+        { type: "mgh", url: "models/t1.mgh" },
+        { type: "mgh", url: "models/dti.mgh" }
+      ];
+    }
 
     $("#volume-type").change(function() {
       $("#sync-volumes-wrapper").hide();
       $("#volume-file").hide();
+      var type = $(this).val();
+      var pair = samplePair(type);
 
-      if ($(this).val() === "functional_minc") {
+      if (type === "functional_minc") {
         viewer.clearVolumes();
-        viewer.loadVolume({
-          type: "minc",
-          header_url: "models/functional.mnc.header",
-          raw_data_url: "models/functional.mnc.raw",
-          template: {
-            element_id: "volume-ui-template",
-            viewer_insert_class: "volume-viewer-display"
-          }
-        }, function() {
-          $(".slice-display").css("display", "inline");
-          $(".volume-controls").css("width", "auto");
-        });
-      } else if ($(this).val() === "structural_minc") {
+        loadSingle(minc("functional"));
+      } else if (pair) {
         $("#sync-volumes-wrapper").show();
         viewer.clearVolumes();
-        viewer.loadVolumes({
-          volumes: [
-            {
-              type: "minc",
-              header_url: "models/structural1.mnc.header",
-              raw_data_url: "models/structural1.mnc.raw",
-              template: {
-                element_id: "volume-ui-template",
-                viewer_insert_class: "volume-viewer-display"
-              }
-            },
-            {
-              type: 'minc',
-              header_url: "models/structural2.mnc.header",
-              raw_data_url: "models/structural2.mnc.raw",
-              template: {
-                element_id: "volume-ui-template",
-                viewer_insert_class: "volume-viewer-display"
-              }
-            }
-          ],
-          overlay: {
-            template: {
-              element_id: "overlay-ui-template",
-              viewer_insert_class: "overlay-viewer-display"
-            }
-          }
-        });
-      } else if ($(this).val() === "NIfTI-1"){
-        $("#sync-volumes-wrapper").show();
-        viewer.clearVolumes();
-        viewer.loadVolumes({
-          volumes: [
-            {
-              type: "nifti1",
-              nii_url: "models/functional.nii",
-              template: {
-                element_id: "volume-ui-template",
-                viewer_insert_class: "volume-viewer-display"
-              }
-            },
-            {
-              type: 'nifti1',
-              nii_url: "models/structural.nii",
-              template: {
-                element_id: "volume-ui-template",
-                viewer_insert_class: "volume-viewer-display"
-              }
-            }
-          ],
-          overlay: {
-            template: {
-              element_id: "overlay-ui-template",
-              viewer_insert_class: "overlay-viewer-display"
-            }
-          }
-        });
-      } else if ($(this).val() === "MGH"){
-        $("#sync-volumes-wrapper").show();
-        viewer.clearVolumes();
-        viewer.loadVolumes({
-          volumes: [
-            {
-              type: "mgh",
-              url: "models/t1.mgh",
-              template: {
-                element_id: "volume-ui-template",
-                viewer_insert_class: "volume-viewer-display"
-              }
-            },
-            {
-              type: 'mgh',
-              url: "models/dti.mgh",
-              template: {
-                element_id: "volume-ui-template",
-                viewer_insert_class: "volume-viewer-display"
-              }
-            }
-          ],
-          overlay: {
-            template: {
-              element_id: "overlay-ui-template",
-              viewer_insert_class: "overlay-viewer-display"
-            }
-          }
-        });
+        loadPair(pair);
       } else {
         $("#volume-file").show();
         viewer.clearVolumes();
       }
-
     });
 
     // Change viewer panel canvas size.
@@ -246,79 +197,29 @@ $(function() {
       img.src = canvas.toDataURL();
     });
 
-    // Load a new model from a MINC file that the user has
-    // selected.
+    // Read the selected files only after clearing the previous display.
     $("#volume-file-minc-submit").click(function() {
       viewer.clearVolumes();
-      viewer.loadVolume({
+      loadSingle({
         type: "minc",
         header_file: document.getElementById("header-file"),
-        raw_data_file: document.getElementById("raw-data-file"),
-        template: {
-          element_id: "volume-ui-template",
-          viewer_insert_class: "volume-viewer-display"
-        }
-      }, function() {
-        $(".slice-display").css("display", "inline");
-        $(".volume-controls").css("width", "auto");
+        raw_data_file: document.getElementById("raw-data-file")
       });
     });
 
-    // Load a new model from a NIfTI-1 file that the user has
-    // selected.
     $("#volume-file-nifti1-submit").click(function() {
       viewer.clearVolumes();
-      viewer.loadVolume({
-        type: "nifti1",
-        nii_file: document.getElementById("nifti1-file"),
-        template: {
-          element_id: "volume-ui-template",
-          viewer_insert_class: "volume-viewer-display"
-        }
-      }, function() {
-        $(".slice-display").css("display", "inline");
-        $(".volume-controls").css("width", "auto");
-      });
+      loadSingle({ type: "nifti1", nii_file: document.getElementById("nifti1-file") });
     });
 
-    // Load a new model from a MGH file that the user has
-    // selected.
     $("#volume-file-mgh-submit").click(function() {
       viewer.clearVolumes();
-      viewer.loadVolume({
-        type: "mgh",
-        file: document.getElementById("mgh-file"),
-        template: {
-          element_id: "volume-ui-template",
-          viewer_insert_class: "volume-viewer-display"
-        }
-      }, function() {
-        $(".slice-display").css("display", "inline");
-        $(".volume-controls").css("width", "auto");
-      });
+      loadSingle({ type: "mgh", file: document.getElementById("mgh-file") });
     });
 
-    // Load a new model from a PNG file that the user has
-    // selected.
     $("#volume-file-png-submit").click(function() {
       viewer.clearVolumes();
-      viewer.loadVolume({
-        type: "png",
-        file: document.getElementById("png-file"),
-        template: {
-          element_id: "volume-ui-template",
-          viewer_insert_class: "volume-viewer-display"
-        }
-      }, function(volume) {
-        $(".slice-display").css("display", "inline");
-        $(".volume-controls").css("width", "auto");
-
-        // Show grayscale images in gray rather than with the default
-        // color map.
-        if (volume.header.datatype === "uint8") {
-          $("#color-map-select-0").val("color-maps/gray-scale.txt").trigger("change");
-        }
-      });
+      loadSingle({ type: "png", file: document.getElementById("png-file") });
     });
 
     BrainBrowser.utils.listen(viewer, viewer.dom_element, "keydown", function(e) {
@@ -926,40 +827,9 @@ $(function() {
     ///////////////////
     viewer.render();
 
-    /////////////////////
-    // Load the volumes.
-    /////////////////////
-    viewer.loadVolumes({
-      volumes: [
-        {
-          type: "minc",
-          header_url: "models/structural1.mnc.header",
-          raw_data_url: "models/structural1.mnc.raw",
-          template: {
-            element_id: "volume-ui-template",
-            viewer_insert_class: "volume-viewer-display"
-          }
-        },
-        {
-          type: 'minc',
-          header_url: "models/structural2.mnc.header",
-          raw_data_url: "models/structural2.mnc.raw",
-          template: {
-            element_id: "volume-ui-template",
-            viewer_insert_class: "volume-viewer-display"
-          }
-        }
-      ],
-      overlay: {
-        template: {
-          element_id: "overlay-ui-template",
-          viewer_insert_class: "overlay-viewer-display"
-        }
-      },
-      complete: function() {
-        loading_div.hide();
-        $("#brainbrowser-wrapper").slideDown({duration: 600});
-      }
+    loadPair(samplePair("structural_minc"), function() {
+      loading_div.hide();
+      $("#brainbrowser-wrapper").slideDown({ duration: 600 });
     });
 
   });

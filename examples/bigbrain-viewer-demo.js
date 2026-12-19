@@ -1383,257 +1383,120 @@ $(function() {
       }
     });
 
-    // Load a new model from a file that the user has previously selected (only applies for a page reload).
+    function loadSelectedModel(format) {
+      viewer.loadModelFromFile(document.getElementById("objfile"), {
+        format: format,
+        complete: function() {
+          hideLoading();
+          viewer.modelCentric();
+          picked_coords = viewer.model.userData.model_center;
+        }
+      });
+    }
+
+    function loadVertexData() {
+      var file = document.getElementById("datafile");
+      var data_range_div = $("<div class=\"data-range-class\"><div id=\"data-range-box\"><br><div id=\"data-range\"></div><div id=\"blend-box\"></div></div></div>");
+
+      data_range_div.appendTo("#data-submit");
+      var color_div = $("<div id=\"color_map_file_select\" class=\"file-select\">Color map: <select id=\"color-map-select\">" +
+        "<option value=\"color-maps/spectral.txt\">Spectral</option>" +
+        "<option value=\"color-maps/thermal.txt\">Thermal</option>" +
+        "<option value=\"color-maps/gray-scale.txt\">Gray</option>" +
+        "<option value=\"color-maps/blue.txt\">Blue</option>" +
+        "<option value=\"color-maps/green.txt\">Green</option>" +
+        "</select></div>");
+
+      color_div.appendTo("#data-range-box");
+      viewer.loadColorMapFromURL("color-maps/spectral.txt");
+      $("#color-map-select").change(function() {
+        viewer.loadColorMapFromURL($(this).val());
+      });
+
+      viewer.loadIntensityDataFromFile(file, {
+        format: document.getElementById("data-file-format").value,
+        blend: true
+      });
+    }
+
+    // After explicit model submission, selecting a data file also loads
+    // it. After browsing for a model, wait for the data Load button.
+    function setupVertexData(format, auto_load) {
+      if (format === "mniobj" || format === "freesurferasc") {
+        var per_vertex_div = $("<div class=\"per_vertex_class\"><div id=\"per_vertex_file_select\" class=\"file-select\">Per vertex data: <div id=\"browse_per_vertex_data\">" +
+          "<input id=\"datafile\" type =\"file\" name=\"datafile\"></input></div></div>" +
+          "<div id=\"tmp\" class=\"file-select\">Format:  <select id=\"data-file-format\" class=\"file-format\" name=\"format\">" +
+          "<option value=\"text\">Text</option>" +
+          "<option value=\"freesurferasc\">Freesurfer ASC</option>" +
+          "</select></div>" +
+          "<div id=\"data-submit\" class=\"file-submit-div\"><span id=\"data_submit_load\" class=\"button file-submit\">Load</span> " +
+          "<span id=\"data_submit_clear\" class=\"button\">Unload All</span>" +
+          "</div>");
+        per_vertex_div.appendTo("#surface_choice");
+        if (format === "freesurferasc") {
+          document.getElementById("data-file-format").value = "freesurferasc";
+        }
+      } else {
+        $(".per_vertex_class").remove();
+      }
+
+      $("#browse_per_vertex_data").change(function() {
+        var filename = document.getElementById("datafile").value;
+        if (filename.indexOf(".txt") > -1) {
+          document.getElementById("data-file-format").value = "text";
+        } else if (filename.indexOf(".asc") > -1) {
+          document.getElementById("data-file-format").value = "freesurferasc";
+        }
+        if (auto_load) loadVertexData();
+      });
+      $("#data_submit_load").click(loadVertexData);
+      $("#data_submit_clear").click(function() {
+        viewer.clearScreen2();
+        showLoading();
+        viewer.model.userData.model_center_offset = undefined;
+        loadSelectedModel(format);
+        $(".data-range-class").remove();
+      });
+    }
+
     $("#obj_file_submit").click(function() {
-
-      $( ".per_vertex_class" ).remove();
-
-      if (document.getElementById("objfile").value === ""){
+      $(".per_vertex_class").remove();
+      if (document.getElementById("objfile").value === "") {
         window.alert("Please select a file!");
         return;
       }
-
       var format = $(this).closest(".file-select").find("option:selected").val();
-
-      if (format !== 'unknown') {
+      if (format !== "unknown") {
         viewer.model.userData.model_center_offset = undefined;
         showLoading();
-        viewer.loadModelFromFile(document.getElementById("objfile"), {
-          format: format,
-          complete: function() {
-            hideLoading();
-            viewer.modelCentric();
-            picked_coords   = viewer.model.userData.model_center;
-          }
-        });
+        loadSelectedModel(format);
       }
-
-      if ((format === "mniobj") || (format === "freesurferasc") ){
-        var per_vertex_div = $("<div class=\"per_vertex_class\"><div id=\"per_vertex_file_select\" class=\"file-select\">Per vertex data: <div id=\"browse_per_vertex_data\">" +
-          "<input id=\"datafile\" type =\"file\" name=\"datafile\"></input></div></div>" +
-          "<div id=\"tmp\" class=\"file-select\">Format:  <select id=\"data-file-format\" class=\"file-format\" name=\"format\">" +
-          "<option value=\"text\">Text</option>" +
-          "<option value=\"freesurferasc\">Freesurfer ASC</option>" +
-          "</select></div>" +
-          "<div id=\"data-submit\" class=\"file-submit-div\"><span id=\"data_submit_load\" class=\"button file-submit\">Load</span> " +
-          "<span id=\"data_submit_clear\" class=\"button\">Unload All</span>" +
-          "</div>");
-        per_vertex_div.appendTo("#surface_choice");
-        if (format === "freesurferasc"){
-          document.getElementById("data-file-format").value = 'freesurferasc';
-        }
-      } else {
-        $( ".per_vertex_class" ).remove();
-      }
-
-      $("#browse_per_vertex_data").change(function() {
-
-        // Attempt to automatically detect filetype based on filename extension.
-        var datafilename = document.getElementById("datafile").value;
-
-        if (datafilename.indexOf(".txt") > -1){
-          document.getElementById("data-file-format").value = 'text';
-        } else if (datafilename.indexOf(".asc") > -1){
-          document.getElementById("data-file-format").value = 'freesurferasc';
-        }
-
-        var file = document.getElementById("datafile");
-
-        //Color map
-        var data_range_div = $("<div class=\"data-range-class\"><div id=\"data-range-box\"><br><div id=\"data-range\"></div><div id=\"blend-box\"></div></div></div>");
-
-        data_range_div.appendTo("#data-submit");
-
-        var color_div = $("<div id=\"color_map_file_select\" class=\"file-select\">Color map: <select id=\"color-map-select\">" +
-          "<option value=\"color-maps/spectral.txt\">Spectral</option>" +
-          "<option value=\"color-maps/thermal.txt\">Thermal</option>" +
-          "<option value=\"color-maps/gray-scale.txt\">Gray</option>" +
-          "<option value=\"color-maps/blue.txt\">Blue</option>" +
-          "<option value=\"color-maps/green.txt\">Green</option>" +
-          "</select></div>");
-
-        color_div.appendTo("#data-range-box");
-
-        //Default: spectral.
-        viewer.loadColorMapFromURL("color-maps/spectral.txt");
-
-        $("#color-map-select").change(function() {
-          viewer.loadColorMapFromURL($(this).val());
-        });
-
-        viewer.loadIntensityDataFromFile(file, {
-          format: document.getElementById("data-file-format").value,
-          blend: true
-        });
-
-      });
-
-      $("#data_submit_load").click(function() {
-
-        var file = document.getElementById("datafile");
-
-        //Color map
-        var data_range_div = $("<div class=\"data-range-class\"><div id=\"data-range-box\"><br><div id=\"data-range\"></div><div id=\"blend-box\"></div></div></div>");
-
-        data_range_div.appendTo("#data-submit");
-
-        var color_div = $("<div id=\"color_map_file_select\" class=\"file-select\">Color map: <select id=\"color-map-select\">" +
-          "<option value=\"color-maps/spectral.txt\">Spectral</option>" +
-          "<option value=\"color-maps/thermal.txt\">Thermal</option>" +
-          "<option value=\"color-maps/gray-scale.txt\">Gray</option>" +
-          "<option value=\"color-maps/blue.txt\">Blue</option>" +
-          "<option value=\"color-maps/green.txt\">Green</option>" +
-          "</select></div>");
-
-        color_div.appendTo("#data-range-box");
-
-  //Default: spectral.
-        viewer.loadColorMapFromURL("color-maps/spectral.txt");
-
-        $("#color-map-select").change(function() {
-          viewer.loadColorMapFromURL($(this).val());
-        });
-
-        viewer.loadIntensityDataFromFile(file, {
-          format: document.getElementById("data-file-format").value,
-          blend: true
-        });
-      });
-
-      $("#data_submit_clear").click(function() {
-        viewer.clearScreen2();
-        showLoading();
-        viewer.model.userData.model_center_offset = undefined;
-        viewer.loadModelFromFile(document.getElementById("objfile"), {
-          format: format,
-          complete: function() {
-            hideLoading();
-            viewer.modelCentric();
-            picked_coords   = viewer.model.userData.model_center;
-          }
-        });
-        $(".data-range-class").remove();
-      });
-
+      setupVertexData(format, true);
       return false;
     });
-
-    // Load a new model from a file that the user has just selected.
 
     $("#browse_obj_file").change(function() {
-
-      $( ".per_vertex_class" ).remove();
-
-      // Attempt to automatically detect filetype based on filename extension.  May be incorrect for Wavefront OBJ, but we use MNI OBJ more often.
+      $(".per_vertex_class").remove();
       var filename = document.getElementById("objfile").value;
-
-      if (filename.indexOf(".json") > -1){
-        document.getElementById("obj_file_format").value = 'json';
-      } else if (filename.indexOf(".asc") > -1){
-        document.getElementById("obj_file_format").value = 'freesurferasc';
+      var selector = document.getElementById("obj_file_format");
+      // MNI and Wavefront share the .obj extension. Let the user choose.
+      if (filename.indexOf(".json") > -1) {
+        selector.value = "json";
+      } else if (filename.indexOf(".asc") > -1) {
+        selector.value = "freesurferasc";
       } else {
-        document.getElementById("obj_file_format").value = 'unknown';
+        selector.value = "unknown";
       }
 
       var format = $(this).closest(".file-select").find("option:selected").val();
-
-      // No autoload for unknow format and mniobj format
-      if (format !== 'unknown') {
+      if (format !== "unknown") {
         showLoading();
         viewer.model.userData.model_center_offset = undefined;
-        viewer.loadModelFromFile(document.getElementById("objfile"), {
-          format: format,
-          complete: function() {
-            hideLoading();
-            viewer.modelCentric();
-            picked_coords   = viewer.model.userData.model_center;
-          }
-        });
+        loadSelectedModel(format);
       }
-
-      if ((format === "mniobj") || (format === "freesurferasc")){
-        var per_vertex_div = $("<div class=\"per_vertex_class\"><div id=\"per_vertex_file_select\" class=\"file-select\">Per vertex data: <div id=\"browse_per_vertex_data\">" +
-          "<input id=\"datafile\" type =\"file\" name=\"datafile\"></input></div></div>" +
-          "<div id=\"tmp\" class=\"file-select\">Format:  <select id=\"data-file-format\" class=\"file-format\" name=\"format\">" +
-          "<option value=\"text\">Text</option>" +
-          "<option value=\"freesurferasc\">Freesurfer ASC</option>" +
-          "</select></div>" +
-          "<div id=\"data-submit\" class=\"file-submit-div\"><span id=\"data_submit_load\" class=\"button file-submit\">Load</span> " +
-          "<span id=\"data_submit_clear\" class=\"button\">Unload All</span>" +
-          "</div>");
-
-        per_vertex_div.appendTo("#surface_choice");
-        if (format === "freesurferasc"){
-          document.getElementById("data-file-format").value = 'freesurferasc';
-        }
-      } else {
-        $( ".per_vertex_class" ).remove();
-      }
-
-      $("#browse_per_vertex_data").change(function() {
-
-        // Attempt to automatically detect filetype based on filename extension.  May be incorrect for Wavefront OBJ, but we use MNI OBJ more often.
-        var datafilename = document.getElementById("datafile").value;
-
-        if (datafilename.indexOf(".txt") > -1){
-          document.getElementById("data-file-format").value = 'text';
-        } else if (datafilename.indexOf(".asc") > -1){
-          document.getElementById("data-file-format").value = 'freesurferasc';
-        }
-
-      });
-
-      $("#data_submit_load").click(function() {
-
-        var file = document.getElementById("datafile");
-
-        //Color map
-        var data_range_div = $("<div class=\"data-range-class\"><div id=\"data-range-box\"><br><div id=\"data-range\"></div><div id=\"blend-box\"></div></div></div>");
-
-        data_range_div.appendTo("#data-submit");
-
-        var color_div = $("<div id=\"color_map_file_select\" class=\"file-select\">Color map: <select id=\"color-map-select\">" +
-          "<option value=\"color-maps/spectral.txt\">Spectral</option>" +
-          "<option value=\"color-maps/thermal.txt\">Thermal</option>" +
-          "<option value=\"color-maps/gray-scale.txt\">Gray</option>" +
-          "<option value=\"color-maps/blue.txt\">Blue</option>" +
-          "<option value=\"color-maps/green.txt\">Green</option>" +
-          "</select></div>");
-
-        color_div.appendTo("#data-range-box");
-
-        //Default: spectral.
-        viewer.loadColorMapFromURL("color-maps/spectral.txt");
-
-        $("#color-map-select").change(function() {
-          viewer.loadColorMapFromURL($(this).val());
-        });
-
-        viewer.loadIntensityDataFromFile(file, {
-          format: document.getElementById("data-file-format").value,
-          blend: true
-        });
-      });
-
-      $("#data_submit_clear").click(function() {
-        viewer.clearScreen2();
-        showLoading();
-        viewer.model.userData.model_center_offset = undefined;
-        viewer.loadModelFromFile(document.getElementById("objfile"), {
-          format: format,
-          complete: function() {
-            hideLoading();
-            viewer.modelCentric();
-            picked_coords   = viewer.model.userData.model_center;
-          }
-        });
-        $(".data-range-class").remove();
-      });
-
+      setupVertexData(format, false);
       return false;
     });
-
-
 
     $("#pick-value").change(function() {
       var index = parseInt($("#pick-index").html(), 10);
