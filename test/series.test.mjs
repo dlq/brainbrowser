@@ -505,7 +505,7 @@ test("resident scalar reads still yield to cancellation without requesting remot
 });
 
 // A host can retire a request or tear down the whole scan synchronously
-// as the next request releases its queue listener.
+// when a transfer or queued request releases its abort listener.
 class HandoffSignal extends EventTarget {
   aborted = false;
   constructor(handoff) {
@@ -518,6 +518,65 @@ class HandoffSignal extends EventTarget {
     this.handoff = undefined;
   }
 }
+
+test("cancelling before or after the short final read preserves the cached pages", async t => {
+  // Each 280-byte frame has a three-slice page and a 70-byte final slice.
+  // The cache fits one full frame plus one short page.
+  for (const phase of ["cached prefix", "short read", "eviction"]) {
+    const { open, requests } = fixture();
+    const signal = new HandoffSignal();
+    const series = await open({ signal, maxBytes: 562, chunkBytes: 210 });
+    t.after(() => series.dispose());
+    const full = phase === "eviction";
+    if (full) {
+      await series.loadSlice(1, 3);
+      await series.loadSlice(2, 3);
+    }
+    await series.loadSlice(0, 0);
+    requests.length = 0;
+    const stop = new AbortController(), reason = Error("changed frame");
+    const cancel = () => stop.abort(reason);
+    const pending = series.loadFrame(0, stop.signal);
+    if (phase === "cached prefix") queueMicrotask(cancel);
+    else signal.handoff = cancel;
+    const next = series.sampleSignal(point, { maxSamples: 2 });
+    await assert.rejects(pending, error => error === reason);
+    assert.deepEqual(await next, [{ frame: 0, value: 321 }, { frame: 3, value: 3321 }]);
+    if (phase !== "cached prefix") assert.deepEqual(requests.shift(), [562, 70]);
+    assert.deepEqual(requests, [[584, 2], [1424, 2]]);
+    assert.equal(series.cachedBytes, full ? 350 : 210);
+    assert.equal(series.sample(point, 1), full ? 1321 : null);
+    assert.equal(series.sample(point, 0), null);
+    requests.length = 0;
+    await series.loadFrame(0);
+    assert.deepEqual(requests, [[562, 70]]);
+    assert.equal(series.sample(point, 0), 321);
+    assert.equal(series.cachedBytes, full ? 350 : 280);
+  }
+});
+
+test("a cancelled split scalar stops before the first or second byte and retries from the start", async t => {
+  const { open, requests } = fixture();
+  const signal = new HandoffSignal();
+  const series = await open({ signal, maxBytes: 353, chunkBytes: 1 });
+  t.after(() => series.dispose());
+  await series.loadFrame(0);
+  for (const afterFirst of [false, true]) {
+    requests.length = 0;
+    const stop = new AbortController(), reason = Error("changed voxel");
+    const cancel = () => stop.abort(reason);
+    const lookup = series.readVoxel(point, 1, stop.signal);
+    if (afterFirst) signal.handoff = cancel;
+    else queueMicrotask(cancel);
+    await assert.rejects(lookup, error => error === reason);
+    assert.deepEqual(requests, afterFirst ? [[864, 1]] : []);
+    requests.length = 0;
+    assert.equal(await series.readVoxel(point, 1), 1321);
+    assert.deepEqual(requests, [[864, 1], [865, 1]]);
+    assert.equal(series.sample(point, 0), 321);
+    assert.equal(series.sample(point, 1), null);
+  }
+});
 
 test("cancelling a resident lookup or slice at queue handoff does not cancel the next frame", async () => {
   for (const start of [
