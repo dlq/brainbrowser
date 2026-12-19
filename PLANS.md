@@ -168,8 +168,8 @@ with local Safari automation enabled.
 Run [`npm run test:coverage`](test/README.md#runtime-coverage) for the
 annotated HTML, JSON and LCOV reports. The [Chromium job](.github/workflows/browser-tests.yml)
 checks minimum line and branch coverage per component and summarizes the
-results. With the follow-up tests on the [dev.38 runtime](https://github.com/dlq/brainbrowser/tree/5860bb8f98268005c60001552b4f6c562242f3a8),
-Node and Chromium exercised **98.08% of lines, 94.85% of branches and
+results. With the [follow-up tests at `209c4a2`](https://github.com/dlq/brainbrowser/tree/209c4a23a058e64db418ad282372d1d7bd49742c),
+Node and Chromium exercised **98.09% of lines, 94.89% of branches and
 100% of functions** across 82 runtime files. The local suite passed
 445 Node tests and 500 classic browser tests (5,259 assertions).
 The [Linux converter job](https://github.com/dlq/brainbrowser/actions/runs/50416925871/job/155557199051)
@@ -179,7 +179,8 @@ The first [Linux report](https://github.com/dlq/brainbrowser/actions/runs/504169
 and macOS run differed on two of 18,801 coverage counters. A resize
 observer could run while the keyboard target was active. The
 [camera test](test/verify-volume-camera.mjs) now forces a redraw at
-the same size and after a resize. Only a resize should cancel aiming.
+the same size and after a resize. Only a resize should cancel aiming. Chromium, Firefox and WebKit
+passed both checks at 1× and 2× on macOS.
 The [component minimums](test/README.md#runtime-coverage) now require 95% line
 and 88% branch coverage for classic code and 99% of each for plugins.
 
@@ -198,7 +199,7 @@ workflow reaches that branch. Raise component minimums as repeatable tests
 land. Keep hardware, accessibility and independent image checks visible.
 
 **Test priorities** start with incorrect measurements, stale results and
-resource leaks. The table accounts for 182 missed lines and 400 missed
+resource leaks. The table accounts for 181 missed lines and 397 missed
 branch outcomes with the follow-up tests. Use `build/coverage/uncovered.md` for
 individual locations. All measured outcomes on 140 changed runtime lines
 since [the previous roadmap](https://github.com/dlq/brainbrowser/commit/b8489ab5b5489fa3164e29612325c49226e1ef68)
@@ -214,7 +215,7 @@ after overwrites, resizing and symbol deletion.
 | [Other classic volume code](test/volume-lifecycle-test.js) | 33 | 101 | 0 | Check interleaved pointer, keyboard and touch input while a linked panel is being replaced. |
 | [Geometry and progressive access](test/nifti-codec.test.mjs) | 38 | 47 | 0 | Interrupt cache fills and probes at each asynchronous boundary. Check invalid transforms, reslicing, temporal data and finding replay against known values. |
 | [DICOM](test/dicom/verify.cjs) | 0 | 0 | 0 | Keep the physical phantom and independent anatomy checks separate. The pilot remains limited to supported regular stacks. |
-| [Typed viewer](src/viewer/README.md) | 58 | 84 | 0 | Check layer changes during recovery and frame replacement with several lost canvases. |
+| [Typed viewer](src/viewer/README.md) | 57 | 81 | 0 | Check layer changes during recovery and frame replacement with several lost canvases. |
 | [Classic surfaces and workers](test/surface-lifecycle-test.js) | 32 | 97 | 0 | Exercise failures during scene replacement, allocation limits and unusual annotation and line geometry. |
 | [Shared classic utilities](src/brainbrowser/lib) | 6 | 21 | 0 | Probe nested settings and removal of a target while an event is in flight. |
 
