@@ -1,8 +1,17 @@
 {
   "name": "@brainbrowser/geometry",
-  "version": "0.0.0-dev.35",
+  "version": "0.0.0-dev.36",
   "description": "Experimental BrainBrowser geometry, portable findings and linked comparison",
   "private": true,
+  "homepage": "https://dlq.ca/brainbrowser/geometry.html",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dlq/brainbrowser.git",
+    "directory": "src/geometry"
+  },
+  "bugs": {
+    "url": "https://dlq.ca/brainbrowser/troubleshooting.html#ask-for-help"
+  },
   "packageManager": "npm@11.21.3",
   "license": "AGPL-3.0-or-later",
   "type": "module",

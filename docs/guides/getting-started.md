@@ -29,7 +29,7 @@ The buttons, file picker and readout belong to the example. Choose
 your app’s `package.json` and run this command from that directory.
 
 ```sh
-npm install ./brainbrowser-viewer-0.0.0-dev.50.tgz
+npm install ./brainbrowser-viewer-0.0.0-dev.51.tgz
 ```
 
 Import `createViewer` from `@brainbrowser/viewer` in your application.
@@ -44,7 +44,7 @@ Keep the archive at the same relative path on any machine that runs
 other dependencies already cached, use these flags.
 
 ```sh
-npm install --offline --ignore-scripts ./brainbrowser-viewer-0.0.0-dev.50.tgz
+npm install --offline --ignore-scripts ./brainbrowser-viewer-0.0.0-dev.51.tgz
 ```
 
 **Can I use the registry or npx?** This preview is private. The public

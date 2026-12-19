@@ -14,6 +14,9 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Viewer dev.51 and geometry dev.36 link to the fork's repository,
+  documentation and reporting instructions. Both packages
+  remain private. Runtime APIs and saved formats are unchanged.
 - Viewer dev.50 updates linked slice crosshairs on mouse press and during
   dragging. Releasing the mouse no longer repeats the selection. Touch
   taps and keyboard navigation are unchanged.

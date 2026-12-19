@@ -1,8 +1,17 @@
 {
   "name": "@brainbrowser/viewer",
-  "version": "0.0.0-dev.50",
+  "version": "0.0.0-dev.51",
   "description": "Embeddable linked slice and WebGL2 volume viewer",
   "private": true,
+  "homepage": "https://dlq.ca/brainbrowser/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dlq/brainbrowser.git",
+    "directory": "src/viewer"
+  },
+  "bugs": {
+    "url": "https://dlq.ca/brainbrowser/troubleshooting.html#ask-for-help"
+  },
   "type": "module",
   "license": "AGPL-3.0-or-later",
   "sideEffects": false,
