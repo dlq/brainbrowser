@@ -27,6 +27,15 @@ test("exact grids preserve zero, null, frame, padding and stored centres for bot
   }
 });
 
+test("a missing native sample stays unavailable on an offset grid", () => {
+  const image = createScalarImage({
+    dimensions: [3, 1, 1], affineMM: identity, read: i => [0, null, 2][i]
+  });
+  const plane = { ...axial, origin: [.25, 0, 0], height: 1 };
+  assert.deepEqual([...reslice(image, plane, nearest).data], [0, NaN, 2]);
+  assert.deepEqual([...reslice(image, plane, linear).data], [NaN, NaN, NaN]);
+});
+
 test("diagonal reslicing caches indices only and honors reflected axes, frames and host masks", () => {
   let offset = 0;
   const source = createScalarImage({
@@ -134,6 +143,9 @@ test("a sparse target sampler uses stored centres, unequal grids and directed re
   }
   assert.throws(() => createGridSampler(image(identity, 0), source, nearest), /world/);
   assert.throws(() => createGridSampler(target, image(identity, 0), nearest), /world/);
+  for (const dimensions of [[1, 1, 1, 1], [1, 0, 1], [1, 1, 1.5]]) {
+    assert.throws(() => createGridSampler({ ...target, dimensions }, source, nearest), RangeError);
+  }
 });
 
 test("a large common origin cannot round down half-voxel label boundaries", () => {

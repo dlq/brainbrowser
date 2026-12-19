@@ -72,6 +72,7 @@ test("invalid bins, times and channel alignment fail explicitly", () => {
     assert.throws(() => temporalEnvelope(series.signal, invalid), RangeError);
   }
   assert.throws(() => temporalEnvelope([], 1), RangeError);
+  assert.throws(() => temporalEnvelope([0, "1", null], 1), TypeError);
   for (const frame of [-1, 0.5, 2]) assert.throws(() => inspectFrame(series, frame), RangeError);
   for (const changes of [
     { times: [0] }, { times: [0, 0] }, { times: [0, NaN] }, { endTime: 1 },

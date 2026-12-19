@@ -375,6 +375,23 @@ test("a host cursor move before saving the pair cannot silently select another v
   assert.deepEqual(verifyPairedFinding(a, b, expected, JSON.parse(JSON.stringify(pair))), pair);
 });
 
+test("a pair cannot be saved or reopened if reading its partner invalidates the live anchor", () => {
+  const pair = capturePairedFinding(a, b, { ...options, note: undefined });
+  assert.equal(pair.note, "");
+  let calibrated = true;
+  const left = { ...a, locate(position) {
+    const point = a.locate(position);
+    return calibrated ? point : { ...point, worldMM: null };
+  } };
+  const right = { ...b, sample(position, frame) {
+    calibrated = false;
+    return b.sample(position, frame);
+  } };
+  assert.throws(() => capturePairedFinding(left, right, options), /anchor/);
+  calibrated = true;
+  assert.throws(() => verifyPairedFinding(left, right, expected, pair), /anchor/);
+});
+
 test("the live partner can reuse the host's world buffer without overwriting its input", () => {
   const world = [];
   const left = { ...a, locate(position) {

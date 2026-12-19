@@ -151,6 +151,7 @@ test("diffusion metadata rejects incomplete or ambiguous frame associations and 
   const table = diffusionTable(3, rows, "scanner");
   assert.throws(() => diffusionTable(4, rows, "scanner"), RangeError);
   assert.throws(() => diffusionTable(3, rows, ""), TypeError);
+  assert.throws(() => reorderDiffusion([], []), RangeError);
   for (const changes of [
     { frame: 1 }, { frame: 3 }, { bValue: -1 }, { bValue: 0 }, { space: "other" },
     { gradient: [0, NaN, 1] }, { gradient: [0, 0, 0] }, { gradient: [0, 2, 0] }

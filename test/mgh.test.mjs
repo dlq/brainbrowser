@@ -93,16 +93,37 @@ test("classic scalar bridge rejects colour, bad strides, missing units and wrong
   assert.throws(() => createClassicImage(volume, {}), /millimetres/);
   const adapt = v => createClassicImage(v, { units: "mm" });
   assert.throws(() => adapt(volume), /strides/);
+  for (const order of [["xspace", "yspace"], ["xspace", "yspace", "xspace"], ["xspace", "yspace", "time"]]) {
+    assert.throws(() => adapt({ ...volume, header: { ...volume.header, order } }), /axis order/);
+  }
   assert.throws(() => adapt({ ...volume, type: "nifti" }), /scalar/);
   assert.throws(() => adapt({ ...volume, header: { ...volume.header, datatype: "rgb8" } }), /scalar/);
 });
 
-test("a resident MINC NaN remains distinct from an unavailable voxel", () => {
+function singleVoxelHeader() {
   const axis = direction_cosines => ({ space_length: 1, step: 1, direction_cosines, offset: 1 });
-  const image = createClassicImage({ type: "minc", data: Float32Array.of(NaN), header: {
+  return {
     order: ["zspace", "yspace", "xspace"], voxel_origin: { x: 0, y: 0, z: 0 },
     xspace: axis([1,0,0]), yspace: axis([0,1,0]), zspace: axis([0,0,1])
-  } }, { units: "mm" });
+  };
+}
+
+test("classic DICOM distinguishes a width-one threshold from a collapsed or invalid window", () => {
+  const volume = { type: "dicom", data: Int16Array.of(-10), header: singleVoxelHeader() };
+  const adapt = (window, photometric = "MONOCHROME1") =>
+    createClassicImage({ ...volume, dicom: { window, photometric } }, { units: "mm" });
+  const threshold = adapt({ center: -10, width: 1 });
+  assert.deepEqual(threshold.presentation.window, [-10.5, -10.5]);
+  assert.equal(threshold.sample(stored([0,0,0])), -10);
+  assert.throws(() => adapt(null, "RGB"), /monochrome/);
+  for (const window of [null, { center: 0, width: 0 }, { center: NaN, width: 2 }, { center: 1e30, width: 2 }]) {
+    assert.throws(() => adapt(window), /display window/);
+  }
+});
+
+test("a resident MINC NaN remains distinct from an unavailable voxel", () => {
+  const volume = { type: "minc", data: Float32Array.of(NaN), header: singleVoxelHeader() };
+  const image = createClassicImage(volume, { units: "mm" });
   assert.ok(Number.isNaN(image.sample(stored([0,0,0]))));
   assert.equal(image.sample(stored([1,0,0])), null);
   assert.equal(measureVoxel(image, stored([0,0,0]), [0]).samples[0].value, null);

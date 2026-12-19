@@ -250,12 +250,22 @@ test("missing transform or units do not invent geometry", () => {
   }
 });
 
+test("overflow converting metres to millimetres disables only world coordinates", () => {
+  const affine = [[-1, 0, 0, 1e307], base[1], base[2]];
+  const geometry = createVoxelGeometry(size, { affine, units: "m" });
+  assert.deepEqual(geometry.diagnostics, ["invalid-mm-transform"]);
+  const point = geometry.locate({ space: "rasVoxel", xyz: [0, 1, 2] });
+  assert.deepEqual(point.nearestStoredVoxel, [3, 1, 2]);
+  assert.equal(point.worldMM, null);
+  assert.throws(() => geometry.locate({ space: "worldMM", xyz: [0, 1, 2] }), RangeError);
+});
+
 test("rejects malformed positions, invalid dimensions and nonfinite results", () => {
   for (const dimensions of [[1, 2], [1, 0, 2], [1, 2, 3.5], [1, Infinity, 2]]) {
     assert.throws(() => createVoxelGeometry(dimensions));
   }
   const geometry = createVoxelGeometry(size, { affine: base, units: "mm" });
-  for (const xyz of [[1, 2], [NaN, 0, 0], [Number.MAX_VALUE, 1, 2]]) {
+  for (const xyz of [{ 0: 1, 1: 2, 2: 3, length: 3 }, [1, 2], [NaN, 0, 0], [Number.MAX_VALUE, 1, 2]]) {
     assert.throws(() => geometry.locate({ space: "storedVoxel", xyz }));
   }
   assert.throws(() => geometry.locate({ space: "screen", xyz: [1, 2, 3] }), RangeError);

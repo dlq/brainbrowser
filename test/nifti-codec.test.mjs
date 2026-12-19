@@ -65,6 +65,22 @@ test("NIfTI-2 preserves rotations close to a half-turn at double precision", () 
 });
 
 for (const version of [1, 2]) {
+  test(`NIfTI-${version} isolates invalid qform fields from the sform and stored samples`, () => {
+    // pixdim[0] (handedness), pixdim[1] (spacing), quatern_b (norm and finiteness).
+    for (const [at1, at2, value] of [[76, 104, 2], [80, 112, 0], [256, 352, 1], [256, 352, NaN]]) {
+      const { bytes, view, offset } = fixture({ version });
+      if (version === 1) view.setFloat32(at1, value, true);
+      else view.setFloat64(at2, value, true);
+      view.setInt16(offset + 2, 37, true); // stored [1, 0, 0]
+      const image = decodeNifti(bytes);
+      assert.equal(image.transform.qform.valid, false);
+      assert.equal(image.transform.selected, "sform");
+      assert.equal(image.sample(world(10, 22, 30)), 37);
+      const strict = decodeNifti(bytes, "qform");
+      assert.equal(strict.locate(stored(1, 0, 0)).worldMM, null);
+      assert.equal(strict.sample(stored(1, 0, 0)), 37);
+    }
+  });
   for (const little of [true, false]) {
     const name = `NIfTI-${version} ${little ? "little" : "big"}-endian`;
     test(`${name} rejects a dependent sform even when the three rows look different`, () => {
@@ -247,6 +263,8 @@ test("qform fallback handles half turns, zero qfac and spatial units without inv
   bytes[123] = 0;
   assert.equal(decodeNifti(bytes).locate(point).worldMM, null);
   bytes[123] = 10;
+  bytes.fill(0, 280, 328); // sform declared but all three rows left blank
+  assert.equal(decodeNifti(bytes).transform.selected, "qform");
   view.setInt16(252, 0, true);
   const image = decodeNifti(bytes);
   assert.equal(image.transform.selected, null);
@@ -268,6 +286,7 @@ test("malformed headers and non-scalar or inconsistent files fail before samplin
     assert.throws(() => decodeNifti(bytes), RangeError);
   }
   const { bytes, view } = fixture({ version: 2 });
+  assert.throws(() => decodeNifti(view), TypeError);
   for (const end of [0, 3, 540, 543, bytes.length - 1]) {
     assert.throws(() => decodeNifti(bytes.subarray(0, end)), RangeError);
   }

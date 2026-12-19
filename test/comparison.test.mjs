@@ -73,6 +73,20 @@ test("a freely varying oblique coordinate cannot move a matching grid across a b
   }
 });
 
+test("a sheared grid preserves an exact tie with a fractional companion before and after registration", () => {
+  // x = 1.75 i + 3.75 j and y = 1.25 j. At (3.125, .75) the exact
+  // stored position is (.5, .6), but inversion can round i down and j up.
+  const a = image([[1.75, 3.75, 0, 0], [0, 1.25, 0, 0], identity[2]]);
+  const aToB = [[.5, 0, 0, 0], identity[1], identity[2]];
+  const pair = createComparison(a, image(), { registration: { aToB } });
+  for (const [x, expected] of [[3, 10], [3.125, 11], [3.25, 11]]) {
+    const position = { space: "worldMM", xyz: [x, .75, 0] };
+    const reverse = { space: "worldMM", xyz: [x / 2, .75, 0] };
+    assert.equal(pair.probe({ ...cursor, position }).a.value, expected);
+    assert.equal(pair.probe({ ...cursor, from: "b", position: reverse }).a.value, expected);
+  }
+});
+
 test("one physical point on anisotropic reflected and permuted grids", () => {
   const a = image([[2, 0, 0, 10], [0, 3, 0, 20], [0, 0, 4, 30]], 4);
   const b = image([[0, -2, 0, 20], [3, 0, 0, 20], [0, 0, 2, 30]], 2);
@@ -271,6 +285,8 @@ test("world probes retain a displacement at a translated half voxel and reject o
 test("missing directions, unavailable displacement support and incorrect field objects fail closed", () => {
   const aToB = warp(false), point = { ...cursor, position: { space: "worldMM", xyz: [1, 1, 1] } };
   const pair = registration => createComparison(image(), image(), { registration });
+  const disposed = new Error("Registration source disposed");
+  assert.throws(() => pair({ aToB, get deformation() { throw disposed; } }), error => error === disposed);
   for (const [registration, from] of [[{ deformation, aToB }, "b"], [{ deformation, bToA: warp(true) }, "a"]]) {
     const result = pair(registration).probe({ ...point, from });
     assert.equal(result.reason, "missing-direction");
