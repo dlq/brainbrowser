@@ -72,14 +72,14 @@ The count excludes generated bundles, docs and manifests.
    requires the original disposal error and zero additional reads.
 2. **Screen and hardware checks need people and devices.** Keep the
    [review criteria](design/acceptance.md#release-gates-and-project-practice)
-   open for anatomy, assistive technology, native Safari WebGL2 and
-   a discrete GPU. Matching pixels in the same engine cannot validate
-   the physical truth of a scan.
-3. **Legacy examples depend on their embedding.** BigBrain's per-vertex
-   unload handlers already call `clearScreen2()`, which the bundled viewer
-   does not supply. Define what should persist after unloading vertex
-   data, then test the resulting mesh, controls and annotations before
-   changing that behavior.
+   open for anatomy, assistive technology and a discrete GPU.
+   [Native Safari WebGL2](research/validation.md#viewer-dev44) passed on
+   an integrated Apple M3. Matching pixels cannot validate anatomy.
+3. **Keep overlay and mesh lifetimes separate.** The BigBrain demo used
+   to call a missing `clearScreen2()`. The [per-vertex control](guides/classic.md#unload-per-vertex-data)
+   now restores the original mesh colours in place. Keep [tests for
+   late replies](../test/surface-lifecycle-test.js) and [two-mesh
+   reloads](../test/verify-classic.mjs) alongside the full scene reset.
 4. **Distribution remains private.** Keep the [asset history](research/provenance.md)
    and locked dependencies available for permission and ownership review.
    Maintain the [original and refactored build instructions](guides/candidate-inventory.md)

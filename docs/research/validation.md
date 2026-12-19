@@ -1,9 +1,43 @@
-# Validation history through viewer dev.43
+# Validation history through viewer dev.44
 
 This record preserves results for the builds and environments named below.
 See the [active plan](../../PLANS.md) for pending decisions, the
 [acceptance criteria](../design/acceptance.md) for test requirements
 and the [refactor audit](../audit.md) for comparisons with dev.43.
+
+## Viewer dev.44
+
+The [candidate](https://github.com/dlq/brainbrowser/tree/deb53e2d64035cb95bd6d776f98b008d9391d031)
+uses viewer dev.44 and geometry dev.30. The [evaluation reference](../../PLANS.md#current-phase--stabilize-the-private-build)
+remains viewer dev.43 and geometry dev.29. The [upgrade workflow](https://github.com/dlq/brainbrowser/actions/runs/50506181625)
+rebuilt 36 previous viewers. All 108 combinations of archive and browser
+engine passed the findings, rollback and slice pixel checks.
+
+Both builds reopened the [64 T1 landmarks](../../test/registration/README.md#reopen-landmarks-in-the-installed-viewer)
+in Chromium, Firefox and WebKit, on three planes in both display conventions.
+A separate local check encoded two T1 crops in all 48 signed orientations
+as NIfTI-1 sform and NIfTI-2 qform. Each build matched the independent
+reader at 6,144 points. Across both directions all 12,288 findings reopened
+and all 12,288 altered values failed verification. These checks address
+coordinates and replay. A reviewer still needs to judge anatomical alignment.
+
+The [native Safari trial](../guides/embedding.md#verify-the-package-in-a-browser)
+on macOS 27.3 with an Apple M3 verified the dev.44 package. The five-voxel
+ray returned RGBA (253, 253, 253, 255). During simulated slice loss, the
+selection stayed at 122. The retry selected 102 after recovery. A separate
+Safari replay started from a fixed camera at 2× display scale. Each build
+retained all 45,312,000 pick IDs and all colour channels after resetting
+and restoring the viewer. Chromium on Metal also passed the [interactive
+camera replay](../guides/benchmark-viewer.md#repeat-the-volume-camera-regression)
+and 512 registered MGZ rays within one colour level. Hosted Safari 27.2
+verified the slice fallback. Physical sleep recovery and a discrete GPU
+remain untested.
+
+The [macOS accessibility probe](../../test/accessibility/README.md) passed.
+Across the three browser engines, each of 19 automated keyboard and readout
+checkpoints matched the reference. On macOS WebKit, Tab alone skipped
+buttons in both builds. Option+Tab reached them. The [manual trial](../../test/accessibility/README.md#manual-screen-reader-trial)
+still needs a person to assess speech, keyboard routing and focus.
 
 ## Correctness and lifecycle
 

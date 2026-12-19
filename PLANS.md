@@ -12,7 +12,10 @@ This is the active plan for the fork. See the [changelog](CHANGELOG.md),
 ## Current phase · Stabilize the private build
 
 The [refactor](docs/audit.md) produces viewer dev.44 and geometry dev.30.
-Compare changes to the private build below. Keep its ZIP and hashes intact.
+The [candidate checks](docs/research/validation.md#viewer-dev44) passed on
+the local Apple M3, including native Safari WebGL2. Independent anatomy
+and screen-reader trials and a discrete GPU replay remain open.
+Keep the private build below, its ZIP and its hashes intact.
 Rerun [the migration checks](docs/guides/migration.md#rehearse-an-upgrade-and-rollback)
 before changing the evaluation pin.
 
@@ -77,7 +80,7 @@ still depends on example permissions, package ownership and support terms.
 | P2 · Large scans | [Paged and progressive loading](docs/formats/progressive.md), [network trials](docs/guides/benchmark-remote.md) | Repeat 120-frame playback on target networks and isolate decoder memory |
 | P2 · Slices and time | [Navigation, signals, Lightbox and export](test/README.md) | Measure latency and retention on representative hardware |
 | Review | [Linked findings, registration, QC and diffusion](docs/design/acceptance.md#research-review-priorities) | Expert review of alignment and motion estimates. Confirm DWI registration if the original transform becomes available |
-| P3 · Volume | [Camera replay, cutaways, picks and fallback](docs/guides/benchmark-viewer.md) | Discrete GPU, native Safari WebGL2 and target display checks |
+| P3 · Volume | [Camera replay, cutaways, picks and fallback](docs/guides/benchmark-viewer.md) | Discrete GPU, physical sleep recovery and target display checks |
 | S1–S3 · Formats and surfaces | [Format checks](test/verify-formats.mjs), [mesh picking and colour](docs/guides/surface-link.md) | Retain r69 during migration. Compare vertex alpha before retiring the classic scene |
 | D1–D6 · DICOM | [Series and patient geometry](test/dicom/README.md) | Independent review. Compressed and enhanced images stay outside the pilot |
 | R1 · Distribution | [Rebuild, install and roll back](docs/guides/candidate-inventory.md) | Example rights, release and security owners, support windows, signing, registry control and deployment-specific licensing |
