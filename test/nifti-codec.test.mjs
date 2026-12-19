@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from "node:assert/strict";
 import test from "node:test";
+import { gzipSync } from "node:zlib";
 import {
   createNiftiSampler, decodeNifti, niftiHeaderSize, parseNiftiHeader
 } from "../build/geometry/nifti-codec.mjs";
 import { loadProgressiveNifti, openNiftiSeries } from "../build/geometry/progressive.mjs";
+import { loadGzipNifti } from "../build/geometry/stream.mjs";
 
 // Write literal .nii fields independently of the reader. The file starts
 // three bytes into its backing allocation to expose accidental buffer reads.
@@ -147,6 +149,43 @@ for (const version of [1, 2]) {
     });
   }
 }
+
+test("big-endian NIfTI-2 gzip previews preserve geometry before the CRC arrives", { timeout: 5000 }, async t => {
+  const { bytes, view, offset } = fixture({ version: 2, little: false, extra: 32 });
+  view.setFloat64(176, -0.5, false);
+  view.setFloat64(184, 9, false);
+  for (let i = 0; i < 48; i++) view.setInt16(offset + 2 * i, i - 24, false);
+  const data = gzipSync(bytes);
+  const point = world(4, 22, 42);
+  for (const corrupt of [false, true]) {
+    const { promise: previewed, resolve: release } = Promise.withResolvers();
+    let preview;
+    async function* chunks() {
+      // Hold the eight-byte gzip trailer until the first frame is usable.
+      const trailer = data.length - 8;
+      for (let i = 0; i < data.length; i++) {
+        if (i === trailer) await previewed;
+        yield Uint8Array.of(corrupt && i === trailer ? data[i] ^ 1 : data[i]);
+      }
+    }
+    const pending = loadGzipNifti(chunks(), {
+      signal: t.signal, maxBytes: 8192, chunkBytes: 1024, maxPreviewBytes: offset + 48,
+      maxCompressedBytes: data.length, maxDecodedBytes: bytes.length,
+      decompress(input, signal) {
+        return ReadableStream.from(input).pipeThrough(new DecompressionStream("gzip"), { signal });
+      },
+      onPreview(image) {
+        preview = {
+          frames: image.frames, worldMM: image.locate(stored(1, 2, 3)).worldMM, value: image.sample(point)
+        };
+        release();
+      }
+    });
+    if (corrupt) await assert.rejects(pending);
+    else assert.equal((await pending).sample(point, 1), -2.5);
+    assert.deepEqual(preview, { frames: 1, worldMM: point.xyz, value: 9.5 });
+  }
+});
 
 test("single-voxel reads preserve scaled zero and report nonfinite measurements as missing", async t => {
   for (const version of [1, 2]) for (const little of [true, false]) {
