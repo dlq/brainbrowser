@@ -138,12 +138,30 @@ $(function() {
       $("#pick-y").html("");
       $("#pick-z").html("");
       $("#pick-index").html("");
-      $("#pick-value").val("");
-      $("#pick-color").css("background-color", "transparent");
-      $("#pick-label").html("");
+      showPickedValue();
       $("#annotation-media").html("");
       $("#annotation-display").hide();
       $("#annotation-wrapper").hide();
+    }
+
+    function showPickedValue() {
+      var intensity_data = picked_model && picked_model.intensity_data[0];
+      $("#pick-value").prop("disabled", !intensity_data);
+      if (!intensity_data) {
+        $("#pick-value").val("");
+        $("#pick-color").css("background-color", "transparent");
+        $("#pick-label").empty();
+        return;
+      }
+      var value = intensity_data.values[parseInt($("#pick-index").text(), 10)];
+      // A queued colour update can finish before the next edit is committed.
+      if (!$("#pick-value").is(":focus")) $("#pick-value").val(value);
+      $("#pick-color").css("background-color", "#" + viewer.color_map.colorFromValue(value, {
+        hex: true,
+        min: intensity_data.range_min,
+        max: intensity_data.range_max
+      }));
+      window.SurfaceDemoUI.showLabel(atlas_labels[value]);
     }
 
     // When the intensity range changes, adjust the displayed spectrum.
@@ -275,20 +293,12 @@ $(function() {
     viewer.addEventListener("updatecolors", function(event) {
       var model_data = event.model_data;
       var intensity_data = model_data.intensity_data[0];
-      var value = parseFloat($("#pick-value").val());
+      var value = parseFloat($("#paint-value").val());
       var spectrum_div = document.getElementById("color-bar");
       var min, max;
       var canvas;
 
-      if (BrainBrowser.utils.isNumeric(value)) {
-        $("#pick-color").css("background-color", "#" + viewer.color_map.colorFromValue(value, {
-          hex: true,
-          min: intensity_data.range_min,
-          max: intensity_data.range_max
-        }));
-      }
-
-      value = parseFloat($("#paint-value").val());
+      if (model_data === picked_model) showPickedValue();
 
       if (BrainBrowser.utils.isNumeric(value)) {
         $("#paint-color").css("background-color", "#" + viewer.color_map.colorFromValue(value, {
@@ -539,24 +549,14 @@ $(function() {
         picked_model = viewer.model_data.get(pick_info.object.userData.model_name);
         intensity_data = picked_model.intensity_data[0];
 
-        if (intensity_data) {
-          if (event.ctrlKey) {
-            value = parseFloat($("#paint-value").val());
+        if (intensity_data && event.ctrlKey) {
+          value = parseFloat($("#paint-value").val());
 
-            if (BrainBrowser.utils.isNumeric(value)) {
-              viewer.setIntensity(intensity_data, pick_info.index, value);
-            }
+          if (BrainBrowser.utils.isNumeric(value)) {
+            viewer.setIntensity(intensity_data, pick_info.index, value);
           }
-
-          value = intensity_data.values[pick_info.index];
-          $("#pick-value").val(value.toString().slice(0, 7));
-          $("#pick-color").css("background-color", "#" + viewer.color_map.colorFromValue(value, {
-            hex: true,
-            min: intensity_data.range_min,
-            max: intensity_data.range_max
-          }));
-          window.SurfaceDemoUI.showLabel(atlas_labels[value]);
         }
+        showPickedValue();
 
         if ($("#centric_rotation").is(":checked")) {
           if ($("#pick-x").html() === "" && $("#pick-y").html() === "" && $("#pick-z").html() === "") {return;}

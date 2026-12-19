@@ -84,6 +84,10 @@ async function volume(page) {
 async function editAnnotations(page) {
   await page.evaluate(() => viewer.clearScreen());
   await page.locator("#obj_file_format").selectOption("json");
+  const canvas = page.locator("#brainbrowser canvas").first();
+  const picked = () => page.evaluate(() => [
+    $("#pick-value").val(), $("#pick-color")[0].style.backgroundColor, $("#pick-label").text()
+  ]);
   // Both meshes put vertex 0 at the center of the canvas. A ray should hit
   // the second mesh first, even though the default model is the rear one.
   for (const [name, z] of [["rear.json", -40], ["front.json", 0]]) {
@@ -94,6 +98,30 @@ async function editAnnotations(page) {
     });
     await page.locator("#obj_file_submit").click();
     await page.waitForFunction(name => viewer.model_data.get(name) !== null, name);
+    if (name === "rear.json") {
+      await page.locator("#datafile").setInputFiles({
+        name: "rear.txt", mimeType: "text/plain", buffer: Buffer.from("27\n0\n1\n2\n30\n")
+      });
+      await page.locator("#data-submit").click();
+      await page.waitForFunction(() => viewer.model_data.getDefaultIntensityData("rear.json"));
+      await canvas.click({ modifiers: ["Shift"] });
+      const [value, color, label] = await picked();
+      assert.equal(value, "27");
+      assert.match(color, /^rgb/);
+      assert.match(label, /^Left Gyrus Rectus/);
+      const input = page.locator("#pick-value");
+      await input.fill("1.23456e-7");
+      await page.evaluate(() => new Promise(complete => viewer.updateColors({ model_name: "rear.json", complete })));
+      assert.equal(await input.inputValue(), "1.23456e-7", "a pending recolour preserves an edit in progress");
+      await input.press("Tab");
+      await page.waitForFunction(() => $("#pick-label").text() === "None");
+      await canvas.click({ modifiers: ["Shift"] });
+      assert.equal(Number(await input.inputValue()), Math.fround(1.23456e-7),
+        "the selected scalar retains its exponent");
+      await input.fill("27");
+      await input.press("Tab");
+      await page.waitForFunction(() => $("#pick-label").text().startsWith("Left Gyrus Rectus"));
+    }
   }
   await page.evaluate(() => viewer.resetView());
   await page.waitForFunction(() => !viewer.updated);
@@ -104,10 +132,16 @@ async function editAnnotations(page) {
     viewer.zoom = 1;
     return [original !== close, viewer.canvasDataURL() === original];
   }), [true, true], "a temporary zoom changes the mesh export and restores the original pixels");
-  const canvas = page.locator("#brainbrowser canvas").first();
   const text = page.locator("#annotation-text");
   await canvas.click({ modifiers: ["Shift"] });
   assert.equal(await page.locator("#pick-index").textContent(), "0");
+  assert.deepEqual(await picked(), ["", "transparent", ""],
+    "a mesh without scalars must not display the previous mesh's value, colour or region");
+  assert.equal(await page.locator("#pick-value").isDisabled(), true);
+  await page.locator("#paint-value").fill("2");
+  await canvas.click({ modifiers: ["Control"] });
+  assert.equal(await page.evaluate(() => viewer.model_data.getDefaultIntensityData("rear.json").values[0]), 27,
+    "painting the front mesh leaves the rear mesh unchanged");
   for (const value of ["Initial note", "Edited note"]) {
     await text.fill(value);
     await page.locator("#annotation-save").click();
