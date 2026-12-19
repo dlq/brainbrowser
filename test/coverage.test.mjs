@@ -32,9 +32,12 @@ test("new unexecuted files affect component floors and comparisons", () => {
   assert.match(markdown, /Viewer \| 50% \(-50\)/);
   assert.match(markdown, /new.mjs` \(new\) \| 0%/);
   assert.match(markdown, /old.js` \| removed/);
-  assert.ok(failures.includes("Viewer lines below 94%"));
-  assert.ok(failures.includes("Classic lines below 95%"));
-  assert.ok(failures.includes("Classic branches below 88%"));
+  assert.ok(failures.includes("Geometry lines below 99%"));
+  assert.ok(failures.includes("Geometry branches below 98%"));
+  assert.ok(failures.includes("Viewer lines below 97%"));
+  assert.ok(failures.includes("Viewer branches below 95%"));
+  assert.ok(failures.includes("Classic lines below 98%"));
+  assert.ok(failures.includes("Classic branches below 93%"));
   assert.ok(failures.includes("Plugins branches below 99%"));
 });
 

@@ -174,6 +174,17 @@ test("explicit byte-array encoding overrides detection without charging raw imag
   await assert.rejects(readScalarImage(bytes, { compression: "gzip" }));
 });
 
+test("gzip accepts a shared input view without reading adjacent host bytes", async () => {
+  const data = new Uint8Array(new SharedArrayBuffer(gzip.length + 8)).fill(255);
+  data.set(gzip, 4);
+  const body = new ReadableStream({
+    start(controller) { controller.enqueue(data.subarray(4, -4)); controller.close(); }
+  });
+  const image = await readScalarImage(body, { ...config, compression: "gzip" });
+  assert.equal(image.sample(point, 3), 3321);
+  assert.equal(body.locked, false);
+});
+
 test("a failed first frame can be retried without reusing a partial page", async t => {
   let reads = 0;
   const source = { size: bytes.length, async read(offset, length) {

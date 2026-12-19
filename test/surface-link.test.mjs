@@ -87,6 +87,20 @@ test("surface probes retain index-only locations when world geometry is unavaila
   assert.equal(hit.value, null);
 });
 
+test("invalid coordinates and unavailable voxel centres never trigger a surface measurement", () => {
+  const host = {
+    ...image,
+    locate(position) {
+      const hit = image.locate(position);
+      return position.space === "worldMM" ? hit : { ...hit, worldMM: null };
+    },
+    sample() { assert.fail("unregistered sample"); }
+  };
+  const link = createSurfaceLink(mesh, host, { registration, maxDistanceMM: 1 });
+  assert.equal(link.probeVolume({ space: "storedVoxel", xyz: [0, NaN, 0] }).reason, "invalid-position");
+  assert.equal(link.probeVertex(1).reason, "missing-world");
+});
+
 test("registration is explicit and incompatible geometry does not select unrelated tissue", () => {
   for (const [input, reason] of [
     [undefined, "missing-registration"],
@@ -100,6 +114,7 @@ test("registration is explicit and incompatible geometry does not select unrelat
   }
   const config = { registration, maxDistanceMM: 1 };
   assert.equal(createSurfaceLink(null, image, config).probeVolume(point).reason, "missing-mesh");
+  assert.equal(createSurfaceLink(null, image, config).probeVertex(0).reason, "missing-mesh");
   assert.equal(createSurfaceLink(mesh, null, config).probeVertex(0).reason, "missing-volume");
   const link = createSurfaceLink(mesh, image, config);
   assert.equal(link.probeVertex(3).reason, "invalid-vertex");
@@ -125,9 +140,11 @@ test("cutoff is inclusive in registered millimetres and nearest ties preserve th
 test("reject incomplete coordinates, mismatched attributes and unbounded search radii", () => {
   const options = { registration, maxDistanceMM: 1 };
   for (const invalid of [{ vertices: [1] }, { vertices: [NaN, 1, 1] },
-    { ...mesh, labels: ["single"] }, { ...mesh, values: [42] }]) {
+    { ...mesh, labels: ["single"] }, { ...mesh, labels: ["A", null, "C"] }, { ...mesh, values: [42] }]) {
     assert.throws(() => createSurfaceLink(invalid, image, options));
   }
+  assert.throws(() => createSurfaceLink({ vertices: [0, Number.MAX_VALUE, 0] }, image, options),
+    /Invalid registered coordinates/);
   assert.throws(() => createSurfaceLink(mesh, image, { ...options, maxDistanceMM: Infinity }));
 });
 

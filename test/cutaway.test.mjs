@@ -37,3 +37,22 @@ test("an ambiguous orientation admits world cuts and rejects native cuts before 
   native.volume.settings.cutawaySpace = "rasVoxel";
   assert.throws(() => restoreSession(grid, source, native), /orientation unavailable/);
 });
+
+test("session restore rejects invalid displays without echoing private fields", () => {
+  const grid = image([[1,0,0,0], [0,1,0,0], [0,0,1,0]]);
+  const state = captureSession(grid, source, position, 0, defaultSliceDisplay, "only", settings);
+  const privatePath = "private/scan.nii";
+  const volume = changes => ({ volume: { ...state.volume, settings: { ...settings, ...changes } } });
+  for (const change of [
+    { version: 2 }, { kind: privatePath }, { path: privatePath },
+    { lightbox: defaultSliceDisplay.lightbox }, { volume: { ...state.volume, mode: privatePath } },
+    volume({ camera: { ...settings.camera, url: privatePath } }),
+    volume({ camera: { ...settings.camera, pitch: 91 } }),
+    volume({ camera: { ...settings.camera, zoom: 0 } }),
+    volume({ cutaway: [1, 0, 1] }), volume({ cutaway: [1, 1] })
+  ]) {
+    assert.throws(() => restoreSession(grid, source, { ...state, ...change }),
+      e => (e instanceof TypeError || e instanceof RangeError) && !e.message.includes(privatePath));
+  }
+  assert.deepEqual(restoreSession(grid, source, state).scene.settings, settings);
+});

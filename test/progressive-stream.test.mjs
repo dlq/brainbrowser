@@ -50,6 +50,8 @@ test("snapshot requests reject weak validators, invalid ranges and ambiguous res
     await assert.rejects(reader().read(start, length, t.signal), RangeError);
   }
   const headers = { ETag: etag, "Content-Range": "bytes 1-2/10", "Content-Length": "2" };
+  const empty = reader({ async request() { return new Response(null, { status: 206, headers }); } });
+  await assert.rejects(empty.read(1, 2, t.signal), /Missing snapshot response body/);
   for (const [status, changes] of [
     [200, {}], [412, {}], [206, { ETag: "" }], [206, { "Content-Range": "bytes 2-3/10" }],
     [206, { "Content-Range": "bytes 1-2/11" }], [206, { "Content-Length": "3" }],
@@ -115,6 +117,29 @@ test("synchronous cancellation inside a snapshot request wins over setup and tra
       }
     }
   });
+
+test("cancellation while acquiring the snapshot body closes it before the first read", async () => {
+  const controller = new AbortController();
+  const calls = [];
+  const body = {
+    getReader() {
+      controller.abort();
+      return {
+        async read() { calls.push("read"); return { done: true }; },
+        async cancel() { calls.push("cancel"); },
+        releaseLock() { calls.push("release"); }
+      };
+    }
+  };
+  const snapshot = createSnapshotReader({
+    size: 1, etag, async request() {
+      return { status: 206, headers: new Headers({ ETag: etag, "Content-Range": "bytes 0-0/1" }), body };
+    }
+  });
+  await assert.rejects(snapshot.read(0, 1, controller.signal), e => e === controller.signal.reason);
+  assert.deepEqual(calls, ["cancel", "release"]);
+  assert.equal(getEventListeners(controller.signal, "abort").length, 0);
+});
 
 test("snapshot cancellation closes a stalled body even if the host ignores the signal",
   { timeout: 3000 }, async () => {
@@ -222,6 +247,18 @@ function options(signal) {
     }
   };
 }
+
+test("pre-cancelled reads preserve the reason without opening a transfer or decoder", async () => {
+  const signal = AbortSignal.abort(new Error("replaced"));
+  let calls = 0;
+  const unexpected = () => { calls++; throw Error("Unexpected transfer"); };
+  const snapshot = createSnapshotReader({ size: 1, etag, request: unexpected });
+  const source = { [Symbol.asyncIterator]: unexpected };
+  await assert.rejects(snapshot.read(0, 1, signal), e => e === signal.reason);
+  await assert.rejects(loadNiftiStream(source, options(signal)), e => e === signal.reason);
+  await assert.rejects(loadGzipNifti(source, { ...options(signal), decompress: unexpected }), e => e === signal.reason);
+  assert.equal(calls, 0);
+});
 
 test("an abort scheduled by the host interrupts in-memory ranges and tiny forward chunks", async t => {
   const count = 4096;
@@ -385,6 +422,26 @@ test("gzip bounds compressed and decoded bytes independently, including one-byte
     { chunkBytes: 16 }, { maxBytes: 2048 }, { maxCompressedBytes: NaN }]) {
     await assert.rejects(loadGzipNifti(chunks(data, data.length), { ...limits, ...changes }), RangeError);
   }
+});
+
+test("a decoder cannot finalize a complete image without consuming input through EOF", async t => {
+  let closed = false;
+  async function* source() {
+    try {
+      yield gzipSync(bytes);
+      yield Uint8Array.of(1);
+    } finally {
+      closed = true;
+    }
+  }
+  await assert.rejects(loadGzipNifti(source(), {
+    ...options(t.signal),
+    async *decompress(input) {
+      await input[Symbol.asyncIterator]().next();
+      yield bytes;
+    }
+  }), /before input EOF/);
+  assert.equal(closed, true);
 });
 
 test("a complete payload cannot mask late corruption, truncation or extra decoded data", { timeout: 5000 }, async t => {

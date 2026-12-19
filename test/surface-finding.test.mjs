@@ -89,6 +89,7 @@ test("reject impossible vertex-to-voxel records, mixed anchors, unlinked probes 
     changed({ vertex: 3 }), changed({ vertex: .5 }), changed({ scalar: NaN }), changed({ vertexCount: 0 }),
     changed({ vertexWorldMM: [1,24,NaN] }), changed({ vertexWorldMM: [4,24,34], maxDistanceMM: 10 }),
     changed({ maxDistanceMM: .249 }), changed({ registration: null }), changed({ volume: { ...saved.volume, note: "secret" } }),
+    changed({ registration: { surfaceToWorld: [[0,0,0,0],[0,1,0,0],[0,0,1,0]] } }),
     changed({ label: "secret" }), changed({ mesh: { ...saved.mesh, path: "secret" } }),
     changed({ registration: { ...saved.registration, data: "secret" } }), changed({ note: "secret".repeat(400) })
   ]) assert.throws(() => parseSurfaceFinding(input), e => !e.message.includes("secret"));
@@ -98,6 +99,14 @@ test("reject impossible vertex-to-voxel records, mixed anchors, unlinked probes 
   assert.throws(() => make(mesh, image, { maxDistanceMM: .249 }).captureFinding({ vertex: 1 }), /Unavailable/);
   assert.throws(() => make(mesh, { ...image, sample: () => null }).captureFinding({ vertex: 0 }), /Unavailable/);
   assert.throws(() => make(mesh, image, { registration: undefined }), TypeError);
+});
+
+test("a changed sample between the surface probe and capture invalidates the finding", () => {
+  for (const selection of [{ vertex: 1 }, { position: point }]) {
+    let value = 0;
+    const link = make(mesh, { ...image, sample: () => value++ });
+    assert.throws(() => link.captureFinding(selection), /Inconsistent volume sample/);
+  }
 });
 
 test("tiny live coordinate drift must not change a tie at the portable voxel centre", () => {

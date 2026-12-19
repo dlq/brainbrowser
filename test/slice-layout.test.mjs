@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createScalarImage } from "../build/geometry/scalar-image.mjs";
 import { layoutSlices, normalizeSliceDisplay } from "../build/viewer/slice-layout.mjs";
+import { colorIndex } from "../build/viewer/palette.mjs";
+import { describeVoxel } from "../build/viewer/readout.mjs";
 
 function pick(tile, x, y) {
   const index = tile.indexAt(x, y);
@@ -55,6 +57,20 @@ test("a reversed slice includes the low stored edge and excludes the high edge",
   assert.equal(pick(tile, 368.001, 368), null);
   assert.equal(pick(tile, 144, 144), null);
   assert.deepEqual(pick(tile, 144.001, 144.001), [1, 1, 0]);
+  const outside = { space: "storedVoxel", xyz: [1.5, 0, 0] };
+  assert.equal(describeVoxel(image, outside, 0), "Outside the image.");
+  assert.throws(() => layoutSlices(image, outside, normalizeSliceDisplay({})), /outside the image/);
+});
+
+test("extreme display bounds keep colours finite and reject unrepresentable panel extents", () => {
+  const limit = Number.MAX_VALUE;
+  const values = [-limit, 0, limit];
+  assert.deepEqual(values.map(x => colorIndex(x, -limit, limit)), [0, 128, 255]);
+  assert.deepEqual(values.map(x => colorIndex(x, -limit, limit, true)), [255, 128, 0]);
+  const image = createScalarImage({ dimensions: [2, 2, 1], read: i => i,
+    affineMM: [[limit,0,0,0], [0,limit,0,0], [0,0,limit,0]] });
+  const position = { space: "storedVoxel", xyz: [0, 0, 0] };
+  assert.throws(() => layoutSlices(image, position, normalizeSliceDisplay({ layout: "axial" })), /Invalid slice scale/);
 });
 
 test("non-binary spacing cannot move exact pixel centres to the opposite side of a tie", () => {

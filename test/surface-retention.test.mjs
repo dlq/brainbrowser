@@ -49,6 +49,49 @@ if (process.argv[2] === "--probe") {
     execFileSync(process.execPath, ["--expose-gc", import.meta.filename, "--probe"]);
   });
 
+  test("surface setup rejects malformed coordinates and the reserved 16-bit restart index", () => {
+    const indices = new Uint16Array([0,1,2]);
+    for (const vertices of [new Float32Array(8), new Float32Array(9).fill(Infinity)]) {
+      assert.throws(() => createSurface(THREE, { vertices, indices }), /finite XYZ triples/);
+    }
+    const vertices = new Float32Array(3 * 65536);
+    indices[2] = 65535;
+    assert.throws(() => createSurface(THREE, { vertices, indices }), /Uint32/);
+    const surface = createSurface(THREE, { vertices, indices: new Uint32Array(indices) });
+    assert.equal(surface.vertex(65535).index, 65535);
+    surface.dispose();
+  });
+
+  test("invalid edits leave live scalars, colours, opacity and marker ownership intact", () => {
+    const surface = createSurface(THREE, {
+      vertices: new Float32Array([0,0,0, 1,0,0, 0,1,0]), indices: new Uint16Array([0,1,2])
+    });
+    const group = new THREE.Group(), marker = new THREE.Object3D();
+    group.add(surface.object, marker);
+    const blue = () => [0,0,1];
+    surface.setScalars([1,2,3], blue);
+    const color = surface.object.geometry.attributes.color;
+    const before = color.array.slice(), version = color.version;
+    for (const values of [[4,5], [4,5,NaN]]) {
+      assert.throws(() => surface.setScalars(values, () => [1,0,0]), RangeError);
+    }
+    for (const bad of [[1,0], [1,0,2]]) {
+      assert.throws(() => surface.setScalars([4,5,6], v => v === 6 ? bad : [1,0,0]), RangeError);
+    }
+    assert.deepEqual(color.array, before);
+    assert.equal(color.version, version);
+    assert.equal(surface.vertex(0).scalar, 1);
+    assert.throws(() => surface.setOpacity(NaN), RangeError);
+    assert.equal(surface.object.material.opacity, 1);
+    assert.throws(() => surface.annotate(0, marker), /attached marker/);
+    assert.throws(() => surface.annotate(0, group), /ancestor/);
+    assert.equal(marker.parent, group);
+    assert.equal(surface.object.parent, group);
+    surface.dispose();
+    assert.throws(() => surface.setScalars([1,2,3], blue), /disposed/);
+    assert.equal(marker.parent, group);
+  });
+
   test("picks follow the visible annotation group and a failed attachment leaves no marker", () => {
     const root = new THREE.Group(), label = new THREE.Group();
     const marker = new THREE.Mesh(new THREE.SphereGeometry(0.8), new THREE.MeshBasicMaterial());

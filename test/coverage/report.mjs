@@ -6,9 +6,9 @@ import coverage from "istanbul-lib-coverage";
 
 const metrics = ["lines", "branches", "functions"];
 const components = [
-  ["Geometry", "build/geometry/", 96, 95],
-  ["Viewer", "build/viewer/", 94, 91],
-  ["Classic", "src/brainbrowser/", 95, 88],
+  ["Geometry", "build/geometry/", 99, 98],
+  ["Viewer", "build/viewer/", 97, 95],
+  ["Classic", "src/brainbrowser/", 98, 93],
   ["Plugins", "src/plugins/", 99, 99],
   ["Total", ""]
 ];

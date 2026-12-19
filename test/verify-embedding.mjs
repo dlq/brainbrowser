@@ -9,6 +9,31 @@ import { embeddingAssets, policy } from "./embedding/assets.mjs";
 
 const base = "https://embed.test/portal/tools/scan/";
 
+async function failedLoad(page) {
+  const result = await page.evaluate(async () => {
+    const { viewer, source, lifetime } = embedding.a;
+    const sample = viewer.image.sample;
+    // A host can receive the original transport failure. It must not appear
+    // in the rendered status, readouts or accessible control names.
+    const failure = Error("https://private.invalid/case-7.nii?token=private-key");
+    let cause;
+    const off = viewer.on("error", event => { cause = event.cause; });
+    const rejected = await viewer.load(() => { throw failure; }).catch(error => error === failure);
+    off();
+    const host = document.getElementById("a");
+    const cleared = !viewer.image && !viewer.selection && !host.querySelector("canvas") &&
+      host.querySelector("input").disabled && host.querySelector("output").value === "";
+    const redacted = !/private\.invalid|case-7|private-key/.test(document.body.outerHTML);
+    let revoked;
+    try { sample({ space: "storedVoxel", xyz: [2,2,1] }, 0); }
+    catch (error) { revoked = error.name; }
+    await viewer.load(source, { mode: "paged", signal: lifetime.signal, maxBytes: 704, chunkBytes: 160 });
+    return { rejected, original: cause === failure, cleared, redacted, revoked, errors: embedding.errors.splice(0) };
+  });
+  assert.deepEqual(result, { rejected: true, original: true, cleared: true, redacted: true,
+    revoked: "InvalidStateError", errors: ["load"] });
+}
+
 async function accessibility(page, seeking = false) {
   const message = seeking ? "Stored voxel 3, 2, 1. Frame 1. Value 1123." : "Stored voxel 3, 2, 1. Frame 0. Value 123.";
   const names = ["axial slice 1. Left L, right R, top A, bottom P.", "axial slice 1. Left R, right L, top A, bottom P."];
@@ -196,9 +221,9 @@ async function remountedLightbox(page) {
   assert.equal(await page.locator("#a input:focus").count(), 1, "one Tab stop in the lightbox");
 }
 
-// Replace the scan and then the whole mount while earlier seeks are still
+// Replace the scan and then the whole mount while earlier reads are still
 // in flight. Let the transport finish newest first, after the final remount.
-async function replaceDuringSeeks(page) {
+async function replaceDuringReads(page) {
   const events = await page.evaluate(async () => {
     const retired = [], selections = [];
     const off = embedding.b.viewer.on("selection", () => selections.push("sibling"));
@@ -209,14 +234,15 @@ async function replaceDuringSeeks(page) {
       const started = Promise.withResolvers(), read = source.read;
       source.hold = true;
       source.read = (...args) => { source.read = read; started.resolve(); return read(...args); };
-      const seek = viewer.setFrame(3).catch(error => error.name);
-      await Promise.race([started.promise, seek]);
-      if (source.hold) throw Error("Expected a pending frame request");
-      retired.push({ release: source.release, seek });
+      const trace = i === 2 || i === 3;
+      const pending = (trace ? viewer.sampleSeries() : viewer.setFrame(3)).catch(error => error.name);
+      await Promise.race([started.promise, pending]);
+      if (source.hold) throw Error("Expected a pending frame or voxel request");
+      retired.push({ release: source.release, pending });
       if (remount) viewer.dispose();
       else await viewer.load(source, { mode: "paged", signal: lifetime.signal, maxBytes: 704, chunkBytes: 160 });
       // The viewer must cancel the read before the host aborts its own signal.
-      if (!source.signal.aborted) throw Error("Retired frame request still active");
+      if (!source.signal.aborted) throw Error("Retired request still active");
       if (remount) {
         lifetime.abort();
         embedding.a = await embedding.primary();
@@ -224,14 +250,14 @@ async function replaceDuringSeeks(page) {
     }
     const current = embedding.a.viewer;
     await current.setFrame(1);
-    for (const { release, seek } of retired.reverse()) {
+    for (const { release, pending } of retired.reverse()) {
       release();
-      if (await seek !== "AbortError") throw Error("Retired seek escaped cancellation");
+      if (await pending !== "AbortError") throw Error("Retired read escaped cancellation");
     }
     await new Promise(requestAnimationFrame);
     off();
     if (current.selection.value !== 1122 || document.querySelector("#a output").value !== "1122") {
-      throw Error("Late seek changed the new mount");
+      throw Error("Late read changed the new mount");
     }
     await current.setFrame(0);
     return selections;
@@ -267,7 +293,7 @@ async function concurrent(page) {
   assert.deepEqual(status, [true, true, true, false, true]);
   await page.waitForFunction(() => !embedding.b.viewer.playing, null, { timeout: 5000 });
   assert.deepEqual(await page.evaluate(() => embedding.b.transitions), [true, false]);
-  await replaceDuringSeeks(page);
+  await replaceDuringReads(page);
   assert.deepEqual(await page.evaluate(() => [embedding.a.viewer.selection.value, embedding.b.viewer.selection.frame,
     document.querySelectorAll("canvas").length, embedding.errors]), [122, 3, 2, []]);
   assert.equal(await page.locator("#b output").textContent(), String(initial + 3000));
@@ -308,7 +334,10 @@ async function check(browser, files, touch) {
       document.addEventListener("securitypolicyviolation", event => console.error(event.violatedDirective));
     });
     page.on("requestfailed", request => errors.push(request.url()));
-    page.on("console", entry => { if (entry.type() === "error") errors.push(entry.text()); });
+    page.on("console", entry => {
+      if (/private\.invalid|case-7|private-key/.test(entry.text())) errors.push("Private transport details in console");
+      else if (entry.type() === "error") errors.push(entry.text());
+    });
     // Intercept only this browser context. A missing or external request fails closed.
     await page.context().route("**/*", route => {
       const url = route.request().url();
@@ -318,6 +347,7 @@ async function check(browser, files, touch) {
     const response = await page.goto(base);
     assert.equal(response.headers()["content-security-policy"], policy);
     await page.waitForFunction(() => !!window.embedding);
+    await failedLoad(page);
     await controls(page, touch);
     // None of the optional renderer belongs in a slice-only mount.
     const volumeScripts = [...files.keys()].filter(url => url.startsWith(base + "vendor/viewer/volume"));
@@ -341,7 +371,7 @@ export async function verifyEmbedding(browser) {
     const files = embeddingAssets(installViewer(temp), base);
     await check(browser, files, false);
     await check(browser, files, true);
-    console.log("Packed viewer passed offline CSP, concurrent mounts, late seeks across replacements, playback cancellation, keyboard sliders, Lightbox and touch");
+    console.log("Packed viewer passed offline CSP, private load failures, concurrent mounts, late reads across replacements, playback cancellation, keyboard sliders, Lightbox and touch");
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
