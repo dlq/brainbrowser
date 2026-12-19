@@ -9,6 +9,24 @@ This is the active plan for the fork. See the [changelog](CHANGELOG.md),
 [decision records](docs/design/decisions.md), [audit](docs/audit.md) and
 [acceptance criteria](docs/design/acceptance.md).
 
+## Current phase · Stabilize the private build
+
+Use [`209c4a2`](https://github.com/dlq/brainbrowser/tree/209c4a23a058e64db418ad282372d1d7bd49742c)
+as the baseline for private evaluation. Keep changes focused on defects
+in existing behaviour, regression tests, compatibility, documentation
+and reproducible builds. Defer new features and [speed and memory
+optimization](#later-work-on-speed-and-memory-usage). A crash, a leak or
+a failed load is a reliability defect and stays in scope.
+
+To reproduce the baseline, check out that revision with Node 24.24.0 and
+npm 11.21.3. Run `npm run setup` followed by `npm run test:candidate`.
+Compare the [inventory](docs/guides/candidate-inventory.md) and both
+package hashes with the [Windows and Linux builds](https://github.com/dlq/brainbrowser/actions/runs/50417627169).
+A fresh macOS checkout with an empty npm cache reproduced both archives,
+all 15 classic files and the complete inventory byte for byte.
+The expected inventory content digest is
+`c448665de7d6451d6e9279356491823d38281287dab537124d8763bfaa9d1530`.
+
 ## What works on the fork
 
 - The [classic viewers](docs/guides/classic.md) load slices and meshes.
@@ -179,8 +197,10 @@ The first [Linux report](https://github.com/dlq/brainbrowser/actions/runs/504169
 and macOS run differed on two of 18,801 coverage counters. A resize
 observer could run while the keyboard target was active. The
 [camera test](test/verify-volume-camera.mjs) now forces a redraw at
-the same size and after a resize. Only a resize should cancel aiming. Chromium, Firefox and WebKit
-passed both checks at 1× and 2× on macOS.
+the same size and after a resize. Only a resize should cancel aiming.
+Chromium, Firefox and WebKit passed both checks at 1× and 2× on macOS.
+The [repeat Linux run](https://github.com/dlq/brainbrowser/actions/runs/50417627168/job/155559604726)
+and macOS agreed on all 18,801 counters.
 The [component minimums](test/README.md#runtime-coverage) now require 95% line
 and 88% branch coverage for classic code and 99% of each for plugins.
 
