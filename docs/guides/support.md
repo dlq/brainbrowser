@@ -1,0 +1,68 @@
+# API support and license
+
+For a browser app, install the [private viewer archive](getting-started.md#get-the-viewer-archive).
+It includes geometry and TypeScript declarations. Pin the exact archive while
+the library is in preview. The following decisions describe this fork.
+
+## Which imports should I use?
+
+| Import | Intended use |
+| --- | --- |
+| `@brainbrowser/viewer` | Start here for loading, linked slices, navigation, playback, overlays, saved findings, PNG export and disposal. |
+| `@brainbrowser/viewer/geometry` | Use for coordinates, measurements, comparisons and registration in a viewer app. |
+| `@brainbrowser/viewer/slices` | Advanced use when your app manages drawing and disposal directly. |
+| `@brainbrowser/viewer/surface` | Advanced use with decoded meshes and a [host-supplied Three.js engine](../../src/viewer/README.md#optional-surface-adapter). |
+| `@brainbrowser/viewer/volume3d` | Experimental, including 3D controls on the main viewer. Keep slices available on devices where WebGL2 fails. |
+| `@brainbrowser/geometry` | Separate private preview for headless clients. Import from the package root. |
+
+Use **one geometry instance** for live operations. For example, a displacement
+field created by a separate copy of the geometry package cannot be verified
+by the viewer. Create it with `@brainbrowser/viewer/geometry`. When transferring
+a [finding](deformation.md) between apps, resolve its references and reconstruct
+the field from the matching data in the receiving app.
+
+The standalone package's 19 subpaths still work for existing code. New code
+should import names from its root. The [implementation helpers](../design/public-api.md#implementation-helpers)
+on eight of those paths have no compatibility guarantee. An entry in the API
+reference describes a name you can import. It does not guarantee stability.
+
+## What changes between versions?
+
+The viewer is first in line for a beta. Standalone geometry stays private.
+For now, use the [migration guide](migration.md) to check saved data and
+roll back with the previous archive and lockfile. From the first stable
+version, breaking changes to supported APIs, coordinate conventions or saved
+records require a major release. See the [deprecation policy](../design/public-api.md#versioning-and-deprecation).
+
+## Source and license
+
+BrainBrowser uses [AGPL-3.0-or-later](../../LICENSE). You may copy, modify
+and redistribute the software under those terms. It comes without warranty.
+Read the [full license and application instructions](https://spdx.org/licenses/AGPL-3.0-or-later.html).
+
+- [Download the source ZIP](https://github.com/dlq/brainbrowser/archive/refs/heads/dev.zip)
+  for this documentation build. Follow the [setup instructions](../../CONTRIBUTING.md#set-up-a-checkout),
+  then run `npm run docs:pages` to rebuild the public examples. A local
+  build without `GITHUB_SHA` links to the default branch. For a private
+  archive, use the exact source revision recorded in its [inventory](candidate-inventory.md).
+- The [original project notice](../../license-header.txt) credits The Royal
+  Institution for the Advancement of Learning, McGill University, © 2011.
+  The dlq fork added the TypeScript geometry library, viewer and examples
+  on 16–19 December 2026. See the [change log](../../CHANGELOG.md).
+- The viewer approximates Viridis with nine colour stops. Credit for the
+  [CC0 colour data](https://github.com/BIDS/colormap/blob/bc549477db0c12b54a5928087552ad2cf274980f/colormaps.py#L1-L13)
+  goes to Nathaniel J. Smith, Stefan van der Walt and Eric Firing.
+
+## Shipping a host application
+
+Check the files your users actually receive. An app bundler can remove the
+license comments from every output file. Include a visible source and license
+link, keep credits and dated modification notices, and provide matching
+source and build instructions. Check lazy chunks as well as the main script.
+
+Review the [distribution and remote interaction terms](https://spdx.org/licenses/AGPL-3.0-or-later.html)
+for your deployment. Sending JavaScript to a browser supplies a copy.
+Section 13 separately addresses remote users of a modified program that
+supports network interaction. Have the responsible reviewers determine the
+scope of the covered work for your integration. The [package review](../design/package-review.md)
+records the tested build and its limits.

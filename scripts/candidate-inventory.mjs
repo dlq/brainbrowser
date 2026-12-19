@@ -76,7 +76,7 @@ function revision(inputs) {
 
 const inputs = ["LICENSE", "license-header.txt", "package.json", "package-lock.json",
   "src/geometry/package-lock.json", "test/package.json", "test/package-lock.json",
-  "scripts/api-reference.mjs", "scripts/api-guide.mjs",
+  "scripts/api-reference.mjs", "scripts/api-guide.mjs", "scripts/api-support.mjs",
   "scripts/build-classic.mjs", "scripts/classic-notices.mjs", "src/geometry/scripts/prepare-dist.mjs", "scripts/prepare-viewer.mjs",
   ...files("src/brainbrowser", true).filter(path => path.endsWith(".js"))];
 
@@ -145,7 +145,7 @@ const report = {
   outstanding: [
     "Verify the original NIfTI revision if available and review redistribution terms for the translation and vendored worker code.",
     "Review matching source, local changes and notice delivery for each proposed distribution.",
-    "Review example datasets, icons, colour maps, host libraries and optional codecs separately. They are outside this candidate."
+    "Retain the credit for the viewer's Viridis stops. Review external colour maps, example data, icons, host libraries and optional codecs separately."
   ]
 };
 if (process.argv.includes("--check")) {

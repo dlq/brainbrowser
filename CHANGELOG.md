@@ -14,6 +14,9 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- The [support guide](docs/guides/support.md) identifies the preferred
+  imports, experimental 3D controls, source and license. The combined
+  reference flags implementation helpers. Existing archives are unchanged.
 - Viewer dev.51 and geometry dev.36 link to the fork's repository,
   documentation and reporting instructions. Both packages
   remain private. Runtime APIs and saved formats are unchanged.

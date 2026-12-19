@@ -1,40 +1,60 @@
-# Reviewing the public API
+# Public API support policy
 
-Viewer dev.51 and geometry dev.36 are private previews. The
-[baseline](../../test/public-api.txt) records what a consumer can import today.
-It gives reviewers a way to spot changes before deciding what to support
-in a [public release](../../PLANS.md#npm-release-strategy).
+These are the fork's decisions for the [private previews](../guides/support.md).
+The [baseline](../../test/public-api.txt) records everything a consumer can
+import. The supported subset is narrower.
 
-## Proposed support boundary
+## Support boundary
 
-Start with the [viewer](../../src/viewer/package.json). Its five entry points
-cover the viewer, slices, surface adapter, 3D rendering and geometry. The
-bundled `@brainbrowser/viewer/geometry` exposes the same root API as the
-[standalone package](../../src/geometry/package.json). A host that uses the
-viewer needs only one dependency. Keep GPU rendering experimental while
-the [device checks](../../PLANS.md#milestone-status) remain open.
+**Prepare the viewer for a beta first.** Keep the standalone geometry
+package private for headless evaluation. Defer a separate public package
+until a consumer needs independent releases and a maintainer can support
+them. Package names and release authority remain provisional.
 
-The two packages together expose 25 import paths, 67 distinct runtime
-values and 110 named types, plus three functions tagged `@internal`.
-The viewer result has 25 members. Review every unmarked export as a
-potential compatibility commitment, including type-only exports and
-the structures returned to callers.
+| Entry point | Decision |
+| --- | --- |
+| `@brainbrowser/viewer` | Support the documented types, functions and viewer members, subject to the 3D exception below. Include disposal, ownership, cancellation, coordinate conventions and saved records in compatibility reviews. |
+| `@brainbrowser/viewer/geometry` | Support the whole root, including its 45 functions and 77 exported types. Use this instance for live fields passed to the viewer. |
+| `@brainbrowser/viewer/slices` | Support direct slice drawing for hosts that manage rendering and disposal. Use `viewer.setOverlay` for overlay preparation. |
+| `@brainbrowser/viewer/surface` | Support the indexed mesh adapter with the [tested Three.js r187 host](../../src/viewer/README.md#optional-surface-adapter). No general Three.js version guarantee. |
+| `@brainbrowser/viewer/volume3d` | Experimental. This also applies to `viewer.setVolume`, `viewer.volumeMode`, 3D camera, cutaway and tint settings. Keep testing saved scenes and slice fallback while [device validation](../../PLANS.md#milestone-status) is pending. |
+| `@brainbrowser/geometry` | Mirror the bundled root in the private standalone package. Preserve its 19 subpaths for existing preview users. Direct new code to the root. |
 
-Before releasing standalone geometry, decide how much of its 19 subpaths
-to support. Two findings deserve an explicit decision.
+Together the packages expose 25 paths, 70 runtime values and 110 named
+types. Of these, the five viewer entry points reach 57 runtime values and
+all 110 types. The viewer object has 25 members. Preserve the structures
+consumers see in signatures. Unexported declarations, renderer hooks such
+as `OverlayFrame` and `VolumeTint`, and paths inside `dist/` are outside
+the import contract.
 
-- **Internal exports.** `/nifti-codec` exposes `parseNiftiPrefix`.
-  `/progressive` exposes `abortReason` and `loadSequentialNifti`. All
-  three are marked `@internal` and absent from both geometry roots.
-  Keep them outside the support promise. Prefer entry points with explicit
-  export lists before a public beta. Check existing users before removing
-  access through a preview subpath.
-- **Unmarked helpers.** Ten more functions are reachable only from standalone
-  subpaths. These are `checkedRegistration`, `mapRegisteredPoint`,
-  `registeredPosition`, `checkedDeformation`, `displacedPoint`, `displacement`,
-  `plainText`, `createSampledNiftiGeometry`, `sourceRef` and `nearestTransformed`.
-  Document and test the ones accepted for public use. Keep the others out
-  of the proposed public entry points. The check preserves all ten today.
+The roots have matching exports. Separate installations have separate
+[registries of validated fields](../../src/geometry/deformation.mts).
+Reconstruct a displacement field with the receiving package from matching
+data. Keep [portable references](../guides/deformation.md) separate from
+live objects.
+
+## Implementation helpers
+
+Keep these 13 functions importable in the standalone preview only. They are
+outside the supported API. Do not promote them to either geometry root or
+a viewer path. The first three carry `@internal`. The other ten are
+implementation details despite their presence in the generated declarations.
+
+| Standalone subpath | Helper | Use in new code |
+| --- | --- | --- |
+| `/nifti-codec` | `parseNiftiPrefix` | `parseNiftiHeader` with a known file size, or `loadNiftiStream` for a sequential stream |
+| `/progressive` | `abortReason`, `loadSequentialNifti` | A caller-owned abort signal and `loadProgressiveNifti` or `loadNiftiStream` |
+| `/comparison` | `checkedRegistration`, `mapRegisteredPoint`, `registeredPosition` | `createComparison` for paired probing, `createGridSampler` or `reslice` for grids |
+| `/deformation` | `checkedDeformation`, `displacedPoint`, `displacement` | `createDisplacementField` and its `map` method |
+| `/finding` | `plainText` | `captureFinding` or `parseFinding`. Render notes as text in the host. |
+| `/nifti-volume` | `createSampledNiftiGeometry` | `createNiftiGeometry` for a decoded volume or `createScalarImage` for a custom sampler |
+| `/viewer-state` | `sourceRef` | Host-supplied `SourceRef` with the public state and finding APIs |
+| `/voxel-geometry` | `nearestTransformed` | `locate(position).nearestStoredVoxel` for the selected sample |
+
+Before publishing standalone geometry, use explicit re-exports to exclude
+these helpers. Review existing subpath users and the [module boundary](../../test/architecture/typed.mjs)
+before changing the export map. An internal viewer import can depend on
+a geometry module without making every helper part of the viewer API.
 
 ## Checking a change
 
@@ -55,6 +75,12 @@ signature digest, runtime kind or type, and paths without the npm scope.
 `support` identifies declarations used by a signature that have no public
 import path. Rows beginning with `viewer.` identify individual members of
 the inferred `createViewer` result.
+
+The checker also guards root parity, helper aliases and new subpath-only
+exports independently of the saved signature hashes. Review changes to
+the [helper lists](../../scripts/api-support.mjs) separately. The combined
+reference labels these helpers and experimental 3D calls. The original
+per-package references still describe the preview exports as built.
 
 The digest uses the first 16 hexadecimal characters of SHA-256 over the
 declaration tokens. Ordinary comments and formatting do not affect it.
@@ -77,11 +103,12 @@ diff -u test/public-api.txt build/public-api.txt
 After review, copy the proposed file to `test/public-api.txt` and rerun the
 checks. Include the baseline change alongside its source and regression test.
 
-## Proposed versioning and deprecation policy
+## Versioning and deprecation
 
 - **Private previews and beta.** Pin exact versions. Give each changed
   archive a new version and record breaking changes and migration steps.
-  Identify experimental APIs explicitly before inviting beta users.
+  Name experimental APIs explicitly. Document changes to them even when
+  no compatibility guarantee applies.
 - **From the first stable release.** Use patches for compatible fixes and minor versions for
   compatible additions. Reserve major versions for breaking changes,
   including removed paths, narrowed accepted inputs, changed coordinate

@@ -39,7 +39,8 @@ const groups = {
   },
   Reference: {
     api: "API reference", "classic-api": "Classic API", geometry: "Geometry package", "nifti-affine": "Coordinates",
-    "nifti-codec": "NIfTI", mgh: "MGH and FreeSurfer", dicom: "DICOM", migration: "Migration"
+    "nifti-codec": "NIfTI", mgh: "MGH and FreeSurfer", dicom: "DICOM", migration: "Migration",
+    support: "API support and license"
   }
 };
 const formats = ["progressive", "nifti-codec", "nifti-affine", "mgh", "dicom"];
@@ -90,7 +91,8 @@ function installExamples() {
       const source = read("examples/consumer/" + path);
       // The same examples also work standalone, without a parent site.
       write("examples/" + path, path.endsWith(".html") ?
-        source.replace("<strong>BrainBrowser</strong>", '<a href="../index.html"><span>Brain</span>Browser Docs</a>') : source);
+        source.replace("<strong>BrainBrowser</strong>", '<a href="../index.html"><span>Brain</span>Browser Docs</a>')
+          .replace("</footer>", ' · <a href="../support.html#source-and-license">Source and license</a></footer>') : source);
     }
   } finally {
     rmSync(temp, { recursive: true, force: true });

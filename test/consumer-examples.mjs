@@ -9,12 +9,17 @@ export async function checkExamples(page, base) {
   const readout = page.locator("#readout");
   const canvases = page.locator("#viewer canvas");
   const axial = page.locator('#viewer canvas[data-plane="axial"]');
+  async function checkSource() {
+    const source = page.getByRole("link", { name: "Source and license", exact: true });
+    assert.equal(await source.evaluate(link => link.href), base + "support.html#source-and-license");
+  }
   const waitForValue = value => readout.filter({ hasText: value }).waitFor();
   const openFile = (name, buffer) => page.locator("#file").setInputFiles({
     name, buffer, mimeType: "application/octet-stream"
   });
 
   await page.goto(base + "examples/");
+  await checkSource();
   await waitForValue(centre);
   assert.equal(await canvases.count(), 3);
   // The example must track the pointer before release, including on Safari.
@@ -47,6 +52,7 @@ export async function checkExamples(page, base) {
   assert.equal(await canvases.count(), 3);
 
   await page.getByRole("link", { name: "Playback", exact: true }).click();
+  await checkSource();
   await waitForValue(centre);
   await page.locator("#frame").press("End");
   await waitForValue("Voxel 24, 24, 24 · Value 192");
@@ -55,6 +61,7 @@ export async function checkExamples(page, base) {
   await page.getByRole("button", { name: "Pause", exact: true }).click();
 
   await page.getByRole("link", { name: "Findings", exact: true }).click();
+  await checkSource();
   await waitForValue(centre);
   await axial.press("ArrowRight");
   await page.locator("#save").click();

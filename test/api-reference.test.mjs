@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 import { parse } from "@babel/parser";
 import { writeReference } from "../scripts/api-reference.mjs";
 import { geometry, methods, viewer } from "../scripts/api-guide.mjs";
+import { previewHelpers, internalHelpers } from "../scripts/api-support.mjs";
 
 const checkout = resolve(import.meta.dirname, "..");
 const read = file => readFileSync(file, "utf8");
@@ -74,6 +75,12 @@ test("offline reference covers the actual public modules, methods and linked typ
   const site = read(writeReference(root, undefined, "./index.html"));
   assert.match(site, /href="\.\/index\.html"/);
   assert.match(site, /href="classic-api\.html"/);
+  assert.match(site, /href="support\.html"/);
+  for (const name of [...previewHelpers, ...internalHelpers, "viewer.setVolume", "viewer.volumeMode", "createVolumeView"]) {
+    const entry = site.split('data-name="' + name + '">')[1].split("</article>")[0];
+    assert.ok(entry.includes(name.startsWith("viewer.") || name === "createVolumeView"
+      ? "Experimental 3D API" : "Implementation helper"), name);
+  }
   assert.match(site, /href="api\.css"/);
   const output = join(root, "public");
   assert.equal(writeReference(root, undefined, "./index.html", output), join(output, "api.html"));

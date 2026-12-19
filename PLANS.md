@@ -144,10 +144,10 @@ source repository and release process.
    `@dlq` release. Confirm control of the scope, release authority, security
    contact and support policy with ACES. The current names are provisional.
    See [the earlier npm ownership discussion](https://github.com/aces/brainbrowser/issues/341).
-2. **Prepare the viewer first.** It includes geometry. Decide separately
-   whether headless users need `@brainbrowser/geometry`. Review public exports,
-   versioning and deprecation policy. Check the actual package contents,
-   source and license notices. Complete the [outstanding validation](#milestone-status)
+2. **Prepare the viewer first.** The [support policy](docs/design/public-api.md)
+   covers the viewer and its bundled geometry root. Keep the standalone
+   package private for headless use and 3D experimental. Preserve existing
+   preview imports. Complete the [outstanding validation](#milestone-status)
    for supported features.
 3. **Rehearse publication.** Verify the package metadata, run `npm publish --dry-run`
    on the release candidate and test the exact archive in a clean app. Set up trusted publishing
@@ -165,10 +165,14 @@ and fresh installs of each package. Keep [release evidence and rollback
 instructions](docs/guides/candidate-inventory.md#rehearse-a-private-release)
 with the candidate. The rehearsal grants no publishing authority.
 
-Before a beta, resolve the standalone geometry exports, review the license
-and notice findings, and agree on the scope and release process. Keep the
-independent anatomical, accessibility and discrete GPU checks open until
-there is evidence from reviewers and target devices.
+The [archive and licensing review](docs/design/package-review.md) found
+that minification can drop every BrainBrowser notice. Run the [bundle
+test](test/README.md#library-consumers) on each release build. Before a
+beta, confirm attribution, include dated notices in the next archive,
+verify access to matching source and review the intended distribution.
+Keep independent anatomy, accessibility, discrete GPU and ownership checks
+open. Revisit the standalone [implementation helpers](docs/design/public-api.md#implementation-helpers)
+only if preparing a separate geometry package for publication.
 
 ### npm release checklist
 

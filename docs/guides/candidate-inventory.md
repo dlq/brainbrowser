@@ -211,7 +211,8 @@ must be rechecked on the current files.
 
 The replacement SAX dependency ships with its full license. The historical
 GIFTI reader, modified Three.js r69 and translated NIfTI routines still
-require review wherever they are distributed. Example datasets,
-icons, colour maps, optional decoders such as Daikon, host-supplied libraries
-and older builds are outside this candidate. See the
+require review wherever they are distributed. The viewer includes
+[Viridis colour stops](../design/package-review.md#license-text-and-provenance).
+Example datasets, icons, external colour maps, optional decoders such as
+Daikon, host-supplied libraries and older builds are outside this candidate. See the
 [dependency review](../design/dependencies.md) before adding them.

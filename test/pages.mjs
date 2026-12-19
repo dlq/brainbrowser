@@ -51,6 +51,15 @@ try {
   assert.equal(await firstCommand(), install);
   assert.equal(await page.locator("a[download]").count(), 0);
   await checkGuideLinks(page);
+  await page.getByRole("link", { name: "API support and license", exact: true }).first().click();
+  await page.waitForURL(base + "support.html");
+  assert.equal(await page.locator('#source-and-license').count(), 1);
+  assert.equal(await page.getByRole("link", { name: "Download the source ZIP" }).getAttribute("href"),
+    repository + "/archive/" + (process.env.GITHUB_SHA ?? "HEAD") + ".zip");
+  const license = await page.locator('article a[href="examples/LICENSE"]').evaluate(async link =>
+    (await fetch(link.href)).text());
+  assert.equal(license, readFileSync(new URL("../LICENSE", import.meta.url), "utf8"));
+  await page.goto(base);
   await page.getByRole("link", { name: "Get the viewer archive" }).click();
   await page.waitForURL(base + "getting-started.html#get-the-viewer-archive");
   assert.equal(await firstCommand(), install);

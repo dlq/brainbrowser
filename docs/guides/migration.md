@@ -3,6 +3,8 @@
 This fork provides private development artifacts. Existing hosts can keep
 their backend selection while trying the viewer on synthetic inputs. Keep
 a record of the previous artifact hash and settings in the host.
+Check [API support and license](support.md) when choosing imports or
+preparing a deployment.
 
 ## Pick the smallest entry point
 
@@ -366,7 +368,7 @@ selections from MINC, DICOM or MGH. Never relabel an affine as an sform.
    source, notices, source availability and intended network deployments
    with the appropriate reviewers. Avoid shipping historical models with a
    library release.
-3. Confirm the package scope, release signer, support policy, change log,
+3. Confirm the package scope, release signer, maintenance commitments, change log,
    migration window, security contact and maintenance ownership. Keep
    private manifest flags until those decisions have been made.
 4. Ask each host team to verify its [adoption criteria](../research/README.md#bids-explorer-adoption-criteria),

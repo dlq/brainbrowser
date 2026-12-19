@@ -4,6 +4,7 @@
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { viewer, methods, geometry, typeNotes } from "./api-guide.mjs";
+import { supportNote } from "./api-support.mjs";
 
 const read = path => readFileSync(path, "utf8").replaceAll("\r\n", "\n");
 const escape = value => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
@@ -144,11 +145,15 @@ function render(root, part, docsHome) {
     const { name, id, paths = [], guide, comment } = item;
     const { text, returns, errors, example: code } = typeof guide === "string" ? { text: guide } : guide || {};
     const description = text || comment?.replace(/^@internal /, "Internal helper. ") || (item.type && typeNotes[name]);
+    // The support policy accompanies the combined docs. The individual
+    // archives keep the exact standalone references they shipped with.
+    const note = !part && supportNote(name);
+    const summary = description ? `<p>${escape(description)}</p>` : "";
     const from = paths.map(mod => link(mod.id, mod.path)).join(" · ");
     const js = part === "viewer" ? code?.replaceAll('"@brainbrowser/geometry"', '"@brainbrowser/viewer/geometry"') : code;
     return `<article id="${id}" data-name="${name}"><h3>${link(id, name)}</h3>
       ${from ? `<div class="paths">${from}</div>` : ""}
-      ${description ? `<p>${escape(description)}</p>` : ""}
+      ${note ? `<p><strong>${escape(note)}</strong></p>` : ""}${summary}
       ${signature(item)}
       ${returns ? `<p><strong>Returns</strong> ${escape(returns)}</p>` : ""}
       ${errors ? `<p><strong>Errors</strong> ${escape(errors)}</p>` : ""}
@@ -169,6 +174,7 @@ function render(root, part, docsHome) {
   section("measurements", "Geometry and measurements", functions.map(entry), shortcuts(functions));
   section("modules", "Import paths", modules.map(({ id, path, names }) =>
     `<article id="${id}" data-name="${escape(path)}"><h3>${link(id, path)}</h3><div class="links">${names.map(name => link(name, name)).join(" ")}</div></article>`),
+    (part ? "" : "<p>In a viewer app, use <code>@brainbrowser/viewer/geometry</code>. The standalone geometry subpaths are for compatibility with earlier previews.</p>") +
     "<p>These ES module paths refer to locally installed preview packages. Use a type-only import for TypeScript types. Select a name to see its signature and available paths.</p>");
   types.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   section("types", "Public types", types.filter(t => t.paths.length).map(entry));
@@ -276,7 +282,7 @@ ${docsHome ? `<a class="back" href="${escape(docsHome)}">← Documentation</a>` 
 </header>
 <main>
 <h1>${escape(title)}</h1>
-<div class="meta">${library}</div>
+<div class="meta">${library}${docsHome ? '<a href="support.html">API support and license</a>' : ""}</div>
 ${entries}
 <a class="to-top" href="#top">Back to top</a>
 </main>

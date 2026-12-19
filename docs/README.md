@@ -35,6 +35,7 @@ TypeScript declarations in `build/viewer/api.html`.
 
 ## Embed and distribute
 
+- [Choose supported imports and find the source and license](guides/support.md)
 - [Mount two viewers, replace a load and dispose under a strict CSP](guides/embedding.md)
 - [Check the installed package in a VS Code webview](guides/webview.md)
 - [Test independent portal panels](guides/portal.md) and [review BIDS Explorer and CBRAIN trial results](research/host-trials.md)
