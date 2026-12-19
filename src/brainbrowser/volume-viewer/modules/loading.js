@@ -737,12 +737,27 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
       gesture.push(listen(panel, target, event_name, handler, options));
     }
 
-    function endGesture() {
+    function endGesture(event) {
       while (gesture.length) gesture.pop()();
       touching = false;
       last_touch_distance = null;
+      // The canvas tracker has already recorded a new press. Otherwise
+      // release its buttons even if the mouseup never reached the canvas.
+      if (!event || event.type !== "mousedown") {
+        panel.mouse.left = panel.mouse.middle = panel.mouse.right = false;
+      }
       panel.anchor = null;
       panel.updated = true;
+    }
+
+    function beginGesture(event) {
+      event.preventDefault();
+      endGesture(event);
+      canvas.focus();
+      if (viewer.active_panel !== panel || (event.type === "touchstart" && !panel.touches.length)) return false;
+      duringGesture(window, "blur", endGesture);
+      duringGesture(document, "visibilitychange", endGesture);
+      return true;
     }
 
     // Use the event itself for the first press. CSS size and canvas pixels
@@ -825,13 +840,13 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
       if (touching && next && next.matches && next.matches("canvas.slice-display")) return;
       endGesture();
     });
-    panel.addEventListener("eventmodelcleanup", endGesture);
+    panel.addEventListener("eventmodelcleanup", function() {
+      if (viewer.active_panel === panel) viewer.active_panel = null;
+      endGesture();
+    });
 
     listen(panel, canvas, "mousedown", function(event) {
-      event.preventDefault();
-      endGesture();
-      canvas.focus();
-      if (viewer.active_panel !== panel) return;
+      if (!beginGesture(event)) return;
       duringGesture(document, "mousemove", function(move) {
         if (move.target !== canvas) return;
         move.preventDefault();
@@ -842,13 +857,8 @@ BrainBrowser.VolumeViewer.modules.loading = function(viewer) {
     });
 
     listen(panel, canvas, "touchstart", function(event) {
-      event.preventDefault();
-      endGesture();
-      canvas.focus();
-      if (viewer.active_panel !== panel || !panel.touches.length) return;
+      if (!beginGesture(event)) return;
       touching = true;
-      duringGesture(window, "blur", endGesture);
-      duringGesture(document, "visibilitychange", endGesture);
       duringGesture(canvas, "touchend", endGesture);
       duringGesture(canvas, "touchcancel", endGesture);
       if (panel.touches.length === 2) {

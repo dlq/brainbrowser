@@ -33,12 +33,16 @@
     });
   }
 
-  function pressRight(target) {
+  function press(target, code) {
     var key = document.createEvent("Event");
     key.initEvent("keydown", true, true);
-    Object.defineProperty(key, "which", { value: 39 });
+    Object.defineProperty(key, "which", { value: code });
     target.dispatchEvent(key);
     return key.defaultPrevented;
+  }
+
+  function pressRight(target) {
+    return press(target, 39);
   }
 
   QUnit.module("Volume viewer lifecycle");
@@ -346,6 +350,64 @@
       touch(first, "touchstart", [5, 15]);
       viewer.dispose();
       assert.notOk(touch(first, "touchmove", [5, 20]), "detached panels release the gesture");
+    } finally {
+      viewer.dispose();
+    }
+  });
+
+  QUnit.test("an interrupted mouse drag cannot move linked voxels or restart a measurement", function(assert) {
+    var viewer = mount();
+    try {
+      viewer.setDefaultPanelSize(80, 48);
+      viewer.loadVolume(scan(false));
+      viewer.loadVolume(scan(true));
+      viewer.synced = true;
+      var panel = viewer.volumes[0].display.getPanel("zspace");
+      var canvas = panel.canvas;
+      function mouse(type, x) {
+        var box = canvas.getBoundingClientRect();
+        return !canvas.dispatchEvent(new MouseEvent(type, {
+          bubbles: true, cancelable: true, clientX: Math.ceil(box.left + x), clientY: Math.ceil(box.top + 24)
+        }));
+      }
+      ["blur", "visibilitychange", "mouseup"].forEach(function(type) {
+        mouse("mousedown", 24);
+        press(canvas, 17);
+        assert.ok(panel.anchor, "Ctrl starts measuring during the active drag");
+        (type === "blur" ? window : document).dispatchEvent(new Event(type));
+        assert.notOk(mouse("mousemove", 72), type + " ends the drag");
+        assert.ok(pressRight(canvas), "the focused panel still handles keys");
+        viewer.volumes.forEach(function(volume) {
+          assert.deepEqual(volume.getWorldCoords(), { x: 14, y: 21, z: 32 }, "only the arrow moves the cursor");
+        });
+        press(canvas, 17);
+        assert.strictEqual(panel.anchor, null, "Ctrl alone cannot measure after " + type);
+      });
+    } finally {
+      viewer.dispose();
+    }
+  });
+
+  QUnit.test("replacing a focused panel revokes shortcuts on the retired canvas", async function(assert) {
+    var viewer = mount();
+    try {
+      await new Promise(function(resolve) {
+        viewer.loadVolumes({ volumes: [temporalScan(10), temporalScan(100)], complete: resolve });
+      });
+      viewer.synced = true;
+      var volume = viewer.volumes[0];
+      var old = volume.display.getPanel("zspace");
+      var peer = viewer.volumes[1].display.getPanel("zspace");
+      old.canvas.focus();
+      volume.display.setPanel("zspace", VolumeViewer.createPanel({
+        volume: volume, axis: "zspace", canvas: document.createElement("canvas")
+      }));
+      assert.strictEqual(viewer.active_panel, null, "the host may retire a panel before removing its canvas");
+      assert.notOk(press(old.canvas, 32), "Space on a retired canvas belongs to the host");
+      assert.strictEqual(peer.volume.current_time, 0, "the linked image did not advance");
+      peer.canvas.focus();
+      assert.ok(press(peer.canvas, 32));
+      assert.strictEqual(volume.current_time, 1, "a live panel still advances both images");
     } finally {
       viewer.dispose();
     }
