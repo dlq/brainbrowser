@@ -72,7 +72,7 @@ function phantom(slice, options = {}) {
     element(0x20, 0x13, "IS", descending ? 3 - slice : slice + 1),
     ...(position === null ? [] : [element(0x20, 0x32, "DS", pos.join("\\"))]),
     element(0x20, 0x37, "DS", cosines.join("\\")),
-    element(0x20, 0x52, "UI", uid + ".5"),
+    element(0x20, 0x52, "UI", options.frameOfReferenceUID ?? uid + ".5"),
     ...(options.time === undefined ? [] : [element(0x20, 0x100, "IS", options.time)]),
     element(0x28, 2, "US", 1),
     element(0x28, 4, "CS", options.photometric ?? "MONOCHROME2"),

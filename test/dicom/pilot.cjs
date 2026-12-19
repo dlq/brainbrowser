@@ -7,13 +7,18 @@ async function pilot({ generated, padding, invalidPixels, threshold, fractional,
   windows, invalidGeometry, unsupported, depth, oblique }) {
   const { createVoxelGeometry } = await import("https://geometry.test/geometry/voxel-geometry.mjs");
   const { createClassicImage } = await import("https://geometry.test/geometry/classic.mjs");
-  const { captureViewerState } = await import("https://geometry.test/geometry/viewer-state.mjs");
-  const { captureFinding, verifyFinding } = await import("https://geometry.test/geometry/finding.mjs");
+  const { verifyFinding } = await import("https://geometry.test/geometry/finding.mjs");
+  const { createViewer } = await import("https://geometry.test/viewer/index.mjs");
   const { createSliceView, defaultSliceDisplay } = await import("https://geometry.test/viewer/slices.mjs");
   const { createVolumeView } = await import("https://geometry.test/viewer/volume3d.mjs");
   const loader = BrainBrowser.VolumeViewer.volume_loaders.dicom;
   const buffer = bytes => Uint8Array.from(bytes).buffer;
-  const files = generated.map((bytes, i) => new File([buffer(bytes)], "TESTONLY-" + i + ".dcm"));
+  const files = generated.map((bytes, i) => {
+    const file = new File([buffer(bytes)], "TESTONLY-" + i + ".dcm");
+    return Object.defineProperty(file, "webkitRelativePath", {
+      value: "TESTONLY-DIRECTORY/study/" + file.name, enumerable: true
+    });
+  });
   const options = { dicom_file: files };
   function check(ok, message) {
     if (!ok) throw new Error("DICOM: " + message);
@@ -144,12 +149,23 @@ async function pilot({ generated, padding, invalidPixels, threshold, fractional,
     privateData([volume.header, volume.dicom, sample, scalar]);
     const source = { id: "series-" + n, revision: "1" };
     const position = { space: "worldMM", xyz: [-8.4, -15.8, 13] };
-    const state = captureViewerState(scalar, { source, position });
-    const json = JSON.stringify(captureFinding(scalar, source, state));
-    privateData(json);
-    const reopened = verifyFinding(scalar, source, JSON.parse(json));
-    check(reopened.value === 1 && reopened.state.storedVoxel.join() === "2,1,0",
-      "exported finding lost the patient-space measurement");
+    const host = document.body.appendChild(document.createElement("div"));
+    const viewer = createViewer(host);
+    try {
+      await viewer.load(scalar);
+      viewer.setPosition(position);
+      const session = viewer.capture(source);
+      const json = JSON.stringify(viewer.captureFinding(source));
+      privateData([session, json]);
+      check(session.selection.source.id === source.id && session.selection.storedVoxel.join() === "2,1,0",
+        "session lost the selected series or patient-space position");
+      const reopened = verifyFinding(scalar, source, JSON.parse(json));
+      check(reopened.value === 1 && reopened.state.storedVoxel.join() === "2,1,0",
+        "exported finding lost the patient-space measurement");
+    } finally {
+      viewer.dispose();
+      host.remove();
+    }
     volume.color_map = BrainBrowser.createColorMap(gray, { scale: 255 });
     const image = volume.getSliceImage(volume.slice("zspace", 0));
     check(image.width === 8 && image.height === 9, "wrong physical slice dimensions");
@@ -429,15 +445,9 @@ module.exports = async function verifyPilot(page) {
   let disclosure = false;
   const watch = message => { if (/TESTONLY|302719010001234567890/i.test(message.text())) disclosure = true; };
   page.on("console", watch);
-  for (const file of ["viewer-state.mjs", "finding.mjs", "record.mjs"]) {
-    await page.route("https://geometry.test/geometry/" + file, route =>
-      route.fulfill({ path: join(__dirname, "../../build/geometry", file),
-        contentType: "text/javascript", headers: { "Access-Control-Allow-Origin": "*" } }));
-  }
-  await page.route("https://geometry.test/viewer/**", route => {
-    const file = new URL(route.request().url()).pathname.slice("/viewer/".length);
-    if (!["slice-layout.mjs", "slices.mjs", "volume3d.mjs", "readout.mjs", "palette.mjs", "png.mjs"].includes(file)) return route.abort();
-    return route.fulfill({ path: join(__dirname, "../../build/viewer", file),
+  await page.route(/^https:\/\/geometry\.test\/(?:geometry|viewer)\/[\w-]+\.mjs$/, route => {
+    const file = new URL(route.request().url()).pathname.slice(1);
+    return route.fulfill({ path: join(__dirname, "../../build", file),
       contentType: "text/javascript", headers: { "Access-Control-Allow-Origin": "*" } });
   });
   let rays;
@@ -493,6 +503,6 @@ module.exports = async function verifyPilot(page) {
     page.off("console", watch);
   }
   if (disclosure) throw new Error("Synthetic identifier in DICOM console output");
-  console.log("DICOM pydicom, presentation, selection, bounds, cancellation, finding and PNG privacy passed.",
+  console.log("DICOM pydicom, presentation, selection, bounds, cancellation, session, finding and PNG privacy passed.",
     rays ? rays + " WebGL2 rays." : "WebGL2 unavailable.");
 };

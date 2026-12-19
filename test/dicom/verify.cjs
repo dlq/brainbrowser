@@ -167,7 +167,7 @@ async function verifyGrouping({ planes, invalid }) {
   const buffers = planes.map(bytes => Uint8Array.from(bytes).buffer);
   const parse = buffer => daikon.Series.parseImage(new DataView(buffer));
   const images = buffers.map(buffer => Object.freeze(parse(buffer)));
-  const groups = [[0, 2], [1, 3], [4], [5], [6, 7], [8]];
+  const groups = [[0, 2], [1, 3], [4], [5], [6, 7], [8], [9, 10]];
   async function reject(dicom_source) {
     try {
       await loader({ dicom_source });
@@ -179,16 +179,19 @@ async function verifyGrouping({ planes, invalid }) {
   }
   // Adjacent slices with different echo lists would otherwise fit perfectly.
   await reject(buffers.slice(0, 2));
+  // Same study, series and grid, but different frames of reference.
+  await reject([buffers[6], buffers[9]]);
+  await reject({ images: [images[6], images[9]] });
   for (const dicom_source of [buffers, { images }]) {
     for (const [group, indices] of groups.entries()) {
       const volume = await loader({ dicom_source, selectSeries(choices) {
-        if (JSON.stringify(choices) !== JSON.stringify(groups)) throw new Error("Wrong echo/time groups");
+        if (JSON.stringify(choices) !== JSON.stringify(groups)) throw new Error("Wrong DICOM groups");
         return group;
       } });
       if (volume.data.length !== 35 * indices.length) throw new Error("Wrong DICOM group size");
       for (let k = 0; k < indices.length; k++) {
         const expected = 1000 * (group + 1) + 100 * k + 64;
-        if (volume.getIntensityValue(4, 6, k) !== expected) throw new Error("Wrong echo/time sample");
+        if (volume.getIntensityValue(4, 6, k) !== expected) throw new Error("Wrong DICOM group sample");
       }
     }
   }
@@ -306,7 +309,8 @@ module.exports = async function verifyDicom(page) {
       [1, 1000, "1\\2", 3], [0, 2000, "1\\3", 3], [0, 1000, "+01\\02", "+03"],
       [1, 2000, "1\\3", 3], [0, 3000, "1", 3], [0, 4000, "1\\2", 4],
       [1, 5000], [0, 5000, "", ""], [0, 6000, undefined, 0]
-    ].map(([k, base, echo, time]) => Array.from(phantom(k, { mr: true, base, echo, time }))),
+    ].map(([k, base, echo, time]) => Array.from(phantom(k, { mr: true, base, echo, time })))
+      .concat([0, 1].map(k => Array.from(phantom(k, { mr: true, base: 7000, frameOfReferenceUID: "2.25.42" })))),
     invalid: [
       { echo: "1\\2X" }, { echo: "0000000000001" }, { echo: "-2147483649" },
       { time: "1X" }, { time: "1\\2" }, { time: "2147483648" }
