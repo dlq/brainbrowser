@@ -16,7 +16,7 @@ checksums give us a fixed point before the refactoring passes. Compare
 also with [dev.45](https://github.com/dlq/brainbrowser/tree/d9767acb23a9597835080fe5203182da3e090282)
 (geometry dev.31) to isolate changes since the last pass. The
 [module boundaries](docs/design/architecture.md#module-boundaries) apply
-to the current viewer dev.47 and geometry dev.33. Run the [migration checks](docs/guides/migration.md#rehearse-an-upgrade-and-rollback)
+to the current viewer dev.48 and geometry dev.34. Run the [migration checks](docs/guides/migration.md#rehearse-an-upgrade-and-rollback)
 against both before considering a change to the evaluation pin.
 
 Independent anatomy and screen-reader trials and a discrete GPU replay
@@ -90,6 +90,23 @@ still depends on example permissions, package ownership and support terms.
 
 The [validation history](docs/research/validation.md) records earlier builds,
 individual regression tests, device details and measurements.
+
+## User and developer experience
+
+Make it easy to try a real task, embed the component, diagnose a problem
+and trust the result. Keep the [consumer guides](docs/README.md#use-the-library)
+and installed examples in step with every private build.
+
+- **Now** — Require a successful [installed consumer check](test/README.md#library-consumers)
+  on Linux, macOS and Windows. Keep framework dependencies in the isolated
+  cookbook tests. Preserve a working plain HTML path.
+- **Next** — Test the [same user and developer tasks](docs/design/positioning.md#make-the-first-use-worth-comparing)
+  with first-time participants using BrainBrowser and a pinned NiiVue build.
+  Aim for a correct first image within five minutes with the offline guide.
+  Record source setup separately. Investigate any wrong result, failed recovery
+  or inaccessible control before treating speed as a success.
+- **Before distribution** — Recheck the [release decisions](docs/guides/migration.md#release-decisions-still-required).
+  Compare actual onboarding results before making public usability claims.
 
 ## Compatibility with host applications
 

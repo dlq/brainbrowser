@@ -71,3 +71,30 @@ whether BIDS Explorer can switch libraries. Keep that host decision separate
 from BrainBrowser's [own milestones](../../PLANS.md). A plain web page, a CBRAIN
 portal and a webview should be able to share the same measurement code while
 choosing their own controls, storage and access policies.
+
+## Make the first use worth comparing
+
+Our goal is for a developer to embed a working image and for a researcher
+to verify a measurement without opening the library source. Start with
+the [first image](../guides/getting-started.md). It runs locally on an
+identified synthetic scan, gives an expected value and shows who supplies
+each control. A failure should leave an actionable next step.
+
+Compare both libraries on the same computer, browser, scan, hosting
+constraints and task descriptions. Pin both versions. Record how each was
+obtained, including any build or registration steps. Time acquisition
+separately from use of a prepared package. Offer the same amount of help.
+Alternate library order between participants and keep their first attempts.
+
+| Participant | Task | Evidence |
+| --- | --- | --- |
+| Researcher | Open the synthetic scan, move a crosshair with a keyboard and return to the centre. Select the fourth frame. | The centre reads 144 initially and 192 on frame four. Record any confusion between displayed and stored coordinates or frame numbers. |
+| Researcher | Save a point, move away and recover it. | Compare the selected location, frame and value. Record what the host must save and any unsupported steps separately. |
+| Developer | Start with a blank app, display three linked slices and read a selected value. | Time to a correct first image, installation steps, guide searches, copy edits and host code required. |
+| Developer | Try a truncated file, replace it with a good scan, then close and reopen during loading. | Record the visible error, route to recovery, stale messages, duplicate canvases and any lost keyboard focus. |
+
+Report correct unaided completions, elapsed time, requests for help and
+unresolved errors per task. Separate results for people with prior experience.
+Record accessibility barriers and the participant's own explanation of
+the displayed value. Automated tests verify the examples and expected
+values. They cannot establish that people find one library easier to use.

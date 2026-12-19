@@ -96,6 +96,7 @@ editing minified files by hand.
 | Check style and lint | `npm run format:check` and `npm run lint` |
 | Apply formatting and review the changes | `npm run format` followed by `git diff` |
 | Check documentation links | `npm run test:docs` |
+| Exercise [the installed guides and recipes](test/README.md#library-consumers) | `npm run test:consumer` |
 | Run the compiler and Node tests | `npm run test:unit` |
 | Exercise viewer interactions in Chromium | `npm run test:browser` |
 | Check installed packages and synthetic streams | `npm run test:integration` |
@@ -131,6 +132,8 @@ Converter checks also use Python 3 and a POSIX shell. See the
 Use `npm run classic` for the [original viewers](http://127.0.0.1:8000/).
 Run `npm run build` to rebuild the classic scripts, workers and both typed
 packages. `npm run docs:api` generates `build/viewer/api.html`.
+Run `npm run docs:serve` for the [consumer site](docs/README.md#use-the-library).
+Edit the Markdown guides and examples in the checkout and restart after changes.
 For local tarballs use `npm run pack:local`. After committing build inputs,
 verify the [inventory](docs/guides/candidate-inventory.md) with
 `npm run test:candidate`. See the [private ZIP recipe](docs/guides/candidate-inventory.md#reproduce-the-private-zip)

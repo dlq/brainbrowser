@@ -14,6 +14,10 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Viewer dev.48 and geometry dev.34 ship a searchable reference in
+  `dist/api.html`. The [offline guide](docs/guides/getting-started.md)
+  includes three examples, framework recipes and troubleshooting. Both
+  packages keep the same runtime APIs and data formats.
 - Viewer dev.47 and geometry dev.33 refresh the source formatting included
   in the private packages. Public imports and behaviour are unchanged.
 

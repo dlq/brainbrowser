@@ -11,6 +11,22 @@ for the current code and [contributions](CONTRIBUTING.md). The fork’s
 The ESM and TypeScript packages and research workflows are experimental.
 No new public package has been released.
 
+## Use BrainBrowser in an application
+
+Start with the [first image guide](docs/guides/getting-started.md) or
+[browse the examples](docs/guides/examples.md). The viewer supplies
+linked canvases and keyboard navigation. Your application chooses the
+file and controls. You can also [measure a scan without a browser](src/geometry/README.md).
+
+From a checkout with Node 24 and npm 11, run `npm run setup` and
+`npm run docs:serve`. Open the [local guide](http://127.0.0.1:8012/)
+to try a synthetic scan, download the private packages and search the API.
+If you have the offline guide, run `node serve.mjs` in its folder.
+
+Choose a [JavaScript, TypeScript, React or Vue recipe](docs/guides/integrations.md),
+check [formats and troubleshooting](docs/guides/troubleshooting.md) or
+follow the [plain HTML example](docs/guides/embedding.md).
+
 ## Try the viewer and compare scans
 
 Use Git, Node 24 and npm 11. The demos include synthetic scans.

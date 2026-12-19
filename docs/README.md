@@ -1,5 +1,21 @@
 # Documentation
 
+## Use the library
+
+1. [Open your first image](guides/getting-started.md) and verify the
+   centre voxel. [Try playback and finding restoration](guides/examples.md).
+2. [Embed the viewer](guides/integrations.md) in JavaScript, TypeScript,
+   React or Vue. For a script without a DOM use [geometry](../src/geometry/README.md).
+3. [Check format support, recover from an error or ask for help](guides/troubleshooting.md).
+
+After setup, `npm run docs:serve` opens a local server for the
+[searchable guide](http://127.0.0.1:8012/). Use `npm run docs:build`
+to prepare `build/docs/` without starting a server. This folder travels
+with its own launcher, sample scans, private archives and API reference.
+Copy it to a machine with Node 24 and run `node serve.mjs` inside it.
+
+## Explore further
+
 Start with [the typed viewer](../src/viewer/README.md), [a five-minute comparison](guides/review.md), [the classic
 viewers](guides/classic.md) or [the JavaScript and TypeScript package](../src/geometry/README.md).
 The [roadmap](../PLANS.md) tracks active work. The
