@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { Matrix } from "../geometry/affine.mjs";
+import { validateAffine, type Matrix } from "../geometry/affine.mjs";
 import { checkedRegistration, type Registration } from "../geometry/comparison.mjs";
 import type { SavedRegistration } from "../geometry/paired-finding.mjs";
 import { segmentationBoundaries } from "../geometry/qc.mjs";
 import { createGridSampler } from "../geometry/reslice.mjs";
+import { copyPoint } from "../geometry/sampling.mjs";
 import { identicalGrid, nativeFrame, type ScalarImage } from "../geometry/scalar-image.mjs";
 import { sourceRef, type SourceRef } from "../geometry/viewer-state.mjs";
 import type { Point, Position } from "../geometry/voxel-geometry.mjs";
@@ -86,18 +87,20 @@ export function prepareOverlay(base: ScalarImage, input: SliceOverlay) {
     Object.freeze({ aToB: mapping.matrix });
   const saved = registration !== "same-world" && "deformation" in registration ?
     Object.freeze({ deformation: registration.deformation }) : registration;
-  const { affineMM } = image.transform;
+  // Captured sessions outlive the borrowed image and its host-owned grid arrays.
+  const { matrix: affineMM } = validateAffine(image.transform.affineMM);
   if (!affineMM || !base.transform.affineMM) throw new RangeError("Both images need world coordinates in mm");
+  const dimensions = copyPoint(image.dimensions);
   if (frame === "linked" && image.frames !== base.frames) throw new RangeError("Linked frames must match");
   if (!Number.isFinite(opacity) || opacity < 0 || opacity > 1) throw new RangeError("Expected opacity from 0 to 1");
   const inverted = style.kind === "scalar" && image.presentation?.inverted === true;
-  const settings = Object.freeze({ source, registration: saved, affineMM, dimensions: image.dimensions,
+  const settings = Object.freeze({ source, registration: saved, affineMM, dimensions,
     frames: image.frames, frame, opacity, style, inverted, ...(volume && { volume }) });
   const colors = style.kind === "scalar" ? lookup(style.colorMap) : null;
   const interpolation = style.kind === "scalar" ? style.interpolation : "nearest";
   const binding = { image, registration, source };
   const aligned = volume && registration === "same-world" &&
-    identicalGrid(base.dimensions, base.transform.affineMM, image.dimensions, affineMM);
+    identicalGrid(base.dimensions, base.transform.affineMM, dimensions, affineMM);
 
   function color(value: number) {
     if (style.kind !== "scalar") return value === 0 ? null : style.color;

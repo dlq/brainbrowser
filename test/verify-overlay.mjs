@@ -135,6 +135,29 @@ export async function verifyOverlay(page) {
       check(!viewer.selection.overlay, "replacement drops overlay");
       pixel(128,256,gray);
       const count = events;
+
+      // The host can reuse its grid arrays after removal. Keep the original
+      // capture in memory so serialization cannot hide an aliased row.
+      const borrowed = { ...image, dimensions: [...image.dimensions], transform: structuredClone(image.transform) };
+      viewer.setOverlay({ ...layer, image: borrowed });
+      const detached = viewer.capture(source);
+      viewer.setOverlay(null);
+      borrowed.dimensions[0] = 6;
+      borrowed.transform.affineMM[0][3] = 7;
+      const snapshot = detached.overlay;
+      check(snapshot.dimensions[0] === 5 && snapshot.affineMM[0][3] === 6 && snapshot.value === 4,
+        "reused host arrays changed the captured overlay");
+      check(Object.isFrozen(snapshot.dimensions) && Object.isFrozen(snapshot.affineMM) &&
+        snapshot.affineMM.every(Object.isFrozen), "mutable overlay geometry");
+      const { dimensions, transform: { affineMM } } = borrowed;
+      for (const change of [{ dimensions }, { affineMM }, { dimensions, affineMM }]) {
+        const other = createScalarImage({ ...grid, ...change, read: () => 4 });
+        await reject(() => viewer.restore(source, detached, { ...binding, image: other }), "changed grid with same label");
+      }
+      check(!viewer.selection.overlay, "a mismatched grid restored an overlay");
+      await viewer.restore(source, detached, binding);
+      pixel(192,256,red);
+
       const data = Uint8Array.from(raw);
       await reject(() => readScalarImage(data, { mode: "paged" }), "paged standalone decode");
       await reject(() => readScalarImage(data.subarray(0, 50)), "truncated input");
