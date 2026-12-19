@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { classicNotices, zlibNotice } from "../scripts/classic-notices.mjs";
 
@@ -11,6 +12,31 @@ const { version, devDependencies } = JSON.parse(read("package.json"));
 const { packages } = JSON.parse(read("package-lock.json"));
 const target = "build/brainbrowser-" + version;
 const inspect = load => classicNotices(load, target, devDependencies, packages);
+
+test("the project license, header and modified Three.js match the historical source", () => {
+  const { files } = JSON.parse(read("docs/research/baseline.json"));
+  for (const path of ["LICENSE", "license-header.txt", "src/brainbrowser/surface-viewer/lib/three.js"]) {
+    const baseline = files.find(file => file.path === path);
+    assert(baseline, "Missing historical entry for " + path);
+    assert.equal(createHash("sha256").update(read(path)).digest("hex"), baseline.sha256, path);
+  }
+});
+
+test("both classic viewers and every BrainBrowser worker keep the complete banner", () => {
+  const banner = read("license-header.txt").trimEnd() + "\n/* BrainBrowser v" + version +
+    " · Tarek Sherif, Nicolas Kassis, Paul Mougel and contributors */\n";
+  const check = (path, text = read(path)) => assert(text.startsWith(banner), "Incomplete banner in " + path);
+  for (const name of ["volume", "surface"]) check(target + "/brainbrowser." + name + "-viewer.min.js");
+  for (const name of readdirSync(new URL("../src/brainbrowser/workers/", import.meta.url))) {
+    if (!name.endsWith(".js")) continue;
+    const path = target + "/workers/" + name;
+    // The XML dependency is a standalone copy of SAX with its own notice.
+    if (name === "gifti-reader.js") assert(read(path).startsWith("/*! sax " + devDependencies.sax + " "));
+    else check(path);
+  }
+  const worker = target + "/workers/gifti.worker.js";
+  assert.throws(() => check(worker, read(worker).replace("McGill University", "")), /Incomplete banner/);
+});
 
 test("classic notices reach each generated file and cannot be shortened", () => {
   const notices = inspect(read);
