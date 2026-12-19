@@ -206,6 +206,12 @@ The first three tests pair legacy XYZ input with hand-mapped RAS input for
 positive, reflected and permuted affines. These mappings are test inputs,
 not a built-in RAS conversion feature.
 
+With full Git history, run `node test/verify-historical-coordinates.mjs`
+from the repository root to replay the [standalone phantom](../docs/research/coordinates.html)
+against the original [2.5.6 bundle](https://github.com/aces/brainbrowser/tree/671e08bf3581ed72bcf68114ee867dde4fe713c4/build/brainbrowser-2.5.6).
+The Chromium CI job checks all six rows offline. The regular source and
+bundle tests use this checkout and work in shallow clones.
+
 Six axis orders times eight sign combinations exercise all 48 axis-aligned
 orientations. For each, verify header order, frame count, world coordinates
 and four signal samples at every corner and an interior point. Expectations
@@ -303,17 +309,20 @@ absolute RAS positions, inverse transforms, cursor and slice agreement,
 rejected geometry, mixed series, rescaling and byte budgets. The bundle
 page also exercises the viewer's three-panel loading callback.
 
-The [grouping check](dicom/verify.cjs) interleaves nine MR planes from
-six groups. Raw bytes and frozen Daikon images must yield identical groups
-and samples in patient order. The test separates overlapping echo lists,
-missing and zero time identifiers, and rejects malformed values.
+The [grouping check](dicom/verify.cjs) uses eleven MR planes from seven
+groups. Raw bytes and frozen Daikon images must yield identical groups and
+samples in patient order. Adjacent slices in the same series require an
+explicit choice when their frame of reference differs. The test also
+separates overlapping echo lists, distinguishes missing and zero time
+identifiers and rejects malformed values.
 
 For 420 axial, sagittal, reflected and oblique locations, an independently encoded NIfTI
 image stores the same values in a different order. Check each absolute RAS
 position within 0.00001 mm and use the DICOM world position to sample NIfTI.
-The [export checks](dicom/pilot.cjs) reopen a JSON finding and decode the
-exported PNG. They look for the synthetic identifiers and private tag in
-the artifacts. Text already burned into the pixels can still be visible.
+The [export checks](dicom/pilot.cjs) capture a viewer session, reopen a
+JSON finding and decode the exported PNG. They check all three for synthetic
+identifiers, private tag values, filenames and directory paths. Text already
+burned into the pixels can still be visible.
 
 ## Research review
 

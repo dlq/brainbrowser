@@ -78,42 +78,48 @@ a clean compilation of the matching sources. The
 
 ## Independently reviewable work
 
-Each row has a concrete check. Group changes for review according to the [upstream sequence](../../PLANS.md#upstream-contributions). Split by format or browser where needed. P0 precedes public API commitments. Run the GPU feasibility study once geometry is stable, in parallel with slice work. The surface track can start characterization immediately.
+Follow the links in each row to inspect the checks. Start with `npm test`
+from the repository root. The [test guide](../../test/README.md) covers
+separate runs that need Git history, reference data or specific hardware.
+Use `npm run test:candidate` to check the private build. See the
+[milestone table](../../PLANS.md#milestone-status) for remaining manual
+reviews and distribution decisions. Keep [upstream contributions](../../PLANS.md#upstream-contributions)
+separate from private evaluation.
 
 | Order | Change | Evidence required for acceptance |
 | --- | --- | --- |
-| P0.1 | Turn the [standalone phantom](../research/coordinates.html) into automated loader tests | Current source and pinned bundle produce the documented six rows. Fail on missing callbacks |
-| P0.2 | Review #374 in a clean environment, preserve existing suites | Record baseline failure or success and run both pages over HTTP with zero failed assertions |
-| P0.3 | Pin a supported Node LTS, package manager, lockfile and browser runner | Clean install and CI on a second machine, no global CLI or system browser assumptions |
-| P0.4 | Catalogue shipped scripts, workers, patches, example assets and licenses | Hash and source for every redistributed file, unresolved provenance flagged |
-| P0.5 | Add affine selection and validity metadata in a pure module | qform-only, sform-only, conflict, missing, singular and nonfinite cases tested |
-| P0.6 | Implement stored ↔ oriented mapping | All 48 signed permutations of unequal dimensions preserve values and invert exactly |
-| P0.7 | Add world conversion and a typed position façade | Both discrepancy rows resolve to the analytical RAS samples. Legacy rows remain stable. Check [half ties on translated grids](../../test/paired-finding.test.mjs) |
-| P1.1 | Introduce ESM volume entry and declarations alongside classic scripts | Install packed artifact in plain JS and strict TS consumers. No undeclared global, mesh download or external CDN |
-| P1.2 | Scope configuration, colour tables and keyboard input | Two mounts with different maps, only focused one responds, text input unaffected |
-| P1.3 | Return unsubscribe functions and own resize/paint scheduling | Unsubscribed listeners stay silent. Hidden then visible mount recovers correct size |
-| P1.4 | Add load IDs, cancellation and typed failure | Delayed A finishes after B, only B remains visible. Abort reaches the underlying reader |
-| P1.5 | Add deterministic disposal | Repeated disposal during load, idle and playback leaves zero owned live callbacks or tasks |
-| P1.6 | Publish local worker paths and a strict-CSP demo | Install offline under a nested path with no eval, blob worker or external request required |
-| P2.1 | Validate scalar NIfTI-1 header and ranges before decoding | Reject truncated, misaligned, overflow and inconsistent inputs before large allocation |
-| P2.2 | Separate sample access and scaling from storage | Both endians, identity and nontrivial scaling match independent values. Borrowed bytes stay unchanged |
-| P2.3 | Add NIfTI-2 single-file header reader | Same phantom in both versions produces identical geometry and signal. Unsafe 64-bit fields fail explicitly |
-| P2.4 | Support bounded streams and gzip | One-byte chunks, expansion cap, late corruption, abort and early EOF are deterministic |
-| P2.5 | Stage preview and swap in place | Held tail test displays first slice before EOF with one request. Retain selected point and display state |
-| P2.6 | Expose single/three layouts and display convention | Mirrored labels and picks agree at edges. Position and value survive layout changes |
-| P2.7 | Expose window, maps, zoom, cursor visibility and reset | Deterministic reference pixels and documented reset state |
-| P2.8 | Add frame commands and a replaceable playback clock | Test 1/2/5/10 fps, pause on hidden, last frame, restart without drift accumulation and [delayed paged reads](../../test/verify-playback.mjs) |
-| P2.9 | Add cancellable signal sampling | All eight known values, capped large-series sampling with original frame indices, stale requests suppressed |
-| P2.10 | Add bounded Lightbox composition | Verify plane, first/last slice, spacing, order, picks and 24-tile host limit |
-| P2.11 | Export composed image to PNG | Check [mixed-grid labels and boundaries](../../test/verify-overlay.mjs), [visible slices and volumes, captions](../../test/verify-png.mjs), dimensions, aspect ratio, 2048 px host bound and explicit tainted-canvas failure |
+| P0.1 | Turn the [standalone phantom](../research/coordinates.html) into automated loader tests | [Current loader](../../test/nifti1-test.js) and [original bundle](../../test/verify-historical-coordinates.mjs) produce the documented six rows. Fail on missing callbacks |
+| P0.2 | Review [#374](../research/test-runner.md) in a clean environment, preserve existing suites | Record baseline failure or success and run both pages over HTTP with zero failed assertions |
+| P0.3 | Pin a supported Node LTS, package manager, lockfile and browser runner | Clean [package builds](../../.github/workflows/geometry-package.yml) and [browser CI](../../.github/workflows/browser-tests.yml) on a second machine, no global CLI or system browser assumptions |
+| P0.4 | [Catalogue shipped scripts](../research/inventory.md), workers, patches, example assets and licenses | Hash and source for every redistributed file, flag [unresolved provenance](../research/provenance.md) when compiling [notices](../../scripts/classic-notices.mjs) |
+| P0.5 | Add [affine selection](../../test/nifti-affine.test.mjs) and validity metadata in a pure module | qform-only, sform-only, conflict, missing, singular and nonfinite cases tested |
+| P0.6 | Implement stored ↔ oriented mapping | All [48 signed permutations](../../test/voxel-geometry.test.mjs) of unequal dimensions preserve values and invert exactly |
+| P0.7 | Add world conversion and [typed positions](../../test/verify-navigation.mjs) | Resolve both discrepancy rows to the analytical RAS samples. Preserve legacy results. Check [independent landmarks](../../test/nifti-reference.test.mjs) and [half ties on translated grids](../../test/paired-finding.test.mjs) |
+| P1.1 | Introduce ESM volume entry and declarations alongside classic scripts | Install [packed artifacts](../../scripts/check-tarball.mjs) in [plain JS and strict TS consumers](../../scripts/check-viewer-package.mjs). No undeclared global, mesh download or external CDN |
+| P1.2 | Scope configuration, colour tables and keyboard input | [Two mounts](../../test/verify-embedding.mjs) with different maps, only focused one responds, text input unaffected |
+| P1.3 | Return unsubscribe functions and own resize/paint scheduling | [Unsubscribed listeners](../../test/verify-viewer.mjs) stay silent. A [hidden mount](../../test/verify-slices.mjs) recovers its size when shown |
+| P1.4 | Add load IDs, cancellation and typed failure | When [delayed A finishes after B](../../test/verify-load-lifecycle.mjs), only B remains visible. Abort reaches the [underlying reader](../../test/viewer-input.test.mjs) |
+| P1.5 | Add deterministic disposal | [Repeated disposal](../../test/benchmark-viewer.mjs) during load, idle and playback leaves zero live callbacks or tasks. [Retained handles](../../test/benchmark-retention.mjs) release sources |
+| P1.6 | Publish [local worker paths](../../test/verify-mesh.mjs) and a [strict-CSP demo](../../test/verify-embedding.mjs) | Install offline under a nested path with no eval, blob worker or external request required |
+| P2.1 | Validate [scalar NIfTI-1 header and ranges](../../test/nifti-codec.test.mjs) before decoding | Reject truncated, misaligned, overflow and inconsistent inputs before large allocation |
+| P2.2 | Separate sample access and scaling from storage | Both endians, identity and [nontrivial scaling](../../test/nifti-codec.test.mjs) match independent values. Borrowed bytes stay unchanged. Test a [reusable range buffer](../../test/benchmark-progressive.mjs) |
+| P2.3 | Add [NIfTI-2 single-file header reader](../../test/nifti-codec.test.mjs) | Same phantom in both versions produces identical geometry and signal. Unsafe 64-bit fields fail explicitly |
+| P2.4 | Support [bounded streams and gzip](../../test/progressive-stream.test.mjs) | One-byte chunks, expansion cap, late corruption, abort and early EOF are deterministic |
+| P2.5 | Stage preview and swap in place | [Held tail test](../../test/benchmark-remote.mjs) displays first slice before EOF with one request. Retain [selected point and display state](../../test/verify-viewer.mjs) |
+| P2.6 | Expose single/three layouts and display convention | [Mirrored labels and picks](../../test/verify-slices.mjs) agree at edges. Position and value survive layout changes |
+| P2.7 | Expose window, maps, zoom, cursor visibility and reset | Check [reference pixels](../../test/verify-slices.mjs) and [reset state](../../test/verify-viewer.mjs) |
+| P2.8 | Add frame commands and a replaceable playback clock | Test [1/2/5/10 fps](../../test/playback.test.mjs), pause on hidden, last frame, restart without drift accumulation and [delayed paged reads](../../test/verify-playback.mjs) |
+| P2.9 | Add cancellable signal sampling | Verify [all eight values](../../test/verify-navigation.mjs) for resident and paged scans. Preserve original frame indices in [capped series](../../test/series.test.mjs) and [suppress stale requests](../../test/verify-playback.mjs) |
+| P2.10 | Add bounded Lightbox composition | Check plane, spacing, order and endpoint picks with [24 tiles](../../test/verify-slices.mjs). Reject 25 |
+| P2.11 | Export composed image to PNG | Check [mixed-grid labels and boundaries](../../test/verify-overlay.mjs), [visible slices and volumes, captions](../../test/verify-png.mjs), dimensions, aspect ratio, [2048 px host bound and explicit tainted-canvas failure](../../test/verify-slices.mjs) |
 | P3.1 | Probe GPU capability and upload one frame | Known sample values, [bounded texture transfers](../../test/verify-texture-upload.mjs), size-limit refusal, context loss and [allocation, shader and upload failures](../../test/verify-volume-failures.mjs) with resource cleanup, slice pixels, focus and retry |
-| P3.2 | Render a full volume with camera controls | Compare deterministic rays with CPU reference, then verify fourth panel and 3D alone |
-| P3.3 | Implement octant predicate independently of camera | Exactly one of eight labelled corners removed for each choice, boundary points retained |
+| P3.2 | Render a full volume with camera controls | Compare [deterministic rays](../../test/verify-volume3d.mjs) with CPU reference. Verify [camera controls](../../test/verify-volume-camera.mjs), fourth panel and 3D alone |
+| P3.3 | Implement octant predicate independently of camera | Exactly one of [eight labelled corners](../../test/verify-volume3d.mjs) removed for each choice, boundary points retained |
 | P3.4 | Link clip planes, selection, frame and camera | Move crosshair off centre, rotate, reflect and permute. Verify [tinted picks](../../test/verify-tint.mjs) and 512 [cortical volume and cutaway rays](../../test/registration/README.md#open-the-same-mgz-in-the-browser) against independent integrals |
-| S1 | Freeze format and scene baselines | Tiny MINC, MGH, PNG, overlay and mesh fixtures load with known coordinates, scalar and pick IDs |
-| S2 | Isolate surface worker ownership and disposal | Cancel parsing, reload and unmount without residual threads, URLs or orphan GL objects |
-| S3 | Port one r69 dependency at a time against #372 | Match transparency order, annotation anchors, wireframe and scalar updates before retiring old path |
-| R1 | Produce a release candidate and compatibility guide | Rebuild from clean checkout, inspect package contents and notices, smoke-test both consumers and rollback |
+| S1 | Freeze format and scene baselines | Check [MINC, MGH and PNG](../../test/verify-formats.mjs), [overlay coordinates](../../test/volume-coordinates-test.js) and [mesh scalars and pick IDs](../../test/verify-mesh.mjs) |
+| S2 | Isolate surface worker ownership and disposal | [Cancel parsing](../../test/verify-mesh.mjs), [reload and unmount](../../test/surface-lifecycle-test.js) without residual workers, URLs or orphan GL objects |
+| S3 | Port one r69 dependency at a time against #372 | Compare [layer order, annotation anchors, wireframe and scalar updates](../../test/verify-modern-surface.mjs) at equal effective opacity. Account for [vertex alpha](../guides/surface-link.md) before retiring r69 |
+| R1 | Produce a release candidate and compatibility guide | Rebuild from clean checkout, inspect [package contents and notices](../guides/candidate-inventory.md), smoke-test both consumers and [rollback](../../test/verify-upgrade.mjs) |
 
 ## DICOM support
 
@@ -125,12 +131,12 @@ The original [upstream dev](https://github.com/aces/brainbrowser/tree/a2c5e9e) a
 
 | Task | Acceptance check |
 | --- | --- |
-| D1. Evaluate the candidate | Run both revisions with the same synthetic single file and shuffled series. Record supported transfer syntaxes, failure behavior, memory and licensing gaps. Coordinate findings with #376 |
-| D2. Group and order slices | Use series and frame-of-reference identifiers plus compatible geometry. Sort by projected position along the slice normal. Detect duplicates, gaps, irregular spacing and incompatible stacks. Offer explicit selection for multiple series |
-| D3. Preserve spatial geometry | Check pixel spacing, position, direction cosines and LPS to RAS conversion with asymmetric landmarks. Match an independently encoded NIfTI phantom across reflections and oblique orientations |
-| D4. Preserve pixel values | Verify signedness, bits stored, slope/intercept, padding, windowing and MONOCHROME1 inversion. Keep display inversion separate from quantitative sampling |
-| D5. Make limitations visible | Reject unsupported compressed and enhanced multi-frame inputs explicitly. Add each variant only with fixtures, cancellation, size bounds and codec review |
-| D6. Protect privacy | Use synthetic fixtures in CI. Test that identifiers, private tags and paths stay out of logs, errors and exports. Document that burned-in text can remain in pixels. Check sample provenance before redistribution |
+| D1. [Evaluate the candidate](../../test/dicom/review.md) | Run [both revisions](../../test/dicom/evaluate.cjs) with the same synthetic single file and shuffled series. Record supported transfer syntaxes, failure behavior, memory and licensing gaps. Coordinate findings with #376 |
+| D2. [Group and order slices](../../test/dicom/verify.cjs) | Use series and frame-of-reference identifiers plus compatible geometry. Sort by projected position along the slice normal. Detect duplicates, gaps, irregular spacing and incompatible stacks. Offer explicit selection for multiple series |
+| D3. Preserve spatial geometry | Check pixel spacing, position, direction cosines and LPS to RAS conversion with asymmetric landmarks. Match an [independently encoded NIfTI phantom](../../test/dicom/verify.cjs) across reflections and oblique orientations |
+| D4. [Preserve pixel values](../../test/dicom/pilot.cjs) | Verify signedness, bits stored, slope/intercept, padding, windowing and MONOCHROME1 inversion. Keep display inversion separate from quantitative sampling |
+| D5. Make limitations visible | [Reject compressed and enhanced multi-frame inputs](../../test/dicom/pilot.cjs) explicitly. Add each variant only with fixtures, cancellation, size bounds and codec review |
+| D6. Protect privacy | Use synthetic fixtures in CI. Check [logs, errors, viewer sessions, findings and PNGs](../../test/dicom/pilot.cjs) for identifiers, private tags and paths. Document [burned-in text](../formats/dicom.md) that can remain in pixels. Check sample provenance before redistribution |
 
 The [physical phantom check](../../test/dicom/scanner/README.md) uses an
 independent decoder for four complete DICOM series. Standalone reference
