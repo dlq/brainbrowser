@@ -38,6 +38,7 @@
     "test:pages": "npm run docs:pages && node test/pages.mjs",
     "docs:build": "npm run pack:local && node scripts/build-docs.mjs",
     "test:frameworks": "node test/integrations/check.mjs",
+    "test:notices": "node test/integrations/check-notices.mjs",
     "test:consumer": "npm run docs:build && node test/consumer.mjs",
     "docs:api": "npm run build --prefix src/geometry && npm run build --prefix src/viewer && node scripts/api-reference.mjs",
     "build": "npm run build:classic && npm run docs:api",

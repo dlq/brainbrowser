@@ -54,6 +54,8 @@ jobs:
       - run: npm ci --prefix test/integrations --ignore-scripts
       - name: Compile and run the React and Vue recipes
         run: npm run test:frameworks
+      - name: Verify notices and matching sources in minified application bundles
+        run: npm run test:notices
 
   install-and-test:
     outputs:
