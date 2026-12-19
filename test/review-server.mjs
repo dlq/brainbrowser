@@ -25,10 +25,11 @@ const assets = new Map([
 ]);
 const types = { ".css": "text/css", ".js": "text/javascript", ".mjs": "text/javascript", ".html": "text/html" };
 
-export async function serveReview(port = 0) {
+export async function serveReview(port = 0, dev) {
   const bytes = reportFixture();
   const server = createServer(async (request, response) => {
     const path = request.url.split("?")[0];
+    if (dev && path === "/dev-events" && request.method === "GET") return dev.subscribe(response);
     if (path === "/sample.nii" && request.method === "GET") {
       const range = /^bytes=(\d+)-(\d+)$/.exec(request.headers.range ?? "");
       const first = Number(range?.[1]), last = Number(range?.[2]);
@@ -48,10 +49,15 @@ export async function serveReview(port = 0) {
       return;
     }
     const module = /^\/(?:test-host\/lib\/)?(geometry|viewer)\/([a-z0-9-]+\.mjs)$/.exec(path);
-    const file = module ? "../build/" + module[1] + "/" + module[2] : assets.get(path);
+    let file = module ? "../build/" + module[1] + "/" + module[2] : assets.get(path);
+    if (dev && path === "/dev-reload.mjs") file = "./dev-reload.mjs";
     if (!file || request.method !== "GET") return response.writeHead(404).end();
     try {
-      const data = await readFile(new URL(file, import.meta.url));
+      let data = await readFile(new URL(file, import.meta.url));
+      if (dev && (path === "/" || path === "/viewer/")) {
+        const script = '<script type="module" src="/dev-reload.mjs?' + dev.version + '"></script>';
+        data = data.toString().replace("</head>", script + "</head>");
+      }
       response.writeHead(200, {
         "Content-Type": types[extname(file)] + "; charset=utf-8",
         "Cache-Control": "no-store",

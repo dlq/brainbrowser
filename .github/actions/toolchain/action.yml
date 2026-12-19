@@ -1,0 +1,19 @@
+name: BrainBrowser toolchain
+description: Use the same Node and npm pins as a contributor checkout
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v7
+      with:
+        node-version-file: .nvmrc
+        cache: npm
+        cache-dependency-path: |
+          package-lock.json
+          test/package-lock.json
+          src/geometry/package-lock.json
+    - shell: bash
+      working-directory: ${{ github.workspace }}
+      run: |
+        pin=$(node -p 'require("./package.json").packageManager')
+        [[ "$pin" =~ ^npm@[0-9]+\.[0-9]+\.[0-9]+$ ]]
+        npm install --global "$pin"

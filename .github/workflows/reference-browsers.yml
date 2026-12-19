@@ -6,6 +6,9 @@ on:
   push:
     paths:
       - .github/workflows/reference-browsers.yml
+      - .github/actions/toolchain/**
+      - .nvmrc
+      - package.json
       - .github/actions/ubuntu-archive/**
       - test/embedding/**
       - test/portal/**
@@ -41,12 +44,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - &node
-        uses: actions/setup-node@v7
-        with:
-          node-version-file: test/.nvmrc
-      - &npm
-        run: npm install --global npm@11.21.3
+      - uses: ./.github/actions/toolchain
       - run: npm ci --ignore-scripts --prefix test
       - uses: ./.github/actions/ubuntu-archive
       - run: npm run browsers --prefix test -- --with-deps ${{ matrix.engine }}
@@ -91,11 +89,10 @@ jobs:
             media
             prototype/web
             prototype/icons
-      - *node
+      - uses: ./.github/actions/toolchain
       - uses: actions/setup-python@v7
         with:
           python-version: '3.14'
-      - *npm
       - run: npm ci --ignore-scripts --prefix test
       - run: npm run build:viewer --prefix test
       - uses: ./.github/actions/ubuntu-archive

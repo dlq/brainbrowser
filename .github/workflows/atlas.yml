@@ -4,10 +4,12 @@ on:
   push:
     paths: &inputs
       - .github/workflows/atlas.yml
+      - .github/actions/toolchain/**
+      - .nvmrc
+      - package.json
       - .github/actions/ubuntu-archive/**
       - LICENSE
       - scripts/prepare-viewer.mjs
-      - test/.nvmrc
       - test/package*.json
       - test/embedding/**
       - test/verify-accessibility.mjs
@@ -38,13 +40,10 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: test/.nvmrc
+      - uses: ./.github/actions/toolchain
       - uses: actions/setup-python@v7
         with:
           python-version: '3.14'
-      - run: npm install --global npm@11.21.3
       - run: npm ci --ignore-scripts --prefix test
       - run: npm run build:viewer --prefix test
       - run: 'python -m pip install --only-binary=:all: -r test/registration/requirements.txt'

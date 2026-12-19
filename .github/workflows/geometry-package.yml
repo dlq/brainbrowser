@@ -13,10 +13,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: test/.nvmrc
-      - run: npm install --global npm@11.21.3
+      - uses: ./.github/actions/toolchain
       - name: Check all three lockfiles including development tools
         run: |
           status=0
@@ -25,6 +22,33 @@ jobs:
             npm audit --prefix "$project" --include=dev --package-lock-only --audit-level=low || status=1
           done
           exit "$status"
+
+  onboarding:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - run: npm run doctor
+      - name: Check diagnostics for missing prerequisites
+        run: node --test test/doctor.test.mjs
+      - run: npm run setup
+      - run: npm run doctor -- --ready
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run report --silent
+      - run: node --test test/temporal.test.mjs
+      - uses: ./.github/actions/ubuntu-archive
+        if: runner.os == 'Linux'
+      - run: npm run browsers -- --with-deps chromium
+      - name: Exercise live edits and recover from a build error
+        run: node test/dev-check.mjs
 
   install-and-test:
     outputs:
@@ -43,12 +67,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: test/.nvmrc
-          cache: npm
-          cache-dependency-path: src/geometry/package-lock.json
-      - run: npm install --global npm@11.21.3
+      - uses: ./.github/actions/toolchain
       - run: npm ci --ignore-scripts --prefix ../..
       - run: node ../../scripts/check-docs.mjs
       - run: npm ci --ignore-scripts
@@ -86,9 +105,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: test/.nvmrc
+      - uses: ./.github/actions/toolchain
       - run: sudo apt-get update && sudo apt-get install --no-install-recommends -y minc-tools python3-h5py python3-numpy
       - run: node --test test/minc-converter.test.mjs test/minc-loader.test.mjs
         env:

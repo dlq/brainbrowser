@@ -4,6 +4,9 @@ on:
   push:
     paths: &inputs
       - .github/workflows/webview.yml
+      - .github/actions/toolchain/**
+      - .nvmrc
+      - package.json
       - scripts/prepare-viewer.mjs
       - src/geometry/**
       - src/viewer/**
@@ -12,7 +15,6 @@ on:
       - test/vscode/**
       - test/nifti1-fixture.js
       - test/package*.json
-      - test/.nvmrc
   pull_request:
     paths: *inputs
   workflow_dispatch:
@@ -57,12 +59,7 @@ jobs:
       - name: Include the pinned Explorer extension trial
         if: runner.os == 'Linux' && matrix.editor != '1.96.0' && github.event_name != 'pull_request'
         run: echo "BB_EXPLORER_SOURCE=$GITHUB_WORKSPACE/explorer-source" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: test/.nvmrc
-          cache: npm
-          cache-dependency-path: test/package-lock.json
-      - run: npm install --global npm@11.21.3
+      - uses: ./.github/actions/toolchain
       - run: npm ci --ignore-scripts
       - if: matrix.editor == 'code-oss-loopback'
         run: bash vscode/loopback-linux.sh
