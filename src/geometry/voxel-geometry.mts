@@ -2,26 +2,8 @@
 import { toMillimeters, validateAffine } from "./affine.mjs";
 import type { Matrix, MatrixInput, SpatialUnits } from "./affine.mjs";
 import { nearHalf, project, projectionContext, recoverHalfTies, registrationContext,
-  type RegisteredPosition } from "./sampling.mjs";
-
-export type Point = readonly [number, number, number];
-export interface Position {
-  space: "storedVoxel" | "rasVoxel" | "worldMM";
-  xyz: Point;
-}
-export interface Location {
-  readonly storedVoxel: Point;
-  readonly rasVoxel: Point | null;
-  readonly worldMM: Point | null;
-  /** Null when the nearest sample lies outside the image. */
-  readonly nearestStoredVoxel: Point | null;
-}
-export interface VoxelGeometry {
-  readonly dimensions: Point;
-  readonly rasDimensions: Point | null;
-  readonly diagnostics: readonly string[];
-  locate(position: Position): Location;
-}
+  type Location, type Point, type RegisteredPosition, type VoxelGeometry } from "./sampling.mjs";
+export type { Location, Point, Position, VoxelGeometry } from "./sampling.mjs";
 
 const permutations = [
   [0, 1, 2], [0, 2, 1], [1, 0, 2],

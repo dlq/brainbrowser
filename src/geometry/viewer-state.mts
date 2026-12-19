@@ -1,16 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { recordFields, sameMatrix, sameSource } from "./record.mjs";
+import { recordFields, sameMatrix, sameSource, type SourceRef } from "./record.mjs";
 import { validateAffine, type Matrix, type SpatialUnits } from "./affine.mjs";
 import { copyPoint } from "./sampling.mjs";
 import type { ScalarImage } from "./scalar-image.mjs";
 import { createVoxelGeometry, type Point, type Position } from "./voxel-geometry.mjs";
 
-/** Opaque host tokens. Never use paths, access tokens or identifying metadata. */
-export interface SourceRef {
-  readonly id: string;
-  readonly revision: string;
-}
-
+export type { SourceRef };
 export interface DisplayState {
   readonly layout: "three" | "axial" | "coronal" | "sagittal";
   readonly convention: "neurological" | "radiological";

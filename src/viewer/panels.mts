@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { ScalarImage } from "../geometry/scalar-image.mjs";
-import type { Position } from "../geometry/voxel-geometry.mjs";
-import type { VolumeMode } from "./index.mjs";
+import type { Position, ScalarImage } from "../geometry/index.mjs";
 import type { PreparedOverlay } from "./overlay.mjs";
 import { composePNG, PendingSliceContext, type PNGOptions } from "./png.mjs";
 import { activeCanvas } from "./readout.mjs";
 import { createSliceView, type SliceDisplay, type SliceView } from "./slices.mjs";
-import { normalizeVolumeDisplay, type restoreSession } from "./state.mjs";
-import type { VolumeDisplay, createVolumeView } from "./volume3d.mjs";
+import { normalizeVolumeDisplay, type restoreSession, type VolumeDisplay, type VolumeMode } from "./state.mjs";
+import type { createVolumeView } from "./volume3d.mjs";
 
 type SavedScene = ReturnType<typeof restoreSession>["scene"];
 

@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { validateAffine, type Matrix } from "../geometry/affine.mjs";
 import { checkedRegistration, type Registration } from "../geometry/comparison.mjs";
-import type { SavedRegistration } from "../geometry/paired-finding.mjs";
+import type { Point, Position, SavedRegistration, ScalarImage } from "../geometry/index.mjs";
 import { segmentationBoundaries } from "../geometry/qc.mjs";
 import { createGridSampler } from "../geometry/reslice.mjs";
-import { copyPoint } from "../geometry/sampling.mjs";
-import { identicalGrid, nativeFrame, type ScalarImage } from "../geometry/scalar-image.mjs";
+import { copyPoint, identicalGrid, nativeFrame } from "../geometry/viewer.mjs";
 import { sourceRef, type SourceRef } from "../geometry/viewer-state.mjs";
-import type { Point, Position } from "../geometry/voxel-geometry.mjs";
 import { colorIndex, lookup, palettes, type ColorMap } from "./palette.mjs";
 import { layoutSlices, sampleTile, type SliceDisplay } from "./slice-layout.mjs";
 

@@ -1,12 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { signalFrames } from "../geometry/signal-frames.mjs";
-import { hostTurns } from "../geometry/host-turn.mjs";
-import type { Position } from "../geometry/voxel-geometry.mjs";
+import type { Matrix, NiftiTransform, Position, ScalarImage } from "../geometry/index.mjs";
+import { copyLocation, copyPoint, hostTurns, signalFrames } from "../geometry/viewer.mjs";
 import type { LoadedImage } from "./input.mjs";
-import type { Matrix } from "../geometry/affine.mjs";
-import type { NiftiTransform } from "../geometry/nifti-affine.mjs";
-import { copyLocation, copyPoint } from "../geometry/sampling.mjs";
-import type { ScalarImage } from "../geometry/scalar-image.mjs";
 
 function matrix(input: Matrix): Matrix {
   return Object.freeze(Array.from(input, row => Object.freeze([...row]))) as Matrix;

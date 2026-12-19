@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { ScalarImage } from "../geometry/scalar-image.mjs";
-import type { Position } from "../geometry/voxel-geometry.mjs";
+import type { Position, ScalarImage } from "../geometry/index.mjs";
 import { activeCanvas, createStatus, describeOverlay, describeVoxel } from "./readout.mjs";
 import { composePNG, context2D, PendingSliceContext } from "./png.mjs";
 import { colorIndex, lookup } from "./palette.mjs";

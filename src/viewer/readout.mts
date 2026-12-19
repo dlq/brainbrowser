@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { ScalarImage } from "../geometry/scalar-image.mjs";
-import type { Position } from "../geometry/voxel-geometry.mjs";
+import type { Position, ScalarImage } from "../geometry/index.mjs";
 
 // An embedded webview can retain its keyboard target while the containing
 // window is inactive. In that state no canvas necessarily matches :focus.

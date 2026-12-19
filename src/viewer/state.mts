@@ -1,11 +1,27 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { captureViewerState, restoreViewerState, type ViewerState, type SourceRef } from "../geometry/viewer-state.mjs";
-import type { ScalarImage } from "../geometry/scalar-image.mjs";
-import type { Position } from "../geometry/voxel-geometry.mjs";
+import type { Position, ScalarImage } from "../geometry/index.mjs";
 import { layoutSlices, normalizeSliceDisplay, type SliceDisplay } from "./slice-layout.mjs";
-import type { Octant, VolumeDisplay } from "./volume3d.mjs";
-import type { VolumeMode } from "./index.mjs";
 import { restoreOverlay, type OverlaySource, type OverlayState, type PreparedOverlay } from "./overlay.mjs";
+
+export type VolumeMode = "off" | "alongside" | "only";
+export interface VolumeCamera {
+  /** Degrees around superior, from posterior towards right. */
+  readonly yaw: number;
+  /** Degrees above the axial plane. */
+  readonly pitch: number;
+  readonly zoom: number;
+}
+export type Octant = readonly [1 | -1, 1 | -1, 1 | -1];
+export interface VolumeDisplay {
+  readonly camera: VolumeCamera;
+  /** Scalar low and high, or the finite range of this frame. */
+  readonly window: readonly [number, number] | null;
+  /** Signs in RAS order, independent of the camera and stored axis order. */
+  readonly cutaway: Octant | null;
+  /** World axes by default. Use rasVoxel to follow the three native slice planes. */
+  readonly cutawaySpace?: "worldMM" | "rasVoxel";
+}
 
 /** The base measurement stays readable by version-one geometry clients. */
 export interface SessionState {

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { decodeNifti } from "../geometry/nifti-codec.mjs";
-import { hostTurns } from "../geometry/host-turn.mjs";
-import { decodeMgh, mghHeaderBytes, prepareMgh, type MghImage } from "../geometry/mgh.mjs";
-import type { ScalarImage } from "../geometry/scalar-image.mjs";
+import { hostTurns } from "../geometry/viewer.mjs";
+import { decodeMgh, mghHeaderBytes, prepareMgh } from "../geometry/mgh.mjs";
+import type { MghImage, ScalarImage } from "../geometry/index.mjs";
 import { loadProgressiveNifti, openNiftiSeries,
   type NiftiSeries, type ProgressiveHeader, type ProgressiveOptions, type RangeReader } from "../geometry/progressive.mjs";
 import { loadGzipNifti, loadNiftiStream } from "../geometry/stream.mjs";

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { nativeFrame, type ScalarImage } from "../geometry/scalar-image.mjs";
-import type { Position } from "../geometry/voxel-geometry.mjs";
+import type { Position, ScalarImage } from "../geometry/index.mjs";
+import { nativeFrame } from "../geometry/viewer.mjs";
 import type { VolumeTint } from "./overlay.mjs";
 import { palettes, type ColorMap } from "./palette.mjs";
-import type { VolumeDisplay } from "./volume3d.mjs";
+import type { VolumeDisplay } from "./state.mjs";
 import { compileProgram, project } from "./volume-ray.mjs";
 
 type GL = WebGL2RenderingContext;

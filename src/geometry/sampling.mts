@@ -1,6 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Matrix } from "./affine.mjs";
-import type { Location, Point, Position, VoxelGeometry } from "./voxel-geometry.mjs";
+
+export type Point = readonly [number, number, number];
+export interface Position {
+  space: "storedVoxel" | "rasVoxel" | "worldMM";
+  xyz: Point;
+}
+export interface Location {
+  readonly storedVoxel: Point;
+  readonly rasVoxel: Point | null;
+  readonly worldMM: Point | null;
+  /** Null when the nearest sample lies outside the image. */
+  readonly nearestStoredVoxel: Point | null;
+}
+export interface VoxelGeometry {
+  readonly dimensions: Point;
+  readonly rasDimensions: Point | null;
+  readonly diagnostics: readonly string[];
+  locate(position: Position): Location;
+}
 
 // A host can reuse the same three numbers for every location it reports.
 // Copy before another host call, including when capturing a portable record.

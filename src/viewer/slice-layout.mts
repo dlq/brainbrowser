@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// Keep the standalone slice entry independent of volume and stream helpers.
 import { copyPoint } from "../geometry/sampling.mjs";
-import type { ScalarImage } from "../geometry/scalar-image.mjs";
-import type { Point, Position } from "../geometry/voxel-geometry.mjs";
-import type { DisplayState } from "../geometry/viewer-state.mjs";
+import type { DisplayState, Point, Position, ScalarImage } from "../geometry/index.mjs";
 import { palettes, type ColorMap } from "./palette.mjs";
 
 export type SlicePlane = Exclude<DisplayState["layout"], "three">;

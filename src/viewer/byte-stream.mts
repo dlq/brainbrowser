@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { hostTurns } from "../geometry/host-turn.mjs";
+import { hostTurns } from "../geometry/viewer.mjs";
 import type { RangeReader } from "../geometry/progressive.mjs";
 
 /** A host may keep its promise pending after cancellation. Reject our wait

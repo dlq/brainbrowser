@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { copyPoint } from "../geometry/sampling.mjs";
-import type { ScalarImage } from "../geometry/scalar-image.mjs";
-import type { Position } from "../geometry/voxel-geometry.mjs";
-import type { Octant, VolumeDisplay } from "./volume3d.mjs";
+import { copyPoint } from "../geometry/viewer.mjs";
+import type { Position, ScalarImage } from "../geometry/index.mjs";
+import type { Octant, VolumeDisplay } from "./state.mjs";
 
 // A signed permutation carries the three native cut directions back to the
 // stored grid. Subtract the transformed origin to cancel flip translations.

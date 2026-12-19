@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Matrix } from "./affine.mjs";
-import type { SourceRef } from "./viewer-state.mjs";
+
+/** Opaque host tokens. Never use paths, access tokens or identifying metadata. */
+export interface SourceRef {
+  readonly id: string;
+  readonly revision: string;
+}
 
 // Decode only public fields. Never copy unexpected metadata or include it in errors.
 export function recordFields(name: string) {

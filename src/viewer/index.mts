@@ -1,11 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { Location, Position } from "../geometry/voxel-geometry.mjs";
-import { copyLocation, copyPoint } from "../geometry/sampling.mjs";
-import type { MeasurementReport } from "../geometry/measurement.mjs";
-import type { ProgressiveHeader } from "../geometry/progressive.mjs";
+import type { Location, MeasurementReport, Position, ProgressiveHeader } from "../geometry/index.mjs";
+import { copyLocation, copyPoint } from "../geometry/viewer.mjs";
 import { defaultSliceDisplay, normalizeSliceDisplay, type SliceDisplay } from "./slices.mjs";
 import { fitDisplay, layoutSlices } from "./slice-layout.mjs";
-import type { VolumeDisplay } from "./volume3d.mjs";
 import { imageAccess, sampleTrace, traceReader } from "./image-access.mjs";
 import { readImage, type ImageSource, type LoadedImage, type LoadOptions } from "./input.mjs";
 import { playback, type PlaybackClock, type PlaybackMode } from "./playback.mjs";
@@ -14,19 +11,17 @@ import { mountPanels } from "./panels.mjs";
 import { prepareOverlay, type PreparedOverlay, type SliceOverlay, type OverlaySource, type OverlaySample } from "./overlay.mjs";
 import { restoreViewerState, type SourceRef } from "../geometry/viewer-state.mjs";
 import { captureFinding, parseFinding, verifyFinding, type Finding } from "../geometry/finding.mjs";
-import { captureSelection, captureSession, restoreSession } from "./state.mjs";
+import { captureSelection, captureSession, restoreSession, type VolumeDisplay, type VolumeMode } from "./state.mjs";
 export type { Finding, SourceRef };
-export type { SessionState } from "./state.mjs";
+export type { Octant, SessionState, VolumeCamera, VolumeDisplay, VolumeMode } from "./state.mjs";
 export type { OverlaySample, OverlaySource, OverlayState, OverlayStyle, SliceOverlay } from "./overlay.mjs";
 export { createIndexedGzipReader, type GzipMember, type IndexedGzipOptions } from "./indexed-gzip.mjs";
 
-export type { ImageSource, LoadOptions, PlaybackClock, PlaybackMode, PNGOptions, SliceDisplay, VolumeDisplay };
-export type { Octant, VolumeCamera } from "./volume3d.mjs";
+export type { ImageSource, LoadOptions, PlaybackClock, PlaybackMode, PNGOptions, SliceDisplay };
 export type { SlicePlane } from "./slices.mjs";
-export type { Position, Point } from "../geometry/voxel-geometry.mjs";
+export type { MghImage, Point, Position } from "../geometry/index.mjs";
 export { defaultSliceDisplay };
 export { readScalarImage } from "./input.mjs";
-export type { MghImage } from "../geometry/mgh.mjs";
 
 export interface Selection extends Location {
   readonly id: number;
@@ -39,7 +34,6 @@ export interface Selection extends Location {
   readonly timeSeconds: number | null;
   readonly value: number | null;
 }
-export type VolumeMode = "off" | "alongside" | "only";
 export interface ViewerEvents {
   loading: { id: number };
   header: ProgressiveHeader & { id: number };

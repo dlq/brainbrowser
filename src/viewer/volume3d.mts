@@ -1,29 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { type ScalarImage } from "../geometry/scalar-image.mjs";
-import type { Position } from "../geometry/voxel-geometry.mjs";
+import type { Position, ScalarImage } from "../geometry/index.mjs";
 import { createStatus, describeOverlay, describeVoxel } from "./readout.mjs";
 import type { VolumeTint } from "./overlay.mjs";
-import { type ColorMap } from "./palette.mjs";
+import type { ColorMap } from "./palette.mjs";
+import type { Octant, VolumeCamera, VolumeDisplay } from "./state.mjs";
 import { createVolumeRenderer, type VolumeFrame } from "./volume-renderer.mjs";
 import { PendingSliceContext } from "./png.mjs";
 
-export interface VolumeCamera {
-  /** Degrees around superior, from posterior towards right. */
-  readonly yaw: number;
-  /** Degrees above the axial plane. */
-  readonly pitch: number;
-  readonly zoom: number;
-}
-export type Octant = readonly [1 | -1, 1 | -1, 1 | -1];
-export interface VolumeDisplay {
-  readonly camera: VolumeCamera;
-  /** Scalar low and high, or the finite range of this frame. */
-  readonly window: readonly [number, number] | null;
-  /** Signs in RAS order, independent of the camera and stored axis order. */
-  readonly cutaway: Octant | null;
-  /** World axes by default. Use rasVoxel to follow the three native slice planes. */
-  readonly cutawaySpace?: "worldMM" | "rasVoxel";
-}
+export type { Octant, VolumeCamera, VolumeDisplay };
 export const defaultVolumeDisplay: VolumeDisplay = Object.freeze({
   camera: Object.freeze({ yaw: 35, pitch: 25, zoom: 1 }), window: null, cutaway: null
 });

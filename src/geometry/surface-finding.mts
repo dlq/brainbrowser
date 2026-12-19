@@ -4,8 +4,7 @@ import { captureFinding, parseFinding, plainText, verifyFinding, type Finding } 
 import { recordFields, sameMatrix, sameSource } from "./record.mjs";
 import { copyPoint } from "./sampling.mjs";
 import type { ScalarImage } from "./scalar-image.mjs";
-import { indexSurface } from "./surface-index.mjs";
-import type { SurfaceLink, SurfaceLinkOptions, SurfaceMesh } from "./surface-link.mjs";
+import { indexSurface, type SurfaceLink, type SurfaceLinkOptions, type SurfaceMesh } from "./surface-index.mjs";
 import { captureViewerState, sourceRef, type DisplayState, type SourceRef } from "./viewer-state.mjs";
 import { createVoxelGeometry, type Point, type Position } from "./voxel-geometry.mjs";
 
