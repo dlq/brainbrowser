@@ -256,7 +256,13 @@
       };
       return spaces[axis];
     });
-    return { header: header, images: slices.map(function(slice) { return slice.image; }) };
+    // Keep the first physical position directly. Reconstructing it from
+    // projected starts can shift a half-voxel boundary on an oblique scan.
+    // The classic transform takes panel columns in X, Y, Z order.
+    const matrix = origin.map((value, i) => [
+      ...spaces.map(name => header[name].step * header[name].direction_cosines[i]), value
+    ]);
+    return { header, matrix, images: slices.map(slice => slice.image) };
   }
 
   function tag(image, group, element) {
@@ -601,7 +607,7 @@
     const volume = VolumeViewer.createVolume(sorted.header, data);
     volume.type = "dicom";
     try {
-      volume.saveOriginAndTransform(sorted.header);
+      volume.saveOriginAndTransform(sorted.header, sorted.matrix);
     } catch (error) {
       if (!(error instanceof RangeError)) throw error;
       throw geometryError("Invalid DICOM patient transform");

@@ -79,7 +79,9 @@ follows the normal from Image Orientation (Patient). The loader sorts by
 projected Image Position (Patient), independent of names and Instance Number.
 The first physical slice supplies the orientation and in-plane spacing so
 small rounding differences on other slices cannot make the patient transform
-depend on file order.
+depend on file order. Its position becomes the world origin directly after
+LPS to RAS conversion. Reconstructing the origin from projected distances
+could change which sample an oblique half-voxel boundary selects.
 The flat offset is `i + columns * (j + rows * k)`. Pixel Spacing supplies
 row spacing first. World positions are in RAS millimetres, with both the
 origin and direction vectors converted from DICOM LPS. Negative steps reverse

@@ -4,7 +4,7 @@ const { join } = require("node:path");
 const phantom = require("./phantom.cjs");
 
 async function pilot({ generated, padding, invalidPixels, threshold, fractional, compressed, enhanced, stack, gap,
-  windows, invalidGeometry, unsupported, depth }) {
+  windows, invalidGeometry, unsupported, depth, oblique }) {
   const { createVoxelGeometry } = await import("https://geometry.test/geometry/voxel-geometry.mjs");
   const { createClassicImage } = await import("https://geometry.test/geometry/classic.mjs");
   const { captureViewerState } = await import("https://geometry.test/geometry/viewer-state.mjs");
@@ -222,6 +222,32 @@ async function pilot({ generated, padding, invalidPixels, threshold, fractional,
     const volume = await loader({ dicom_source: buffer(bytes) });
     check(volume.header.zspace.step === step, "single-slice display spacing");
   }
+  // A 5 mm column step is exactly (-4, -3, 0) in RAS. The second stack
+  // swaps X and Y and reverses the slice normal. The midpoint and its
+  // immediate floating-point neighbours must select the same stored
+  // columns in the classic viewer and both typed adapters.
+  for (const { swap, planes } of oblique) {
+    const volume = await loader({ dicom_source: planes.map(buffer) });
+    const scalar = createClassicImage(volume, { units: "mm" });
+    const sampler = loader.createSampler(volume, createVoxelGeometry);
+    for (const k of [0, 1, 2]) {
+      const z = 30 + (swap ? -4 : 4) * k;
+      for (const [x, i] of [[-3, 1], [-3 + 2 ** -51, 0], [-3 - 2 ** -51, 1]]) {
+        const xyz = swap ? [-5.5, x, z] : [x, -5.5, z];
+        const position = { space: "worldMM", xyz };
+        const value = 1000 + 100 * k + i;
+        volume.setWorldCoords(...xyz);
+        check(volume.getIntensityValue() === value && scalar.sample(position) === value &&
+          sampler.sample(position) === value, "oblique midpoint at " + xyz);
+      }
+      for (const i of [0, 1]) {
+        const point = volume.voxelToWorld(i, 0, k);
+        const x = -1 - 4 * i, y = -4 - 3 * i;
+        check(point.x === (swap ? y : x) && point.y === (swap ? x : y) && point.z === z,
+          "oblique column centre shifted");
+      }
+    }
+  }
   for (const bytes of invalidGeometry) await reject({ dicom_source: buffer(bytes) }, "DICOM_GEOMETRY");
   for (const bytes of invalidPixels) await reject({ dicom_source: buffer(bytes) }, "DICOM_PIXELS");
   // The first series has a malformed slope. A different selected series
@@ -433,6 +459,11 @@ module.exports = async function verifyPilot(page) {
       })),
       depth: [[{ gap: null, thickness: 2.5 }, 2.5], [{ gap: null, thickness: null }, 1]]
         .map(([options, step]) => [Array.from(phantom(0, options)), step]),
+      oblique: [false, true].map(swap => ({ swap, planes: [2, 0, 1].map(k => Array.from(phantom(k, {
+        ...(swap && implicit), spacing: [1, 5],
+        orientation: swap ? [.6, .8, 0, .8, -.6, 0] : [.8, .6, 0, -.6, .8, 0],
+        position: swap ? [4, 1, 30 - 4 * k] : [1, 4, 30 + 4 * k]
+      }))) })),
       invalidGeometry: [{ rows: 0 }, { columns: 0 }, { frames: 0 }, { frames: "1.9" },
         { ...implicit, position: [10, 20, "30X"] }, { spacing: ["3mm", 2] },
         { gap: "bad" }, { gap: null, thickness: "bad" }, { spacing: [3, 1e-15] },
