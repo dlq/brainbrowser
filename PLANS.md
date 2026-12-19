@@ -16,7 +16,7 @@ checksums give us a fixed point before the refactoring passes. Compare
 also with [dev.45](https://github.com/dlq/brainbrowser/tree/d9767acb23a9597835080fe5203182da3e090282)
 (geometry dev.31) to isolate changes since the last pass. The
 [module boundaries](docs/design/architecture.md#module-boundaries) apply
-to the current viewer dev.48 and geometry dev.34. Run the [migration checks](docs/guides/migration.md#rehearse-an-upgrade-and-rollback)
+to the current viewer dev.49 and geometry dev.35. Run the [migration checks](docs/guides/migration.md#rehearse-an-upgrade-and-rollback)
 against both before considering a change to the evaluation pin.
 
 Independent anatomy and screen-reader trials and a discrete GPU replay
@@ -213,6 +213,11 @@ from a fresh upstream checkout.
 5. **Seek design agreement first** on lifecycle, module boundaries, dependencies
    and licensing. Keep preview APIs, the research example and branch-specific
    documentation on the fork until a maintainer wants a scoped proposal.
+6. **Offer documentation hosting to ACES.** Once the library and build
+   changes are accepted, validate the [Pages workflow](docs/design/pages.md)
+   in `aces/brainbrowser`. Move the canonical links after deployment.
+   Coordinate migration of the McGill widget, demos and downloads with
+   their maintainers before retiring any service.
 
 Use the [contribution checklist](CONTRIBUTING.md#prepare-an-upstream-change).
 Recheck this plan after upstream decisions or a verified milestone. Keep

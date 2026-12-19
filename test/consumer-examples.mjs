@@ -56,3 +56,31 @@ export async function checkExamples(page, base) {
   await page.locator("#status").filter({ hasText: "Verified and restored" }).waitFor();
   assert.equal(await readout.textContent(), "Voxel 25, 24, 24 · Value 144");
 }
+
+// Resolve every guide and reference from the current project path.
+export async function checkGuideLinks(page) {
+  const broken = await page.evaluate(async () => {
+    const examples = new URL("examples/", location.href).pathname;
+    const docs = new Map();
+    const links = document.querySelectorAll("#navigation a");
+    for (const link of links) {
+      const response = await fetch(link.href);
+      if (!response.ok) throw Error(link.href);
+      const doc = new DOMParser().parseFromString(await response.text(), "text/html");
+      docs.set(link.pathname, doc);
+    }
+    const broken = [];
+    for (const [path, doc] of docs) {
+      for (const link of doc.querySelectorAll("a[href]")) {
+        const target = new URL(link.getAttribute("href"), location.origin + path);
+        if (target.origin !== location.origin || target.pathname.startsWith(examples) || link.hasAttribute("download")) continue;
+        const destination = docs.get(target.pathname);
+        if (!destination || target.hash && !destination.getElementById(decodeURIComponent(target.hash.slice(1)))) {
+          broken.push(path + " → " + target.href);
+        }
+      }
+    }
+    return broken;
+  });
+  assert.deepEqual(broken, []);
+}

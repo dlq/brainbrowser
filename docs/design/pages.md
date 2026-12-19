@@ -1,0 +1,87 @@
+# Publishing BrainBrowser Docs
+
+The [fork site](https://dlq.ca/brainbrowser/) and the offline guide share
+the same Markdown, examples and reference generators. The site belongs to
+the development fork. ACES can take over publication once the corresponding
+source and build have been accepted upstream.
+
+## Build and verify
+
+Use the [project toolchain](../../CONTRIBUTING.md). After `npm run setup`,
+run `npm run browsers -- chromium` once and `npm run test:pages`. The test
+mounts a fresh `build/pages/` at a nested path in Chromium. To build without
+a browser, run `npm run docs:pages`. Only generated files belong in that
+directory. Each build replaces it.
+
+- Edit the [guides](../guides/overview.md) and the navigation in the
+  [site builder](../../scripts/build-docs.mjs). Guide links resolve locally.
+  Other source links point at the GitHub Actions commit.
+- Update [typed descriptions](../../scripts/api-guide.mjs) with changes
+  to exports. The [generator](../../scripts/api-reference.mjs) reads the
+  emitted TypeScript declarations and package manifests. Tests compare the
+  result with exports and types for each import path.
+- The [classic reference](../../scripts/classic-api.mjs) reads the original
+  documentation comments, function signatures and supplemental entries for
+  public methods, loaders and plugins without executing the library.
+  Update the supplemental entries with new untagged APIs.
+- The public examples use JavaScript installed from the packed viewer,
+  the license and a generated NIfTI sample. They read selected files in the
+  browser. Keep private archives, local scans, third-party demonstration
+  data and server code out of the artifact. The [offline build](../README.md)
+  includes both archive downloads and a loopback server.
+
+## Enable publication in a repository
+
+The [workflow](../../.github/workflows/pages.yml) tests pull requests without
+publishing. Deployment requires both an opt-in and a push or manual run on
+the repository's default branch. Only the deployment job receives Pages
+and identity-token write permissions.
+
+1. Confirm the repository's default branch contains the library, guides,
+   build tools and workflow together. For an ACES rehearsal, run
+   `GITHUB_REPOSITORY=aces/brainbrowser npm run test:pages` locally.
+   This does not contact ACES or change its settings.
+2. In **Settings → Pages**, select **GitHub Actions**. Restrict the
+   `github-pages` environment to the publishing branch. Follow GitHub's
+   [custom workflow instructions](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages).
+3. Set the repository Actions variable `BRAINBROWSER_PAGES` to `true`.
+   Run **Documentation on GitHub Pages** on the default branch. No Pages
+   branch, personal access token or checked-in `CNAME` is required.
+4. Use the URL reported by the deployment. It may inherit a custom domain.
+   For ACES, the expected project URL without a custom domain is
+   `https://aces.github.io/brainbrowser/`. Check with
+   `GITHUB_REPOSITORY=aces/brainbrowser node test/pages.mjs https://aces.github.io/brainbrowser/`,
+   substituting the actual URL with its trailing slash.
+5. After verification, update the repository homepage and links in the
+   README, documentation index, changelog and classic guide. Update the
+   builder's local repository fallback and guide URL mapping too. The
+   generated site already uses relative links, the current repository
+   and the deployed revision. Preserve links to historical fork commits.
+   Remove the variable to pause new publications. To roll back, revert
+   the offending change on the default branch and verify the new run.
+
+## Retire the McGill website in stages
+
+The [old site](https://brainbrowser.cbrain.mcgill.ca/) advertises 2.5.2.
+The historical [Express app](https://github.com/aces/brainbrowser/blob/38cb0fbe6e5ec6c8aef56b8e04a259ca169991bc/app.js#L47-L76)
+used Handlebars templates, static assets and server routes. The app was
+[removed in 2014](https://github.com/aces/brainbrowser/commit/12f331ae2d9337f1daaa1085d9fd6144d7512b77).
+An [old README](https://github.com/aces/brainbrowser/blob/17cb09c46694aa909ded72860f1ec963e5fcf63c/README.md#L13-L18)
+mentions a separate website repository. The library checkout cannot
+identify the exact revision running on McGill's server. Its historical
+[Grunt configuration](https://github.com/aces/brainbrowser/blob/671e08bf3581ed72bcf68114ee867dde4fe713c4/Gruntfile.js#L197-L238)
+ran Docular to generate only the API pages under `docs/docular/`.
+
+Ask the McGill maintainers to inventory requests before changing routes.
+Once ACES approves a canonical site, redirect the homepage and old documentation
+paths individually to the new guides and `classic-api.html` sections
+`#brainbrowser`, `#volume-viewer` and `#surface-viewer`. Check deep links
+and preserve version-specific documentation where needed.
+
+Keep the dynamic widget available. Both CBRAIN's
+[SurfaceFile template](https://github.com/aces/cbrain-plugins-neuro/blob/e35d97565eba970a13d2c9153c6015316464007d/userfiles/surface_file/views/javascripts/_brainbrowser_surface.js.erb#L28)
+and [CIVET template](https://github.com/aces/cbrain-plugins-mni/blob/3d1e8b4ed8083917536bccfc2242751adebe77db/userfiles/civet_output/views/_surface_viewer.html.erb#L133)
+reference it. Static hosting cannot run that server route. Check versioned
+widget scripts, workers, assets, links to old downloads and demos including
+MACACC. Migrate and test each consumer before retiring its endpoint.
+A site-wide redirect would send HTML to clients expecting scripts.

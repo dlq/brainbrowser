@@ -1,0 +1,45 @@
+name: Documentation on GitHub Pages
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.event_name == 'pull_request' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - run: npm run setup
+      - run: npm run browsers -- --with-deps chromium
+      - run: npm run test:pages
+      - run: npm run build:viewer --prefix test
+      - run: node --test test/api-reference.test.mjs test/classic-api.test.mjs
+      - uses: actions/upload-pages-artifact@v4
+        if: github.event_name != 'pull_request' && vars.BRAINBROWSER_PAGES == 'true'
+        with:
+          path: build/pages
+
+  publish:
+    if: github.event_name != 'pull_request' && vars.BRAINBROWSER_PAGES == 'true' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - name: Publish the verified site
+        id: deployment
+        uses: actions/deploy-pages@v4

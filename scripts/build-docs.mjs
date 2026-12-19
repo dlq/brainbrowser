@@ -1,22 +1,31 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Compile the same guides people read on GitHub. Only the listed guides,
-// samples and private npm archives belong in the local documentation site.
+// Compile one set of guides. Only the offline edition ships npm packages
+// and a local server. Pages uses relative paths even for project sites.
 import { execFileSync } from "node:child_process";
 import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix, resolve } from "node:path";
 import { Marked, Renderer } from "marked";
 import { writeReference } from "./api-reference.mjs";
+import { writeClassicReference } from "./classic-api.mjs";
 
 const root = resolve(import.meta.dirname, "..");
-const output = join(root, "build/docs");
+const publishing = process.argv.includes("--pages");
+const outDir = publishing ? "build/pages" : "build/docs";
+const output = join(root, outDir);
 const read = path => readFileSync(join(root, path), "utf8");
-const assets = ["api.html"];
+const assets = ["api.html", "classic-api.html"];
 function write(file, data) {
   writeFileSync(join(output, file), data);
   assets.push(file);
 }
-const repository = "https://github.com/dlq/brainbrowser";
+const fork = "https://github.com/dlq/brainbrowser";
+const slug = process.env.GITHUB_REPOSITORY ?? "dlq/brainbrowser";
+if (!/^[\w.-]+\/[\w.-]+$/.test(slug)) throw Error("Invalid GITHUB_REPOSITORY");
+const repository = "https://github.com/" + slug;
+const revision = process.env.GITHUB_SHA ?? "HEAD";
+if (!/^(?:HEAD|[a-f0-9]{40})$/.test(revision)) throw Error("Invalid GITHUB_SHA");
+const blobBase = `${repository}/blob/${revision}/`;
 const groups = {
   "Get started": {
     index: "Overview", "getting-started": "Quick start", examples: "Examples",
@@ -29,7 +38,7 @@ const groups = {
     webview: "VS Code webviews", portal: "Research portals", classic: "Classic viewers"
   },
   Reference: {
-    api: "API reference", geometry: "Geometry package", "nifti-affine": "Coordinates",
+    api: "API reference", "classic-api": "Classic API", geometry: "Geometry package", "nifti-affine": "Coordinates",
     "nifti-codec": "NIfTI", mgh: "MGH and FreeSurfer", dicom: "DICOM", migration: "Migration"
   }
 };
@@ -37,7 +46,7 @@ const formats = ["progressive", "nifti-codec", "nifti-affine", "mgh", "dicom"];
 const pages = new Map();
 for (const group of Object.values(groups)) {
   for (const [key, title] of Object.entries(group)) {
-    if (key === "api") continue;
+    if (assets.includes(key + ".html")) continue;
     const source = ["viewer", "geometry"].includes(key) ? `src/${key}/README.md` :
       `docs/${formats.includes(key) ? "formats" : "guides"}/${key === "index" ? "overview" : key}.md`;
     pages.set(source, { key, title });
@@ -56,14 +65,26 @@ function installExamples() {
     writeFileSync(join(temp, "package.json"), '{"private":true,"type":"module"}');
     const archives = packages.map(({ id, file }) => {
       const archive = join(root, "build", id, file);
-      copyFileSync(archive, join(output, file));
+      if (!publishing) copyFileSync(archive, join(output, file));
       return archive;
     });
     execFileSync(process.execPath, [process.env.npm_execpath, "install", "--offline", "--ignore-scripts",
       "--no-audit", "--no-fund", ...archives], { cwd: temp, stdio: "inherit" });
     const viewer = join(temp, "node_modules/@brainbrowser/viewer");
     const dir = join(output, "examples");
-    cpSync(join(viewer, "dist"), join(dir, "vendor"), { recursive: true });
+    if (publishing) {
+      // Keep source maps, declarations and the standalone reference out of Pages.
+      for (const { id } of packages) {
+        const from = join(viewer, "dist", id);
+        mkdirSync(join(dir, "vendor", id), { recursive: true });
+        for (const name of readdirSync(from).filter(file => file.endsWith(".mjs"))) {
+          const js = readFileSync(join(from, name), "utf8");
+          write(`examples/vendor/${id}/${name}`, js.replace(/^\/\/# sourceMappingURL=.*$/gm, ""));
+        }
+      }
+    } else {
+      cpSync(join(viewer, "dist"), join(dir, "vendor"), { recursive: true });
+    }
     copyFileSync(join(viewer, "LICENSE"), join(dir, "LICENSE"));
     for (const path of samples) {
       const source = read("examples/consumer/" + path);
@@ -78,9 +99,11 @@ function installExamples() {
 
 function target(page, href) {
   if (href === "http://127.0.0.1:8012/examples/") return "examples/index.html";
-  if (href.startsWith(repository + "/blob/dev/")) {
-    const path = href.slice((repository + "/blob/dev/").length);
-    if (pages.has(path)) return pages.get(path).key + ".html";
+  if (href.startsWith("https://dlq.ca/brainbrowser/")) return href.slice("https://dlq.ca/brainbrowser/".length);
+  if (href === fork) return repository;
+  if (href.startsWith(fork + "/blob/dev/")) {
+    const path = href.slice((fork + "/blob/dev/").length);
+    return pages.has(path) ? pages.get(path).key + ".html" : blobBase + path;
   }
   if (/^(https?:|mailto:|#)/i.test(href)) return href;
   const [relative, anchor] = href.split("#");
@@ -89,7 +112,7 @@ function target(page, href) {
   if (pages.has(path)) return pages.get(path).key + ".html" + suffix;
   if (path.startsWith("examples/consumer/")) return path.replace("examples/consumer/", "examples/") + suffix;
   if (path === "LICENSE") return "examples/LICENSE";
-  return repository + "/blob/dev/" + path + suffix;
+  return blobBase + path + suffix;
 }
 
 const escape = text => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
@@ -112,7 +135,11 @@ function render(source, page) {
     if (page.key === "index" && token.text === "Download the viewer") {
       return `<a download href="./${packages[0].file}">Download the viewer</a>`;
     }
-    return Renderer.prototype.link.call(this, { ...token, href: target(source, token.href) });
+    const href = target(source, token.href);
+    if (publishing && href.startsWith("http://127.0.0.1:")) {
+      return `${this.parser.parseInline(token.tokens)} (<code>${escape(href)}</code>)`;
+    }
+    return Renderer.prototype.link.call(this, { ...token, href });
   };
   renderer.html = ({ text }) => escape(text);
   renderer.heading = function({ tokens, text, depth }) {
@@ -130,7 +157,16 @@ function render(source, page) {
     return `<div class="snippet"><pre><code class="${type === "sh" ? "shell" : "source"}">${code}</code></pre>` +
       '<button type="button" aria-label="Copy code" title="Copy code"></button></div>';
   };
-  let article = new Marked({ renderer }).parse(read(source));
+  let markdown = read(source).replaceAll(fork + ".git", repository + ".git");
+  if (page.key === "index") {
+    markdown = markdown.replace(/<!-- source-install -->([\s\S]*?)<!-- \/source-install -->/,
+      (_, install) => publishing ? install : [
+        "[Download the viewer](getting-started.md#install-in-your-app) and save it beside your app's `package.json`.",
+        "This private preview includes geometry and has no runtime dependencies.",
+        "", "```sh", "npm install --offline --ignore-scripts ./" + packages[0].file, "```"
+      ].join("\n"));
+  }
+  let article = new Marked({ renderer }).parse(markdown);
   if (page.key === "index") article = article.replace(/<p>(<a [^>]+>Open the viewer →.*)<\/p>/,
     (_, links) => '<p class="actions">' + links.replace(" · ", " ") + "</p>");
   for (const section of article.split(/(?=<h[123] )/)) {
@@ -143,8 +179,10 @@ function render(source, page) {
     Object.entries(links).map(([key, label]) =>
       `<a href="${key}.html"${key === page.key ? ' aria-current="page"' : ""}>${label}</a>`).join("")).join("");
   const toc = headings.map(({ title, id }) => `<a href="#${id}">${escape(title)}</a>`).join("");
-  const downloads = packages.map(({ file, id, version }) =>
-    `<a download href="./${file}">${id} ${version.replace("0.0.0-", "")}</a>`).join(" · ");
+  const versions = packages.map(({ file, id, version }) => {
+    const label = id + " " + version.replace("0.0.0-", "");
+    return publishing ? label : `<a download href="./${file}">${label}</a>`;
+  }).join(" · ");
   write(page.key + ".html", `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${page.title} · BrainBrowser Docs</title>
@@ -163,23 +201,27 @@ function render(source, page) {
 <div class="layout">
   <nav id="navigation" aria-label="Documentation">${navigation}</nav>
   <main id="content" tabindex="-1"><article>${article}</article>
-  <footer><strong>Private packages</strong> · ${downloads}<br>
-  <a href="examples/LICENSE">AGPL-3.0-or-later</a> · <a href="${repository}/blob/dev/${source}">View source ↗</a></footer></main>
+  <footer><strong>${publishing ? "Development preview" : "Private packages"}</strong> · ${versions}<br>
+  <a href="examples/LICENSE">AGPL-3.0-or-later</a> · <a href="${blobBase}${source}">View source ↗</a></footer></main>
   <aside>${toc ? "<h2>On this page</h2>" + toc : ""}</aside>
 </div></body></html>`);
 }
 
+if (publishing) rmSync(output, { recursive: true, force: true });
 mkdirSync(output, { recursive: true });
 installExamples();
-writeReference(root, undefined, "./index.html");
+writeReference(root, undefined, "./index.html", output);
+writeClassicReference(root, output, blobBase);
 for (const file of ["docs.css", "docs.js", "mark.svg"]) write(file, read("scripts/docs/" + file));
 for (const [source, page] of pages) render(source, page);
 write("search.js", "const guideIndex = " + JSON.stringify(index) + ";\n");
-assets.push("examples/LICENSE", ...packages.map(pkg => pkg.file));
-for (const path of readdirSync(join(output, "examples/vendor"), { recursive: true })) {
-  if (path.endsWith(".mjs")) assets.push("examples/vendor/" + path.replaceAll("\\", "/"));
+if (!publishing) {
+  assets.push("examples/LICENSE", ...packages.map(pkg => pkg.file));
+  for (const path of readdirSync(join(output, "examples/vendor"), { recursive: true })) {
+    if (path.endsWith(".mjs")) assets.push("examples/vendor/" + path.replaceAll("\\", "/"));
+  }
+  write("routes.json", JSON.stringify(assets.sort()));
+  // Keep the dependency-free launcher outside the HTTP routes.
+  copyFileSync(join(root, "scripts/docs/serve.mjs"), join(output, "serve.mjs"));
 }
-write("routes.json", JSON.stringify(assets.sort()));
-// Keep the dependency-free launcher outside the HTTP routes.
-copyFileSync(join(root, "scripts/docs/serve.mjs"), join(output, "serve.mjs"));
-console.log(`Built ${pages.size} guides, API reference and three examples in build/docs`);
+console.log(`Built ${pages.size} guides, two API references and three examples in ${outDir}`);

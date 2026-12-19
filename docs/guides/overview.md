@@ -8,15 +8,19 @@ space and time. Your application supplies the file and controls.
 
 ## Install the viewer
 
-[Download the viewer](getting-started.md#install-in-your-app) and save it
-beside your app's `package.json`. This private preview includes geometry
-and has no runtime dependencies.
+<!-- source-install -->
+Build the preview from [source](https://github.com/dlq/brainbrowser) with
+Node 24 and npm 11. The viewer includes geometry and has no runtime dependencies.
 
 ```sh
-npm install --offline --ignore-scripts ./brainbrowser-viewer-0.0.0-dev.48.tgz
+git clone --depth 1 https://github.com/dlq/brainbrowser.git
+cd brainbrowser
+npm run setup
+npm run pack:local
 ```
+<!-- /source-install -->
 
-See the [quick start](getting-started.md) for building from source or
+[Install the archive in your application](getting-started.md#install-in-your-app) or
 [measure a scan without a browser](../../src/geometry/README.md).
 
 ## Show a scan

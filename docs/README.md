@@ -1,5 +1,10 @@
 # Documentation
 
+Visit the [documentation site](https://dlq.ca/brainbrowser/), try a
+[scan](https://dlq.ca/brainbrowser/examples/) or search the
+[typed API](https://dlq.ca/brainbrowser/api.html) and
+[classic API](https://dlq.ca/brainbrowser/classic-api.html).
+
 ## Use the library
 
 1. [Open your first image](guides/getting-started.md) and verify the
@@ -13,6 +18,8 @@ After setup, `npm run docs:serve` opens a local server for the
 to prepare `build/docs/` without starting a server. This folder travels
 with its own launcher, sample scans, private archives and API reference.
 Copy it to a machine with Node 24 and run `node serve.mjs` inside it.
+The [GitHub Pages build](design/pages.md) uses the same guides and samples
+and leaves the private downloads and launcher out of the public site.
 
 ## Explore further
 

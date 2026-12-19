@@ -13,7 +13,7 @@ is already running, skip ahead to the first image.
 To build from GitHub, use Git, Node 24 and npm 11.
 
 ```sh
-git clone --depth 1 --branch dev https://github.com/dlq/brainbrowser.git
+git clone --depth 1 https://github.com/dlq/brainbrowser.git
 cd brainbrowser
 npm run setup
 npm run docs:serve
@@ -38,17 +38,17 @@ The buttons, file picker and readout belong to the example. Choose
 
 ## Install in your app
 
-This preview ships as local npm archives. In the running guide, download
-**viewer dev.48** from **Private packages** at the bottom of this page.
-You can also build the same archive in `build/viewer/` by running
-`npm run setup` and `npm run pack:local` in a BrainBrowser checkout.
+The JavaScript and TypeScript packages are private previews. Run
+`npm run setup` and `npm run pack:local` in a BrainBrowser checkout
+to produce the viewer archive in `build/viewer/`. If you have the
+offline guide, use its viewer download instead.
 
 Save the archive beside **your app's** `package.json` and run the
 following command in that folder. Keep the archive available wherever
 you run `npm ci` on the app.
 
 ```sh
-npm install --offline --ignore-scripts ./brainbrowser-viewer-0.0.0-dev.48.tgz
+npm install --offline --ignore-scripts ./brainbrowser-viewer-0.0.0-dev.49.tgz
 ```
 
 The viewer includes geometry. Import `createViewer` from

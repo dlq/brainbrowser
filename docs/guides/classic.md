@@ -37,8 +37,9 @@ container and start the matching viewer.
 </script>
 ```
 
-For the classic APIs see the [Volume Viewer](https://brainbrowser.cbrain.mcgill.ca/documentation/brainbrowser/volume-viewer/index)
-and [Surface Viewer](https://brainbrowser.cbrain.mcgill.ca/documentation/brainbrowser/surface-viewer/index).
+See the classic API for [core functions](https://dlq.ca/brainbrowser/classic-api.html#brainbrowser),
+the [Volume Viewer](https://dlq.ca/brainbrowser/classic-api.html#volume-viewer)
+and the [Surface Viewer](https://dlq.ca/brainbrowser/classic-api.html#surface-viewer).
 The latter renders meshes with three.js. It does not raycast scalar images.
 Both `start` calls return an instance immediately. Use the callback for
 initialization and call `viewer.dispose()` on unmount, even during loading

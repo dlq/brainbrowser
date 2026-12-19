@@ -4,6 +4,8 @@ Explore brain images and cortical surfaces in a browser. Follow a point from
 a slice to its stored voxel, world position, time series and registered
 surface vertex. Save a finding and check it against the same source revisions.
 
+[Documentation](https://dlq.ca/brainbrowser/) · [Try a scan](https://dlq.ca/brainbrowser/examples/) · [TypeScript and JavaScript API](https://dlq.ca/brainbrowser/api.html) · [Classic API](https://dlq.ca/brainbrowser/classic-api.html)
+
 This is a [development fork](https://github.com/dlq/brainbrowser) of
 [aces/brainbrowser](https://github.com/aces/brainbrowser). Use **`dev`**
 for the current code and [contributions](CONTRIBUTING.md). The fork’s
@@ -75,6 +77,5 @@ shows how to write a regression test without installing a browser.
 | Find the right test for a change | Use the [test map](test/README.md#find-the-right-test) and [contributor guide](CONTRIBUTING.md). |
 | Understand the project’s direction | Read the [roadmap](PLANS.md) and [code audit](docs/audit.md). |
 
-The [BrainBrowser project website](https://brainbrowser.cbrain.mcgill.ca/)
-hosts the original demonstrations and API documentation. See the repository
-[license](LICENSE) and [asset inventory](docs/research/inventory.md).
+See the [license](LICENSE), [asset inventory](docs/research/inventory.md)
+and [website maintenance guide](docs/design/pages.md).

@@ -14,6 +14,10 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- [BrainBrowser Docs](https://dlq.ca/brainbrowser/) brings the guides,
+  three runnable examples and both API references together. Viewer dev.49
+  and geometry dev.35 add descriptions and examples to their offline API
+  pages. Runtime code and saved formats are unchanged.
 - Viewer dev.48 and geometry dev.34 ship a searchable reference in
   `dist/api.html`. The [offline guide](docs/guides/getting-started.md)
   includes three examples, framework recipes and troubleshooting. Both

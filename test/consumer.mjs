@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 import { serveDocs } from "../build/docs/serve.mjs";
-import { checkExamples } from "./consumer-examples.mjs";
+import { checkExamples, checkGuideLinks } from "./consumer-examples.mjs";
 import { policy } from "./embedding/assets.mjs";
 import { sample } from "../examples/consumer/sample.mjs";
 
@@ -24,29 +24,7 @@ async function checkSite(page, url) {
   assert.equal(await page.title(), "Overview · BrainBrowser Docs");
   assert.equal(await page.locator("h1").textContent(), "BrainBrowser for developers");
   assert.equal((await fetch(url + "package.json")).status, 404);
-  const broken = await page.evaluate(async () => {
-    const docs = new Map();
-    const links = document.querySelectorAll("#navigation a");
-    for (const link of links) {
-      const response = await fetch(link.href);
-      if (!response.ok) throw Error(link.href);
-      const doc = new DOMParser().parseFromString(await response.text(), "text/html");
-      docs.set(link.pathname, doc);
-    }
-    const broken = [];
-    for (const [path, doc] of docs) {
-      for (const link of doc.querySelectorAll("a[href]")) {
-        const target = new URL(link.getAttribute("href"), location.origin + path);
-        if (target.origin !== location.origin || target.pathname.startsWith("/examples/") || link.hasAttribute("download")) continue;
-        const destination = docs.get(target.pathname);
-        if (!destination || target.hash && !destination.getElementById(decodeURIComponent(target.hash.slice(1)))) {
-          broken.push(path + " → " + target.href);
-        }
-      }
-    }
-    return broken;
-  });
-  assert.deepEqual(broken, []);
+  await checkGuideLinks(page);
   const download = await page.locator("article [download]").getAttribute("href");
   assert.equal(download, await page.locator("footer [download]").first().getAttribute("href"));
   assert.ok((await page.locator(".snippet code").first().textContent()).includes(download));

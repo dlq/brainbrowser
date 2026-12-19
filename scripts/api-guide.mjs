@@ -37,12 +37,38 @@ async function firstVoxel(file) {
     errors: "Invalid indexes fail immediately. Corruption or excessive member sizes reject reads."
   },
   defaultSliceDisplay: "Initial slice settings. Pass just the fields you want to change to setDisplay.",
-  normalizeSliceDisplay: "Combine overrides with slice defaults and reject invalid settings before painting.",
+  normalizeSliceDisplay: {
+    text: "Combine overrides with slice defaults and reject invalid settings before painting.",
+    example: `import { normalizeSliceDisplay } from "@brainbrowser/viewer/slices";
+
+const slices = normalizeSliceDisplay({
+  layout: "axial", convention: "neurological", colorMap: "viridis"
+});`
+  },
   createSliceView: "Mount the low-level slice canvas grid. The host must draw each update and dispose the view.",
   createVolumeView: "Mount a WebGL2 volume canvas directly. Provide callbacks for selection, camera changes and failures. Dispose the view to release its graphics resources.",
   defaultVolumeDisplay: "Starting settings for the volume renderer, including the camera and cutaway.",
-  faceOctant: "Return a camera facing the centre from the given anatomical octant. Each axis is −1 or 1.",
-  createSurface: "Build a surface handle from indexed geometry with the host’s Three.js engine. Dispose the handle when the mesh leaves the scene.",
+  faceOctant: {
+    text: "Return a camera facing the centre from the given anatomical octant. Each axis is −1 or 1.",
+    example: `import { defaultVolumeDisplay, faceOctant } from "@brainbrowser/viewer/volume3d";
+
+const cutaway = [1, -1, 1]; // Right, posterior, superior.
+const display = { ...defaultVolumeDisplay, cutaway, camera: faceOctant(cutaway) };`
+  },
+  createSurface: {
+    text: "Build a surface handle from indexed geometry with the host’s Three.js engine. Dispose the handle when the mesh leaves the scene.",
+    example: `import * as THREE from "three";
+import { createSurface } from "@brainbrowser/viewer/surface";
+
+function mountTriangle(scene) {
+  const surface = createSurface(THREE, {
+    vertices: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+    indices: new Uint16Array([0, 1, 2])
+  });
+  scene.add(surface.object);
+  return () => surface.dispose();
+}`
+  },
   createSurfaceModel: "Group indexed shapes into a model for whole or split surface views. The host owns the scene and camera.",
   createLineSegments: "Create line geometry for separate pairs of vertices using the host’s Three.js engine."
 };
@@ -259,4 +285,93 @@ async function readFirst(reader, signal) {
   createSurfaceLink: "Link a mesh and volume through a known registration. Use the distance limit to exclude distant surface matches.",
   createSurfaceReview: "Prepare a registered mesh and volume for recording and verifying surface findings.",
   temporalEnvelope: "Summarize samples in a bounded number of bins. The extrema retain their original frame indices. Ties keep the earliest frame."
+};
+
+// Supply context where the generated declaration has no leading documentation.
+export const typeNotes = {
+  CheckedAffine: "Check valid before using the transform and its inverse. Invalid transforms carry a reason.",
+  ClassicVolume: "A decoded scalar volume from a classic loader. Confirm millimetre units and preserve the header’s axis order when adapting it.",
+  ColorMap: "Choose a palette by name. The keys of palettes below are the accepted colour map names.",
+  Comparison: "Probe a continuous cursor position on two grids with independent frame selections.",
+  ComparisonOptions: "Supply the spatial relationship between images. Set commonUnits only when subtracting their intensities is meaningful.",
+  ComparisonProbe: "Identify the initiating image, the position on its grid and a zero-based frame in each image.",
+  ComparisonReadout: "The mapped location and sampled value for one side of a probe. Check reason when the sample is unavailable.",
+  ComparisonResult: "Check linked for spatial alignment and differenceReason for a missing B minus A measurement.",
+  ComparisonVolume: "The geometry, frame count and scalar sampler required for one side of a comparison.",
+  ContrastEntry: "Describe a scan variant, its selected frame and its registration from the reference image.",
+  ContrastParameter: "A named acquisition setting with its value and unit for a contrast comparison.",
+  ContrastReadout: "A variant’s measurement and acquisition details. Keep its label visible even when the value is unavailable.",
+  DeformationRegistration: "Identify a directed mapping by revision. Supply both fields when probes can start on either image.",
+  DiffusionFrame: "A validated gradient and b-value tied to a frame. Use sourceFrame to trace a reordered frame to the input.",
+  DiffusionInput: "Provide one gradient and b-value in s/mm² per zero-based frame, using a consistent gradient space.",
+  DisplacementField: "Map a world point in millimetres by interpolating its displacement. A point outside the supported field returns null.",
+  DisplacementFieldInput: "Supply a grid-to-world affine and interleaved displacement vectors in millimetres, with i varying fastest. Mask missing nodes when needed.",
+  DisplayState: "Portable slice settings for layout, left–right convention, intensity window and zoom.",
+  GzipMember: "The compressed and decoded byte counts of one complete, independently decompressible gzip member.",
+  GzipOptions: "Supply a strict decompressor and separate byte limits for compressed input and decoded output.",
+  IndexedGzipOptions: "Limit the cost of reading and inflating independent members from a compressed range source.",
+  IndexedSurface: "An indexed triangle mesh with optional vertex normals. Supply corner normals to preserve hard edges.",
+  InvalidReason: "The validation failure that prevents use of an affine transform.",
+  LandmarkReport: "Review each landmark and the aggregate distances calculated from valid matches.",
+  LandmarkResidual: "The mapped source minus the observed target in target world millimetres, or the reason the match failed.",
+  LoadOptions: "Choose a format, loading mode, byte limits and cancellation signal. Paged loading requires repeatable ranges over uncompressed NIfTI.",
+  Location: "Continuous coordinates for one position. Use nearestStoredVoxel to check whether a discrete sample is in bounds.",
+  Matrix: "A homogeneous 4 × 4 affine transform stored as four rows.",
+  MatrixInput: "Provide three or four rows of four values. A missing last row is completed with [0, 0, 0, 1].",
+  MeasurementReport: "Measurements at one stored voxel across selected frames, with physical location and transform diagnostics.",
+  MghImage: "A decoded MGH image with scanner geometry. Use surfaceToWorld to align a matching reconstruction.",
+  NiftiGeometry: "A scalar image with NIfTI transform diagnostics and timing information when available.",
+  NiftiHeader: "Inspect dimensions, byte layout, endianness and effective scaling before decoding the voxel payload.",
+  NiftiSeries: "A paged NIfTI image. Load a slice or frame before synchronous sampling, or use readVoxel for an individual read. Dispose the series to release its cache.",
+  NiftiTiming: "The interval between regular frames and the time offset in seconds.",
+  NiftiTransform: "Inspect the selected physical transform, spatial units and diagnostics for the sform and qform.",
+  Octant: "Choose a cutaway with three signs in right, anterior, superior order, independent of the camera.",
+  OverlaySample: "The selected layer’s identity, frame and sampled value. A missing sample is null.",
+  OverlayState: "Saved layer identity and display settings. The host supplies the matching image when restoring the session.",
+  OverlayStyle: "Choose scalar colouring and interpolation, or categorical label colours with filled regions or boundaries.",
+  PNGOptions: "Set the output size limit, choose panels and supply an optional screenshot caption.",
+  PairedFinding: "A portable record of two measurements, their registration, viewing state and optional note.",
+  PairedFindingOptions: "Supply both viewing states and the live registration used to measure the pair.",
+  PlaybackClock: "Inject a clock and animation callbacks for deterministic frame scheduling. Times are in milliseconds.",
+  Point: "Three numbers in the axis order of the enclosing coordinate space or grid.",
+  Position: "Tag coordinates with their space before mapping or sampling a stored voxel, an oriented voxel or a physical point.",
+  ProgressiveHeader: "Dimensions, frame count and byte layout available before decoding the first frame.",
+  ProgressiveOptions: "Configure range reads and first-frame delivery. A zero preview budget disables the preview.",
+  ResliceOptions: "Choose a frame and interpolation rule. Supply a registration from the target grid to the image being sampled.",
+  ResliceResult: "Row-major samples and a validity mask. Invalid locations contain NaN.",
+  Selection: "A selection snapshot with its origin, frame, time and value. Check provisional before recording a measurement.",
+  SeriesOptions: "Set cancellation, chunk size, working memory limit and transform preference for a range reader.",
+  SignalOptions: "Cap the number of sampled frames and optionally cancel one probe while keeping the series open.",
+  SliceDisplay: "Configure the slice layout, palette, cursor and Lightbox page together with portable display settings.",
+  SliceOverlay: "A borrowed registered image with a selected frame and appearance for drawing over the base slices.",
+  SlicePlane: "One anatomical plane for an individual slice view or a Lightbox page.",
+  SliceView: "Control a mounted slice canvas directly. Draw each update and dispose the view when removing it.",
+  SnapshotOptions: "Bind range requests to an exact byte count and strong ETag from one immutable file revision.",
+  SpatialUnits: "Spatial units of the input affine, used to convert physical coordinates to millimetres.",
+  StreamOptions: "Configure progressive delivery and cap the total decoded bytes from a forward-only stream.",
+  SurfaceHandle: "Control one surface’s appearance and release its rendering resources when finished.",
+  SurfaceLink: "Probe from an original mesh vertex to a volume or find a nearby vertex from a volume position.",
+  SurfaceLinkOptions: "Specify the surface-to-world transform and distance limit for matching vertices.",
+  SurfaceModel: "Control, pick and dispose a whole mesh or paired hemispheres as a single model.",
+  SurfaceModelInput: "Provide either a whole mesh or a pair of explicitly labelled left and right hemispheres.",
+  SurfacePart: "Identify the part of a surface model to render or inspect.",
+  SurfaceProbe: "A linked mesh and volume observation, including the reason for an unavailable match.",
+  SurfaceReview: "Capture and verify measurements using a registered surface and volume.",
+  SurfaceReviewOptions: "Bind a review to specific mesh and image revisions, their registration and a distance limit.",
+  SurfaceVertex: "An original mesh vertex with its index, coordinates and optional scalar value.",
+  SurfaceView: "Select an anatomical orientation preset for a surface model.",
+  TemporalBin: "A frame interval with an exclusive end and the original extrema of its finite samples.",
+  TemporalEvent: "Record an onset and duration in seconds on the same clock as the frame times.",
+  TemporalExtremum: "A finite minimum or maximum with its original frame index. Ties select the earliest frame.",
+  TemporalFrame: "Inspect a single sample together with frame time, motion, confounds and overlapping events.",
+  TemporalSeries: "Associate signal samples with start times in seconds and optional host-aligned motion, confounds and events.",
+  Viewer: "The independent handle returned by createViewer. Reuse it across loads and dispose it when removing the mount.",
+  ViewerEvents: "Payloads keyed by event name. Use the load ID to associate progress and results with the correct image.",
+  ViewerOptions: "Set initial slice controls, centre convention and an optional playback clock when mounting a viewer.",
+  ViewerSelection: "Supply the source revision and position, with optional frame and display settings, to capture a view.",
+  ViewerState: "A portable selection tied to one image revision and grid, including its stored voxel, frame and display settings.",
+  VolumeCamera: "Set yaw and pitch in degrees and choose a zoom factor for the volume view.",
+  VolumeDisplay: "Control the volume camera, intensity window and optional crosshair-linked octant cutaway.",
+  VolumeMode: "Hide the volume, show it beside the slices or show the volume alone.",
+  VoxelGeometry: "Inspect stored and oriented dimensions and map a tagged position between available coordinate spaces."
 };

@@ -27,7 +27,7 @@ export async function serveDocs(port = 0) {
     const body = readFileSync(path);
     routes.set("/" + file, { body, headers: {
       "Content-Type": (types[extname(file)] || "text/plain") + (file.endsWith(".tgz") ? "" : "; charset=utf-8"),
-      "Content-Security-Policy": policy(file === "api.html" ? body.toString() : null),
+      "Content-Security-Policy": policy(file === "api.html" || file === "classic-api.html" ? body.toString() : null),
       "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"
     } });
   }

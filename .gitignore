@@ -19,3 +19,4 @@ examples/models/*.json
 /build/viewer/
 /build/coverage/
 /build/docs/
+/build/pages/

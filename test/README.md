@@ -31,6 +31,12 @@ separate from these commands.
 
 ## Library consumers
 
+After setup and Chromium installation, `npm run test:pages` builds and
+checks the [public site](../docs/design/pages.md) under a project path.
+It checks the published files, followable links, both API searches and
+all three examples. Use `node test/pages.mjs https://dlq.ca/brainbrowser/`
+to repeat the browser checks against the deployed fork.
+
 Run `npm run test:consumer` after setup and Chromium installation. This
 builds the guides, downloads and installs both private packages offline,
 and runs the first viewer, playback, findings and plain HTML examples.

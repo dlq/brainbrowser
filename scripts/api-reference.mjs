@@ -3,7 +3,7 @@
 // No build tools or runtime code from the package are imported.
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { viewer, methods, geometry } from "./api-guide.mjs";
+import { viewer, methods, geometry, typeNotes } from "./api-guide.mjs";
 
 const read = path => readFileSync(path, "utf8").replaceAll("\r\n", "\n");
 const escape = value => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
@@ -109,15 +109,17 @@ function catalogue(root, part) {
         signature: block.trimEnd().replace(/^    /gm, "") });
     }
   }
-  const api = [...symbols.values()].filter(s => s.paths.length && !s.type);
+  const exports = [...symbols.values()].filter(s => s.paths.length && !s.type);
+  const internal = exports.filter(s => s.comment.startsWith("@internal"));
+  const api = exports.filter(s => !internal.includes(s));
   for (const item of api) item.guide = (item.group === "viewer" ? viewer : geometry)[item.name];
-  return { packages, modules, api, members, types };
+  return { packages, modules, api, members, types, internal, symbols };
 }
 
 function render(root, part, docsHome) {
-  const { packages, modules, api, members, types } = catalogue(root, part);
+  const { packages, modules, api, members, types, internal, symbols } = catalogue(root, part);
   const nav = [], pages = [];
-  const known = new Map(types.filter(t => t.id === t.name).map(t => [t.name, t]));
+  const support = new Set();
   const library = packages.map(p => `<span>${escape(p.name)} <b>${escape(p.version)}</b></span>`).join("");
   function section(id, label, items, intro = "") {
     if (!items.length) return;
@@ -126,9 +128,12 @@ function render(root, part, docsHome) {
   }
   function signature(item) {
     const code = item.signature.replace(/^export (?:declare )?/gm, "").replace(/import\("[^"]+"\)\./g, "");
-    const content = escape(code).replace(/\b[A-Z]\w*\b/g, name => {
-      const type = known.get(name) || types.find(t => t.name === name && t.file === item.file);
-      return type && item !== type ? link(type.id, name) : name;
+    const content = escape(code).replace(/\b(?:[A-Z]\w*|(?<=typeof )\w+)\b/g, name => {
+      const symbol = symbols.get(name);
+      const target = symbol?.id === name ? symbol : types.find(t => t.name === name && t.file === item.file);
+      if (!target || target === item) return name;
+      if (!target.paths.length) support.add(target);
+      return link(target.id, name);
     });
     return `<pre class="signature"><code>${content}</code></pre>`;
   }
@@ -138,7 +143,7 @@ function render(root, part, docsHome) {
   function entry(item) {
     const { name, id, paths = [], guide, comment } = item;
     const { text, returns, errors, example: code } = typeof guide === "string" ? { text: guide } : guide || {};
-    const description = text || comment?.replace(/^@internal /, "Internal helper. ");
+    const description = text || comment?.replace(/^@internal /, "Internal helper. ") || (item.type && typeNotes[name]);
     const from = paths.map(mod => link(mod.id, mod.path)).join(" · ");
     const js = part === "viewer" ? code?.replaceAll('"@brainbrowser/geometry"', '"@brainbrowser/viewer/geometry"') : code;
     return `<article id="${id}" data-name="${name}"><h3>${link(id, name)}</h3>
@@ -164,18 +169,25 @@ function render(root, part, docsHome) {
   section("measurements", "Geometry and measurements", functions.map(entry), shortcuts(functions));
   section("modules", "Import paths", modules.map(({ id, path, names }) =>
     `<article id="${id}" data-name="${escape(path)}"><h3>${link(id, path)}</h3><div class="links">${names.map(name => link(name, name)).join(" ")}</div></article>`),
-    "<p>Use these exact module names for imports. TypeScript types require a type-only import. Select a name to see its signature and available paths.</p>");
+    "<p>These ES module paths refer to locally installed preview packages. Use a type-only import for TypeScript types. Select a name to see its signature and available paths.</p>");
   types.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   section("types", "Public types", types.filter(t => t.paths.length).map(entry));
-  section("support", "Supporting types", types.filter(t => !t.paths.length).map(entry),
-    "<p>These types help explain public signatures. They have no public import path.</p>");
-  return page(library, nav.join(""), pages.join(""), docsHome);
+  section("internal", "Internal exports", internal.map(entry),
+    "<p>These helpers are exposed by individual subpaths and may change without notice. Use the public geometry entry point in applications.</p>");
+  // Rendering a signature can add further dependencies. The Set iterator visits
+  // each one once, including local declarations needed by typeof expressions.
+  const dependencies = [];
+  for (const item of support) dependencies.push(entry(item));
+  section("support", "Supporting declarations", dependencies,
+    "<p>These declarations explain the signatures above. They have no public import path.</p>");
+  const classic = docsHome && !part ? '<a href="classic-api.html">Classic API</a>' : "";
+  return referencePage(library + classic, nav.join(""), pages.join(""), docsHome);
 }
 
-export function writeReference(root, part, docsHome) {
+export function writeReference(root, part, docsHome, outputDirectory) {
   if (part !== undefined && !["geometry", "viewer"].includes(part)) throw Error("Expected viewer or geometry");
   const output = part ? join(root, "src", part, "dist/api.html") :
-    join(root, "build", docsHome ? "docs" : "viewer", "api.html");
+    join(outputDirectory ?? join(root, "build", docsHome ? "docs" : "viewer"), "api.html");
   const html = render(root, part, docsHome);
   mkdirSync(dirname(output), { recursive: true });
   writeFileSync(output, html);
@@ -188,13 +200,13 @@ if (import.meta.main) {
   if (!process.argv[2]) console.log("Wrote reference to " + output);
 }
 
-function page(library, nav, entries, docsHome) {
+export function referencePage(library, nav, entries, docsHome, title = "API reference") {
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BrainBrowser · API reference</title>
+<title>BrainBrowser · ${escape(title)}</title>
 <style>
 *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -263,7 +275,7 @@ ${docsHome ? `<a class="back" href="${escape(docsHome)}">← Documentation</a>` 
 <nav aria-label="Reference sections">${nav}</nav>
 </header>
 <main>
-<h1>API reference</h1>
+<h1>${escape(title)}</h1>
 <div class="meta">${library}</div>
 ${entries}
 <a class="to-top" href="#top">Back to top</a>
