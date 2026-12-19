@@ -108,6 +108,31 @@ and installed examples in step with every private build.
 - **Before distribution** — Recheck the [release decisions](docs/guides/migration.md#release-decisions-still-required).
   Compare actual onboarding results before making public usability claims.
 
+## npm release strategy
+
+Keep previews private and prepare a reproducible release candidate on the
+fork. **Agree on ownership with ACES before publishing to npm.** That
+discussion can proceed while [upstream code integration](#upstream-contributions)
+is deferred. A public beta can precede a full merge if ACES agrees on the
+source repository and release process.
+
+1. **Agree on a permanent package name.** Propose a shared npm organization
+   with multiple maintainers. Prefer `@brainbrowser/viewer` over a personal
+   `@dlq` release. Confirm control of the scope, release authority, security
+   contact and support policy with ACES. The current names are provisional.
+   See [the earlier npm ownership discussion](https://github.com/aces/brainbrowser/issues/341).
+2. **Prepare the viewer first.** It includes geometry. Decide separately
+   whether headless users need `@brainbrowser/geometry`. Review public exports,
+   versioning and deprecation policy. Check the actual package contents,
+   source and license notices. Complete the [outstanding validation](#milestone-status)
+   for supported features.
+3. **Rehearse publication.** Verify the package metadata, run `npm publish --dry-run`
+   on the release candidate and test the exact archive in a clean app. Set up trusted publishing
+   with release approval and provenance. Document how to roll back.
+4. **Start with a beta under the `next` tag.** Reserve `latest` for a supported
+   release after external evaluation. Verify the documentation and installed
+   package at each stage.
+
 ### npm release checklist
 
 For each package published to npm, update the installation **and usage**
@@ -243,8 +268,9 @@ to compare the same scans, builds and hardware under matched conditions.
 
 ## Upstream contributions
 
-**Deferred.** Keep this work on the personal fork. The queue below records
-the proposed sequence if upstream work resumes.
+**Code integration is deferred.** Keep development on the fork. The
+[npm ownership discussion](#npm-release-strategy) with ACES can start
+before the proposed sequence of upstream changes below.
 
 The [upstream queue](https://github.com/aces/brainbrowser/pulls) was checked
 on 16 December 2026. The upstream default was `master`. The fork uses
