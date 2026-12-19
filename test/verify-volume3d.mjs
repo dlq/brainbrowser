@@ -88,6 +88,15 @@ async function verifyFocus(page) {
     assert.equal(await mode("alongside"), true);
     assert.equal(await host.locator("input:focus").count(), 1, "never take host focus");
     const plane = host.locator('[data-plane="coronal"]');
+    // The linked grid must accept a selection before it is published.
+    // The same pick can proceed in 3D alone, even before the slice returns.
+    await plane.dispatchEvent("contextlost");
+    await volume.press("Enter");
+    await volume.press("Enter");
+    assert.deepEqual(await page.evaluate(() => focusTest.viewer.selection.storedVoxel), [1, 1, 1]);
+    assert.equal(await host.locator(".brainbrowser-volume [role=status]").textContent(),
+      "Selection unchanged. Retry after the slices return.");
+    assert.equal(await volume.evaluate(c => c.matches(":focus")), true);
     await plane.focus();
     await mode("only");
     assert.equal(await host.getByRole("application").count(), 1);
@@ -96,6 +105,7 @@ async function verifyFocus(page) {
     await page.keyboard.press("Enter");
     assert.deepEqual(await page.evaluate(() => focusTest.viewer.selection.storedVoxel), [1, 0, 1]);
     assert.match(await volume.getAttribute("aria-description"), /Stored voxel 1, 0, 1/);
+    await plane.dispatchEvent("contextrestored");
     await page.keyboard.press("Space");
     await page.keyboard.press("Tab");
     assert.equal(await host.locator("input:focus").count(), 1);
@@ -104,6 +114,7 @@ async function verifyFocus(page) {
     assert.match(await volume.getAttribute("aria-description"), /Arrow keys rotate/);
     await mode("off");
     assert.equal(await plane.evaluate(c => c.matches(":focus")), true);
+    assert.match(await plane.getAttribute("aria-description"), /Stored voxel 1, 0, 1/);
     await mode("only");
     if (await volume.evaluate(c => {
       const loss = c.getContext("webgl2").getExtension("WEBGL_lose_context");
