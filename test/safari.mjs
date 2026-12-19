@@ -175,6 +175,24 @@ async function checkHost() {
   return { pixel, center, values, readout, slider, png, restored, finding, gpu, unavailable, remaining, errors };
 }
 
+// The hosted VM can verify slices without a usable GPU. Target hardware
+// checks must be able to require the ray, just as in the Playwright suite.
+export function verifySafariResult({ unavailable, ...result }, requireWebGL2 = process.env.BB_REQUIRE_WEBGL2 === "1") {
+  const gpu = result.gpu === true;
+  assert.deepEqual(result, {
+    pixel: 140, center: 122, values: [121, 124, 3121], readout: true, slider: "Frame 4 of 4",
+    png: ["image/png", 255, 0, 0, 255, 122, 122, 122, 255], restored: true, finding: true, gpu,
+    remaining: 0, errors: gpu ? [] : ["volume"]
+  });
+  if (gpu) {
+    assert.equal(unavailable, null);
+    return "WebGL2 ray verified";
+  }
+  assert.ok(unavailable);
+  assert.ok(!requireWebGL2, "WebGL2 required for Safari ray verification (" + unavailable + ")");
+  return "3D unverified (" + unavailable + "), slice fallback verified";
+}
+
 async function test(command) {
   const temp = mkdtempSync(join(tmpdir(), "brainbrowser-safari-"));
   const server = createServer();
@@ -206,16 +224,7 @@ async function test(command) {
       await wait(100);
     }
     assert.ok(title.startsWith("{"), "Safari did not complete the smoke check at " + title);
-    const { unavailable, ...result } = JSON.parse(title);
-    const gpu = result.gpu === true;
-    assert.deepEqual(result, {
-      pixel: 140, center: 122, values: [121, 124, 3121], readout: true, slider: "Frame 4 of 4",
-      png: ["image/png", 255, 0, 0, 255, 122, 122, 122, 255], restored: true, finding: true, gpu,
-      remaining: 0, errors: gpu ? [] : ["volume"]
-    });
-    if (gpu) assert.equal(unavailable, null);
-    else assert.ok(unavailable);
-    console.log(gpu ? "WebGL2 ray verified" : "3D unverified (" + unavailable + "), slice fallback verified");
+    console.log(verifySafariResult(JSON.parse(title)));
   } finally {
     server.closeAllConnections();
     server.close();

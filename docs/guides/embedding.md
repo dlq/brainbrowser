@@ -225,7 +225,9 @@ changed value cannot publish the wrong frame. A known five-voxel ray verifies We
 setup fails, a separate canvas must also lack a WebGL2 context or fail to
 compile a minimal shader. In that case the check requires slice fallback
 and records 3D as unverified. It leaves automation preferences
-unchanged. Exit code 2 means Safari or a session was unavailable. Treat
-that result as untested. A successful WebKit run is separate evidence.
+unchanged. For a 3D release check on target hardware, run
+`BB_REQUIRE_WEBGL2=1 node test/safari.mjs`. This fails if Safari can
+only display slices. Exit code 2 means Safari or a session was unavailable.
+Treat that result as untested. A successful WebKit run is separate evidence.
 Exercise the target host's permissions, focus order and screen reader
 independently before deployment.
