@@ -137,15 +137,54 @@ test("unrelated row and slice indices cannot change a translated label boundary"
   const sample = createGridSampler(a, b, request);
   const probe = createComparison(a, b, request);
   const plane = { origin: [100, 0, 0], column: [step, 0, 0], row: [0, 1, 0], width: 2, height: 4 };
-  const { data } = reslice(b, plane, request);
-  for (const y of [0, 1, 2, 3]) {
-    assert.equal(data[2 * y + 1], 4 * y);
-    for (const z of [0, 3]) {
+  for (const z of [0, 3]) {
+    const { data } = reslice(b, { ...plane, origin: [100, 0, z] }, request);
+    for (const y of [0, 1, 2, 3]) {
+      assert.equal(data[2 * y + 1], 4 * y + 16 * z);
       const position = { space: "storedVoxel", xyz: [1, y, z] };
       assert.equal(sample(position.xyz), 4 * y + 16 * z);
       assert.equal(probe.probe({ from: "a", position, frameA: 0, frameB: 0 }).b.value, 4 * y + 16 * z);
     }
   }
+});
+
+test("a different Y origin cannot move a registered X label across a half voxel", () => {
+  const grid = (step, x, y) => createScalarImage({ dimensions: [4, 4, 4], read: i => i,
+    affineMM: [[step, 0, 0, x], [0, 1, 0, y], [0, 0, 1, 100]] });
+  for (const from of ["a", "b"]) for (const shift of [0, 30]) {
+    const to = from === "a" ? "b" : "a";
+    const dx = from === "a" ? shift : -shift;
+    const registration = shift ? { aToB: [[1, 0, 0, dx], [0, 1, 0, 0], [0, 0, 1, 0]] } : "same-world";
+    for (const step of [.5 - 2 ** -54, .5, .5 + 2 ** -53]) {
+      const first = grid(step, 100, 101), second = grid(1, 100 + shift, 100);
+      const volumes = { [from]: first, [to]: second };
+      const position = { space: "storedVoxel", xyz: [1, 2, 3] };
+      const target = [Number(step >= .5), 3, 3];
+      const request = { registration, from, interpolation: "nearest", frame: 0 };
+      const label = 60 + target[0];
+      assert.equal(createGridSampler(first, second, request)(position.xyz), label);
+      const probe = createComparison(volumes.a, volumes.b, request).probe({ from, position, frameA: 0, frameB: 0 });
+      assert.deepEqual(probe[to].location.nearestStoredVoxel, target);
+      const pair = capturePairedFinding(volumes.a, volumes.b, { ...options, registration, from,
+        [from]: captureViewerState(first, { source: expected[from], position }),
+        [to]: captureViewerState(second, { source: expected[to], position: { ...position, xyz: target } }) });
+      const saved = JSON.parse(JSON.stringify(pair));
+      assert.equal(verifyPairedFinding(volumes.a, volumes.b, { ...expected, registration }, saved)[to].value, label);
+    }
+  }
+});
+
+test("a cropped NIfTI retains the stored cursor even when its world coordinate rounds to a tie", () => {
+  const scan = z => decodeNifti(new Uint8Array(niftiFixture([8, 9, 10], [1, 1, 1], 1,
+    [[1, 0, 0, 100], [0, 1, 0, 100], [0, 0, 1, z]], (i, j, k) => i + 8 * j + 72 * k)));
+  const pair = createComparison(scan(101), scan(100), { registration: "same-world" });
+  const probe = (space, xyz) => pair.probe({ from: "a", position: { space, xyz }, frameA: 0, frameB: 0 });
+  for (const x of [.7 - .2, .5, .5 + 2 ** -53, 1.5 - 2 ** -52, 1.5, 1.5 + 2 ** -52]) {
+    const { a, b } = probe("storedVoxel", [x, 0, 0]);
+    assert.deepEqual(a.location.worldMM, [100.5 + Math.floor(x), 100, 101]);
+    assert.deepEqual([a.value, b.value], [Math.round(x), 72 + Math.round(x)]);
+  }
+  assert.equal(probe("worldMM", [100.5, 100, 101]).b.value, 73);
 });
 
 test("decimal spacing, permuted sums and displacement addition keep exact half ties", () => {
@@ -172,6 +211,13 @@ test("decimal spacing, permuted sums and displacement addition keep exact half t
   check(diagonal(1.2), diagonal(.8), [1, 0, 0], [2, 0, 0]);
   check(diagonal(.6), diagonal(1), [1, 0, 0], [1, 0, 0], -.1);
   check(diagonal(.4), diagonal(.8), [2, 0, 0], [2, 0, 0], .4);
+  // X shares its origin but the shear also depends on Y. Relative to the
+  // second grid, x - y/2 is .5 - 2^-54 + 2^-53, just above the boundary.
+  check([[.5 - 2 ** -54, 0, 0, 100], [0, -1 - 2 ** -52, 0, 101], [0, 0, 1, 100]],
+    [[1, .5, 0, 100], [0, 1, 0, 100], [0, 0, 1, 100]], [1, 1, 0], [1, 0, 0]);
+  // Same X and Y origins, but a sum of two columns supplies Y.
+  check([[.5 - 2 ** -54, 0, 0, 100], [1, -1 - 2 ** -52, 0, 100], [0, 0, 1, 101]],
+    [[1, .5, 0, 100], [0, 1, 0, 100], [0, 0, 1, 100]], [1, 1, 0], [1, 0, 1]);
   // Half the same columns in a different order. Both X sums mean the
   // same thing, but .35 + .1 + .05 and .35 + .05 + .1 round differently.
   check([[.35, .1, .05, 100], [0, 0, .5, 0], [0, .5, 0, 0]],

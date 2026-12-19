@@ -25,7 +25,7 @@ export function copyLocation({ storedVoxel, nearestStoredVoxel, rasVoxel, worldM
 // lets separately installed geometry and viewer modules share this context
 // through locate(position) without interpreting extra JSON fields as input.
 export const registrationContext = Symbol.for("brainbrowser.geometry.registrationContext.v1");
-// Keep the offset separate when both grids have the same physical origin.
+// Keep the offset separate along axes with the same physical origin.
 // Adding even a modest scanner origin can erase the last bit of a voxel.
 export interface Projection {
   readonly origin: Point;
@@ -67,15 +67,14 @@ function exactOffset(row: readonly number[], position: readonly number[]) {
   return result;
 }
 
-function sharedOrigin({ origin }: Projection, affine: Matrix, registration?: RegistrationContext) {
-  if (!registration) return origin.every((v, i) => v === affine[i][3]);
+function sharedAxes({ origin }: Projection, affine: Matrix, registration?: RegistrationContext) {
+  if (!registration) return origin.map((v, i) => v === affine[i][3]);
   const { matrix, from } = registration;
-  // Leave rotations and scales to the general affine check below.
-  return origin.every((v, i) => {
-    const row = matrix[i];
-    const target = affine[i][3];
-    return row.every((x, j) => j === 3 || x === Number(i === j)) &&
-      (from === "a" ? v + row[3] === target : target + row[3] === v);
+  // Only translations preserve the three world axes independently.
+  if (!matrix.every((row, i) => row.every((v, j) => j === 3 || v === Number(i === j)))) return;
+  return origin.map((v, i) => {
+    const target = affine[i][3], shift = matrix[i][3];
+    return from === "a" ? v + shift === target : target + shift === v;
   });
 }
 
@@ -99,19 +98,9 @@ export function recoverHalfTies(
   const projected = project(affine, boundaryVoxel);
   let residual = projected.map((v, i) => world[i] - v);
   let toSource: Matrix | undefined, toTarget: Matrix | undefined;
-  if (projection && sharedOrigin(projection, affine, registration)) {
-    // The source already rounded the exact input, including a reflected
-    // RAS cursor. Avoid inverting a matching oblique grid a second time.
-    const { grid, basis, correction, displacement } = projection;
-    if (grid && !displacement?.some(Boolean) && grid.affine.slice(0, 3).every((row, i) =>
-        row.every((v, j) => j === 3 || v === affine[i][j]))) return grid.nearest;
-    for (let i = 0; i < 3; i++) {
-      const source = basis ? exactOffset(basis.rows[i], basis.position) : 0;
-      const target = exactOffset(affine[i], boundaryVoxel);
-      if (source === null || target === null) continue;
-      residual[i] = (source + (displacement?.[i] ?? 0) - target) + (correction?.[i] ?? 0);
-    }
-  } else if (registration) {
+  const shared = projection && sharedAxes(projection, affine, registration);
+  const sameOrigin = shared?.every(Boolean);
+  if (registration && !sameOrigin) {
     // Subtract in the original cursor space before applying the two linear
     // transforms. Otherwise the mapped point can already have lost a bit.
     const { point, matrix, inverse: back, from } = registration;
@@ -132,21 +121,44 @@ export function recoverHalfTies(
       }
     }
   }
+  const grid = projection?.grid;
+  let local: (number | null)[] | undefined;
+  let matching: boolean[] | undefined;
+  if (projection && shared) {
+    const { basis, correction, displacement } = projection;
+    if (grid) matching = shared.map((aligned, i) => aligned && !displacement?.[i] &&
+      grid.affine[i].every((v, j) => j === 3 || v === affine[i][j]));
+    local = shared.map((aligned, i) => {
+      if (!aligned) return null;
+      const source = basis ? exactOffset(basis.rows[i], basis.position) : 0;
+      const target = exactOffset(affine[i], boundaryVoxel);
+      if (source === null || target === null) return null;
+      return (source + (displacement?.[i] ?? 0) - target) + (correction?.[i] ?? 0);
+    });
+  }
   function sample(i: number) {
+    // Reuse the original rounded cursor (including reflected RAS input)
+    // when every world component needed for this voxel axis matches.
+    if (grid && matching?.every((same, j) => same || inverse[i][j] === 0)) return grid.nearest[i];
     const value = stored[i];
     if (!nearHalf(value)) return value;
+    // A different slice origin need not affect an in-plane label. For a
+    // shear or rotation, use local offsets only as a complete set. Mixing
+    // them with rounded world differences can change the sign of the sum.
+    const differences = local?.every((v, j) => v !== null || inverse[i][j] === 0) ? local : residual;
     // Project the small displacement separately. Adding it back to the
     // half index could erase the distinction between adjacent world points.
     let delta = 0, magnitude = 0;
     for (let j = 0; j < 3; j++) {
-      if (residual[j] === 0) continue;
+      const difference = differences[j];
+      if (difference === 0 || difference === null) continue;
       const coefficient = toTarget ? product(inverse, toTarget, i, j) : inverse[i][j];
       if (coefficient === 0) continue;
       // A freely varying companion coordinate can itself carry inverse
       // roundoff. Only a known grid reference can establish the side.
       if (reference.some((v, k) => v === null &&
           (toSource ? product(toSource, affine, j, k) : affine[j][k]) !== 0)) return value;
-      const part = coefficient * residual[j];
+      const part = coefficient * difference;
       delta += part;
       magnitude += Math.abs(part);
     }

@@ -252,9 +252,15 @@ also releases the wait for its first two bytes during compression
 detection. A replacement or disposal rejects the old load with
 `AbortError`. The browser can finish the original read independently.
 
+Viewer dev.40 includes geometry dev.29. When a scan is cropped or a
+plane moves to another slice, a stored cursor just below a half voxel
+can map to a different label than in dev.39. Recheck affected paired
+findings with the original images and registration. A world point that
+already rounded to an exact tie still selects the higher stored index.
+
 After setup in a full checkout of the fork, compare the candidate with
-all 31 previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
-through [dev.38](https://github.com/dlq/brainbrowser/commit/209c4a23a058e64db418ad282372d1d7bd49742c).
+all 32 previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
+through [dev.39](https://github.com/dlq/brainbrowser/commit/3d650315b8bccd8bd3035e05942564b1e368867b).
 The [upgrade script](../../test/verify-upgrade.mjs) rebuilds each revision
 from local Git objects in a temporary directory, verifies its archive
 SHA-256 and packs the current viewer. This requires `tar` and the installed
@@ -269,8 +275,8 @@ inventory before running the [rollback test](../../test/verify-rollback.mjs).
 
 ```sh
 node test/verify-rollback.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.38.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.39.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.39.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.40.tgz
 ```
 
 The check installs each archive offline, runs three isolated pages in
@@ -291,8 +297,8 @@ read individual modules from each archive.
 
 ```sh
 node test/verify-raster.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.38.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.39.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.39.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.40.tgz
 ```
 
 Both versions draw in the same browser with identical fonts, inputs

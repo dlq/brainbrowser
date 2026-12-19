@@ -9,6 +9,13 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Geometry dev.29 and viewer dev.40 preserve which side of a voxel
+  boundary a stored cursor occupies when only an unrelated axis changes
+  origin. This keeps the label consistent across probes, resliced planes
+  and paired findings on cropped scans.
+- The classic surface example clears the previous mesh's value, colour
+  and region when a pick has no scalar data. Editing small values keeps
+  the exponent.
 - Viewer dev.39 stops waiting for a local file when a load is cancelled
   during automatic gzip detection. Replacing the file or closing the
   viewer no longer leaves the original load pending.
