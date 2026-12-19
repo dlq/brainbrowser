@@ -50,9 +50,8 @@ BrainBrowser.SurfaceViewer.parseIntensityData = function(data, type, callback, v
   var error_message;
 
   if (!viewer.worker_urls[worker_url_type]) {
-    error_message = "error in SurfaceViewer configuration.\n" +
-      "Intensity data worker URL for " + type + " not defined.\n" +
-      "Use 'BrainBrowser.config.set(\"intensity_data_types." + type + ".worker\", ...)' to set it.";
+    error_message = "No intensity worker configured for this format. " +
+      "Set its worker URL in intensity_data_types using BrainBrowser.config.set().";
     
     BrainBrowser.events.triggerEvent("error", { message: error_message });
     throw new Error(error_message);

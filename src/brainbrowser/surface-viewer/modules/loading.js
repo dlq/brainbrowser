@@ -632,9 +632,8 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
     var worker_url_type = type + "_model";
 
     if (!viewer.worker_urls[worker_url_type]) {
-      var error_message = "error in SurfaceViewer configuration.\n" +
-        "Model worker URL for " + type + " not defined.\n" +
-        "Use 'BrainBrowser.config.set(\"model_types." + type + ".worker\", ...)' to set it.";
+      var error_message = "No model worker configured for this format. " +
+        "Set its worker URL in model_types using BrainBrowser.config.set().";
 
       BrainBrowser.events.triggerEvent("error", { message: error_message });
       throw new Error(error_message);

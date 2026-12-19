@@ -293,6 +293,39 @@
     assert.strictEqual(revoked.length, created, "all owned URLs released");
   });
 
+  QUnit.test("surface worker failures keep names, URLs and decoder details out of error events", function(assert) {
+    var v = mount(), local = [], global = [];
+    var detail = "decoder at https://private.invalid/case-7.obj?token=secret";
+    var off = BrainBrowser.events.addEventListener("error", function(event) { global.push(event.message); });
+    v.addEventListener("error", function(event) { local.push(event.message); });
+    function unexpected() { assert.ok(false, "failed workers must not return data"); }
+    try {
+      v.runWorker(detail, {}, unexpected);
+      workers[0].onmessage({ data: { error: true, error_message: detail } });
+      for (const type of ["error", "messageerror"]) {
+        v.runWorker("deindex", {}, unexpected);
+        var event = new ErrorEvent(type, { message: detail, cancelable: true });
+        workers.at(-1)["on" + type](event);
+        assert.ok(event.defaultPrevented);
+      }
+      window.Worker = function() { throw new Error(detail); };
+      v.runWorker("wireframe", {}, unexpected);
+      assert.deepEqual(local, [
+        "The surface worker could not process the data.",
+        "Unable to read the surface worker response.",
+        "Unable to read the surface worker response.",
+        "Unable to start the surface worker."
+      ]);
+      assert.deepEqual(global, local, "each error reaches the page once");
+      surface.parseIntensityData("1", "text", unexpected);
+      assert.strictEqual(global.length, 5);
+      assert.strictEqual(global.at(-1), local.at(-1), "standalone parser reports the same safe startup error");
+      assert.ok(workers.every(function(worker) { return worker.stops === 1; }));
+    } finally {
+      off();
+    }
+  });
+
   QUnit.test("cancel model, deindex and intensity jobs, including late replies", function(assert) {
     var v = mount();
     var errors = 0;

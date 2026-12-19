@@ -617,7 +617,7 @@
       var worker;
       var settled = false;
 
-      function finish(data, error) {
+      function finish(data, failure) {
         if (settled) return;
         settled = true;
         if (signal) signal.removeEventListener("abort", cancel);
@@ -629,10 +629,10 @@
         if (options.release) options.release();
         try {
           if (owner.disposed || (signal && signal.aborted)) return;
-          if (error || !data || data.error) {
+          if (failure || !data || data.error) {
+            // Errors propagate page-wide. Worker names and diagnostics can include private input.
             (owner.triggerEvent ? owner : BrainBrowser.events).triggerEvent("error", {
-              message: "Surface worker " + name + " failed: " +
-                (error || (data && data.error_message) || "invalid result")
+              message: failure || "The surface worker could not process the data."
             });
           } else {
             callback(data);
@@ -658,11 +658,11 @@
           worker.onmessage = function(event) { finish(event.data); };
           worker.onerror = worker.onmessageerror = function(event) {
             event.preventDefault();
-            finish(null, event.message || "could not read worker response");
+            finish(null, "Unable to read the surface worker response.");
           };
           worker.postMessage(message, options.transfer || []);
         } catch (error) {
-          finish(null, error.message);
+          finish(null, "Unable to start the surface worker.");
         }
       }
 

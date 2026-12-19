@@ -8,10 +8,20 @@
     var v = mount(), errors = [];
     loadSurface(v, "scan", 0);
     var mesh = v.pickByVertex(0).object;
-    v.loadModelFromURL("private.obj", {
-      name: "scan", format: "unknown", onError: function(error) { errors.push(error.message); }
-    });
-    respond(requests.at(-1));
+    var messages = [];
+    var off = BrainBrowser.events.addEventListener("error", function(event) { messages.push(event.message); });
+    try {
+      v.loadModelFromURL("private.obj", {
+        name: "scan", format: "private", onError: function(error) { errors.push(error.message); }
+      });
+      respond(requests.at(-1));
+      assert.throws(function() { surface.parseIntensityData("1", "private"); }, /intensity_data_types/);
+    } finally {
+      off();
+    }
+    assert.ok(messages.some(function(message) { return message.includes("model_types"); }));
+    assert.ok(messages.some(function(message) { return message.includes("intensity_data_types"); }));
+    assert.ok(messages.every(function(message) { return !message.includes("private"); }));
     assert.deepEqual(errors, ["Unable to process downloaded data."]);
     assert.strictEqual(v.pickByVertex(0).object, mesh);
     assert.strictEqual(workers.length, 1);
