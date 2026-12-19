@@ -333,8 +333,8 @@ node test/verify-raster.mjs \
   build/viewer/brainbrowser-viewer-0.0.0-dev.45.tgz
 ```
 
-Both versions draw in the same browser with identical fonts, inputs
-and settings. Compare every RGBA byte across rotated and reflected grids,
+Each build uses its own geometry and slice renderer in the same browser
+with identical fonts, inputs and settings. Compare every RGBA byte across rotated and reflected grids,
 shear, missing samples, different zoom levels, palettes and Lightbox.
 The comparison covers 81 tiles. Repeated rows in enlarged
 orthogonal planes now reuse painted pixels. Sheared planes still project

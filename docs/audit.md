@@ -5,10 +5,11 @@
 ## Scope and method
 
 The [earlier audit](research/fork-audit.md) predates the typed viewer.
-This review starts from the 740 tracked paths at `69f7c7d`. Compare
+The first pass starts from the 740 tracked paths at `69f7c7d`. It compares
 **viewer dev.44 and geometry dev.30** against viewer dev.43 and geometry
-dev.29. Verify the reference ZIP with the pinned SHA-256 digest in the
-[private build recipe](../test/private-build/reproduce.py). The ZIP is unsigned.
+dev.29. [The second pass](#second-pass) keeps both as references. Verify
+the unsigned dev.43 ZIP against the pinned SHA-256 digest in the
+[private build recipe](../test/private-build/reproduce.py).
 
 The inventory covered 99 source paths, 229 test paths, 89 examples, 15
 scripts, 253 build and release paths, and 55 other paths including CI and
@@ -29,7 +30,7 @@ licensing or security certification.
 | [Storage](../src/geometry/progressive.mts) | Isolate queue cancellation and page layout from mutable slots. Share [stream](../src/geometry/stream.mts) budget checks and cleanup. Read the lifetime signal before invoking a host getter that can dispose the series. | [Disposal during cancellation](../test/series.test.mjs), [reused ranges](../test/nifti-codec.test.mjs) and [retention](../test/benchmark-retention.mjs) |
 | [Sampling](../src/geometry/sampling.mts) | Centralize coordinate copies and registration residuals. Share exact [source and matrix comparisons](../src/geometry/record.mts). Keep tie recovery separate from record identity. | [Paired findings](../test/paired-finding.test.mjs), [surface links](../src/geometry/surface-link.mts) and [reslicing](../test/reslice.test.mjs) |
 | [Surface adapter](../src/viewer/surface.mts) | Separate buffer attachment and release from scene binding. Preserve mesh IDs, bounds, vertex opacity and external material ownership. | [Surface retention](../test/surface-retention.test.mjs) and [r69 comparison](../test/verify-modern-surface.mjs) |
-| Classic scripts | Share [mesh assembly](../src/brainbrowser/surface-viewer/modules/loading.js) and [scene insertion](../src/brainbrowser/surface-viewer/modules/rendering.js). Centralize [dimension checks](../src/brainbrowser/volume-viewer/volume-loaders/hdf5.js) and [slice metadata](../src/brainbrowser/volume-viewer/volume-loaders/minc.js). | [MINC fixtures](../test/minc-loader.test.mjs), [classic lifecycle](../test/surface-lifecycle-test.js) and both rebuilt bundles |
+| Classic scripts | Share [mesh assembly](../src/brainbrowser/surface-viewer/modules/loading.js) and [scene insertion](../src/brainbrowser/surface-viewer/modules/rendering.js). Centralize [dimension checks](../src/brainbrowser/volume-viewer/volume-loaders/hdf5.js) and [slice metadata](../src/brainbrowser/volume-viewer/volume-loaders/minc.js). | [MINC fixtures](../test/minc-loader.test.mjs), [classic lifecycle](../test/surface-lifecycle-test.html) and both rebuilt bundles |
 | Examples | Reuse [volume descriptions](../examples/volume-viewer-demo.js) and [BigBrain intensity controls](../examples/bigbrain-viewer-demo.js). Preserve automatic versus explicit submission. | [Classic browser suite](../test/verify-classic.mjs) and comparison of the demo event sequences |
 | Tests and tooling | Give the offline [installer](../test/embedding/install.mjs) and [assets](../test/embedding/assets.mjs) their own home. Use one [event fixture](../test/event-model-test.js), one [benchmark harness](../test/benchmark.mjs) and an editable [typed consumer](../test/viewer-types.mts). | Run against the reference before comparing the two archives. Keep analytical expected values independent of production calculations. |
 
@@ -38,7 +39,7 @@ shrank by 254, including additional checks for invalid modes, PNG options
 and incomplete picks. The typed packages grew by 112 lines, including
 explicit module boundaries. The net change is **654 fewer lines** across
 44 JavaScript and TypeScript files. From the refactor checkout, reproduce
-the count with `git diff --shortstat 69f7c7d HEAD -- '*.js' '*.mjs' '*.mts' '*.cjs' ':!build'`.
+the count with `git diff --shortstat 69f7c7d deb53e2 -- '*.js' '*.mjs' '*.mts' '*.cjs' ':!build'`.
 The count excludes generated bundles, docs and manifests.
 
 ## Public API and compatibility
@@ -64,6 +65,43 @@ The count excludes generated bundles, docs and manifests.
   cycles per engine. Each disposal left zero tracked reads, playback
   callbacks, host children and workers. These counters exclude GPU memory.
 
+## Second pass
+
+Use viewer dev.43 (`7b02c3b`) as the stable reference and dev.44
+(`dc6eb0f`, including the BigBrain unload fixes) as the comparison.
+Viewer dev.45 contains geometry dev.31. Its private version separates
+the changed implementation from the two retained archives.
+
+From `dc6eb0f` to `3b8870c`, the source and examples lost 1,193 lines
+net. The largest change was the BigBrain demo, from 2,090 to 1,019 lines.
+The test split and additional regressions added 403 lines net. To repeat
+the count, run `git diff --shortstat dc6eb0f 3b8870c -- '*.js' '*.mjs' '*.mts' '*.cjs' ':!build'`.
+This excludes generated assets, manifests and documentation.
+
+The review found four dynamic expressions in BigBrain and handlers copied
+from the separate surface demo for controls absent from the BigBrain page.
+Both were removed. Keep the [surface demo](../examples/surface-viewer-demo.js)
+as the example for annotation editing. The headless compiler and viewer
+build share [strict settings](../src/geometry/tsconfig.json), including
+unused locals and parameters. Their separate lockfiles allow a headless
+build without browser dependencies. A [lockfile test](../test/locked-dependencies.test.mjs)
+compares the TypeScript packages across platforms.
+
+| Area | What to check |
+| --- | --- |
+| [BigBrain](../examples/bigbrain-viewer-demo.js) | Shape controls use the meshes from the display event. Hide and restore two tabs, search, clear and check mesh alignment, opacity and grid bounds in the [demo tests](../test/verify-classic.mjs). |
+| [Classic surface](../test/surface-lifecycle/rendering.js) | A failed effect leaves the previous renderer available. An interrupted frame must be redrawn before export. Hidden materials cannot intercept a screen pick. File vertex IDs remain available. |
+| [Classic volume](../test/minc-loader.test.mjs) | Check 6,912 scalar samples per build across 48 signed permutations, all three planes and two frames. Reject truncated or inconsistent attributes before applying calibration. |
+| [Typed viewer](../src/viewer/index.mts) | Swap the image, sampling handle and preview flag together. Retain seek recovery, failed clock and replacement tests. A [partial mesh attachment](../test/surface-retention.test.mjs) must release owned resources even if a cleanup listener throws. |
+| [Progressive reads](../src/geometry/progressive.mts) | Requests share cancellation checks after asynchronous handoffs. Clear cached bytes before running host teardown. Check [reentrant disposal](../test/series.test.mjs). |
+| Test structure | Register [surface](../test/surface-lifecycle-test.html) and [volume](../test/volume-lifecycle-test.html) tests by concern on the same QUnit pages. The runner substitutes only the library when checking the tracked bundles. |
+
+The [upgrade matrix](../test/verify-upgrade.mjs) pins all 37 previous
+viewer archives. Each side of the [raster check](../test/verify-raster.mjs)
+uses its own geometry module. For each reference, compare 81 tiles and
+50 paired findings per browser, then check the saved session in the older
+build. Keep expected samples independent of the candidate.
+
 ## Remaining risks and smallest useful tests
 
 1. **Host callbacks can reenter the viewer.** Retain disposal tests at
@@ -78,7 +116,7 @@ The count excludes generated bundles, docs and manifests.
 3. **Keep overlay and mesh lifetimes separate.** The BigBrain demo used
    to call a missing `clearScreen2()`. The [per-vertex control](guides/classic.md#unload-per-vertex-data)
    now restores the original mesh colours in place. Keep [tests for
-   late replies](../test/surface-lifecycle-test.js) and [two-mesh
+   late replies](../test/surface-lifecycle/overlays.js) and [two-mesh
    reloads](../test/verify-classic.mjs) alongside the full scene reset.
 4. **Distribution remains private.** Keep the [asset history](research/provenance.md)
    and locked dependencies available for permission and ownership review.

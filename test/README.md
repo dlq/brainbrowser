@@ -1,18 +1,27 @@
 # BrainBrowser tests
 
-After installing the locked test dependencies, open
-[source](nifti1-source-test.html) or [bundle](nifti1-bundle-test.html)
-directly in a browser. Both run QUnit 3 with synthetic data. The source
-page uses the test/brainbrowser symlink. The bundle page uses the
-checked-in development build. The automated runner serves just the
-declared scripts and styles through Playwright interception.
+Start at the repository root with Node 24.24.0 and npm 11.21.3.
+
+```sh
+npm run setup
+npm run browsers -- chromium
+npm test
+```
+
+For a change confined to geometry or decoding, start with
+`npm run test:unit`. It needs no browser. To rerun one Node file after
+compilation, use `node --test test/minc-loader.test.mjs` or substitute
+the file you changed. After a classic edit, run `npm run build:classic`
+before `npm test` so the source and bundle agree.
 
 ## Find the right test
 
 | Change | Start here |
 | --- | --- |
 | Scalar values, transforms and range reads | Node tests in `*.test.mjs`. Use independent expectations like [the scaled qform fixture](nifti-codec.test.mjs) |
-| Classic events or loaders | [QUnit runner](run-qunit.cjs) and `*-test.js`. Check both source and bundle |
+| Classic events or loaders | [QUnit runner](run-qunit.cjs), [events](event-model-test.js) and [loader tests](loader-test.js) |
+| Classic volume lifetime | [Page and script order](volume-lifecycle-test.html), [fixtures](volume-lifecycle-test.js), [loading](volume-lifecycle/loading.js), [navigation](volume-lifecycle/navigation.js) and [rendering](volume-lifecycle/rendering.js) |
+| Classic surface lifetime | [Page and script order](surface-lifecycle-test.html), [fixtures](surface-lifecycle-test.js), [interaction](surface-lifecycle/interactions.js), [meshes](surface-lifecycle/meshes.js), [overlays](surface-lifecycle/overlays.js) and [annotations](surface-lifecycle/annotations.js) |
 | Viewer interactions | [Browser checks](verify-viewer.mjs), [synthetic server](review-server.mjs) and [demo](../examples/review/) |
 | Public package | [Typed client](viewer-types.mts), [surface host](surface-types.mts) and [geometry client](../src/geometry/scripts/consumer.mts) |
 | Offline embedding | [Archive installation](embedding/install.mjs), [shared local assets](embedding/assets.mjs) and [two independent mounts](verify-embedding.mjs) |
@@ -24,18 +33,17 @@ record the browser environment, loaded scripts and timing distributions.
 
 ## Command line
 
-The test directory has its own locked dependencies. From the repository root, use Node 24.24.0 and
-npm 11.21.3. The default engine is Chromium.
+The root command defaults to Chromium. After the initial build, rerun the
+browser suite alone with `node test/run-qunit.cjs`. Install other engines
+with `npm run browsers -- firefox webkit`, then run
+`BROWSER_ENGINE=firefox node test/run-qunit.cjs` or substitute `webkit`.
+Recompile typed changes with `npm run build:viewer --prefix test` first.
 
-```sh
-cd test
-npm ci --ignore-scripts
-npm run browsers -- chromium
-npm test
-```
+The QUnit runner serves only the declared scripts and styles through
+Playwright interception. To debug the synthetic NIfTI cases interactively,
+open the [source](nifti1-source-test.html) or [bundle](nifti1-bundle-test.html)
+page in a browser. The source page uses the `test/brainbrowser` symlink.
 
-For the other engines, run `npm run browsers -- firefox webkit`, then
-`BROWSER_ENGINE=firefox npm test` or `BROWSER_ENGINE=webkit npm test`.
 The [CI workflow](../.github/workflows/browser-tests.yml) runs each engine
 in a separate job on pushes and pull requests. The nightly cron at 06:23
 UTC covers all three Playwright engines. [GitHub schedules](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)

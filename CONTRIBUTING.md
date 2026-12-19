@@ -6,8 +6,8 @@ See the [documentation index](docs/README.md) for API and format guides.
 
 ## Set up a checkout
 
-Use Git with symlink support, Node 24 and npm 11. CI pins the versions
-in [test/.nvmrc](test/.nvmrc) and [test/package.json](test/package.json).
+Use Git with symlink support, [Node 24.24.0](test/.nvmrc) and
+[npm 11.21.3](test/package.json) to reproduce the CI packages.
 The converter checks also use Python 3 and a POSIX shell. Run from the root.
 
 ```sh
@@ -15,6 +15,11 @@ npm run setup
 npm run browsers -- chromium
 npm test
 ```
+
+For a quick check before installing browsers, run `npm run report --silent`
+after setup. The synthetic voxel should measure 321 on frame zero and
+3321 on frame three. See the [test map](test/README.md#find-the-right-test)
+to rerun just the affected component.
 
 Setup installs the root build tools, browser tests and geometry compiler
 from three lockfiles with lifecycle scripts disabled. On Linux, Playwright may also need system

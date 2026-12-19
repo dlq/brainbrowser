@@ -9,6 +9,16 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Viewer dev.45 with geometry dev.31 keeps the public imports and saved
+  records of dev.43 and dev.44. It releases partially attached surfaces,
+  ignores out-of-range triangle hits and clears cached samples before
+  invoking cancellation listeners.
+- The classic surface viewer retries an interrupted draw before export.
+  Hidden materials no longer intercept screen picks. BigBrain restores
+  each tab’s opacity independently and keeps models in the same space.
+- Classic volume templates retain all sibling controls. Loader names
+  must identify registered formats. Malformed MINC metadata can now fail
+  earlier during decoding.
 - In the classic BigBrain demo, **Unload All** under **Per vertex data**
   clears overlays on all meshes, restores their original colours and
   preserves the view. The model-file button still clears the whole scene.

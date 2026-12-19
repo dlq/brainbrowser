@@ -11,13 +11,14 @@ This is the active plan for the fork. See the [changelog](CHANGELOG.md),
 
 ## Current phase · Stabilize the private build
 
-The [refactor](docs/audit.md) produces viewer dev.44 and geometry dev.30.
-The [candidate checks](docs/research/validation.md#viewer-dev44) passed on
-the local Apple M3, including native Safari WebGL2. Independent anatomy
-and screen-reader trials and a discrete GPU replay remain open.
-Keep the private build below, its ZIP and its hashes intact.
-Rerun [the migration checks](docs/guides/migration.md#rehearse-an-upgrade-and-rollback)
-before changing the evaluation pin.
+Keep **dev.43** as the stable private reference. Compare new work with
+both that build and [dev.44](https://github.com/dlq/brainbrowser/tree/dc6eb0fe2ed009c4a17534e603761cdb9463e045)
+(geometry dev.30). The [current cleanup](docs/audit.md#second-pass) produces
+viewer dev.45 and geometry dev.31. Run the [migration checks](docs/guides/migration.md#rehearse-an-upgrade-and-rollback)
+against both before considering a change to the evaluation pin.
+
+Independent anatomy and screen-reader trials and a discrete GPU replay
+remain open. Keep the evaluation ZIP, its source revision and its hashes intact.
 
 Use [`7b02c3b`](https://github.com/dlq/brainbrowser/tree/7b02c3b6d4fa727818a26e9236eb9269eb69973a)
 for private evaluation of viewer dev.43 and geometry dev.29. Keep
