@@ -289,12 +289,12 @@ async function surface(page, demo) {
     return;
   }
   const mesh = { type: "polygon", vertices: [0, 0, 0, 1, 0, 0, 0, 1, 0],
-    shapes: [{ name, indices: [0, 1, 2], color: [0.4, 0.5, 0.6, 1] }] };
+    shapes: [{ name: "empty group", indices: [] }, { name, indices: [0, 1, 2], color: [0.4, 0.5, 0.6, 1] }] };
   const file = "Demo <b>file.json";
   await page.locator("#objfile").setInputFiles({
     name: file, mimeType: "application/json", buffer: Buffer.from(JSON.stringify(mesh))
   });
-  assert.equal(await page.locator(".shape-name").first().textContent(), name);
+  assert.equal(await page.locator(".shape-name").textContent(), name);
   assert.equal(await page.locator("#tabid-1").textContent(), file);
   await page.evaluate(() => $("#opacity-slider-0").slider("value", 47));
   const toggle = page.locator("#individualtoggleopacity-0");
@@ -313,6 +313,12 @@ export async function verifyClassic(browser) {
       const page = await browser.newPage();
       try {
         page.on("pageerror", error => errors.push(demo + ": " + error.message));
+        // Classic event dispatch catches exceptions and reports them to the console.
+        page.on("console", message => {
+          if (message.type() === "error" && message.text().includes("Error in event handler for")) {
+            errors.push(demo + ": " + message.text());
+          }
+        });
         if (demo === "volume") await page.clock.install();
         await page.goto(url + demo + "-viewer-demo.html");
         assert.deepEqual(await page.evaluate(() => [$.fn.jquery, $.ui.version]),

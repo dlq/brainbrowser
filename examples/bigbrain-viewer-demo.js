@@ -120,6 +120,12 @@ $(function() {
     // When a new model is added to the viewer, create a transparency slider
     // for each shape that makes up the model.
     viewer.addEventListener("displaymodel", function(event) {
+      // The renderer skips empty groups, including Wavefront's default
+      // group. Keep tabs, sliders and grid bounds in the same order.
+      var displayed = {
+        name: event.model_data.name,
+        shapes: event.model_data.shapes.filter(function(group) { return group.indices.length; })
+      };
 
       // Temporarily disable grid if it was turned on before model is loaded
       viewer.model.children.forEach(function(child,i) {
@@ -153,7 +159,7 @@ $(function() {
           "</div></div>");
         select_div.appendTo("#views");
         m_selected = 1;
-        m1_model_data_get = event.model_data;
+        m1_model_data_get = displayed;
         $("<ul class=\"tabs\"><br><div id=\"shape-tab-titles\"></div></ul><div id=\"shape-wrap\"></div>").appendTo("#select");
       }
 
@@ -165,7 +171,7 @@ $(function() {
         two_models_toggle = 1;
         clearShape("marker");
         m_selected = m;
-        m2_model_data_get = event.model_data;
+        m2_model_data_get = displayed;
       }
 
       var tab_div = $('<li class="tab-link current"></li>').attr("id", "tabid-" + m)
@@ -186,7 +192,7 @@ $(function() {
       });
 
       var slider_div, slider_div_end;
-      var children = event.model_data.shapes;
+      var children = displayed.shapes;
       current_count = $("#shapes-" + m).children().length;
       m_index_begin[m] = total_children;
       m_index_end[m] = total_children + children.length;

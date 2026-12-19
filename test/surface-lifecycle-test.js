@@ -1463,6 +1463,7 @@
     workers[0].onmessage({ data: {
       vertices: Float32Array.of(-4,0,0, -2,0,0, -4,1,0, 2,0,0, 4,0,0, 4,1,0),
       shapes: [
+        { indices: new Uint32Array(0) },
         { indices: Uint32Array.of(0,1,2), color: [1,1,0,1] },
         { indices: Uint32Array.of(5,4,3), color: [0,1,1,1, 1,0,1,1, 0,1,0,1] }
       ]
@@ -1495,10 +1496,14 @@
     assert.strictEqual(layer.values[0], 0, "stale edits are ignored");
     assert.strictEqual(v.annotations.get(0), note, "the annotation survives overlay removal");
     assert.strictEqual(note.marker.parent, v.model, "its marker stays in the scene");
+    v.clearIntensityData();
     assert.deepEqual(colors, original, "uniform and per-corner palettes are restored");
     intensity(v)(0);
     await nextTurn();
     assert.deepEqual(Array.from(colors.slice(0, 4)), [1,0,0,1], "the next overlay can repaint");
+    v.dispose();
+    v.clearIntensityData();
+    assert.strictEqual(v.model_data.count(), 0, "late unload leaves a disposed viewer empty");
   });
 
   QUnit.test("a shared vertex takes its own overlay colour in each group and wireframe", async function(assert) {
