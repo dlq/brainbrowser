@@ -7,6 +7,29 @@ export async function verifyPlayback(page) {
     const { createScalarImage } = await import("./lib/geometry/index.mjs");
     const bytes = Uint8Array.from(raw);
     const ref = { id: "phantom", revision: "1" };
+    // A restored 2D context starts with a blank backing store.
+    function losePanel(canvas) {
+      canvas.dispatchEvent(new Event("contextlost"));
+      canvas.getContext("2d").clearRect(0, 0, canvas.width, canvas.height);
+    }
+    async function checkRecoveredGrid(viewer, node, colors, description) {
+      const bitmap = await createImageBitmap(await viewer.exportPNG(384));
+      const output = document.createElement("canvas");
+      output.width = bitmap.width;
+      output.height = bitmap.height;
+      const png = output.getContext("2d");
+      png.drawImage(bitmap, 0, 0);
+      bitmap.close();
+      const panels = node.querySelectorAll("canvas");
+      if (panels.length !== 3 || output.width !== 384 || output.height !== 128) throw Error("Incomplete grid");
+      panels.forEach((panel, i) => {
+        const live = panel.getContext("2d").getImageData(256, 256, 1, 1).data.join();
+        const saved = png.getImageData(128 * i + 64, 64, 1, 1).data.join();
+        if (!panel.getAttribute("aria-description").includes(description) || live !== colors[i] || saved !== colors[i]) {
+          throw Error("Recovered " + panel.dataset.plane + " expected " + colors[i] + ", live " + live + ", PNG " + saved);
+        }
+      });
+    }
     async function shorterStack() {
       const node = document.body.appendChild(document.createElement("div"));
       const lightbox = { plane: "axial", first: 4, count: 2, step: 2 };
@@ -134,10 +157,7 @@ export async function verifyPlayback(page) {
         // must wait for every panel, then repaint without changing focus.
         const damaged = [canvas, second.canvas];
         canvas.focus();
-        for (const c of damaged) {
-          c.dispatchEvent(new Event("contextlost"));
-          c.getContext("2d").clearRect(0, 0, c.width, c.height);
-        }
+        damaged.forEach(losePanel);
         canvas.dispatchEvent(new Event("contextrestored"));
         if (await viewer.exportPNG().then(() => true, () => false)) throw Error("Exported an unrestored panel");
         let blocked;
@@ -152,6 +172,24 @@ export async function verifyPlayback(page) {
           throw Error("Idle context restoration lost the displayed measurement or focus");
         }
         await viewer.exportPNG(256);
+        // A host can change the layer from its decoder during the final
+        // repaint. The interrupted, unlayered draw must not overwrite it.
+        damaged.forEach(losePanel);
+        onRead = () => {
+          onRead = undefined;
+          viewer.setOverlay(overlay);
+        };
+        second.canvas.dispatchEvent(new Event("contextrestored"));
+        if (selections.length || viewer.selection.overlay) throw Error("Redrew before all panels recovered");
+        canvas.dispatchEvent(new Event("contextrestored"));
+        if (selections.join() !== "13" || viewer.selection.overlay?.value !== 1 ||
+            viewer.capture(ref).overlay?.value !== 1 || document.activeElement !== canvas) {
+          throw Error("A stale redraw replaced the new layer or focus");
+        }
+        await checkRecoveredGrid(viewer, node, Array(3).fill("255,0,0,255"), "Overlay frame 0. Value 1.");
+        viewer.setOverlay(null);
+        if (JSON.stringify([viewer.capture(ref), panels()]) !== baseline) throw Error("Could not remove recovered layer");
+        selections.length = 0;
         second.canvas.dispatchEvent(new Event("contextlost"));
         viewer.setDisplay({ layout: "axial", cursor: true });
         await viewer.setFrame(1);
@@ -376,6 +414,7 @@ export async function verifyPlayback(page) {
       try {
         await viewer.load(source, { mode: "paged", signal: lifetime.signal,
           maxBytes: whole ? 704 : 422, chunkBytes: whole ? 280 : 70 });
+        if (action === "recover-grid") viewer.setDisplay({ window: [1000,1255], cursor: false });
         viewer.setPosition({ space: "storedVoxel", xyz: [1, 2, 0] });
         const pixels = () => [...node.querySelectorAll("canvas")].map(canvas => canvas.toDataURL()).join();
         const before = pixels();
@@ -422,15 +461,26 @@ export async function verifyPlayback(page) {
         else if (action === "dispose") viewer.dispose();
         else if (action === "manual") await viewer.setFrame(3);
         else if (action === "replace") await viewer.load(bytes);
-        else if (action === "read-error") {
-          const slice = node.querySelector("canvas");
-          slice.dispatchEvent(new Event("contextlost"));
-          slice.getContext("2d").clearRect(0, 0, slice.width, slice.height);
-          slice.dispatchEvent(new Event("contextrestored"));
+        else if (action === "read-error" || action === "recover-grid") {
+          const [first, second] = node.querySelectorAll("canvas");
+          first.focus();
+          losePanel(first);
+          losePanel(second);
+          first.dispatchEvent(new Event("contextrestored"));
+          second.dispatchEvent(new Event("contextrestored"));
           check(!errors.length && pixels() !== before && await viewer.exportPNG().then(() => false, () => true),
             "defer restoration until the displayed frame is resident");
           release.resolve();
           await pending;
+          if (action === "recover-grid") {
+            check(!errors.length && selections.join() === "1" && viewer.selection.value === 1021 &&
+              viewer.capture(ref).selection.frame === 1 && document.activeElement === first, "commit replacement once");
+            // The centres sample (2,3,0), (2,2,1) and (1,3,1). The window
+            // removes frame one's 1000 offset, leaving 100*k + 10*j + i.
+            const colors = [32, 122, 131].map(v => [v,v,v,255].join());
+            await checkRecoveredGrid(viewer, node, colors, "Frame 1. Value 1021.");
+            return;
+          }
           check(!viewer.playing && !tick && transitions.join() === "true,false", "pause after failed page");
           check(errors.join() === "playback" && !selections.length, "report once without publishing the failed frame");
           check(viewer.selection.value === 21 && pixels() === before &&
@@ -707,7 +757,8 @@ export async function verifyPlayback(page) {
       try { await Promise.race([run(), timeout]); }
       finally { clearTimeout(timer); }
     }
-    for (const action of ["pause", "hidden", "pagehide", "manual", "replace", "abort", "dispose", "restore", "failure", "read-error"]) {
+    for (const action of ["pause", "hidden", "pagehide", "manual", "replace", "abort", "dispose", "restore", "failure",
+      "read-error", "recover-grid"]) {
       await timed(action, () => exercise(action));
     }
     for (const action of ["load", "dispose", "seek", "probe"]) {
@@ -730,5 +781,5 @@ export async function verifyPlayback(page) {
       for (const offset of [352, 492]) await timed(action, () => edits(action, offset));
     }
   }, [...reportFixture()]);
-  console.log("Paged playback passed pause, visibility, replacement, reentrant cancellation, reset, restore edits and mode switches during eviction");
+  console.log("Playback passed pause, visibility, replacement, cancellation, reset, restore edits, mode switches and two-panel recovery");
 }

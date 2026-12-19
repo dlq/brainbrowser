@@ -141,6 +141,12 @@ clear the warning on a successful retry. Ignore superseded requests
 (`AbortError`). If recovery fails, the viewer emits a load error and
 clears the image. Disable the slider and clear the host readouts too.
 
+When several 2D canvases lose their contexts, the viewer waits for the
+last panel to recover before repainting the grid. [PNG export](../../test/verify-playback.mjs)
+rejects while a panel is blank. An edit during partial recovery can fail
+both the new draw and the rollback. On a `load` error, reload the scan
+before retrying the edit or exporting an image.
+
 ## Size the 3D panel
 
 When enabling a 3D view, constrain the panel in the host stylesheet.
