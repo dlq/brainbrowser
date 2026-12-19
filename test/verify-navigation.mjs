@@ -22,15 +22,8 @@ async function inspect(inputs) {
   }
 
   const navigation = [];
-  for (const [a, b, c, d] of inputs) {
-    const rows = [[a, b, 0, -32], [c, d, 0, -50], [0, 0, 3, -36]];
-    const bytes = window.niftiFixture([32, 40, 24], [2, 2.5, 3], 8, rows,
-      (i, j, k, t) => 20 + i + 2 * j + 3 * k + 4 * t);
-    const time = new DataView(bytes);
-    time.setUint8(123, 18); // Millimetres and milliseconds.
-    time.setFloat32(92, 1250, true);
-    time.setFloat32(136, -250, true);
-    const volume = await load(bytes);
+  for (const input of inputs) {
+    const volume = await load(window.niftiFixture.navigation(input));
     const image = createNiftiGeometry(volume);
     const point = { space: "rasVoxel", xyz: [9, 17, 8] };
     const { nearestStoredVoxel, worldMM } = image.locate(point);
@@ -123,6 +116,43 @@ async function inspect(inputs) {
     uncalibrated: checkUnits(await forms(true, false, 4)),
     badUnits: summary(await forms(true, false, 4))
   };
+}
+
+export async function verifyViewerSignals(page) {
+  await page.addScriptTag({ url: "/nifti1-fixture.js" });
+  for (const [name, input, stored, world, frameThree] of cases) {
+    const results = await page.evaluate(async input => {
+      const { createViewer } = await import("./lib/viewer/index.mjs");
+      const host = document.body.appendChild(document.createElement("div"));
+      const viewer = createViewer(host);
+      const bytes = new Uint8Array(window.niftiFixture.navigation(input));
+      const frameBytes = 32 * 40 * 24 * 2;
+      const point = { space: "rasVoxel", xyz: [9, 17, 8] };
+      const results = [];
+      try {
+        for (const mode of ["sequential", "paged"]) {
+          // One resident frame and one read buffer force sampling outside the cache.
+          await viewer.load(bytes, mode === "paged" ? { mode, chunkBytes: frameBytes, maxBytes: 2 * frameBytes } : {});
+          viewer.setPosition(point);
+          await viewer.setFrame(3);
+          const lastBeforeTrace = viewer.image.sample(point, 7);
+          const signal = await viewer.sampleSeries();
+          const { nearestStoredVoxel, worldMM, frame, value } = viewer.selection;
+          results.push({ mode, nearestStoredVoxel, worldMM, frame, value, lastBeforeTrace, signal });
+        }
+        return results;
+      } finally {
+        viewer.dispose();
+        host.remove();
+      }
+    }, input);
+    const signal = Array.from({ length: 8 }, (_, frame) => ({ frame, value: frameThree + 4 * (frame - 3) }));
+    assert.deepEqual(results, ["sequential", "paged"].map(mode => ({
+      mode, nearestStoredVoxel: stored, worldMM: world, frame: 3, value: frameThree,
+      lastBeforeTrace: mode === "paged" ? null : signal[7].value, signal
+    })), name);
+  }
+  console.log("Viewer signals matched all eight frames in resident and paged scans across three orientations");
 }
 
 export async function serveGeometry(page) {

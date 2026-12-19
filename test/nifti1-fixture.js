@@ -40,4 +40,16 @@ function niftiFixture(dimensions, spacing, frames, rows, sample) {
   return bytes;
 }
 
+// Same eight-frame scan for the classic loader and typed viewer checks.
+niftiFixture.navigation = function([a, b, c, d]) {
+  var rows = [[a, b, 0, -32], [c, d, 0, -50], [0, 0, 3, -36]];
+  var bytes = niftiFixture([32, 40, 24], [2, 2.5, 3], 8, rows,
+    (i, j, k, t) => 20 + i + 2 * j + 3 * k + 4 * t);
+  var time = new DataView(bytes);
+  time.setUint8(123, 18); // Millimetres and milliseconds.
+  time.setFloat32(92, 1250, true);
+  time.setFloat32(136, -250, true);
+  return bytes;
+};
+
 if (typeof module !== "undefined") module.exports = niftiFixture;

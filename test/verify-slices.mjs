@@ -375,6 +375,26 @@ export async function verifySlices(page) {
     await draw({ layout: "axial", colorMap: "viridis" });
     const color = await pixel(tile, 40, 40);
     assert.notEqual(color[0], color[1]);
+    // On this +A, -R, +S grid, the 24 coronal tiles span stored i=0,2,…,46.
+    // The right middle voxel is [i, 0, 1], with linear index 141 + i.
+    await page.evaluate(async () => {
+      const { createScalarImage } = await import("/geometry/index.mjs");
+      const { view, normalizeSliceDisplay } = window.sliceTest;
+      const stack = createScalarImage({
+        dimensions: [47, 3, 3], affineMM: [[0, -1, 0, 2], [1, 0, 0, 0], [0, 0, 1, 0]], read: i => i
+      });
+      view.draw(stack, { space: "storedVoxel", xyz: [23, 1, 1] }, 0, normalizeSliceDisplay({
+        layout: "lightbox", lightbox: { plane: "coronal", first: 0, count: 24, step: 2 },
+        cursor: false, window: [0, 255]
+      }));
+    });
+    assert.deepEqual(await tiles.evaluateAll(all => all.map(c => [
+      c.dataset.plane, Number(c.dataset.slice), c.getContext("2d").getImageData(192, 128, 1, 1).data[0]
+    ])), Array.from({ length: 24 }, (_, n) => ["coronal", 2 * n, 141 + 2 * n]));
+    await click(tiles.first(), 0.75, 0.5);
+    await click(tiles.last(), 0.75, 0.5);
+    assert.deepEqual((await picks()).slice(-2), [[0, 0, 1], [46, 0, 1]]);
+
     await draw({ layout: "lightbox", lightbox: { plane: "axial", first: 1, count: 24, step: 2 } });
     assert.deepEqual(await tiles.evaluateAll(all => all.map(c => c.dataset.slice)), ["1", "3"]);
     await click(tiles.nth(1), 0.1, 0.1);
