@@ -34,7 +34,7 @@ extracts archives or contacts a registry.
 
 ## Reproduce the private ZIP
 
-The [dev.40 recipe](../../test/private-build/reproduce.py) checks the
+The [dev.41 recipe](../../test/private-build/reproduce.py) checks the
 complete 21-file evaluation archive, including the [original evaluation
 note](../../test/private-build/evaluation.md), license, workers, checksums
 and inventory. It reads the packages from a second checkout so the
@@ -44,17 +44,22 @@ choose a new directory and output path.
 
 ```sh
 git clone --no-checkout . ../brainbrowser-baseline
-git -C ../brainbrowser-baseline checkout --detach 11a70b2c005ebb9e019950cacf81eddea2351b7b
+git -C ../brainbrowser-baseline checkout --detach 8ae0c458b60d817b2bc9666beeeff2d71a8d8a82
 npm --prefix ../brainbrowser-baseline run setup
 npm --prefix ../brainbrowser-baseline run test:candidate
-python3 -I test/private-build/reproduce.py ../brainbrowser-baseline ../brainbrowser-private-11a70b2.zip
+python3 -I test/private-build/reproduce.py ../brainbrowser-baseline ../brainbrowser-private-8ae0c45.zip
 ```
 
 Omit the output path to check the ZIP in memory. The script writes only
 to a new file after verifying SHA-256
-`da1afe6cb713478e381b3c5bc33457da2a9c65a0a02aabf944e6288670532eb4`.
+`e3093f71883eff56cf9974d35397e4c93e91465964f74ecf6fbf869f2b2d2c59`.
 To compare a copy you already have, use `shasum -a 256` on macOS,
 `sha256sum` on Linux or `Get-FileHash` in PowerShell.
+
+For rollback, use the [previous recipe](https://github.com/dlq/brainbrowser/tree/8ae0c458b60d817b2bc9666beeeff2d71a8d8a82/test/private-build)
+with the [dev.40 checkout](https://github.com/dlq/brainbrowser/tree/11a70b2c005ebb9e019950cacf81eddea2351b7b).
+Its ZIP has SHA-256
+`da1afe6cb713478e381b3c5bc33457da2a9c65a0a02aabf944e6288670532eb4`.
 
 The [private build workflow](../../.github/workflows/private-build.yml)
 repeats the pinned build on Linux, Windows and macOS when the recipe

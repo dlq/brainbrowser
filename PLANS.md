@@ -11,9 +11,9 @@ This is the active plan for the fork. See the [changelog](CHANGELOG.md),
 
 ## Current phase · Stabilize the private build
 
-Use [`11a70b2`](https://github.com/dlq/brainbrowser/tree/11a70b2c005ebb9e019950cacf81eddea2351b7b)
-for private evaluation of viewer dev.40 and geometry dev.29. Keep
-[dev.39](https://github.com/dlq/brainbrowser/tree/3d650315b8bccd8bd3035e05942564b1e368867b)
+Use [`8ae0c45`](https://github.com/dlq/brainbrowser/tree/8ae0c458b60d817b2bc9666beeeff2d71a8d8a82)
+for private evaluation of viewer dev.41 and geometry dev.29. Keep
+[dev.40](https://github.com/dlq/brainbrowser/tree/11a70b2c005ebb9e019950cacf81eddea2351b7b)
 available for rollback. Keep changes focused on defects
 in existing behaviour, regression tests, compatibility, documentation
 and reproducible builds. Defer new features and [speed and memory
@@ -23,22 +23,23 @@ a failed load is a reliability defect and stays in scope.
 To reproduce the baseline, check out that revision with Node 24.24.0 and
 npm 11.21.3. Run `npm run setup` followed by `npm run test:candidate`.
 Compare the [inventory](docs/guides/candidate-inventory.md) and both
-package hashes with the [Windows and Linux builds](https://github.com/dlq/brainbrowser/actions/runs/50421652212).
+package hashes with the [Windows and Linux builds](https://github.com/dlq/brainbrowser/actions/runs/50427272801).
 A fresh macOS checkout with an empty npm cache reproduced both archives,
 all 15 classic files and the complete inventory byte for byte. Use the
 [private ZIP recipe](docs/guides/candidate-inventory.md#reproduce-the-private-zip)
 to check the entire 21-file evaluation ZIP using a separate clean checkout.
 The expected inventory content digest is
-`25a379217667dbfe41cd9e7cdde136b57329914460fb5672f2ba427a0cddb90d`.
+`5563efebcfa0621025544dcf426e27e19b70caf923e1378c2d1229b57121df25`.
 
 | Private package | Archive SHA-256 |
 | --- | --- |
-| Viewer dev.40 | `400bf3d2e6955c5d606921dda332b08b1b921f703d96f86a9eeb4346caa8c339` |
+| Viewer dev.41 | `c84ee54e2a782fb95954b617a399eda5b1f3115127f9285c8a6e47d906f4893f` |
 | Geometry dev.29 | `07552d2ca881b110f957031fbfb4d9fc5ff92160404a8963c7a12925253964a1` |
 
-Viewer dev.41 is under test for a [canvas recovery defect](docs/guides/migration.md).
-In dev.40, editing the view while a panel is still lost can clear the
-scan. Wait for all panels to repaint before editing the evaluation build.
+Viewer dev.41 [retains the scan](test/verify-playback.mjs) when an edit
+needs a slice panel that is still recovering. Retry after the grid
+repaints. If you roll back to dev.40, wait for all panels to recover
+before editing to avoid clearing the scan.
 
 ## What works on the fork
 
@@ -129,7 +130,7 @@ panels](test/volume-lifecycle-test.js), [listeners added during a relay](test/ev
 | P2.6–11 · Slices and time | [Linked slices and 24-tile Lightbox](test/verify-slices.mjs), [resident and paged signals in three orientations](test/verify-navigation.mjs), [three coordinate spaces and keyboard signal inspection](test/verify-voxel-entry.mjs), [header timing](docs/formats/nifti-codec.md#frame-times), [paged playback, pause and restore](test/verify-playback.mjs) and [captioned panel exports](test/verify-png.mjs). [Registered slice overlays](src/viewer/README.md#registered-slice-overlays) support fixed or linked frames, scalar maps, filled labels and boundaries. [Cortical labels](test/registration/check-mgz-overlay.mjs) check alignment, replay and canvas pixels. [Throttled HTTP](docs/guides/benchmark-remote.md) with withheld tails and measured cadence. [Paired classic and modern benchmarks](docs/guides/benchmark-baseline.md) verify visible picks. | Measure end-to-end latency and retained memory on representative hardware and networks. |
 | P3 · Volume rendering | WebGL2 scalar raycasting with shared slice colour maps, [keyboard and pointer picking](docs/guides/embedding.md), camera, linked cutaways and [analytical rays](test/verify-volume3d.mjs) on oblique, reflected and sheared grids. [Registered 3D tint](src/viewer/README.md#tinting-a-volume) with independent whole-volume and cutaway rays on a 256³ FreeSurfer reconstruction. [256³ benchmark](docs/guides/benchmark-viewer.md#measure-the-webgl2-volume-renderer), [paired MGZ measurements](test/registration/README.md#compare-two-viewer-archives), 4 MiB upload staging, context recovery and [slice fallback during cache eviction](test/verify-playback.mjs). [Native and world cuts](docs/guides/cutaway.md) with a comparison of 9,216 off-plane classifications against NiiVue. | Repeat the [Apple M3 Metal checks](docs/guides/benchmark-viewer.md#verify-a-registered-3d-tint) on target devices, including a discrete GPU. Check display latency and controls in the standalone viewer. |
 | S2–3 · Surfaces | [Live worker disposal](test/verify-mesh.mjs), [independent model colours and stale overlays](test/surface-lifecycle-test.js), [vertex and face checks](docs/guides/classic.md#surface-input-limits) and locked SAX for GIFTI. [Three r187](test/verify-modern-surface.mjs) covers six polygon worker formats, four scalar loaders, disconnected lines, colours, normals, picks, transparency and depth on shared buffers, wireframe, annotations, stereo and all [six classic view presets](src/viewer/README.md#whole-and-split-surface-views) on whole and split meshes. [Dense cortical picks](test/registration/README.md#pick-the-cortical-surfaces-in-a-browser) check original face and vertex IDs, thickness, annotations and linked MGZ samples across 591,030 triangles. [OrbitControls](test/verify-surface-controls.mjs) checks drag, wheel zoom, pan, reset, reprojection and remount. [Retention checks](test/surface-retention.test.mjs) verify that disposed handles and stale callbacks release mesh and annotation data. | Preserve r69 while applications migrate their scene controls and UI. Check [vertex alpha](docs/guides/surface-link.md) when matching r69 opacity. |
-| R1 · Distribution | [Clean private build and rollback](docs/guides/migration.md) covering plain, layered and tinted sessions from each previous build (dev.8–dev.39) to dev.40 and back. Independent TypeScript rebuilds verify installed modules, types and maps. Package checks validate installed README links. [Lockfile checks](scripts/locked-dependencies.mjs) cover all three dependency trees. The [advisory job](.github/workflows/geometry-package.yml) also checks development packages. [Full vendor notices](scripts/classic-notices.mjs) and a standalone license in the classic directory. Matching archive and [inventory hashes](docs/guides/candidate-inventory.md), notices and offline consumers. | Resolve example permissions, ownership, support windows, signing, registry control and deployment-specific licensing. No public release. |
+| R1 · Distribution | [Clean private build and rollback](docs/guides/migration.md) covers plain and layered sessions from dev.8 through dev.40 to dev.41 and back. Dev.8 refuses unsupported tint, and later versions restore it. Independent TypeScript rebuilds verify installed modules, types and maps. Package checks validate installed README links. [Lockfile checks](scripts/locked-dependencies.mjs) cover all three dependency trees. The [advisory job](.github/workflows/geometry-package.yml) also checks development packages. [Full vendor notices](scripts/classic-notices.mjs) and a standalone license in the classic directory. Matching archive and [inventory hashes](docs/guides/candidate-inventory.md), notices and offline consumers. | Resolve example permissions, ownership, support windows, signing, registry control and deployment-specific licensing. No public release. |
 
 ## Compatibility with host applications
 
@@ -151,20 +152,20 @@ observations separately in the [host trial results](docs/research/host-trials.md
 
 ### Library candidate checks
 
-[Windows and Ubuntu](https://github.com/dlq/brainbrowser/actions/runs/50421652212)
-and macOS produced identical archive and inventory hashes at `11a70b2`.
+[Windows and Ubuntu](https://github.com/dlq/brainbrowser/actions/runs/50427272801)
+and macOS produced identical archive and inventory hashes at `8ae0c45`.
 The [package workflow](.github/workflows/geometry-package.yml) now also
 compares the Linux and Windows content digests automatically. The Linux job
 also verified conversion with the MINC command-line tools, including a
-single calibration pair for the entire volume. The [browser matrix](https://github.com/dlq/brainbrowser/actions/runs/50421652227)
+single calibration pair for the entire volume. The [browser matrix](https://github.com/dlq/brainbrowser/actions/runs/50427272805)
 checked both classic builds on [22 MINC fixtures](test/verify-formats.mjs).
 The [upgrade checks](test/verify-upgrade.mjs) compare sessions and 81
-reference tiles with 32 earlier builds. Check [boundary samples](test/verify-slices.mjs)
+reference tiles with 33 earlier builds. Check [boundary samples](test/verify-slices.mjs)
 separately and reverify prior [paired findings](docs/guides/review.md#save-and-verify-the-pair).
 Chromium, Firefox and WebKit reproduced every tile and restored sessions
-when upgrading locally from dev.39 and rolling back. The
-[hosted reference job](https://github.com/dlq/brainbrowser/actions/runs/50421652267/job/155573175613)
-checks all 96 combinations of browser and previous version. The pinned
+when upgrading locally from dev.40 and rolling back. The
+[hosted reference job](https://github.com/dlq/brainbrowser/actions/runs/50427272808/job/155591818841)
+checks all 99 combinations of browser and previous version. The pinned
 host scripts verified all eight cutaways in Chromium and WebKit. Firefox
 used the slice fallback.
 The [four scanner series](test/dicom/scanner/README.md) cover 16,842,752
@@ -175,6 +176,9 @@ source and bundle across all three browsers.
 On an Apple M3, Chromium on Metal passed the [MGZ and surface checks](test/registration/README.md),
 including 12 cortical picks. Chromium and WebKit both reproduced all 512
 independent volume and cutaway rays within one channel level on dev.40.
+On dev.41, the [Linux checks](https://github.com/dlq/brainbrowser/actions/runs/50427272834/job/155591819193)
+repeated these 512 comparisons in Chromium, Firefox and WebKit within the
+same tolerance.
 In the earlier dev.29 and dev.30 comparison, 24 trials per archive order
 showed a timing difference. The median time to attach the segmentation was
 about 137 ms for the first archive and 191 ms for the second in either
@@ -185,7 +189,7 @@ Chromium and WebKit also verified
 [five label samples](test/registration/README.md#reproduce-the-label-checks-by-hand)
 through the demo in both display conventions. The [macOS accessibility
 probe](docs/guides/embedding.md) passed in WKWebView. [VS Code and remote
-Code OSS](https://github.com/dlq/brainbrowser/actions/runs/50421652159) passed
+Code OSS](https://github.com/dlq/brainbrowser/actions/runs/50427272854) passed
 all seven webview jobs. Human speech and focus trials remain open.
 
 The [camera test](test/verify-volume-camera.mjs) checks four exact voxel
@@ -199,10 +203,10 @@ permuted), all 45,312,000 pick IDs matched after replay. Brightness
 varied by at most one level. Repeat on a discrete GPU. Keep exact
 comparisons for slice tiles.
 
-[Hosted Safari 27.2](https://github.com/dlq/brainbrowser/actions/runs/50421652227/job/155573175694)
+[Hosted Safari 27.2](https://github.com/dlq/brainbrowser/actions/runs/50427272805/job/155591819439)
 passed registered picks, PNG, paged findings, disposal and slice fallback.
 The minimal WebGL2 test lost its context. An earlier local Safari 27.3
-run passed the five-voxel WebGL2 ray on the M3. For dev.40, [require the ray](docs/guides/embedding.md#verify-the-package-in-a-browser)
+run passed the five-voxel WebGL2 ray on the M3. For dev.41, [require the ray](docs/guides/embedding.md#verify-the-package-in-a-browser)
 with `BB_REQUIRE_WEBGL2=1 node test/safari.mjs` on a Mac configured for
 WebDriver. The local Safari session was unavailable.
 
@@ -211,14 +215,14 @@ WebDriver. The local Safari session was unavailable.
 Run [`npm run test:coverage`](test/README.md#runtime-coverage) for the
 annotated HTML, JSON and LCOV reports. The [Chromium job](.github/workflows/browser-tests.yml)
 checks minimum line and branch coverage per component and summarizes the
-results. At `11a70b2`, Node and Chromium exercised **98.09% of lines,
-94.91% of branches and 100% of functions** across 82 runtime files.
-The local suite passed 453 Node tests and 500 classic browser tests
-(5,259 assertions). The [Linux converter job](https://github.com/dlq/brainbrowser/actions/runs/50421652212/job/155573175724)
+results. At `8ae0c45`, Node and Chromium exercised **98.16% of lines,
+95.04% of branches and 100% of functions** across 82 runtime files.
+The local suite passed 455 Node tests and 500 classic browser tests
+(5,259 assertions). The [Linux converter job](https://github.com/dlq/brainbrowser/actions/runs/50427272801/job/155591819346)
 ran the MINC command-line test skipped locally.
 
-The [Linux report](https://github.com/dlq/brainbrowser/actions/runs/50421652227/job/155573175986)
-and macOS agreed on all 18,837 coverage counters. The [camera test](test/verify-volume-camera.mjs)
+The [Linux report](https://github.com/dlq/brainbrowser/actions/runs/50427272805/job/155591819476)
+and macOS agreed on all 18,887 coverage counters. The [camera test](test/verify-volume-camera.mjs)
 forces redraws at the same size and after resizing. Only a resize should
 cancel aiming. The [component minimums](test/README.md#runtime-coverage) now require 95% line
 and 88% branch coverage for classic code and 99% of each for plugins.
@@ -307,14 +311,14 @@ preview hold and the rest of the scan. Neither time measures screen presentation
 Backing storage after disposal returned to its warmup level in all four runs.
 These samples cannot capture all transient allocations or GPU memory.
 
-With dev.40, Chromium, Firefox and WebKit each ran the [eight-frame
+With dev.41, Chromium, Firefox and WebKit each ran the [eight-frame
 fixture](test/benchmark-viewer.mjs) 100 times in each of three modes
 (sequential, paged and paged with a registered mask). Each also ran 20
 cycles with a 256³ volume and mask. All 960 measured disposals left zero
 pending reads, playback callbacks, host children or workers. In Chromium,
 backing storage, node count and listener count were unchanged between
 the last warmup and final disposal after garbage collection. The heap
-grew by 173–292 KiB across the four runs. These counters exclude GPU memory.
+grew by 173–294 KiB across the four runs. These counters exclude GPU memory.
 
 In the [longer check](docs/guides/benchmark-viewer.md) on dev.36, Chromium
 completed 1,000 cycles per mode. Every disposal cleared the same four
