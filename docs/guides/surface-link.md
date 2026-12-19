@@ -8,6 +8,12 @@ transforms separate from the registration supplied to the link. The
 [renderer comparison](../../test/verify-modern-surface.mjs) checks ray hits
 on the same FreeSurfer geometry with both r69 and r187.
 
+**Opacity during migration.** The classic r69 renderer uses the shape's
+opacity and ignores the alpha component of vertex colours. The r187 adapter
+multiplies vertex alpha by the shape's opacity. A vertex with alpha 0.5 at
+shape opacity 0.5 therefore renders at 0.25 in r187 and 0.5 in r69. To
+preserve classic opacity, supply vertex alpha 1 and use `setOpacity`.
+
 ## Prepare the data
 
 Keep the original vertex order from the [FreeSurfer ASCII](../../src/brainbrowser/workers/freesurferasc.worker.js) or [GIFTI](../../src/brainbrowser/workers/gifti.worker.js) parser. Supply packed XYZ triples from the mesh worker, optional per-vertex values from a scalar worker, and optional per-vertex text labels from the host. A label table keyed by region ID must first be mapped to vertex order. Render labels as text. Use the original vertex ID when the display mesh has been deindexed.

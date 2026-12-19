@@ -10,7 +10,8 @@ export async function verifyModernSurface(page) {
     ...["three.module.js", "three.core.js"].map(file => [file, "./node_modules/three/build/" + file]),
     ...["freesurferasc.worker.js", "freesurferasc.intensity.worker.js",
       "freesurferbin.worker.js", "freesurferbin.intensity.worker.js", "text.intensity.worker.js",
-      "gifti.worker.js", "gifti-reader.js", "wavefrontobj.worker.js", "mniobj.worker.js", "json.worker.js"].map(file =>
+      "gifti.worker.js", "gifti-reader.js", "wavefrontobj.worker.js", "mniobj.worker.js", "json.worker.js",
+      "deindex.worker.js", "wireframe.worker.js"].map(file =>
       [file, "../src/brainbrowser/workers/" + file])
   ]);
   await page.route(route, async handler => {
@@ -136,6 +137,79 @@ export async function verifyModernSurface(page) {
         geometry.dispose();
         surface.dispose();
         check(!renderer || renderer.info.memory.geometries === 0, label + " released geometry");
+      }
+
+      // verifyMesh installed the classic viewer earlier on this page. Exercise its
+      // actual loader, worker, renderer and annotations on the same patch.
+      async function classicPatch(patch) {
+        const host = document.body.appendChild(document.createElement("div"));
+        host.style.width = host.style.height = "256px";
+        const directory = BrainBrowser.config.get("worker_dir");
+        BrainBrowser.config.set("worker_dir", "/surface-test");
+        let viewer, timer;
+        try {
+          viewer = legacy.start(host, () => {}, { inline_workers: false });
+          viewer.render();
+          const gl = host.querySelector("canvas").getContext("webgl");
+          const failure = new Promise((_, reject) => {
+            timer = setTimeout(() => reject(Error("Classic patch timeout")), 20000);
+            viewer.addEventListener("error", e => reject(Error(e.message)));
+          });
+          const wait = start => Promise.race([new Promise(start), failure]);
+          function pixel() {
+            viewer.canvasDataURL();
+            const rgba = new Uint8Array(4);
+            gl.readPixels(120, 100, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
+            return rgba;
+          }
+          for (const [name, color] of [["front", [1,0,0,1]], ["back", [0,0,1,0.5]]]) {
+            const text = JSON.stringify({ type: "polygon", vertices: [...patch.vertices], color,
+              shapes: [{ name, indices: [...patch.indices] }] });
+            const file = new File([text], name + ".json");
+            await wait(complete => viewer.loadModelFromFile({ files: [file] }, { format: "json", complete }));
+          }
+          const [front, back] = viewer.model.children;
+          back.position.z = -20;
+          front.visible = false;
+          viewer.setTransparency(1);
+          check(back.geometry.attributes.color.array[3] === 0.5 && pixel()[2] >= 253,
+            "Classic retains vertex alpha but renders the blue patch opaque");
+          viewer.setTransparency(0.5);
+          check(Math.abs(pixel()[2] - 128) <= 2, "Classic material opacity");
+          front.visible = true;
+          viewer.updated = true;
+          const blend = pixel();
+          viewer.setWireframe(true, { shape_name: "front", keep_surface: true });
+          await wait(complete => {
+            const stop = viewer.addEventListener("draw", () => {
+              if (front.children.length) { stop(); complete(); }
+            });
+          });
+          viewer.color_map = { mapColors: values => Float32Array.from([...values].flatMap(v => [0, v / 4, 0, 1])) };
+          const file = new File(["4 4 4 4"], "green.txt");
+          await wait(complete => viewer.loadIntensityDataFromFile({ files: [file] }, { format: "text", complete }));
+          viewer.setWireframe(false);
+          const updated = pixel();
+          viewer.setWireframe(true, { shape_name: "front" });
+          const wire = front.children[0];
+          const attrs = wire.geometry.attributes;
+          check(wire.material.visible && !front.material.visible && wire.material.opacity === 0.5 &&
+            attrs.color.array[1] === 1, "Classic wire follows fill colour and opacity");
+          const edges = (attrs.index?.array.length ?? attrs.position.array.length / 3) / 2;
+          viewer.setWireframe(false);
+          viewer.model.rotation.z = Math.PI / 2;
+          viewer.model.position.x = 15;
+          viewer.model.scale.set(1.5, 1, 1);
+          viewer.annotations.add(2, {});
+          const pick = viewer.pick(142, 128);
+          check(pick?.object.userData.annotation_info, "Classic transformed marker pick");
+          return { blend, updated, edges, anchor: pick.index, point: pick.point.toArray() };
+        } finally {
+          clearTimeout(timer);
+          viewer?.dispose();
+          host.remove();
+          BrainBrowser.config.set("worker_dir", directory);
+        }
       }
 
       function verifyReplacement(patch) {
@@ -611,7 +685,9 @@ export async function verifyModernSurface(page) {
         check(freed === 2 && !line.parent && (!renderer || renderer.info.memory.geometries === 0),
           "Line geometry and material released once");
 
-        const front = createSurface(THREE, patch), back = createSurface(THREE, patch);
+        const reference = renderer && legacy.start && window.BrainBrowser?.WEBGL_ENABLED && await classicPatch(patch);
+        const front = createSurface(THREE, patch);
+        const back = createSurface(THREE, { ...patch, colors: new Float32Array([0,0,1,0.5]) });
         const object = front.object;
         const wire = object.children[0];
         let releases = 0;
@@ -634,20 +710,32 @@ export async function verifyModernSurface(page) {
         const list = hits(front, 97, 159);
         check(front.pick(list) === null && front.pick(list, 0.1)?.index === 0, "Opacity threshold");
         if (renderer) {
-          front.setOpacity(0.5);
+          function checkPixel(label, expected, classicPixel) {
+            renderer.render(scene, camera);
+            const rgba = new Uint8Array(4);
+            context.readPixels(120, 100, 1, 1, context.RGBA, context.UNSIGNED_BYTE, rgba);
+            const correct = expected.every((v, i) => v === 0 ? rgba[i] === 0 : Math.abs(rgba[i] - v) <= 2);
+            check(correct && (!classicPixel || expected.every((_, i) => Math.abs(rgba[i] - classicPixel[i]) <= 2)),
+              label + " modern " + rgba + " expected " + expected + " classic " + classicPixel);
+          }
+          // Classic uses material opacity only. r187 also applies the file's alpha.
+          object.visible = false;
+          checkPixel("Vertex alpha", [0,0,128]);
           back.setOpacity(0.5);
-          renderer.render(scene, camera);
-          const rgba = new Uint8Array(4);
-          context.readPixels(120, 100, 1, 1, context.RGBA, context.UNSIGNED_BYTE, rgba);
-          check(Math.abs(rgba[0] - 128) <= 2 && Math.abs(rgba[2] - 64) <= 2, "Transparent order " + rgba);
+          checkPixel("Vertex alpha times material opacity", [0,0,64]);
+          back.setOpacity(1);
+          object.visible = true;
+          front.setOpacity(0.5);
+          checkPixel("Transparent order", [128,0,64], reference?.blend);
           front.setScalars(data, () => [0, 1, 0]);
-          renderer.render(scene, camera);
-          context.readPixels(120, 100, 1, 1, context.RGBA, context.UNSIGNED_BYTE, rgba);
-          check(rgba[0] === 0 && Math.abs(rgba[1] - 128) <= 2, "Updated colours reach GPU " + rgba);
+          checkPixel("Updated colours reach GPU", [0,128,64], reference?.updated);
           back.object.visible = false;
           front.setWireframe(true);
           renderer.render(scene, camera);
+          check(wire.visible && !object.material.visible && wire.material.opacity === 0.5 &&
+            wire.geometry.attributes.color.getY(0) === 1, "Modern wire follows fill colour and opacity");
           check(renderer.info.render.lines === 6 && renderer.info.render.triangles === 0, "Wireframe edges");
+          check(!reference || reference.edges === renderer.info.render.lines, "Classic wireframe edge count");
         }
         back.dispose();
         front.setWireframe(false);
@@ -664,6 +752,8 @@ export async function verifyModernSurface(page) {
         const detach = front.annotate(2, marker);
         const anchor = front.pick(hits(front, 142, 128));
         check(anchor?.index === 2 && anchor.annotation, "Marker pick follows transformed surface");
+        check(!reference || (anchor.index === reference.anchor && anchor.point.join() === reference.point.join()),
+          "Classic annotation anchor and source position");
         detach();
         front.annotate(0, marker);
         detach();
@@ -679,7 +769,7 @@ export async function verifyModernSurface(page) {
         verifyPresets(false);
         verifyPresets(true);
         verifyStereo(points, values);
-        return !!renderer;
+        return { rendered: !!renderer, paired: !!reference };
       } finally {
         renderer?.dispose();
         renderer?.forceContextLoss();
@@ -688,7 +778,9 @@ export async function verifyModernSurface(page) {
     // Run the same meshes, picks and teardown without a renderer even on
     // GPU-enabled runners. Only the native pass may satisfy the WebGL2 gate.
     const mode = process.env.BB_REQUIRE_WEBGL2 === "1" ? "required" : "auto";
-    const rendered = await page.evaluate(exercise, mode);
+    const { rendered, paired } = await page.evaluate(exercise, mode);
+    console.log(paired ? "r69 and r187 checked layer order, vertex alpha, scalar updates, wireframe and annotation anchors" :
+      "Paired surface raster checks skipped. Both classic WebGL and modern WebGL2 viewers are required.");
     await verifySurfaceControls(page, mode);
     if (rendered) {
       await page.evaluate(exercise, "cpu");

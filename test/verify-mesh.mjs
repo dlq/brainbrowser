@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import assert from "node:assert/strict";
+import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
@@ -15,6 +17,11 @@ export async function verifyMesh(page) {
   const route = "**/mesh-test/**";
   await page.route(route, async handler => {
     const name = new URL(handler.request().url()).pathname.slice("/mesh-test/".length);
+    if (name === "held.worker.js") {
+      // Acknowledge startup out of band. Leave the viewer's own job pending.
+      return handler.fulfill({ contentType: "text/javascript",
+        body: "onmessage = ({ data: port }) => port.postMessage('started');" });
+    }
     if (files.has(name)) {
       const path = fileURLToPath(new URL("../src/brainbrowser/" + name, import.meta.url));
       return handler.fulfill({ path, contentType: "text/javascript" });
@@ -33,6 +40,10 @@ export async function verifyMesh(page) {
     }
     return handler.fulfill({ status: 404 });
   });
+  const path = worker => new URL(worker.url(), page.url()).pathname;
+  const seen = new Set();
+  const observe = worker => seen.add(path(worker));
+  page.on("worker", observe);
   try {
     for (const file of scripts) await page.addScriptTag({ url: "/mesh-test/" + file });
     const result = await page.evaluate(async () => {
@@ -177,6 +188,26 @@ export async function verifyMesh(page) {
           check(!viewer.annotations.get(2, { model_name: "patch.asc" }), "Annotation released");
           check(viewer.pick(128, 128) === null, "No hits in cleared scene");
         }
+        const canvas = host.querySelector("canvas");
+        const gl = gpu && canvas.getContext("webgl");
+        const canLose = gl && gl.getExtension("WEBGL_lose_context");
+        if (gpu) check(gl && !gl.isContextLost(), "Live WebGL canvas before disposal");
+        const { port1, port2 } = new MessageChannel();
+        let released = 0;
+        viewer.worker_urls.held = "/mesh-test/held.worker.js";
+        try {
+          await wait(complete => {
+            port1.onmessage = complete;
+            viewer.runWorker("held", port2, complete, { transfer: [port2], release: () => released++ });
+          });
+        } finally {
+          port1.close();
+        }
+        check(released === 0, "Worker still running before disposal");
+        viewer.dispose();
+        check(released === 1 && !canvas.isConnected && !Object.keys(viewer.worker_urls).length,
+          "Disposal cancels the worker and clears the canvas and URLs");
+        if (canLose) check(gl.isContextLost(), "WebGL context released");
         return gpu ? "WebGL scene" : "CPU scene";
       } finally {
         viewer.dispose();
@@ -185,8 +216,13 @@ export async function verifyMesh(page) {
         host.remove();
       }
     });
-    console.log("FreeSurfer indexed and expanded picks, thickness and registration passed on the " + result);
+    const active = () => page.workers().filter(worker => path(worker).startsWith("/mesh-test/"));
+    await Promise.all(active().map(worker => once(worker, "close", { signal: AbortSignal.timeout(5000) })));
+    assert.ok(seen.has("/mesh-test/held.worker.js"), "Browser observed the held worker");
+    assert.equal(active().length, 0, "No live surface workers after disposal");
+    console.log("FreeSurfer indexed and expanded picks, thickness, registration and disposal passed on the " + result);
   } finally {
+    page.off("worker", observe);
     await page.unroute(route);
   }
 }
