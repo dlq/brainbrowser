@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { recordFields } from "./record.mjs";
+import { recordFields, sameMatrix, sameSource } from "./record.mjs";
 import { validateAffine, type Matrix, type SpatialUnits } from "./affine.mjs";
 import { copyPoint } from "./sampling.mjs";
 import type { ScalarImage } from "./scalar-image.mjs";
@@ -88,11 +88,10 @@ function parseGrid(input: unknown): Grid {
     return Object.freeze({ dimensions, frames, form, code, units, affine: null });
   }
   const affine = validateAffine(raw.affine);
-  if (form === "affine" && code === null && units === "mm" && affine.valid) {
-    return Object.freeze({ dimensions, frames, form, code, units, affine: affine.matrix });
-  }
-  if ((form !== "sform" && form !== "qform") || typeof code !== "number" ||
-      !Number.isInteger(code) || code < 1 || code > 5 || !affine.valid) {
+  const explicit = form === "affine" && code === null && units === "mm";
+  const nifti = (form === "sform" || form === "qform") && typeof code === "number" &&
+    Number.isInteger(code) && code >= 1 && code <= 5;
+  if (!affine.valid || !(explicit || nifti)) {
     throw new RangeError("Invalid selected transform");
   }
   return Object.freeze({ dimensions, frames, form, code, units, affine: affine.matrix });
@@ -167,15 +166,13 @@ export function parseViewerState(input: unknown): ViewerState {
 /** Validate before the host applies any cursor, frame or display changes. */
 export function restoreViewerState(image: ScalarImage, source: SourceRef, input: unknown): ViewerState {
   const state = parseViewerState(input);
-  const target = sourceRef(source);
-  if (target.id !== state.source.id || target.revision !== state.source.revision) {
+  if (!sameSource(sourceRef(source), state.source)) {
     throw new RangeError("Source or revision has changed");
   }
   const a = state.grid;
   const b = gridOf(image);
   if (a.frames !== b.frames || a.dimensions.some((n, i) => n !== b.dimensions[i]) ||
-      a.form !== b.form || a.code !== b.code || a.units !== b.units ||
-      a.affine?.some((row, i) => row.some((v, j) => v !== b.affine?.[i][j]))) {
+      a.form !== b.form || a.code !== b.code || a.units !== b.units || !sameMatrix(a.affine, b.affine)) {
     throw new RangeError("Image geometry or selected transform has changed");
   }
   // A host decoder's live coordinate mapping can differ from its metadata.

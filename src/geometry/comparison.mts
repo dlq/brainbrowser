@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { validateAffine, type MatrixInput } from "./affine.mjs";
 import { checkedDeformation, displacedPoint, displacement, type DeformationRegistration } from "./deformation.mjs";
-import { copyLocation, project, projectionContext, registrationContext,
+import { probeLocation, project, projectionContext, registrationContext,
   type ProjectionContext, type RegisteredPosition } from "./sampling.mjs";
 import type { Location, Point, Position, VoxelGeometry } from "./voxel-geometry.mjs";
 
@@ -100,32 +100,25 @@ export function registeredPosition(
   return position;
 }
 
-function unavailable(frame: number, reason: LinkIssue, location: Location | null = null): ComparisonReadout {
+function unavailable(
+  frame: number, reason: NonNullable<ComparisonReadout["reason"]>, location: Location | null = null
+): ComparisonReadout {
   return { frame, location, value: null, reason };
 }
 
 function locate(volume: ComparisonVolume | null, position: Position, frame: number, link?: ProjectionContext): ComparisonReadout {
   if (!volume) return unavailable(frame, "missing-volume");
-  if (!position?.xyz || position.xyz.length !== 3 || !Array.from(position.xyz).every(Number.isFinite)) {
-    return unavailable(frame, "invalid-position");
-  }
-  let location;
-  try {
-    const request: RegisteredPosition = link ? { space: position.space, xyz: position.xyz, [projectionContext]: link } : position;
-    location = copyLocation(volume.locate(request));
-  } catch (error) {
-    if (!(error instanceof RangeError)) throw error;
-    return unavailable(frame, position.space === "worldMM" ? "missing-world" : "invalid-position");
-  }
+  const location = probeLocation(volume, position, link);
+  if (typeof location === "string") return unavailable(frame, location);
   const xyz = location.nearestStoredVoxel;
   if (!xyz) return unavailable(frame, "out-of-bounds", location);
   if (!Number.isSafeInteger(frame) || !Number.isSafeInteger(volume.frames) ||
       frame < 0 || frame >= volume.frames) {
-    return { frame, location, value: null, reason: "invalid-frame" };
+    return unavailable(frame, "invalid-frame", location);
   }
   const value = volume.sample({ space: "storedVoxel", xyz }, frame);
-  if (value === null) return { frame, location, value: null, reason: "missing-value" };
-  if (!Number.isFinite(value)) return { frame, location, value: null, reason: "nonfinite-value" };
+  if (value === null) return unavailable(frame, "missing-value", location);
+  if (!Number.isFinite(value)) return unavailable(frame, "nonfinite-value", location);
   return { frame, location, value, reason: null };
 }
 

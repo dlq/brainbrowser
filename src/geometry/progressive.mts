@@ -113,9 +113,10 @@ function transport<S extends CancellationSignal>(reader: RangeReader<S>, options
   // or listeners even after the underlying byte source is gone.
   let source: { reader: RangeReader<S>; signal: S } | undefined = { reader, signal: options.signal };
   let cancel: (() => void) | undefined;
-  function check() {
+  function check(request?: S) {
     if (!source) throw new Error("NIfTI reader disposed");
     if (source.signal.aborted) throw abortReason(source.signal);
+    if (request?.aborted) throw abortReason(request);
     return source;
   }
   function close() {
@@ -136,12 +137,10 @@ function transport<S extends CancellationSignal>(reader: RangeReader<S>, options
     if (request !== signal) request.addEventListener("abort", stop);
     try {
       const value = await Promise.race([interrupted, Promise.resolve().then(() => {
-        check();
-        if (request.aborted) throw abortReason(request);
+        check(request);
         return task();
       })]);
-      check();
-      if (request.aborted) throw abortReason(request);
+      check(request);
       return value;
     } catch (error) {
       if (error !== stopped) throw error;
@@ -278,6 +277,77 @@ export async function loadSequentialNifti<S extends CancellationSignal>(
   return createSampledNiftiGeometry(nifti, frames, seriesSampler(first, tail, count), preference);
 }
 
+// Serialize page fills and probes. Only the transport owns the reader.
+function readQueue<S extends CancellationSignal>(check: (request?: S) => { signal: S }) {
+  // Unlink cancelled waiters immediately. Chaining promises here retains
+  // every superseded task and its signal until a stalled transfer settles.
+  const waiting = new Set<() => void>();
+  let busy = false;
+  function waitForTurn(request: S, signal: S) {
+    if (!busy) {
+      busy = true;
+      return;
+    }
+    return new Promise<void>((resolve, reject) => {
+      function start() {
+        if (request !== signal) request.removeEventListener("abort", stop);
+        resolve();
+      }
+      function stop() {
+        request.removeEventListener("abort", stop);
+        waiting.delete(start);
+        reject(abortReason(request));
+      }
+      waiting.add(start);
+      if (request !== signal) request.addEventListener("abort", stop);
+    });
+  }
+  return async function enqueue<T>(task: () => Promise<T>, request: S) {
+    // A custom request's aborted getter can synchronously dispose the series.
+    const { signal } = check();
+    if (request.aborted) throw abortReason(request);
+    await waitForTurn(request, signal);
+    try {
+      check(request);
+      return await task();
+    } catch (error) {
+      // In-flight and queued calls keep their own signal until settlement.
+      if (signal.aborted) throw abortReason(signal);
+      throw error;
+    } finally {
+      const next = waiting.values().next().value;
+      if (next) {
+        waiting.delete(next);
+        next();
+      } else busy = false;
+    }
+  };
+}
+
+const maxSlots = 4096;
+
+function pageLayout({ dimensions: [, , nz], frames, frameBytes, offset, totalBytes }: ProgressiveHeader,
+  maxBytes: number, chunkBytes: number) {
+  const sliceBytes = frameBytes / nz;
+  if (sliceBytes >= maxBytes) throw new RangeError("One stored slice and a range must fit the memory budget");
+
+  // Keep pages aligned to whole slices and clip the last page of each frame.
+  // Requiring page depth to divide nz can turn a prime depth into millions
+  // of one-slice slots. Bound slot metadata even for very small transfers.
+  const wholeFrame = frameBytes < maxBytes;
+  const staging = Math.min(chunkBytes, frameBytes, maxBytes - (wholeFrame ? frameBytes : sliceBytes));
+  const minimum = wholeFrame ? Math.ceil(nz / maxSlots) : 1;
+  const depth = Math.min(nz, Math.max(minimum, Math.floor(Math.min(chunkBytes, maxBytes - staging) / sliceBytes)));
+  const pageBytes = depth * sliceBytes;
+  const capacityBytes = Math.min(maxBytes - Math.min(staging, pageBytes), totalBytes - offset, maxSlots * pageBytes);
+  function pageFor(frame: number, k: number) {
+    if (!Number.isSafeInteger(frame) || frame < 0 || frame >= frames ||
+        !Number.isSafeInteger(k) || k < 0 || k >= nz) throw new RangeError("Invalid frame or stored slice");
+    return frame * frameBytes + Math.floor(k / depth) * pageBytes;
+  }
+  return { staging, capacityBytes, pageBytes, perFrame: Math.ceil(nz / depth), pageFor };
+}
+
 /** Read only metadata until loadSlice or loadFrame is requested. This path
  * requires repeatable random ranges from the same immutable source. */
 export async function openNiftiSeries<S extends CancellationSignal>(
@@ -286,23 +356,12 @@ export async function openNiftiSeries<S extends CancellationSignal>(
   const { maxBytes, chunkBytes, preference } = options;
   const io = transport(reader, options);
   const header = await io.header();
-  const { dimensions: [, , nz], frames, frameBytes, offset, totalBytes } = header.info;
-  const sliceBytes = frameBytes / nz;
-  if (sliceBytes >= maxBytes) throw new RangeError("One stored slice and a range must fit the memory budget");
-
-  // Keep pages aligned to whole slices and clip the last page of each frame.
-  // Requiring page depth to divide nz can turn a prime depth into millions
-  // of one-slice slots. Bound slot metadata even for very small transfers.
-  const staging = Math.min(chunkBytes, frameBytes, maxBytes - (frameBytes < maxBytes ? frameBytes : sliceBytes));
-  const maxSlots = 4096;
-  const minimum = frameBytes < maxBytes ? Math.ceil(nz / maxSlots) : 1;
-  const depth = Math.min(nz, Math.max(minimum, Math.floor(Math.min(chunkBytes, maxBytes - staging) / sliceBytes)));
-  const pageBytes = depth * sliceBytes;
-  const capacityBytes = Math.min(maxBytes - Math.min(staging, pageBytes), totalBytes - offset, maxSlots * pageBytes);
-  const perFrame = Math.ceil(nz / depth);
+  const enqueue = readQueue(io.check);
+  const { frames, frameBytes, offset } = header.info;
+  const { staging, capacityBytes, pageBytes, perFrame, pageFor } = pageLayout(header.info, maxBytes, chunkBytes);
   const pageVoxels = pageBytes / header.bytesPerVoxel;
   const frameVoxels = frameBytes / header.bytesPerVoxel;
-  type Slot = { bytes: Uint8Array; sample: (index: number) => number };
+  type Slot = { bytes: Uint8Array; sample: Sampler };
   // Keys are byte offsets relative to the start of the voxel payload.
   const cache = new Map<number, Slot>();
   let cachedBytes = 0;
@@ -333,8 +392,7 @@ export async function openNiftiSeries<S extends CancellationSignal>(
       // Reuse the existing staging allowance. A stalled or cancelled first
       // range must leave the oldest page readable until replacement starts.
       first = await io.range(start, Math.min(length, staging), request);
-      io.check();
-      if (request.aborted) throw abortReason(request);
+      io.check(request);
       do {
         const oldest = cache.keys().next().value!;
         const slot = cache.get(oldest)!;
@@ -353,66 +411,16 @@ export async function openNiftiSeries<S extends CancellationSignal>(
     const copied = first?.length ?? 0;
     first = undefined; // Release the staging range before requesting the rest.
     if (copied < length) await io.fill(slot.bytes.subarray(copied), start + copied, staging, request);
-    io.check();
-    if (request.aborted) throw abortReason(request);
+    io.check(request);
     cache.set(page, slot);
     cachedBytes += length;
     spare = undefined;
-  }
-  function pageFor(frame: number, k: number) {
-    if (!Number.isSafeInteger(frame) || frame < 0 || frame >= frames ||
-        !Number.isSafeInteger(k) || k < 0 || k >= nz) throw new RangeError("Invalid frame or stored slice");
-    return frame * frameBytes + Math.floor(k / depth) * pageBytes;
-  }
-  // Unlink cancelled waiters immediately. Chaining promises here retains
-  // every superseded task and its signal until a stalled transfer settles.
-  const waiting = new Set<() => void>();
-  let busy = false;
-  function waitForTurn(request: S, signal: S) {
-    if (!busy) {
-      busy = true;
-      return;
-    }
-    return new Promise<void>((resolve, reject) => {
-      function start() {
-        if (request !== signal) request.removeEventListener("abort", stop);
-        resolve();
-      }
-      function stop() {
-        request.removeEventListener("abort", stop);
-        waiting.delete(start);
-        reject(abortReason(request));
-      }
-      waiting.add(start);
-      if (request !== signal) request.addEventListener("abort", stop);
-    });
-  }
-  async function enqueue<T>(task: () => Promise<T>, request: S) {
-    const { signal } = io.check();
-    if (request.aborted) throw abortReason(request);
-    await waitForTurn(request, signal);
-    try {
-      io.check();
-      if (request.aborted) throw abortReason(request);
-      return await task();
-    } catch (error) {
-      // In-flight and queued calls keep their own signal until settlement.
-      if (signal.aborted) throw abortReason(signal);
-      throw error;
-    } finally {
-      const next = waiting.values().next().value;
-      if (next) {
-        waiting.delete(next);
-        next();
-      } else busy = false;
-    }
   }
   // Releasing the next waiter's listener can synchronously close the scan
   // or cancel this operation. Check after the handoff, before publication.
   function checkResult(signal: S, request: S) {
     if (signal.aborted) throw abortReason(signal);
-    io.check();
-    if (request.aborted) throw abortReason(request);
+    io.check(request);
   }
   async function schedule(frame: number, k?: number, child?: S) {
     const { signal } = io.check();

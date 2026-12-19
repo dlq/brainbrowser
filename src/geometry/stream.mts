@@ -44,12 +44,10 @@ export function createSnapshotReader<S extends CancellationSignal = Cancellation
     const response = await waitForHeaders(pending, signal);
     if (!response.body) throw new Error("Missing snapshot response body");
     const reader = openChunks(response.body);
-    const turns = hostTurns();
-    const close = () => {
+    function close() {
       signal.removeEventListener("abort", close);
-      turns.cancel();
       reader.close();
-    };
+    }
     signal.addEventListener("abort", close);
     try {
       if (signal.aborted) throw abortReason(signal);
@@ -67,15 +65,13 @@ export function createSnapshotReader<S extends CancellationSignal = Cancellation
       const bytes = new Uint8Array(length);
       let cursor = 0;
       while (true) {
-        const pause = turns.check();
+        const pause = reader.pause();
         if (pause) await pause;
         if (signal.aborted) throw abortReason(signal);
         const { done, value } = await reader.next();
         if (signal.aborted) throw abortReason(signal);
         if (done) break;
-        if (!(value instanceof Uint8Array) || !value.length || value.length > length - cursor) {
-          throw new RangeError("Invalid or oversized snapshot chunk");
-        }
+        checkChunk(value, length - cursor, "Invalid or oversized snapshot chunk");
         bytes.set(value, cursor);
         cursor += value.length;
       }
@@ -126,10 +122,21 @@ export interface GzipOptions<S extends CancellationSignal = CancellationSignal> 
 // Use the reader directly so abort can cancel that read and release the lock.
 type ByteStream = NonNullable<SnapshotResponse["body"]>;
 type Chunk = { done?: boolean; value?: Uint8Array };
+
+function checkChunk(bytes: unknown, limit: number, error: string): asserts bytes is Uint8Array {
+  if (!(bytes instanceof Uint8Array) || !bytes.length || bytes.length > limit) throw new RangeError(error);
+}
+
+function validBudget(maxBytes: number, chunkBytes: number, maxDecodedBytes: number) {
+  return [maxBytes, chunkBytes, maxDecodedBytes].every(Number.isSafeInteger) &&
+    chunkBytes > 0 && maxBytes > chunkBytes && maxDecodedBytes >= 352;
+}
+
 // A pending cleanup promise must not retain the reader through a closure.
 function ignoreCleanup() {}
 
 function openChunks(source: ByteStream | AsyncIterable<Uint8Array>) {
+  const turns = hostTurns();
   const chunks = "getReader" in source && typeof source.getReader === "function"
     ? { reader: source.getReader() }
     : { iterator: (source as AsyncIterable<Uint8Array>)[Symbol.asyncIterator]() };
@@ -144,6 +151,8 @@ function openChunks(source: ByteStream | AsyncIterable<Uint8Array>) {
     }
   }
   return {
+    get closed() { return closed; },
+    pause: turns.check,
     async next() {
       // Finishing our wait releases the caller's staging bytes even if the
       // provider retains its promise and ignores cancellation forever.
@@ -161,6 +170,7 @@ function openChunks(source: ByteStream | AsyncIterable<Uint8Array>) {
     close() {
       if (closed) return;
       closed = true;
+      turns.cancel();
       endRead?.();
       void release().catch(ignoreCleanup);
     }
@@ -173,29 +183,26 @@ export async function loadGzipNifti<S extends CancellationSignal>(
   source: AsyncIterable<Uint8Array>, options: GzipOptions<S>
 ) {
   const { signal, maxBytes, chunkBytes, maxCompressedBytes, maxDecodedBytes } = options;
-  if (![maxBytes, chunkBytes, maxCompressedBytes, maxDecodedBytes].every(Number.isSafeInteger) ||
-      chunkBytes < 1 || maxBytes <= chunkBytes || maxCompressedBytes < 1 || maxDecodedBytes < 352) {
+  if (!validBudget(maxBytes, chunkBytes, maxDecodedBytes) ||
+      !Number.isSafeInteger(maxCompressedBytes) || maxCompressedBytes < 1) {
     throw new RangeError("Invalid gzip input, output or memory limit");
   }
   if (signal.aborted) throw abortReason(signal);
-  let inputEnded = false, closed = false;
+  let inputEnded = false;
   const input = openChunks(source);
-  const turns = hostTurns();
   async function* boundedInput() {
     let remaining = maxCompressedBytes;
-    while (!closed) {
-      const pause = turns.check();
+    while (!input.closed) {
+      const pause = input.pause();
       if (pause) await pause;
-      if (closed || signal.aborted) return;
+      if (input.closed || signal.aborted) return;
       const { value, done } = await input.next();
-      if (closed || signal.aborted) return;
+      if (input.closed || signal.aborted) return;
       if (done) {
         inputEnded = true;
         return;
       }
-      if (!(value instanceof Uint8Array) || !value.length || value.length > remaining) {
-        throw new RangeError("Invalid or excessive compressed gzip input");
-      }
+      checkChunk(value, remaining, "Invalid or excessive compressed gzip input");
       remaining -= value.length;
       yield value;
     }
@@ -206,8 +213,6 @@ export async function loadGzipNifti<S extends CancellationSignal>(
     if (!inputEnded) throw new Error("Gzip decoder stopped before input EOF");
     return image;
   } finally {
-    closed = true;
-    turns.cancel();
     input.close();
   }
 }
@@ -218,31 +223,25 @@ export async function loadNiftiStream<S extends CancellationSignal>(
   source: AsyncIterable<Uint8Array>, options: StreamOptions<S>
 ) {
   const { signal, maxBytes, chunkBytes, maxDecodedBytes } = options;
-  if (![maxBytes, chunkBytes, maxDecodedBytes].every(Number.isSafeInteger) ||
-      chunkBytes < 1 || maxBytes <= chunkBytes || maxDecodedBytes < 352) {
+  if (!validBudget(maxBytes, chunkBytes, maxDecodedBytes)) {
     throw new RangeError("Invalid stream output or memory limit");
   }
   if (signal.aborted) throw abortReason(signal);
   const output = openChunks(source);
-  const turns = hostTurns();
-  let closed = false;
   let pending: Uint8Array | undefined;
   let received = 0;
   async function read(offset: number, length: number) {
     if (offset !== received || length > maxDecodedBytes - offset) throw new RangeError("Invalid stream range");
     const bytes = new Uint8Array(length);
     for (let n = 0; n < length;) {
-      if (closed || signal.aborted) throw abortReason(signal);
+      if (output.closed || signal.aborted) throw abortReason(signal);
       if (!pending) {
-        const pause = turns.check();
+        const pause = output.pause();
         if (pause) await pause;
-        if (closed || signal.aborted) throw abortReason(signal);
+        if (output.closed || signal.aborted) throw abortReason(signal);
         const { done, value } = await output.next();
         if (done) throw new RangeError("Truncated image stream");
-        if (!(value instanceof Uint8Array) || !value.length || value.length > chunkBytes ||
-            value.length > maxDecodedBytes - received) {
-          throw new RangeError("Invalid or excessive decoded stream chunk");
-        }
+        checkChunk(value, Math.min(chunkBytes, maxDecodedBytes - received), "Invalid or excessive decoded stream chunk");
         pending = value;
       }
       const take = Math.min(length - n, pending.length);
@@ -261,8 +260,6 @@ export async function loadNiftiStream<S extends CancellationSignal>(
     return await loadSequentialNifti({ size: maxDecodedBytes, read },
       { ...options, maxBytes: maxBytes - chunkBytes }, finish);
   } finally {
-    closed = true;
-    turns.cancel();
     // An uncooperative host may still have a pending next(). Never block
     // cancellation waiting for it to acknowledge iterator cleanup.
     output.close();

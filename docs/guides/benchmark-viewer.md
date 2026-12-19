@@ -262,8 +262,8 @@ repository root with a trusted local viewer archive and Playwright Chromium.
 Use the second command on macOS to require Metal.
 
 ```sh
-node test/verify-camera-replay.mjs build/viewer/brainbrowser-viewer-0.0.0-dev.43.tgz
-BB_REQUIRE_METAL=1 node test/verify-camera-replay.mjs build/viewer/brainbrowser-viewer-0.0.0-dev.43.tgz
+node test/verify-camera-replay.mjs build/viewer/brainbrowser-viewer-0.0.0-dev.44.tgz
+BB_REQUIRE_METAL=1 node test/verify-camera-replay.mjs build/viewer/brainbrowser-viewer-0.0.0-dev.44.tgz
 ```
 
 The test captures a session after drag, keyboard and wheel input. It draws

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { validateAffine } from "./affine.mjs";
 import type { ComparisonVolume } from "./comparison.mjs";
-import { copyLocation } from "./sampling.mjs";
+import { probeLocation } from "./sampling.mjs";
 import type { SurfaceMesh, SurfaceLinkOptions, SurfaceLink, SurfaceProbe } from "./surface-link.mjs";
 import type { Location, Point, Position } from "./voxel-geometry.mjs";
 
@@ -158,15 +158,9 @@ export function indexSurface(
       const i = 3 * vertex;
       position = { space: "worldMM", xyz: [points[i], points[i + 1], points[i + 2]] };
     }
-    if (!position?.xyz || position.xyz.length !== 3 || !Array.from(position.xyz).every(Number.isFinite)) {
-      return result("invalid-position");
-    }
-    try {
-      location = copyLocation(volume.locate(position));
-    } catch (error) {
-      if (!(error instanceof RangeError)) throw error;
-      return result(position.space === "worldMM" ? "missing-world" : "invalid-position");
-    }
+    const point = probeLocation(volume, position);
+    if (typeof point === "string") return result(point);
+    location = point;
     if (!location.worldMM) return result("missing-world");
     const xyz = location.nearestStoredVoxel;
     if (!xyz) return result("out-of-bounds");

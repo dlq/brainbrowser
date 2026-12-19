@@ -620,6 +620,18 @@ test("closing the series at queue handoff suppresses loaded frames and resident 
   }
 });
 
+test("a host can dispose a series while the queue checks its cancellation signal", async () => {
+  const { open, requests } = fixture();
+  const series = await open();
+  const signal = {
+    get aborted() { series.dispose(); return false; },
+    addEventListener() {},
+    removeEventListener() {}
+  };
+  await assert.rejects(series.loadSlice(0, 3, signal), { name: "Error", message: "NIfTI reader disposed" });
+  assert.deepEqual(requests, [[0, 280], [280, 72]]);
+});
+
 test("cancelling a queued signal never waits for or interrupts active navigation", { timeout: 3000 }, async () => {
   const { open, reader, data } = fixture();
   const series = await open();

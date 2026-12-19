@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { validateAffine, type Matrix } from "./affine.mjs";
 import { captureFinding, parseFinding, plainText, verifyFinding, type Finding } from "./finding.mjs";
-import { recordFields } from "./record.mjs";
+import { recordFields, sameMatrix, sameSource } from "./record.mjs";
 import { copyPoint } from "./sampling.mjs";
 import type { ScalarImage } from "./scalar-image.mjs";
 import { indexSurface } from "./surface-index.mjs";
@@ -55,7 +55,7 @@ function mapping(input: unknown): Mapping {
 
 function sameMapping(a: Mapping, b: Mapping) {
   if (a === "same-world" || b === "same-world") return a === b;
-  return a.surfaceToWorld.every((row, i) => row.every((v, j) => v === b.surfaceToWorld[i][j]));
+  return sameMatrix(a.surfaceToWorld, b.surfaceToWorld);
 }
 
 /** Validate decoded JSON. Only a live review can check the mesh, nearest vertex and samples. */
@@ -136,7 +136,7 @@ export function createSurfaceReview(
     captureFinding: capture,
     verifyFinding(input: unknown) {
       const saved = parseSurfaceFinding(input);
-      if (source.id !== saved.mesh.id || source.revision !== saved.mesh.revision || vertexCount !== saved.vertexCount) {
+      if (!sameSource(source, saved.mesh) || vertexCount !== saved.vertexCount) {
         throw new RangeError("Surface source or revision has changed");
       }
       if (maxDistanceMM !== saved.maxDistanceMM || !sameMapping(registration, saved.registration)) {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { recordFields } from "./record.mjs";
+import { recordFields, sameMatrix, sameSource } from "./record.mjs";
 import { validateAffine, type Matrix } from "./affine.mjs";
 import { checkedRegistration, registeredPosition, type Registration } from "./comparison.mjs";
 import { checkedDeformation } from "./deformation.mjs";
@@ -164,10 +164,9 @@ export function capturePairedFinding(
 function sameRegistration(left: SavedRegistration, right: SavedRegistration): boolean {
   if (left === "same-world" || right === "same-world") return left === right;
   if ("deformation" in left || "deformation" in right) {
-    return "deformation" in left && "deformation" in right &&
-      left.deformation.id === right.deformation.id && left.deformation.revision === right.deformation.revision;
+    return "deformation" in left && "deformation" in right && sameSource(left.deformation, right.deformation);
   }
-  return left.aToB.every((row, i) => row.every((value, j) => value === right.aToB[i][j]));
+  return sameMatrix(left.aToB, right.aToB);
 }
 
 /** Check the host's registration and source revisions before reopening either side. */
@@ -183,7 +182,7 @@ export function verifyPairedFinding(
   }
   if (pair.segmentation) {
     const current = expected.segmentation && sourceRef(expected.segmentation);
-    if (!current || pair.segmentation.id !== current.id || pair.segmentation.revision !== current.revision) {
+    if (!current || !sameSource(pair.segmentation, current)) {
       throw new RangeError("Segmentation source or revision has changed");
     }
   }

@@ -276,9 +276,13 @@ the current slices and check the image before retrying. Surface picks
 skip annotations hidden through material visibility. With dev.42,
 check the exported panels and hide the marker object itself.
 
+Viewer dev.44 includes geometry dev.30. The public imports, typed commands,
+session format and finding formats are unchanged. Keep dev.43 as the
+evaluation baseline and compare the same scan and saved record in both.
+
 After setup in a full checkout of the fork, compare the candidate with
-all 35 previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
-through [dev.42](https://github.com/dlq/brainbrowser/commit/c8a60953eb0c81d85a543e519e8558906778d61d).
+all 36 previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
+through [dev.43](https://github.com/dlq/brainbrowser/commit/7b02c3b6d4fa727818a26e9236eb9269eb69973a).
 The [upgrade script](../../test/verify-upgrade.mjs) rebuilds each revision
 from local Git objects in a temporary directory, verifies its archive
 SHA-256 and packs the current viewer. This requires `tar` and the installed
@@ -293,8 +297,8 @@ inventory before running the [rollback test](../../test/verify-rollback.mjs).
 
 ```sh
 node test/verify-rollback.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.42.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.43.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.43.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.44.tgz
 ```
 
 The check installs each archive offline, runs three isolated pages in
@@ -323,8 +327,8 @@ read individual modules from each archive.
 
 ```sh
 node test/verify-raster.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.42.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.43.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.43.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.44.tgz
 ```
 
 Both versions draw in the same browser with identical fonts, inputs

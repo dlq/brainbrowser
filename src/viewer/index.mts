@@ -3,19 +3,18 @@ import type { Location, Position } from "../geometry/voxel-geometry.mjs";
 import { copyLocation, copyPoint } from "../geometry/sampling.mjs";
 import type { MeasurementReport } from "../geometry/measurement.mjs";
 import type { ProgressiveHeader } from "../geometry/progressive.mjs";
-import { createSliceView, defaultSliceDisplay, normalizeSliceDisplay,
-  type SliceDisplay, type SliceView } from "./slices.mjs";
+import { defaultSliceDisplay, normalizeSliceDisplay, type SliceDisplay } from "./slices.mjs";
 import { fitDisplay, layoutSlices } from "./slice-layout.mjs";
-import type { VolumeDisplay, createVolumeView } from "./volume3d.mjs";
+import type { VolumeDisplay } from "./volume3d.mjs";
 import { imageAccess, sampleTrace, traceReader } from "./image-access.mjs";
 import { readImage, type ImageSource, type LoadedImage, type LoadOptions } from "./input.mjs";
 import { playback, type PlaybackClock, type PlaybackMode } from "./playback.mjs";
-import { composePNG, PendingSliceContext, type PNGOptions } from "./png.mjs";
-import { activeCanvas } from "./readout.mjs";
+import { PendingSliceContext, type PNGOptions } from "./png.mjs";
+import { mountPanels } from "./panels.mjs";
 import { prepareOverlay, type PreparedOverlay, type SliceOverlay, type OverlaySource, type OverlaySample } from "./overlay.mjs";
 import { restoreViewerState, type SourceRef } from "../geometry/viewer-state.mjs";
 import { captureFinding, parseFinding, verifyFinding, type Finding } from "../geometry/finding.mjs";
-import { captureSelection, captureSession, normalizeVolumeDisplay, restoreSession } from "./state.mjs";
+import { captureSelection, captureSession, restoreSession } from "./state.mjs";
 export type { Finding, SourceRef };
 export type { SessionState } from "./state.mjs";
 export type { OverlaySample, OverlaySource, OverlayState, OverlayStyle, SliceOverlay } from "./overlay.mjs";
@@ -69,6 +68,10 @@ interface PendingView {
 
 const cancelled = () => new DOMException("Superseded viewer request", "AbortError");
 
+function requestSignal(job: AbortController, parent?: AbortSignal) {
+  return parent ? AbortSignal.any([job.signal, parent]) : job.signal;
+}
+
 /** Mount an independent viewer. The host retains ownership of the container. */
 export function createViewer(element: HTMLElement, options: ViewerOptions = {}) {
   const doc = element.ownerDocument;
@@ -77,15 +80,6 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   const initial = normalizeSliceDisplay(options.display);
   const { centerSpace = "storedVoxel" } = options;
   if (centerSpace !== "storedVoxel" && centerSpace !== "rasVoxel") throw new RangeError("Invalid centre space");
-  const root = doc.createElement("div");
-  root.className = "brainbrowser-viewer";
-  const planes = root.appendChild(doc.createElement("div"));
-  planes.className = "brainbrowser-planes";
-  const scene = root.appendChild(doc.createElement("div"));
-  scene.className = "brainbrowser-volume";
-  scene.hidden = true;
-  element.appendChild(root);
-
   const listeners = new EventTarget();
   const lifetime = new AbortController();
   let display = initial;
@@ -97,18 +91,16 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   let seek: { job: AbortController; target?: PendingView } | undefined;
   let visible: Selection | null = null;
   let pendingPosition: Position | undefined;
-  // A restore can outlive its paged seek while the 3D module is loading.
-  let pendingScene: PendingView["scene"];
   let position: Position;
-  let frame = 0, id = 0, navigation = 0, graphics = 0;
+  let frame = 0, id = 0, navigation = 0;
   let provisional = false;
-  let slices: SliceView | undefined;
   let layer: PreparedOverlay | undefined;
-  let volume: ReturnType<typeof createVolumeView> | undefined;
-  let volumeDisplay: VolumeDisplay | undefined;
-  let mode: VolumeMode = "off";
-  let waiting: HTMLElement | undefined;
-  let priorSlice: HTMLCanvasElement | null = null;
+  const panels = mountPanels(element, {
+    requireImage: loaded, setPosition, frameResident, draw, redrawSlices, fallback,
+    get hasImage() { return !!current; },
+    get display() { return display; },
+    get pendingPosition() { return pendingPosition; }
+  });
 
   function assertLive() {
     if (lifetime.signal.aborted) throw new Error("Viewer disposed");
@@ -165,56 +157,24 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     return { space: "storedVoxel", xyz: oriented ? copyPoint(image.locate({ space: "rasVoxel", xyz }).storedVoxel) : xyz };
   }
 
-  function showSlices(focus: boolean) {
-    if (waiting) {
-      focus ||= (waiting.getRootNode() as Document | ShadowRoot).activeElement === waiting;
-      waiting.remove();
-      waiting = undefined;
-    }
-    planes.hidden = false;
-    if (focus) {
-      const panel = priorSlice?.tabIndex === 0 && planes.contains(priorSlice)
-        ? priorSlice : planes.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]');
-      panel?.focus({ preventScroll: true });
-    }
-    priorSlice = null;
-  }
-  function releaseVolume() {
-    graphics++;
-    const returnFocus = current && activeCanvas(scene);
-    volume?.dispose();
-    volume = undefined;
-    volumeDisplay = undefined;
-    mode = "off";
-    scene.hidden = true;
-    // In 3D-only mode the hidden slices can describe an older frame.
-    // A lost context cannot wait for the paged read, but the slices can.
-    if (planes.hidden && !frameResident()) {
-      waiting = root.appendChild(doc.createElement("div"));
-      waiting.setAttribute("role", "status");
-      waiting.tabIndex = -1;
-      waiting.textContent = "Waiting for the image frame";
-      if (returnFocus) waiting.focus({ preventScroll: true });
-    } else if (!waiting || !current) showSlices(!!returnFocus);
-  }
   function redrawSlices() {
-    const item = current, renderer = volume, before = visible;
+    const item = current, renderer = panels.volume, before = visible;
     try {
       // A pending seek will repaint when its frame is resident.
       draw("off");
     } catch (error) {
       // Revoke the scan if the grid could only be partially restored.
-      if (current === item && volume === renderer && visible === before) failLoad(error);
+      if (current === item && panels.volume === renderer && visible === before) failLoad(error);
       return false;
     }
-    return current === item && volume === renderer;
+    return current === item && panels.volume === renderer;
   }
   function fallback(cause: unknown) {
     const ticket = id;
     // Draw before showing or focusing a hidden grid. A host can export
     // from its focus handler as soon as the first canvas becomes active.
     if (!redrawSlices()) return false;
-    releaseVolume();
+    panels.releaseVolume();
     emit("error", { id: ticket, stage: "volume", cause });
     return true;
   }
@@ -228,23 +188,10 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     for (let k = 0; k < nz; k += depth) if (!series.isResident(frame, k)) return false;
     return true;
   }
-  function draw(panels: VolumeMode = mode) {
+  function draw(mode = panels.mode) {
     if (!current || !frameResident()) return;
-    if (panels !== "only") {
-      slices ??= createSliceView(planes, setPosition, () => pendingPosition, () => {
-        if (mode !== "only") redrawSlices();
-      });
-      slices.draw(current.image, position, frame, display, layer?.prepare(position, display, frame));
-      if (waiting) showSlices(false);
-    }
-    if (panels !== "off" && volume && volumeDisplay) {
-      const renderer = volume;
-      try {
-        renderer.draw(current.image, position, frame, volumeDisplay, display.colorMap, layer?.tint?.(frame));
-      } catch (error) {
-        if (volume === renderer && !fallback(error)) throw error;
-      }
-    }
+    if (mode !== "only") panels.drawSlices(current.image, position, frame, display, layer);
+    if (mode !== "off" && panels.volume) panels.drawVolume(current.image, position, frame, display, layer);
     // A cursor queued during page eviction can outlive the seek if a
     // panel is lost. The first successful redraw may also be a layout
     // change that removes that panel, with no contextrestored event.
@@ -252,14 +199,14 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   }
   function changed(reason: Selection["origin"], slicesOnly = false, verify?: () => void) {
     const item = current, before = visible;
-    draw(slicesOnly ? "off" : mode);
+    draw(slicesOnly ? "off" : panels.mode);
     if (current !== item || visible !== before) return;
     const next = snapshot(reason);
     // The host can cancel during a decoder call. Keep this inside editView
     // so a cancelled draw restores the prior pixels before reporting failure.
     verify?.();
     // Keep the previous 3D view until the new slices and readout both work.
-    if (slicesOnly) releaseVolume();
+    if (slicesOnly) panels.releaseVolume();
     if (current !== item || visible !== before) return;
     visible = next;
     emit("selection", next);
@@ -268,26 +215,25 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   // changed. Restore pixels, readouts and capture state together, unless
   // a host callback already replaced the scan or published a newer point.
   function editView(change: () => void) {
-    const item = current, before = visible, renderer = volume;
+    const item = current, before = visible, renderer = panels.volume;
     const target = seek?.target, staged = target?.layer;
-    const previous = { frame, position, display, layer, volumeDisplay };
+    const previous = { frame, position, display, layer, volumeDisplay: panels.settings };
     try {
       change();
     } catch (cause) {
-      if (current === item && visible === before) {
-        ({ frame, position, display, layer } = previous);
-        if (renderer === volume) volumeDisplay = previous.volumeDisplay;
-        if (target && target === seek?.target) target.layer = staged;
-        // The grid rejected this edit before touching any panel. A second
-        // draw would encounter the same lost context and revoke the scan.
-        if (cause instanceof PendingSliceContext) throw cause;
-        try {
-          draw(); // If pages were evicted, navigate recovers them first.
-        } catch (error) {
-          // An invalid request (for example an out-of-range Lightbox)
-          // can fail validation before the grid checks its contexts.
-          if (!(error instanceof PendingSliceContext) && current === item && visible === before) failLoad(error);
-        }
+      if (current !== item || visible !== before) throw cause;
+      ({ frame, position, display, layer } = previous);
+      if (renderer === panels.volume) panels.settings = previous.volumeDisplay;
+      if (target && target === seek?.target) target.layer = staged;
+      // The grid rejected this edit before touching any panel. A second
+      // draw would encounter the same lost context and revoke the scan.
+      if (cause instanceof PendingSliceContext) throw cause;
+      try {
+        draw(); // If pages were evicted, navigate recovers them first.
+      } catch (error) {
+        // An invalid request (for example an out-of-range Lightbox)
+        // can fail validation before the grid checks its contexts.
+        if (!(error instanceof PendingSliceContext) && current === item && visible === before) failLoad(error);
       }
       throw cause;
     }
@@ -323,13 +269,36 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     if (target && position === next) target.position = next;
   }
 
+  function applyFrame(next: number, target: PendingView | undefined, verify: () => void) {
+    const item = current, before = visible, settings = display;
+    target?.validate?.();
+    if (target) target.layer?.prepare(target.position, target.display, next);
+    else layer?.prepare(pendingPosition ?? position, display, next);
+    verify();
+    if (target) {
+      probe?.abort();
+      verify();
+      if (target.validate && (visible !== before || display !== settings)) throw cancelled();
+    }
+    const point = pendingPosition;
+    pendingPosition = undefined;
+    try {
+      commit(target?.origin ?? (point ? "position" : "frame"), next, target?.position ?? point ?? position, target, verify);
+    } catch (error) {
+      // A failed paint rolls back the frame. Carry its queued cursor to
+      // recovery unless a host callback has already made a newer edit.
+      if (point && current === item && visible === before && !pendingPosition) pendingPosition = point;
+      throw error;
+    }
+  }
+
   async function navigate(next: number, target?: PendingView, run?: AbortSignal) {
     const item = loaded();
     if (!Number.isSafeInteger(next) || next < 0 || next >= item.image.frames) {
       throw new RangeError("Frame outside image");
     }
     const token = ++navigation;
-    pendingScene = target?.scene;
+    panels.pending = target?.scene;
     function verify() {
       run?.throwIfAborted();
       if (token !== navigation || item !== current) throw cancelled();
@@ -340,81 +309,63 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       pause();
       verify();
     }
-    function applyView() {
-      const before = visible, settings = display;
-      target?.validate?.();
-      if (target) target.layer?.prepare(target.position, target.display, next);
-      else layer?.prepare(pendingPosition ?? position, display, next);
-      verify();
-      if (target) {
-        probe?.abort();
-        verify();
-        if (target.validate && (visible !== before || display !== settings)) throw cancelled();
-      }
-      const point = pendingPosition;
-      pendingPosition = undefined;
+    if (!item.owned) {
+      applyFrame(next, target, verify);
+      return token;
+    }
+
+    // Aborting a provider can synchronously trigger another seek. Give
+    // it this job to cancel before notifying the previous provider.
+    const previous = seek;
+    const job = new AbortController();
+    seek = { job, target };
+    traces.suspend();
+    previous?.job.abort();
+    const stop = requestSignal(job, run);
+    let committed = false;
+    try {
+      // Cancelling the trace or prior seek can synchronously retire the
+      // reader. Return the cancellation before touching that reader.
+      stop.throwIfAborted();
+      await item.owned.loadFrame(next, stop);
+      stop.throwIfAborted();
+      applyFrame(next, target, verify);
+      committed = true;
+      return token;
+    } catch (cause) {
+      if (seek?.job === job) seek.target = undefined;
+      // A superseding seek owns the cache now. A failed restore may
+      // have reloaded every page but still owe the user a cursor edit.
+      if (job.signal.aborted || (!pendingPosition && frameResident())) throw cause;
+      let point: Position | undefined;
       try {
-        commit(target?.origin ?? (point ? "position" : "frame"), next, target?.position ?? point ?? position, target, verify);
+        await item.owned.loadFrame(frame, job.signal);
+        job.signal.throwIfAborted();
+        point = pendingPosition;
+        if (point) setPosition(point);
+        else draw();
       } catch (error) {
-        // A failed paint rolls back the frame. Carry its queued cursor to
-        // recovery unless a host callback has already made a newer edit.
-        if (point && current === item && visible === before && !pendingPosition) pendingPosition = point;
+        if (job.signal.aborted) throw error;
+        if (error instanceof PendingSliceContext) {
+          pendingPosition ??= point;
+          throw cause;
+        }
+        failLoad(error);
         throw error;
       }
-    }
-    if (item.owned) {
-      // Aborting a provider can synchronously trigger another seek. Give
-      // it this job to cancel before notifying the previous provider.
-      const previous = seek;
-      const job = new AbortController();
-      seek = { job, target };
-      traces.suspend();
-      previous?.job.abort();
-      const stop = run ? AbortSignal.any([job.signal, run]) : job.signal;
-      let committed = false;
-      try {
-        // Cancelling the trace or prior seek can synchronously retire the
-        // reader. Return the cancellation before touching that reader.
-        stop.throwIfAborted();
-        await item.owned.loadFrame(next, stop);
-        stop.throwIfAborted();
-        applyView();
-        committed = true;
-      } catch (cause) {
-        if (seek?.job === job) seek.target = undefined;
-        // A superseding seek owns the cache now. A failed restore may
-        // have reloaded every page but still owe the user a cursor edit.
-        if (!job.signal.aborted && (pendingPosition || !frameResident())) {
-          let point: Position | undefined;
-          try {
-            await item.owned.loadFrame(frame, job.signal);
-            job.signal.throwIfAborted();
-            point = pendingPosition;
-            if (point) setPosition(point);
-            else draw();
-          } catch (error) {
-            if (error instanceof PendingSliceContext && !job.signal.aborted) {
-              pendingPosition ??= point;
-              throw cause;
-            }
-            if (!job.signal.aborted) failLoad(error);
-            throw error;
-          }
-        }
-        throw cause;
-      } finally {
-        if (seek?.job === job) {
-          seek = undefined;
-          traces.resume();
-          // A speed change can abort the old playback read. Resume from
-          // the recovered frame. A failed manual seek cancels queued Play.
-          const interrupted = !target && run?.aborted;
-          timer.seekSettled(committed || interrupted ? frame : null);
-        }
+      throw cause;
+    } finally {
+      if (seek?.job === job) {
+        seek = undefined;
+        traces.resume();
+        // A speed change can abort the old playback read. Resume from
+        // the recovered frame. A failed manual seek cancels queued Play.
+        const interrupted = !target && run?.aborted;
+        timer.seekSettled(committed || interrupted ? frame : null);
       }
-    } else applyView();
-    return token;
+    }
   }
+
   async function move(next: number, run?: AbortSignal) { await navigate(next, undefined, run); }
   const timer = playback(options.clock ?? {
     now: () => win.performance.now(),
@@ -439,10 +390,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     layer = undefined;
     visible = null;
     pendingPosition = undefined;
-    pendingScene = undefined;
-    slices?.dispose();
-    slices = undefined;
-    releaseVolume();
+    panels.clear();
     frame = 0;
     provisional = false;
     // Detach the old state before host cancellation callbacks run.
@@ -473,7 +421,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     if (id !== ticket) throw cancelled();
     parent?.throwIfAborted();
     const job = request = new AbortController();
-    const signal = parent ? AbortSignal.any([job.signal, parent]) : job.signal;
+    const signal = requestSignal(job, parent);
     function verify() {
       signal.throwIfAborted();
       if (id !== ticket) throw cancelled();
@@ -514,58 +462,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   }
 
   function setVolume(next: VolumeMode, overrides: Partial<VolumeDisplay> = {}) {
-    return applyVolume(next, overrides);
-  }
-
-  async function applyVolume(next: VolumeMode, overrides: Partial<VolumeDisplay>, restoring?: PendingView["scene"]) {
-    loaded();
-    if (!["off", "only", "alongside"].includes(next)) throw new RangeError("Invalid volume mode");
-    // Keep the displayed frame, its readout and keyboard focus together.
-    const token = ++graphics;
-    if (!frameResident()) return !!volume;
-    if (!restoring) pendingScene = undefined;
-    const active = () => token === graphics && (!restoring || pendingScene === restoring);
-    if (next === "off") {
-      // Unlike device loss, an explicit exit can keep a working 3D view
-      // when the decoder refuses to read the current slices.
-      if (planes.hidden) draw("off");
-      if (token === graphics) releaseVolume();
-      return false;
-    }
-    try {
-      const { createVolumeView, defaultVolumeDisplay } = await import("./volume3d.mjs");
-      if (!active() || !current) return false;
-      // Keep the previous renderer and focus until the linked slices
-      // are ready. A borrowed decoder can supersede this request.
-      if (next === "alongside") {
-        draw("off");
-        if (!active() || !current) return false;
-      }
-      if (!frameResident()) return !!volume;
-      scene.hidden = false;
-      const settings = restoring?.settings ?? overrides;
-      volumeDisplay = normalizeVolumeDisplay({ ...defaultVolumeDisplay, window: display.window, ...volumeDisplay, ...settings });
-      volume ??= createVolumeView(scene, setPosition, camera => {
-        if (volumeDisplay) volumeDisplay = { ...volumeDisplay, camera };
-      }, fallback, frameResident);
-      // Keep keyboard focus in this mount only if its focused plane is
-      // disappearing. A host toolbar or another viewer keeps its own focus.
-      const focused = next === "only" && activeCanvas(planes);
-      if (focused) priorSlice = focused;
-      mode = next;
-      if (next === "only") planes.hidden = true;
-      draw("only");
-      if (next === "alongside" && token === graphics) planes.hidden = false;
-      if (focused) {
-        if (volume) scene.querySelector("canvas")?.focus({ preventScroll: true });
-        else focused.focus({ preventScroll: true });
-      }
-      return !!volume;
-    } catch (cause) {
-      if (cause instanceof PendingSliceContext) throw cause;
-      if (active()) fallback(cause);
-      return false;
-    }
+    return panels.applyVolume(next, overrides);
   }
 
   async function sampleSeries({ maxSamples = 4096, signal }: { maxSamples?: number; signal?: AbortSignal } = {})
@@ -579,7 +476,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     const job = probe = new AbortController();
     previous?.abort();
     try {
-      const stop = signal ? AbortSignal.any([job.signal, signal]) : job.signal;
+      const stop = requestSignal(job, signal);
       stop.throwIfAborted();
       const samples = await sampleTrace(item, position, maxSamples, stop, traces);
       stop.throwIfAborted();
@@ -589,11 +486,11 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     }
   }
 
-  function settledImage() {
-    const { image } = loaded();
-    if (provisional) throw new Error("Wait for complete image before capturing");
-    if (!frameResident()) throw new Error("Wait for the current frame before capturing");
-    return image;
+  function completeImage(action: "capturing" | "restoring") {
+    const item = loaded();
+    if (provisional) throw new Error("Wait for complete image before " + action);
+    if (action === "capturing" && !frameResident()) throw new Error("Wait for the current frame before capturing");
+    return item;
   }
 
   return {
@@ -606,22 +503,21 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     /** Slice counts in display order, falling back to storage order for unorientable grids. */
     get sliceCounts() { return access?.image.rasDimensions ?? access?.image.dimensions ?? null; },
     get display() { return display; },
-    get volumeMode() { return mode; },
+    get volumeMode() { return panels.mode; },
     get playing() { return timer.active; },
     get disposed() { return lifetime.signal.aborted; },
     capture(source: SourceRef) {
-      return captureSession(settledImage(), source, position, frame, display, mode, volumeDisplay, layer);
+      return captureSession(completeImage("capturing").image, source, position, frame, display, panels.mode, panels.settings, layer);
     },
     /** Save the base voxel and its slice display. The host controls note storage. */
     captureFinding(source: SourceRef, note = ""): Finding {
-      const image = settledImage();
+      const image = completeImage("capturing").image;
       return captureFinding(image, source, captureSelection(image, source, position, frame, display), note);
     },
     /** Reopen a base measurement only after checking its source, grid and sampled value. */
     async restoreFinding(source: SourceRef, input: unknown, { signal }: { signal?: AbortSignal } = {}): Promise<Finding> {
       signal?.throwIfAborted();
-      const item = loaded();
-      if (provisional) throw new Error("Wait for complete image before restoring");
+      const item = completeImage("restoring");
       const saved = parseFinding(input);
       // Reject a wrong revision or grid before any remote frame requests.
       const state = restoreViewerState(item.image, source, saved.state);
@@ -643,18 +539,17 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       return saved;
     },
     async restore(source: SourceRef, input: unknown, overlay?: OverlaySource) {
-      const item = loaded();
-      if (provisional) throw new Error("Wait for complete image before restoring");
+      const item = completeImage("restoring");
       const next = { ...restoreSession(item.image, source, input, overlay ?? layer?.binding), origin: "restore" as const };
       try {
         const token = await navigate(next.frame, next);
-        if (next.scene && pendingScene === next.scene) {
-          await applyVolume(next.scene.mode, next.scene.settings, next.scene);
+        if (next.scene && panels.pending === next.scene) {
+          await panels.applyVolume(next.scene.mode, next.scene.settings, next.scene);
         }
         if (token !== navigation || item !== current) throw cancelled();
         return published();
       } finally {
-        if (pendingScene === next.scene) pendingScene = undefined;
+        if (panels.pending === next.scene) panels.pending = undefined;
       }
     },
     setFrame(next: number) { return move(next); },
@@ -682,13 +577,13 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       layer?.prepare(pendingPosition ?? position, next, frame);
       // Apply only the edited fields to a pending reset or restore. The live
       // view keeps the same edits if the new frame fails to load.
-      const target = seek?.target, restoring = pendingScene;
+      const target = seek?.target, restoring = panels.pending;
       const staged = target && normalizeSliceDisplay({ ...target.display, ...update });
       if (target && staged) layoutSlices(loaded().image, target.position, staged);
       // Hidden slices must be ready to draw on a mode switch or WebGL fallback.
-      if (current && (mode === "only" || !frameResident())) layoutSlices(current.image, position, next);
+      if (current && (panels.mode === "only" || !frameResident())) layoutSlices(current.image, position, next);
       editView(() => {
-        if (volumeDisplay && "window" in update) volumeDisplay = { ...volumeDisplay, window: next.window };
+        if (panels.settings && "window" in update) panels.settings = { ...panels.settings, window: next.window };
         display = next;
         draw();
         if (target && staged) target.display = staged;
@@ -700,23 +595,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     async exportPNG(options: number | PNGOptions = {}) {
       loaded();
       if (!frameResident()) throw new Error("Wait for the current frame before exporting");
-      if (typeof options !== "number" && (!options || typeof options !== "object" || Array.isArray(options))) {
-        throw new TypeError("Expected PNG options or a maximum edge");
-      }
-      const { maxSize, panels = "slices", caption } = typeof options === "number" ? { maxSize: options } : options;
-      if (panels !== "slices" && panels !== "visible") throw new RangeError("Unknown PNG panel selection");
-      let extra;
-      if (panels === "visible" && volume) {
-        try {
-          extra = volume.captureCanvas();
-        } catch (cause) {
-          fallback(cause);
-          throw cause;
-        }
-      }
-      if (mode === "only" && extra) return composePNG([extra], 1, maxSize, caption);
-      if (!slices || mode === "only") throw new Error("Show slices or export visible panels");
-      return slices.exportPNG(maxSize, caption, extra);
+      return panels.capture(options);
     },
     async reset() {
       const { image } = loaded();
@@ -727,7 +606,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       lifetime.abort();
       id++;
       clear();
-      root.remove();
+      panels.root.remove();
     }
   };
 }

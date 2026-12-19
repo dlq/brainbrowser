@@ -241,14 +241,10 @@ export function createGridSampler(target: Pick<ResliceVolume, "dimensions" | "tr
       p[0] >= 0 && p[0] < nx && p[1] >= 0 && p[1] < ny && p[2] >= 0 && p[2] < nz;
   }
   const frame = options.frame;
-  if (aligned) return (point: Point): number | null => {
-    if (!supported(point)) return null;
-    const value = image.sample({ space: "storedVoxel", xyz: point }, frame);
-    return Number.isFinite(value) ? value : null;
-  };
   return (point: Point): number | null => {
     if (!supported(point)) return null;
-    const value = sample(point[0], point[1], point[2]);
+    const value = aligned ? image.sample({ space: "storedVoxel", xyz: point }, frame) :
+      sample(point[0], point[1], point[2]);
     return Number.isFinite(value) ? value : null;
   };
 }

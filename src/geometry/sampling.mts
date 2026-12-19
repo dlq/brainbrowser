@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Matrix } from "./affine.mjs";
-import type { Location, Point, Position } from "./voxel-geometry.mjs";
+import type { Location, Point, Position, VoxelGeometry } from "./voxel-geometry.mjs";
 
 // A host can reuse the same three numbers for every location it reports.
 // Copy before another host call, including when capturing a portable record.
@@ -47,6 +47,22 @@ export interface RegistrationContext {
   readonly inverse: Matrix;
 }
 
+// Surface and volume probes must classify a missing transform identically.
+// Preserve any registration context on a mapped position. A new projection
+// belongs only to the source end of a link.
+export function probeLocation(volume: VoxelGeometry, position: Position | null, link?: ProjectionContext) {
+  if (!position?.xyz || position.xyz.length !== 3 || !Array.from(position.xyz).every(Number.isFinite)) {
+    return "invalid-position";
+  }
+  try {
+    const request: RegisteredPosition = link ? { space: position.space, xyz: position.xyz, [projectionContext]: link } : position;
+    return copyLocation(volume.locate(request));
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    return position.space === "worldMM" ? "missing-world" : "invalid-position";
+  }
+}
+
 const radius = 1e-10;
 
 export function nearHalf(value: number) {
@@ -78,6 +94,22 @@ function sharedAxes({ origin }: Projection, affine: Matrix, registration?: Regis
   });
 }
 
+// Subtract in the original cursor space. The mapped position may already
+// have rounded an adjacent point onto the boundary.
+function registeredResidual({ point, matrix, inverse, from }: RegistrationContext, projected: Point) {
+  const reverse = from === "b";
+  // For A-to-B there is no exact inverse boundary. Use a nearby binary32
+  // point only if its forward map reproduces the target boundary exactly.
+  const boundary = reverse ? project(matrix, projected) :
+    point.map(v => Math.abs(v - Math.fround(v)) <= radius ? Math.fround(v) : v);
+  if (!reverse && project(matrix, boundary).some((v, i) => v !== projected[i])) return;
+  return {
+    residual: point.map((v, i) => v - boundary[i]),
+    toSource: reverse ? matrix : inverse,
+    toTarget: reverse ? inverse : matrix
+  };
+}
+
 // Only for nearest sampling. On oblique grids the inverse can lose a few
 // ulps on several axes together. Project a nearby boundary using the same
 // evaluation order as locate(), including any other near centres or ties.
@@ -96,31 +128,9 @@ export function recoverHalfTies(
   });
   const boundaryVoxel = reference.map((value, i) => value ?? stored[i]);
   const projected = project(affine, boundaryVoxel);
-  let residual = projected.map((v, i) => world[i] - v);
-  let toSource: Matrix | undefined, toTarget: Matrix | undefined;
   const shared = projection && sharedAxes(projection, affine, registration);
-  const sameOrigin = shared?.every(Boolean);
-  if (registration && !sameOrigin) {
-    // Subtract in the original cursor space before applying the two linear
-    // transforms. Otherwise the mapped point can already have lost a bit.
-    const { point, matrix, inverse: back, from } = registration;
-    if (from === "b") {
-      const boundary = project(matrix, projected);
-      residual = point.map((v, i) => v - boundary[i]);
-      toSource = matrix;
-      toTarget = back;
-    } else {
-      // An inverse estimate of the source boundary introduces its own
-      // roundoff. Use a nearby binary32 point only if its forward map
-      // reproduces the target boundary exactly.
-      const boundary = point.map(v => Math.abs(v - Math.fround(v)) <= radius ? Math.fround(v) : v);
-      if (project(matrix, boundary).every((v, i) => v === projected[i])) {
-        residual = point.map((v, i) => v - boundary[i]);
-        toSource = back;
-        toTarget = matrix;
-      }
-    }
-  }
+  const mapped = registration && !shared?.every(Boolean) ? registeredResidual(registration, projected) : undefined;
+  const residual = mapped?.residual ?? projected.map((v, i) => world[i] - v);
   const grid = projection?.grid;
   let local: (number | null)[] | undefined;
   let matching: boolean[] | undefined;
@@ -152,12 +162,12 @@ export function recoverHalfTies(
     for (let j = 0; j < 3; j++) {
       const difference = differences[j];
       if (difference === 0 || difference === null) continue;
-      const coefficient = toTarget ? product(inverse, toTarget, i, j) : inverse[i][j];
+      const coefficient = mapped ? product(inverse, mapped.toTarget, i, j) : inverse[i][j];
       if (coefficient === 0) continue;
       // A freely varying companion coordinate can itself carry inverse
       // roundoff. Only a known grid reference can establish the side.
       if (reference.some((v, k) => v === null &&
-          (toSource ? product(toSource, affine, j, k) : affine[j][k]) !== 0)) return value;
+          (mapped ? product(mapped.toSource, affine, j, k) : affine[j][k]) !== 0)) return value;
       const part = coefficient * difference;
       delta += part;
       magnitude += Math.abs(part);

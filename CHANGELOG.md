@@ -9,6 +9,11 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Viewer dev.44 and geometry dev.30 keep the dev.43 viewer and dev.29
+  geometry APIs, coordinate conventions and saved records. Install the
+  complete [viewer archive](src/viewer/README.md) when updating a host.
+  The lazy 3D view now loads separate modules for projection and rendering.
+  Classic hosts can keep their script and worker URLs.
 - Viewer dev.43 rejects a PNG with a cleared slice panel even if the
   browser reported no context loss. Repaint with `viewer.setDisplay({})`
   before retrying. Hidden annotation materials no longer intercept

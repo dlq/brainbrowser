@@ -338,6 +338,21 @@ function hiddenMarkerMaterial({ object, face }: Intersection) {
   return typeof material === "object" && material !== null && "visible" in material && material.visible === false;
 }
 
+// Return original file IDs in hit order, even for expanded hard-edge meshes.
+function hitVertices(hit: Intersection, indices: Uint16Array | Uint32Array, size: 2 | 3, expanded: boolean)
+  : [number, number] | [number, number, number] | undefined {
+  if (size === 2) {
+    // Three reports an offset into the segment list.
+    const offset = hit.index;
+    if (offset === undefined || !Number.isSafeInteger(offset) || offset < 0 ||
+        offset % 2 || offset + 1 >= indices.length) return;
+    return [indices[offset], indices[offset + 1]];
+  }
+  if (!hit.face) return;
+  const { a, b, c } = hit.face;
+  return expanded ? [indices[a], indices[b], indices[c]] : [a, b, c];
+}
+
 /** Each consecutive pair of indices defines one segment, including inside polylines. */
 export function createLineSegments<A extends Attribute, M extends Material, O extends Renderable<A>>(three: {
   BufferAttribute: AttributeConstructor<A>;
@@ -381,10 +396,8 @@ function copyCorners(source: Float32Array, indices: Uint16Array | Uint32Array, w
   }
 }
 
-function bindShape<A extends Attribute, O extends Renderable<A>>(BufferAttribute: AttributeConstructor<A>,
-  { vertices, indices, colors, count, size }: ReturnType<typeof buffers>, object: O, materials: Material[],
-  wire?: Node, expanded = false) {
-  const geometry = object.geometry;
+function attachBuffers<A extends Attribute>(BufferAttribute: AttributeConstructor<A>, geometry: Geometry<A>,
+  { vertices, indices, colors, count }: ReturnType<typeof buffers>, expanded: boolean) {
   // Allocate Three's empty bounds before attaching the file-wide position
   // attribute. Its default bounds scan every vertex, including other shapes,
   // shifting the pivot and the depth used for transparent draw ordering.
@@ -413,15 +426,21 @@ function bindShape<A extends Attribute, O extends Renderable<A>>(BufferAttribute
   } else rgb.fill(1);
   const color = new BufferAttribute(rgb, channels);
   geometry.setAttribute("color", color);
+  return { channels, translucent, arrays: { vertices, indices, rgb, color } };
+}
+
+function bindShape<A extends Attribute, O extends Renderable<A>>(BufferAttribute: AttributeConstructor<A>,
+  data: ReturnType<typeof buffers>, object: O, materials: Material[], wire?: Node, expanded = false) {
+  const { size, count } = data;
+  const geometry = object.geometry;
+  const { channels, translucent, arrays } = attachBuffers(BufferAttribute, geometry, data, expanded);
   for (const material of materials) {
     material.vertexColors = true;
     material.transparent = translucent;
     material.depthWrite = !translucent;
   }
   const markers = new Map<Node, { index: number; detach(): void }>();
-  const arrays = { vertices, indices, rgb, color };
-  let storage: typeof arrays | undefined = arrays;
-  let values: Float64Array | undefined;
+  let storage: (typeof arrays & { values?: Float64Array }) | undefined = arrays;
   function live() {
     if (!storage) throw new Error("Surface disposed");
     return storage;
@@ -445,8 +464,7 @@ function bindShape<A extends Attribute, O extends Renderable<A>>(BufferAttribute
         staged[channels * index + channel] = c;
       }
     }
-    live();
-    values = scalars;
+    live().values = scalars;
     // Preserve authored alpha while updating every occurrence of a vertex.
     if (expanded) copyCorners(staged, indices, channels, rgb, 3);
     else rgb.set(staged);
@@ -468,7 +486,7 @@ function bindShape<A extends Attribute, O extends Renderable<A>>(BufferAttribute
   }
 
   function vertex(index: number) {
-    const { vertices } = live();
+    const { vertices, values } = live();
     if (!Number.isSafeInteger(index) || index < 0 || index >= count) return null;
     const point: Point = [vertices[3 * index], vertices[3 * index + 1], vertices[3 * index + 2]];
     return { index, point, scalar: values?.[index] ?? null };
@@ -519,20 +537,8 @@ function bindShape<A extends Attribute, O extends Renderable<A>>(BufferAttribute
         continue;
       }
       if (materials[0].opacity < minimumOpacity) continue;
-      let candidates: number[];
-      let segment: [number, number] | undefined;
-      if (size === 2) {
-        // Three reports the offset into the pair list, not a vertex ID.
-        const offset = hit.index;
-        if (offset === undefined || !Number.isSafeInteger(offset) || offset < 0 ||
-            offset % 2 || offset + 1 >= indices.length) continue;
-        segment = [indices[offset], indices[offset + 1]];
-        candidates = segment;
-      } else {
-        if (!hit.face) continue;
-        candidates = [hit.face.a, hit.face.b, hit.face.c];
-        if (expanded) candidates = candidates.map(corner => indices[corner]);
-      }
+      const candidates = hitVertices(hit, indices, size, expanded);
+      if (!candidates) continue;
       const local = object.worldToLocal(hit.point.clone());
       let closest = candidates[0], best = Infinity;
       for (const index of candidates) {
@@ -540,7 +546,7 @@ function bindShape<A extends Attribute, O extends Renderable<A>>(BufferAttribute
           (local.y - vertices[3 * index + 1]) ** 2 + (local.z - vertices[3 * index + 2]) ** 2;
         if (distance < best) { best = distance; closest = index; }
       }
-      return { ...vertex(closest)!, annotation: false, ...(segment && { segment }) };
+      return { ...vertex(closest)!, annotation: false, ...(candidates.length === 2 && { segment: candidates }) };
     }
     return null;
   }
@@ -548,7 +554,6 @@ function bindShape<A extends Attribute, O extends Renderable<A>>(BufferAttribute
   function dispose() {
     if (!storage) return;
     storage = undefined;
-    values = undefined;
     releaseAll(run => {
       for (const marker of markers.values()) run(marker.detach);
       if (wire) run(() => wire.removeFromParent());
