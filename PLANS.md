@@ -84,7 +84,7 @@ still depends on example permissions, package ownership and support terms.
 | P2 · Slices and time | [Navigation, signals, Lightbox and export](test/README.md) | Measure latency and retention on representative hardware |
 | Review | [Linked findings, registration, QC and diffusion](docs/design/acceptance.md#research-review-priorities) | Expert review of alignment and motion estimates. Confirm DWI registration if the original transform becomes available |
 | P3 · Volume | [Camera replay, cutaways, picks and fallback](docs/guides/benchmark-viewer.md) | Discrete GPU, physical sleep recovery and target display checks |
-| S1–S3 · Formats and surfaces | [Format checks](test/verify-formats.mjs), [mesh picking and colour](docs/guides/surface-link.md) | Retain r69 during migration. Compare vertex alpha before retiring the classic scene |
+| S1–S3 · Formats and surfaces | [Format checks](test/verify-formats.mjs), [mesh picking and colour](docs/guides/surface-link.md) | Retain r69 during migration. Compare vertex alpha before retiring the classic scene. Then [complete GIFTI and CIFTI-2 support](#surface-formats-after-stabilization) |
 | D1–D6 · DICOM | [Series and patient geometry](test/dicom/README.md) | Independent review. Compressed and enhanced images stay outside the pilot |
 | R1 · Distribution | [Rebuild, install and roll back](docs/guides/candidate-inventory.md) | Example rights, release and security owners, support windows, signing, registry control and deployment-specific licensing |
 
@@ -146,6 +146,47 @@ For each group, review the remaining uncovered functions and branches after
 the first regression. Add a failing case for each defect before fixing it.
 Remove obsolete paths where safe and document unreachable or environment-specific
 cases. Rerun ordinary tests and coverage together and record the remaining gaps.
+
+## Surface formats after stabilization
+
+**Goal** — Fully support GIFTI and CIFTI-2 in the typed library and viewer.
+Start with [fMRIPrep outputs](https://fmriprep.org/en/stable/outputs.html).
+Keep existing FreeSurfer and MNI OBJ meshes working. The [classic GIFTI
+worker](docs/guides/classic.md) already reads triangles and a single scalar
+or label array. It skips coordinate transforms and metadata. CIFTI-2 is
+planned. Deliver and verify each step independently.
+
+1. **FreeSurfer compatibility.** Preserve [MGH and MGZ](docs/formats/mgh.md)
+   volumes and surface RAS registration. Support [per-vertex MGH measurements](https://surfer.nmr.mgh.harvard.edu/fswiki/mris_preproc)
+   separately from voxel samples. Verify white, pial and inflated surfaces,
+   thickness, curvature and annotation tables against the original vertex IDs.
+2. **GIFTI geometry and overlays.** Expose typed readers for `.surf.gii`,
+   `.shape.gii`, `.label.gii` and `.func.gii`. Preserve every array, intent,
+   hemisphere, [coordinate transform](https://nipy.org/nibabel/reference/nibabel.gifti.html),
+   metadata field, sparse vertex index, label and colour. Handle both byte
+   orders, array orders and inline encodings. Resolve external arrays only
+   through files supplied by the host. Test multiple maps and time points.
+3. **CIFTI-2 dense maps.** Read the NIfTI-2 container and its XML mappings.
+   Start with `.dscalar.nii`, `.dlabel.nii` and `.dtseries.nii`. Map both
+   hemispheres to matched external meshes and subcortical samples to their
+   voxel grid. Preserve omitted vertices as missing, including the medial
+   wall. Validate structure, space, vertex order and mesh revision.
+4. **Parcels and connectivity.** Cover the [Workbench mappings](https://www.humanconnectome.org/software/workbench-command/-cifti-help)
+   for parcel scalars and time series, dense and parcellated connectivity,
+   and mixed axes. Test both matrix directions. Load a selected row or column
+   with bounded reads and support cancellation during replacement.
+5. **Linked inspection.** Pick a vertex, parcel or voxel to inspect its label,
+   scalar, time course or connectivity. Synchronize slices, mesh overlays and
+   playback. Reopen a [finding](docs/guides/surface-link.md#save-a-surface-finding)
+   with its original structure, vertex or voxel, map, frame and source revisions.
+   Keep dataset discovery and authorization in host applications.
+
+Require asymmetric synthetic fixtures and independent NiBabel and Connectome
+Workbench comparisons. Test swapped hemispheres, wrong registrations, sparse
+maps, malformed files, cancellation and disposal. Verify headless and browser
+results agree across Chromium, Firefox and WebKit. Publish examples and a
+format coverage table listing supported intents, encodings and limitations
+before claiming full support.
 
 ## Large scan and playback checks
 
