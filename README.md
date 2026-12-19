@@ -45,7 +45,7 @@ on frame zero and 3321 on frame three.
 | Inspect a large scan | [Read selected slices or preview a stream](docs/formats/progressive.md). |
 | Evaluate other formats or registered data | See [formats, workflows and limitations](docs/README.md). |
 | Review compatibility or prepare a local build | See the [changelog](CHANGELOG.md), [migration guide](docs/guides/migration.md) and [private candidate inventory](docs/guides/candidate-inventory.md). |
-| Run the tests or propose a change | Read [Contributing](CONTRIBUTING.md), the [roadmap](PLANS.md) and the [original fork audit](docs/audit.md). |
+| Run the tests or propose a change | Read [Contributing](CONTRIBUTING.md), the [roadmap](PLANS.md) and the [code audit](docs/audit.md). |
 
 The [BrainBrowser project website](https://brainbrowser.cbrain.mcgill.ca/)
 hosts the original demonstrations and API documentation. See the repository

@@ -2,7 +2,10 @@
 
 Start with [the typed viewer](../src/viewer/README.md), [a five-minute comparison](guides/review.md), [the classic
 viewers](guides/classic.md) or [the JavaScript and TypeScript package](../src/geometry/README.md).
-The [roadmap](../PLANS.md) tracks active work. Run `npm run docs:api`
+The [roadmap](../PLANS.md) tracks active work. The
+[validation history](research/validation.md) keeps results for earlier builds.
+Use the [source guide](design/architecture.md#ownership-and-dependencies)
+and [test guide](../test/README.md#find-the-right-test) to trace a change. Run `npm run docs:api`
 after setup to generate a browsable offline reference from the emitted
 TypeScript declarations in `build/viewer/api.html`.
 

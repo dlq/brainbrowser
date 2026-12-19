@@ -1,89 +1,89 @@
-# Fork code audit
+# BrainBrowser code audit
 
-16 December 2026 · [Code snapshot](https://github.com/dlq/brainbrowser/tree/a4835b2e4b6becd8b55f2c8f16530b359246bc6f) · [Active plan](../PLANS.md) · [Baseline assessment](research/README.md)
-
-**Historical snapshot.** This audit describes the linked commit. Since then
-the fork has added scoped teardown, independent MINC and registration checks,
-locked builds, and a [typed viewer](../src/viewer/README.md) with optional
-GPU volume rendering. See the [active plan](../PLANS.md) for current
-coverage and open validation. Synthetic results cannot establish clinical
-accuracy or full host parity.
+19 December 2026 · [Evaluation baseline](https://github.com/dlq/brainbrowser/tree/7b02c3b6d4fa727818a26e9236eb9269eb69973a) · [Roadmap](../PLANS.md) · [Architecture](design/architecture.md)
 
 ## Scope and method
 
-The inventory covered all 498 tracked paths at the code snapshot preceding
-this documentation move. We reviewed first-party code by subsystem, followed
-the paths from bytes to picks and findings, and tested selected failure
-cases. This was a risk-based review. Vendored implementations, minified
-history, binary models and third-party codecs were classified separately.
-They have not received a line-by-line security or licensing review.
+The [earlier audit](research/fork-audit.md) predates the typed viewer.
+This review starts from the 740 tracked paths at `69f7c7d`. Compare
+**viewer dev.44 and geometry dev.30** against viewer dev.43 and geometry
+dev.29. Verify the reference ZIP with the pinned SHA-256 digest in the
+[private build recipe](../test/private-build/reproduce.py). The ZIP is unsigned.
 
-| Area | Tracked paths | What belongs here |
-| --- | ---: | --- |
-| [Source](../src/) | 70 | 41 classic files including vendors and workers, 28 geometry package files, one optional DICOM plugin |
-| [Examples](../examples/) | 89 | Classic pages, synthetic review, dependencies and sample data. The models dominate checkout size. |
-| [Tests](../test/) and [scripts](../scripts/) | 56 | Browser and Node checks, fixtures, benchmarks, two converters, docs check and classic server |
-| [Build](../build/) and [release](../release/) | 252 | Historical distributions and the tracked development bundle. Keep release archives separate from implementation changes. |
-| Documentation, workflows and root files | 31 | Research, design, CI, Grunt, license, guides and entry points |
-
-Reproduce the file counts with `git ls-tree -r a4835b2`. The narrower
-[inventory script](research/inventory.py) hashes 183 runtime, example and
-tooling paths at that revision. Running it at `671e08b` reproduced the
-[143-path baseline](research/baseline.json) byte for byte. See the
-[asset review](research/inventory.md) for vendored three.js, pako, GIFTI,
-QUnit, jQuery and model provenance.
+The inventory covered 99 source paths, 229 test paths, 89 examples, 15
+scripts, 253 build and release paths, and 55 other paths including CI and
+documentation. We examined first-party responsibilities, imports, duplicated
+logic, error handling, resource ownership and public signatures. We followed
+the paths from input through sampling, rendering, saved findings and
+teardown. Review depth was highest in the changed code. Third-party codecs,
+historical distributions and binary fixtures were classified separately.
+This is a maintainability review. It provides no independent scientific,
+licensing or security certification.
 
 ## What changed and how to check it
 
-| Path | Finding and response | Independent check |
+| Area | Decision | Checks |
 | --- | --- | --- |
-| [Classic volume input](../src/brainbrowser/volume-viewer.js) and [overlay](../src/brainbrowser/volume-viewer/volume-loaders/overlay.js) | Arrow keys could move past the image, static layers could break playback and nearest rounding could wrap an overlay pixel to the next row. Clamp movement, select time once per layer and check rounded bounds. | [Display edges, frame zero overrides and rendered pixels](../test/volume-coordinates-test.js) |
-| [NIfTI-1](../src/brainbrowser/volume-viewer/volume-loaders/nifti1.js) and [MGH](../src/brainbrowser/volume-viewer/volume-loaders/mgh.js) | Byte swapping mutated the caller's buffer. Swap a private payload only when necessary. Preserve native identity scaling. Apply MGH spacing and normalize shared oblique transforms by stored columns. | [Repeated reads and precision](../test/nifti1-test.js), unequal spacings and known world landmarks in both loaders |
-| [MINC](../src/brainbrowser/volume-viewer/volume-loaders/minc.js) and [converters](../scripts/) | Short frames were accepted and fitted zoom used X spacing for Z. Centralize native type selection. Pass tool arguments literally, preserve time steps, stream output and report failed conversions. | [Mock CLI and module tests](../test/minc-converter.test.mjs) plus the classic loader fixtures. Actual MINC binaries remain to be exercised. |
-| [DICOM plugin](../src/plugins/dicom.js) | A 3D dot product on two spacing values yielded NaN and skipped rejection. Use a dimension-independent magnitude. | [Change either spacing component](../test/dicom/verify.cjs) and compare 315 known cross-format positions. |
-| [Geometry](../src/geometry/) | Share byte-order and scaling rules between whole images and ranges. Share registered point mapping across paired records and live probes. Correct half-voxel ties, preserve near-half-turn NIfTI-2 rotations and normalize rotated gradients. | [Codec](../test/nifti-codec.test.mjs), [paired findings](../test/paired-finding.test.mjs), [geometry](../test/voxel-geometry.test.mjs) and [acquisition](../test/acquisition.test.mjs) |
-| [Progressive loading](../src/geometry/progressive.mts) | A retained preview could keep the entire transfer alive. Separate sampler closures, allocate blocks as data arrives and recycle pages for random ranges. | [GC retention check](../test/benchmark-retention.mjs) and [memory measurements](formats/progressive.md#reproduce-the-measurements). Check 108 samples from two repository files at independent offsets. |
-| [Surface link](../src/geometry/surface-link.mts) and [review demo](../examples/review/) | Replace repeated full searches with a spatial index. Preserve original vertex IDs and distinguish absent scalars from zero. Exercise a dense mesh and directed nonlinear mapping in the browser. | [Indexed versus exhaustive picks](guides/surface-link.md#index-cost-and-benchmark), [browser picks](../test/verify-surface.mjs) and [analytical displacement fixtures](../test/deformation.test.mjs) |
+| [Typed viewer](../src/viewer/index.mts) | Keep load IDs, selection, navigation and rollback together. [Panels](../src/viewer/panels.mts) own canvases, lazy 3D startup, focus recovery and composition. | [Replacement and abort](../test/verify-load-lifecycle.mjs), [failed draws](../test/verify-playback.mjs) and [PNG](../test/verify-png.mjs) |
+| [WebGL2](../src/viewer/volume3d.mts) | Separate controls and accessibility from [GPU ownership](../src/viewer/volume-renderer.mts) and [projection and shaders](../src/viewer/volume-ray.mts). A slice-only mount must load none of these. | [Installed host](../test/verify-embedding.mjs), [CPU rays](../test/verify-volume3d.mjs) and [device failure](../test/verify-volume-failures.mjs) |
+| [Storage](../src/geometry/progressive.mts) | Isolate queue cancellation and page layout from mutable slots. Share [stream](../src/geometry/stream.mts) budget checks and cleanup. Read the lifetime signal before invoking a host getter that can dispose the series. | [Disposal during cancellation](../test/series.test.mjs), [reused ranges](../test/nifti-codec.test.mjs) and [retention](../test/benchmark-retention.mjs) |
+| [Sampling](../src/geometry/sampling.mts) | Centralize coordinate copies and registration residuals. Share exact [source and matrix comparisons](../src/geometry/record.mts). Keep tie recovery separate from record identity. | [Paired findings](../test/paired-finding.test.mjs), [surface links](../src/geometry/surface-link.mts) and [reslicing](../test/reslice.test.mjs) |
+| [Surface adapter](../src/viewer/surface.mts) | Separate buffer attachment and release from scene binding. Preserve mesh IDs, bounds, vertex opacity and external material ownership. | [Surface retention](../test/surface-retention.test.mjs) and [r69 comparison](../test/verify-modern-surface.mjs) |
+| Classic scripts | Share [mesh assembly](../src/brainbrowser/surface-viewer/modules/loading.js) and [scene insertion](../src/brainbrowser/surface-viewer/modules/rendering.js). Centralize [dimension checks](../src/brainbrowser/volume-viewer/volume-loaders/hdf5.js) and [slice metadata](../src/brainbrowser/volume-viewer/volume-loaders/minc.js). | [MINC fixtures](../test/minc-loader.test.mjs), [classic lifecycle](../test/surface-lifecycle-test.js) and both rebuilt bundles |
+| Examples | Reuse [volume descriptions](../examples/volume-viewer-demo.js) and [BigBrain intensity controls](../examples/bigbrain-viewer-demo.js). Preserve automatic versus explicit submission. | [Classic browser suite](../test/verify-classic.mjs) and comparison of the demo event sequences |
+| Tests and tooling | Give the offline [installer](../test/embedding/install.mjs) and [assets](../test/embedding/assets.mjs) their own home. Use one [event fixture](../test/event-model-test.js), one [benchmark harness](../test/benchmark.mjs) and an editable [typed consumer](../test/viewer-types.mts). | Run against the reference before comparing the two archives. Keep analytical expected values independent of production calculations. |
+
+The classic library and examples shrank by 512 lines. Scripts and tests
+shrank by 254, including additional checks for invalid modes, PNG options
+and incomplete picks. The typed packages grew by 112 lines, including
+explicit module boundaries. The net change is **654 fewer lines** across
+44 JavaScript and TypeScript files. From the refactor checkout, reproduce
+the count with `git diff --shortstat 69f7c7d HEAD -- '*.js' '*.mjs' '*.mts' '*.cjs' ':!build'`.
+The count excludes generated bundles, docs and manifests.
+
+## Public API and compatibility
+
+- Use [`@brainbrowser/viewer`](../src/viewer/README.md) for a mounted
+  viewer and its `/geometry` export for measurements on the same objects.
+  Use [`@brainbrowser/geometry`](../src/geometry/README.md) on its own
+  for a headless client. No package path was added, removed or renamed.
+- All 25 public paths retained their declarations, export names and callable
+  arities. Only the internal `record` and `sampling` declarations changed
+  among the existing files. Three new viewer files are internal. A host
+  that copies individual modules needs the complete new `dist` tree.
+- Preserve classic callback order, header-order voxel access and external
+  worker filenames. Keep the legacy r69 scene available for hosts that
+  depend on its appearance. The [DICOM pilot](formats/dicom.md) remains
+  separate from the typed packages.
+- The [migration rehearsal](guides/migration.md#rehearse-an-upgrade-and-rollback)
+  now includes the reference ZIP's viewer. Tests exchanged sessions,
+  overlays and tints in both directions. The same 50 paired findings
+  verified on each run. Each of Chromium, Firefox and WebKit matched all
+  81 slice tiles, or 45,613,056 RGBA bytes per engine.
+- The [lifecycle protocol](guides/benchmark-viewer.md) ran 320 measured
+  cycles per engine. Each disposal left zero tracked reads, playback
+  callbacks, host children and workers. These counters exclude GPU memory.
 
 ## Remaining risks and smallest useful tests
 
-1. **Physical coordinates.** The classic [world inverse](../src/brainbrowser/volume-viewer/volume-loaders/minc.js)
-   projects onto direction cosines. A transpose only inverts orthonormal
-   directions. Test independent world landmarks on sheared grids before
-   replacing that calculation or rejecting unsupported transforms. Oblique
-   tests with orthogonal directions do not settle this case. Classic
-   nonidentity intensity scaling also still writes Float32.
-2. **Component lifetime.** The [volume](../src/brainbrowser/volume-viewer/modules/rendering.js)
-   and [surface](../src/brainbrowser/surface-viewer/modules/rendering.js)
-   renderers schedule repeated work. Clearing content leaves document
-   listeners, timers and scheduling without a common teardown path. Give
-   each mount a list of disposers. Measure live resources after repeated
-   loads, clears, failed starts and disposal during playback.
-3. **Surface worker lifetime.** [Loading](../src/brainbrowser/surface-viewer/modules/loading.js)
-   lacks a uniform cleanup path for failed parsing and deindexing.
-   [Wireframe jobs](../src/brainbrowser/surface-viewer/modules/views.js)
-   set a flag on userData and clear it on the shape. Test failed worker,
-   retry and cancellation with a fake worker before changing scheduling.
-   Check object URL revocation and GPU buffer disposal separately.
-4. **Untrusted or ambiguous inputs.** Characterize wide-integer defaults
-   in [HDF5](../src/brainbrowser/volume-viewer/volume-loaders/hdf5.js),
-   record layout in [NetCDF](../src/brainbrowser/volume-viewer/volume-loaders/netcdf.js)
-   and sparse colour and alpha in [PNG](../src/brainbrowser/volume-viewer/volume-loaders/png.js).
-   Cap decompression and parser work before admitting new encodings.
-   Inspect data-derived HTML in the [classic surface example](../examples/surface-viewer-demo.js).
-   Use text nodes for file labels and test literal rendering.
-5. **Review and accessibility.** The browser suite checks shortcuts, picks,
-   export and restore. Check keyboard-only navigation, screen-reader output,
-   contrast, reduced motion and persistent focus across reloads. Validate
-   realistic mesh topology and transform directions with independently
-   registered data. Dense index construction and reslicing still run on
-   the caller's thread. Measure UI stalls before moving work into workers.
-6. **Build and release.** The [Gruntfile](https://github.com/aces/brainbrowser/blob/671e08bf3581ed72bcf68114ee867dde4fe713c4/Gruntfile.js) tests the old
-   bundle before compiling, while [Travis](https://github.com/aces/brainbrowser/blob/671e08bf3581ed72bcf68114ee867dde4fe713c4/.travis.yml) targets Node
-   0.10. The two locked Actions jobs cover browsers and package installation.
-   They do not reproduce every historical artifact. Pin or replace the
-   legacy bundler, compare clean outputs and agree with maintainers on
-   artifact and license policy before removing old paths.
+1. **Host callbacks can reenter the viewer.** Retain disposal tests at
+   signal access, load notification and failed drawing. A temporary queue
+   refactor returned a TypeError during signal access. The regression now
+   requires the original disposal error and zero additional reads.
+2. **Screen and hardware checks need people and devices.** Keep the
+   [review criteria](design/acceptance.md#release-gates-and-project-practice)
+   open for anatomy, assistive technology, native Safari WebGL2 and
+   a discrete GPU. Matching pixels in the same engine cannot validate
+   the physical truth of a scan.
+3. **Legacy examples depend on their embedding.** BigBrain's per-vertex
+   unload handlers already call `clearScreen2()`, which the bundled viewer
+   does not supply. Define what should persist after unloading vertex
+   data, then test the resulting mesh, controls and annotations before
+   changing that behavior.
+4. **Distribution remains private.** Keep the [asset history](research/provenance.md)
+   and locked dependencies available for permission and ownership review.
+   Maintain the [original and refactored build instructions](guides/candidate-inventory.md)
+   separately from historical release files.
 
 ## Upstream porting notes
 

@@ -47,6 +47,12 @@ Review the [migration and release checklist](docs/guides/migration.md) before sh
 
 ## Work in the right layer
 
+Start with the [source map](docs/design/architecture.md#ownership-and-dependencies)
+and [test map](test/README.md#find-the-right-test). Edit the source under
+`src/`. Run `npm run build:classic` after changing a classic viewer or
+worker. Review the generated diff under `build/brainbrowser-2.5.6/`
+separately. Keep historical distributions in `release/` intact.
+
 - Keep geometry and sampling independent of the DOM. Use strict TypeScript
   in [src/geometry](src/geometry/). Match existing files, including explicit
   coordinate spaces, frame indices, units, invalid samples and ownership.

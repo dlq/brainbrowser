@@ -6,24 +6,30 @@ The [headless geometry package](../../src/geometry/README.md) and
 [DOM viewer](../../src/viewer/README.md) are private, separately installable
 ES modules. The viewer contains the core and exposes it under `./geometry`.
 Use the [review example](../guides/review.md) for multi-source workflows.
-The classic scripts and workers remain available. The table records
-ownership boundaries for both implemented and planned features.
+The classic scripts and workers remain available. See the
+[code audit](../audit.md) for the refactor and compatibility evidence.
 
 ## Ownership and dependencies
 
-The [measurement workflow](positioning.md) guides these boundaries. A host should be able to reproduce a displayed value from the source identifier, frame, coordinate space, selected transform, sampling rule and stored indices. Keep that record independent of camera position, panel layout and renderer. Surface picks also need a mesh identifier, vertex or face reference and the explicit registration used for linking.
+Follow a [measurement](positioning.md) from a host source to a displayed
+value. The source revision, frame, coordinate space, transform and stored
+position identify the sample. A camera move must leave that identity intact.
 
-| Boundary | Owns | Constraints |
+| Start here | Owns | Boundary |
 | --- | --- | --- |
-| core | Immutable geometry, units, transforms, frame metadata, typed errors, sampling contracts | No DOM, network, GPU or application state |
-| io | ArrayBuffer, typed view, Blob or supplied byte stream, validated headers, optional decompression and worker decoding | Depends on core. Respect view offsets and caller budgets |
-| viewer | Session, selection, linked panels, events, frame scheduler, loading generations, resize and disposal | One instance per mount. No shared mutable defaults |
-| slices | Canvas 2D rendering, picking, layout, plane labels, bounded tiles and export | Keep today's panel path behind an adapter |
-| volume3d | Optional WebGL2 scalar renderer, camera, cutaway, GPU caches | Load on demand. No dependency on mesh renderer |
-| surface | Existing mesh loaders, geometry, scalars, annotations and picking behind their own adapter | Separate worker assets and three.js migration |
-| legacy | Script-global builds, callbacks, existing index order, example pages | Forward only tested operations. Publish a migration table |
+| [Geometry](../../src/geometry/index.mts) | Geometry, units, transforms, sampling and records | Pure measurement works without a browser, network or renderer |
+| [Input](../../src/viewer/input.mts) | Format selection, browser files and host-provided sources | Hosts own authorization and the immutable source revision |
+| [Progressive access](../../src/geometry/progressive.mts) | Read queue, page layout and cache | A seek can cancel its own request. Disposal ends the series |
+| [Viewer](../../src/viewer/index.mts) | Selection, navigation, loading, playback and event subscriptions | One independent session per mount |
+| [Panels](../../src/viewer/panels.mts) | Slice and volume lifetimes, focus, fallback and PNG composition | Retain the working display until its replacement is valid |
+| [Slices](../../src/viewer/slices.mts) | Canvas 2D rendering, tile layout, labels and picks | Windowing and mirroring affect display only |
+| [3D controls](../../src/viewer/volume3d.mts) | Camera, crosshair and keyboard interaction | Load on demand. The [renderer](../../src/viewer/volume-renderer.mts) owns WebGL2 resources |
+| [Surface adapter](../../src/viewer/surface.mts) | Mesh attributes, scalars, markers and picks | The host supplies Three.js and the scene |
+| [Classic viewers](../../src/brainbrowser/) | Global scripts, callbacks, workers and header-order indices | Retain matching bundles and external worker URLs |
 
-A host supplies authorized data, budgets, optional worker URLs and a target element. BIDS indexing, metadata inheritance, archives, credentials, remote access, patient identity, UI text, save destinations and plot timing policy remain with the host. Support CBRAIN, plain pages and webviews through the same contract. Never infer registration from shared names. Require an explicit spatial relationship before linking layers.
+BIDS indexing, metadata inheritance, access policy and portal navigation
+stay in the host. The [embedding guide](../guides/embedding.md) shows how
+to load the installed viewer in a restricted origin.
 
 ## Coordinate contract
 
@@ -31,7 +37,7 @@ Keep stored indices zero-based at voxel centres. Preserve dimensions, strides an
 
 Define a signed permutation P from oriented RAS indices to stored indices. For each reversed stored axis use dimension − 1 − index. Map orientation with a one-to-one axis assignment over the normalized basis, report ambiguous ties, and keep the original oblique/sheared transform for physical positions. An orientation permutation alone does not resample oblique data into anatomical planes. Document native versus resliced planes. Use world = A P ras and ras = inverse(P) inverse(A) world. Retain fractional coordinates through transformation. Round only for nearest-voxel sampling, specify half ties toward increasing index and return out-of-bounds explicitly. Reject nonfinite or ill-conditioned inverses with diagnostics.
 
-Keep continuous coordinates through transformation. The viewer selects the nearest stored voxel and a frame. Derive world, oriented readout, display pixels and 3D planes from that snapshot. Display mirroring changes the forward and inverse screen transforms only. Test the inverse for picking at every zoom and device scale. Preserve legacy header-order operations unchanged. Introduce space-tagged commands for new consumers. Keep world selection across different images only with compatible frames and units.
+The viewer selects the nearest stored voxel and a frame. Derive world, oriented readout, display pixels and 3D planes from that snapshot. Display mirroring changes the forward and inverse screen transforms only. Test the inverse for picking at every zoom and device scale. Preserve legacy header-order operations unchanged. Introduce space-tagged commands for new consumers. Keep world selection across different images only with compatible frames and units.
 
 ## Embedding
 
@@ -78,16 +84,36 @@ a restrictive content security policy.
 
 ## Resource and data flow
 
-1. A new load supersedes the old generation. Abort owned reads, cancel readers and worker jobs, ignore stale completions and release their buffers. Distinguish a borrowed immutable view from an explicitly transferred buffer. Never detach or byte-swap borrowed input.
-2. Validate single-file magic, endian, dimensions, offsets, bit depth, datatype, frame count and checked products before allocation. Keep NIfTI-2 integer fields exact until representability and budgets are checked. Reject unsupported pairs, vectors or complex data explicitly until supported. Preserve raw samples, apply scaling exactly once, and avoid a full Float32 copy for identity scaling.
-3. Track encoded bytes, decoded bytes, preview, scratch space, retained CPU and GPU allocations separately. Apply backpressure, enforce limits during expansion and verify compressed stream completion. Keep the host's 64 MiB web limit and 1 GiB decoded / 128 MiB preview extension limits as test profiles only.
-4. Start with a single decoded stream and a bounded first-frame copy. Expose expected and available frames separately. Stage and validate the final image, then swap within the same session while retaining position, layout, window, map and zoom. If two buffers exceed budget, skip preview or use paged frames. Invalidate provisional results on corrupt EOF and surface the failure. Never present a partial scan as complete.
-5. Bind input to a focusable mount. Observe resize and visibility, suspend unnecessary painting and schedule only invalidated frames. Teardown must be idempotent during any load phase. Release listeners, timers, observers, jobs, object URLs, caches, DOM and GL resources. Resolve disposal after owned work is quiescent. Keep a useful 2D view when graphics are unavailable.
+1. Each load gets a new ID. Superseding a load revokes the previous
+   preview and cancels owned reads. A stale completion cannot publish
+   a selection.
+2. The [codec](../../src/geometry/nifti-codec.mts) validates the header,
+   data type, dimensions and byte ranges before allocation. A paged
+   source supports repeatable reads. An ordinary gzip stream decodes
+   sequentially. The [progressive guide](../formats/progressive.md)
+   explains memory budgets and the first-frame preview.
+3. A successful seek commits its frame and position together. During
+   display changes the viewer keeps the last usable selection. If a draw
+   fails, recovery redraws that selection or clears an unusable image.
+4. During a 3D failure the panels restore slices and their focus. A
+   missing frame must be reloaded before showing those slices. See the
+   [failure tests](../../test/verify-volume-failures.mjs).
+5. Disposal is synchronous and idempotent. It invalidates callbacks and
+   releases owned data and controls. An underlying host transfer may
+   outlive cancellation if the host ignores its signal.
 
-## GPU feasibility experiment
+## GPU rendering
 
-Prototype WebGL2 first. Query texture limits, supported scalar formats and filtering before allocation. Upload one frame initially. Maintain a CPU reference sampler for values, a documented precision policy and explicit fallback when capacity is exceeded. Intersect rays with the image box, transform sample points using the same affine, apply window and transfer function, and composite front to back with physical step size. Test against a small CPU reference before optimizing. Restore resources after context loss or revert to slices.
+The optional renderer uploads one frame and its registered tint when
+present. The [ray module](../../src/viewer/volume-ray.mts) holds the
+shader sources and projection math. The CPU sampler remains available
+for values and [independent ray checks](../../test/verify-volume3d.mjs).
 
-For corner signs s in anatomical RAS and crosshair c, skip a sample p only when **all three** signed differences sᵢ(pᵢ − cᵢ) are positive. Retain the boundary planes. The renderer defaults to an uncut view. The example opens on right/posterior/superior. Compare anatomical world axes with the reference's oriented texture axes on oblique images before declaring equivalence. Rotating the camera or mirroring slices cannot change the selected anatomy. Provide a separate face-corner camera command. Test all eight asymmetric corner labels, moving crosshair and frame changes.
+The [octant cut](../guides/cutaway.md) removes a point only when all
+three signed distances from the crosshair are positive. The boundary
+planes remain visible. The host chooses world or oriented voxel axes.
+Camera rotation and display mirroring preserve the selection.
 
-Keep surface rendering independent. Capture the r69 patch diff, mesh transforms, vertex/scalar associations and image baselines first. Replace one dependency seam at a time behind the same scene contract. Avoid coupling the first voxel renderer milestone to a three.js upgrade.
+Surface rendering has its own lifetime. Compare vertex identity, opacity,
+layer order, depth picks and annotations using the
+[classic and modern scenes](../../test/verify-modern-surface.mjs).

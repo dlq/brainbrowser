@@ -1,10 +1,10 @@
 # Acceptance criteria
 
-[Current roadmap](../../PLANS.md) · [Project direction](positioning.md) · [Baseline assessment](../research/README.md) · [Proposed contracts](architecture.md)
+[Current roadmap](../../PLANS.md) · [Project direction](positioning.md) · [Baseline assessment](../research/README.md) · [Public contracts](architecture.md)
 
 Use these identifiers to scope changes and choose evidence for review. Some
 checks already run on the fork. Others describe work still needed before a
-release. The [snapshot audit](../audit.md) records the starting gaps. See the [milestone table](../../PLANS.md#milestone-status) for subsequent results.
+release. The [initial audit](../research/fork-audit.md) records the starting gaps. See the [milestone table](../../PLANS.md#milestone-status) for subsequent results.
 BrainBrowser verifies [compatibility](../../PLANS.md#compatibility-with-host-applications)
 with isolated consumers. BIDS Explorer and CBRAIN own their integrations
 and decide independently when to adopt a library build.
