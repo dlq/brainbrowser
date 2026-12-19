@@ -11,10 +11,12 @@ This is the active plan for the fork. See the [changelog](CHANGELOG.md),
 
 ## Current phase · Stabilize the private build
 
-Keep **dev.43** as the stable private reference. Compare new work with
-both that build and [dev.44](https://github.com/dlq/brainbrowser/tree/dc6eb0fe2ed009c4a17534e603761cdb9463e045)
-(geometry dev.30). The [current cleanup](docs/audit.md#second-pass) produces
-viewer dev.45 and geometry dev.31. Run the [migration checks](docs/guides/migration.md#rehearse-an-upgrade-and-rollback)
+Keep **dev.43** as the stable private reference. Its archived ZIP and
+checksums give us a fixed point before the refactoring passes. Compare
+also with [dev.45](https://github.com/dlq/brainbrowser/tree/d9767acb23a9597835080fe5203182da3e090282)
+(geometry dev.31) to isolate changes since the last pass. The
+[module boundaries](docs/design/architecture.md#module-boundaries) apply
+to viewer dev.46 and geometry dev.32. Run the [migration checks](docs/guides/migration.md#rehearse-an-upgrade-and-rollback)
 against both before considering a change to the evaluation pin.
 
 Independent anatomy and screen-reader trials and a discrete GPU replay

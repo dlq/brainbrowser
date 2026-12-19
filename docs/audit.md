@@ -67,7 +67,7 @@ The count excludes generated bundles, docs and manifests.
 
 ## Second pass
 
-Use viewer dev.43 (`7b02c3b`) as the stable reference and dev.44
+The second pass used viewer dev.43 (`7b02c3b`) as the stable reference and dev.44
 (`dc6eb0f`, including the BigBrain unload fixes) as the comparison.
 Viewer dev.45 contains geometry dev.31. Its private version separates
 the changed implementation from the two retained archives.
@@ -101,6 +101,27 @@ viewer archives. Each side of the [raster check](../test/verify-raster.mjs)
 uses its own geometry module. For each reference, compare 81 tiles and
 50 paired findings per browser, then check the saved session in the older
 build. Keep expected samples independent of the candidate.
+
+## Module boundaries
+
+Viewer dev.46 with geometry dev.32 keeps the original dev.43 reference
+and compares against [dev.45](https://github.com/dlq/brainbrowser/tree/d9767acb23a9597835080fe5203182da3e090282).
+The [dependency policy](../module-boundaries.json) and [architecture
+checks](design/architecture.md#module-boundaries) now run in the unit suite.
+
+Moving shared declarations to sampling, record, surface index and viewer
+state broke the remaining type cycles. Counting each importer and target
+pair once, the source graph went from 203 to 180 edges. The emitted graph
+went from 133 to 132. Both are acyclic. The standalone slice entry still
+loads six modules and the surface entry loads one. Only the input module
+needs the private MGH reader.
+
+The two retained builds and the new archives agreed on all 25 public entry
+points, 158 runtime binding names, kinds and arities, and 270 exported type
+names. TypeScript checked assignability in both directions. For each
+reference, Chromium, Firefox and WebKit matched all 81 raster tiles and
+replayed sessions and 50 paired findings. These checks preserve the public
+contract while allowing the generated declaration files to change.
 
 ## Remaining risks and smallest useful tests
 

@@ -16,6 +16,9 @@ npm run browsers -- chromium
 npm test
 ```
 
+Run `npm run test:boundaries` to check [module dependencies](docs/design/architecture.md#module-boundaries)
+without compiling or launching a browser. The unit suite runs it too.
+
 For a quick check before installing browsers, run `npm run report --silent`
 after setup. The synthetic voxel should measure 321 on frame zero and
 3321 on frame three. See the [test map](test/README.md#find-the-right-test)

@@ -31,6 +31,35 @@ BIDS indexing, metadata inheritance, access policy and portal navigation
 stay in the host. The [embedding guide](../guides/embedding.md) shows how
 to load the installed viewer in a restricted origin.
 
+## Module boundaries
+
+Run `npm run test:boundaries` after setup. The same checks run under
+`npm run test:unit` and in browser CI. The [policy](../../module-boundaries.json)
+lists the allowed package directions, private imports, lazy 3D modules
+and classic namespaces.
+
+- Geometry builds without the DOM or viewer. When two files need the
+  same type, define it in the lower-level module and re-export it from
+  the original public entry. The [source check](../../test/architecture/typed.mjs)
+  includes type references, re-exports and literal dynamic imports in
+  cycle detection. It rejects computed imports and outside dependencies.
+- The viewer imports public geometry subpaths and can use the geometry
+  root for types. The private [viewer interface](../../src/geometry/viewer.mts)
+  shares six helpers. Only input reads the MGH implementation directly.
+  Only slice layout reads sampling directly, keeping the standalone slice
+  path independent of stream and volume helpers. Hosts use package exports.
+- Panels load the 3D controller with `import()`. The renderer and ray
+  code stay behind it. The surface adapter takes its scene from the host.
+  The [embedding test](../../test/verify-embedding.mjs) checks actual requests.
+- The [classic check](../../test/architecture/classic.mjs) isolates the two viewer
+  namespaces, the shared core, workers and optional DICOM plugin. It checks
+  direct global references in first-party scripts. Vendor implementations
+  and values passed indirectly through host callbacks are outside its scope.
+
+When adding a dependency, check whether the code belongs in the host or
+whether a shared type can move down a layer. If a boundary really changes,
+update the policy and its [tests](../../test/architecture/typed.test.mjs) together.
+
 ## Coordinate contract
 
 Keep stored indices zero-based at voxel centres. Preserve dimensions, strides and the original 4 × 4 affine A. World points use a declared anatomical frame and units. Normalize convertible units to mm and retain source units and provenance. Expose both forms, codes, selected form and disagreement. Prefer valid sform, then valid qform by default, allow explicit selection and disclose fallback. With missing units or no valid transform, permit index inspection and disable unsupported physical navigation. Do not label arbitrary scanner space as registered template space.

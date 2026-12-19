@@ -18,6 +18,7 @@ before `npm test` so the source and bundle agree.
 
 | Change | Start here |
 | --- | --- |
+| Imports, re-exports, classic globals or worker dependencies | `npm run test:boundaries` checks the [policy](../module-boundaries.json) against source files and invalid examples |
 | Scalar values, transforms and range reads | Node tests in `*.test.mjs`. Use independent expectations like [the scaled qform fixture](nifti-codec.test.mjs) |
 | Classic events or loaders | [QUnit runner](run-qunit.cjs), [events](event-model-test.js) and [loader tests](loader-test.js) |
 | Classic volume lifetime | [Page and script order](volume-lifecycle-test.html), [fixtures](volume-lifecycle-test.js), [loading](volume-lifecycle/loading.js), [navigation](volume-lifecycle/navigation.js) and [rendering](volume-lifecycle/rendering.js) |

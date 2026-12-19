@@ -9,6 +9,10 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Viewer dev.46 and geometry dev.32 keep the public imports, type shapes
+  and saved records of dev.43 and dev.45. Shared types moved to the modules
+  that use them. The viewer still loads 3D on demand. Hosts should use
+  package exports and keep each build's files together.
 - Viewer dev.45 with geometry dev.31 keeps the public imports and saved
   records of dev.43 and dev.44. It releases partially attached surfaces,
   ignores out-of-range triangle hits and clears cached samples before
