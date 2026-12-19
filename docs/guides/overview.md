@@ -8,19 +8,15 @@ space and time. Your application supplies the file and controls.
 
 ## Install the viewer
 
-<!-- source-install -->
-Build the preview from [source](https://github.com/dlq/brainbrowser) with
-Node 24 and npm 11. The viewer includes geometry and has no runtime dependencies.
+The viewer is a private preview. [Get the viewer archive](getting-started.md#get-the-viewer-archive)
+and save it beside your app’s `package.json`. Run this command in that folder.
 
 ```sh
-git clone --depth 1 https://github.com/dlq/brainbrowser.git
-cd brainbrowser
-npm run setup
-npm run pack:local
+npm install ./brainbrowser-viewer-0.0.0-dev.50.tgz
 ```
-<!-- /source-install -->
 
-[Install the archive in your application](getting-started.md#install-in-your-app) or
+The package includes TypeScript declarations and geometry.
+[Install offline](getting-started.md#install-in-your-app) or
 [measure a scan without a browser](../../src/geometry/README.md).
 
 ## Show a scan

@@ -27,7 +27,7 @@ async function checkSite(page, url) {
   await checkGuideLinks(page);
   const download = await page.locator("article [download]").getAttribute("href");
   assert.equal(download, await page.locator("footer [download]").first().getAttribute("href"));
-  assert.ok((await page.locator(".snippet code").first().textContent()).includes(download));
+  assert.equal(await page.locator(".snippet code").first().textContent(), "npm install " + download);
   await page.getByRole("button", { name: "Copy code" }).first().click();
   await page.locator(".snippet [data-message]").waitFor();
   for (const [phrase, target] of [["download viewer", "index.html#install-the-viewer"],
@@ -66,10 +66,19 @@ async function install(page, dir) {
     files.push("./" + name);
   }
   assert.equal(files.length, 2);
+  for (const source of [read("README.md"), guide("overview"), guide("getting-started")]) {
+    assert.equal(code(source, "sh"), "npm install " + files[0]);
+  }
   assert.ok(guide("getting-started").includes("npm install --offline --ignore-scripts " + files[0]));
   const run = (...args) => execFileSync(process.execPath, args, { cwd: dir, encoding: "utf8" });
   writeFileSync(join(dir, "package.json"), '{"private":true,"type":"module"}');
-  run(process.env.npm_execpath, "install", "--offline", "--ignore-scripts", ...files);
+  run(process.env.npm_execpath, "install", "--offline", "--ignore-scripts", files[0]);
+  const app = JSON.parse(read(join(dir, "package.json")));
+  assert.equal(app.dependencies["@brainbrowser/viewer"], "file:" + files[0].slice(2));
+  run(process.env.npm_execpath, "ci", "--offline", "--ignore-scripts");
+  assert.equal(run("--input-type=module", "-e",
+    'import { createViewer } from "@brainbrowser/viewer"; console.log(typeof createViewer)').trim(), "function");
+  run(process.env.npm_execpath, "install", "--offline", "--ignore-scripts", files[1]);
   const pkg = id => join(dir, "node_modules/@brainbrowser", id);
   for (const id of ["viewer", "geometry"]) {
     const { version } = JSON.parse(read(join(pkg(id), "package.json")));

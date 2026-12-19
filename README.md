@@ -20,27 +20,25 @@ Start with the [first image guide](docs/guides/getting-started.md) or
 linked canvases and keyboard navigation. Your application chooses the
 file and controls. You can also [measure a scan without a browser](src/geometry/README.md).
 
-From a checkout with Node 24 and npm 11, run `npm run setup` and
-`npm run docs:serve`. Open the [local guide](http://127.0.0.1:8012/)
-to try a synthetic scan, download the private packages and search the API.
-If you have the offline guide, run `node serve.mjs` in its folder.
+[Get the private viewer archive](docs/guides/getting-started.md#get-the-viewer-archive)
+and put it beside your app’s `package.json`. Run this command in that folder.
+
+```sh
+npm install ./brainbrowser-viewer-0.0.0-dev.50.tgz
+```
+
+Import `createViewer` from `@brainbrowser/viewer`. TypeScript declarations
+and geometry are included. See [offline installation and npm usage](docs/guides/getting-started.md#install-in-your-app).
 
 Choose a [JavaScript, TypeScript, React or Vue recipe](docs/guides/integrations.md),
 check [formats and troubleshooting](docs/guides/troubleshooting.md) or
 follow the [plain HTML example](docs/guides/embedding.md).
 
-## Try the viewer and compare scans
+## Run the development demos
 
-Use Git, Node 24 and npm 11. The demos include synthetic scans.
+To work on BrainBrowser, follow the [contributor setup](CONTRIBUTING.md#set-up-a-checkout)
+and run `npm run dev` in your checkout. The demos include synthetic scans.
 You can try them without a dataset or a portal account.
-
-```sh
-git clone --branch dev https://github.com/dlq/brainbrowser.git
-cd brainbrowser
-npm run doctor
-npm run setup
-npm run dev
-```
 
 Leave the server running and open [the volume viewer](http://127.0.0.1:8011/viewer/).
 Pick the bright sphere, play the series or try another cutaway.

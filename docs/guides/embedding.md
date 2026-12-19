@@ -10,20 +10,9 @@ exchange a verified voxel, frame, display settings and note between hosts.
 
 ## Install the private package
 
-Run these commands in a BrainBrowser checkout with the
-[development tools](../../test/README.md#command-line) installed.
-
-```sh
-npm run setup
-npm run pack:local --prefix src/viewer
-```
-
-In a separate host project, install the resulting archive. Adjust the
-checkout path and package version for the build you want to test.
-
-```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.50.tgz
-```
+[Install the viewer archive](getting-started.md#install-in-your-app) in
+your host application. The package includes the files needed for both
+a bundled app and a plain HTML page.
 
 Bundlers can import `createViewer` from `@brainbrowser/viewer`. For plain
 HTML, publish the contents of `node_modules/@brainbrowser/viewer/dist/`

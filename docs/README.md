@@ -9,8 +9,9 @@ Visit the [documentation site](https://dlq.ca/brainbrowser/), try a
 
 1. [Open your first image](guides/getting-started.md) and verify the
    centre voxel. [Try playback and finding restoration](guides/examples.md).
-2. [Embed the viewer](guides/integrations.md) in JavaScript, TypeScript,
-   React or Vue. For a script without a DOM use [geometry](../src/geometry/README.md).
+2. [Install the viewer archive with npm](guides/getting-started.md#install-in-your-app)
+   and [embed it](guides/integrations.md) in JavaScript, TypeScript, React
+   or Vue. For a script without a DOM use [geometry](../src/geometry/README.md).
 3. [Check format support, recover from an error or ask for help](guides/troubleshooting.md).
 
 After setup, `npm run docs:serve` opens a local server for the

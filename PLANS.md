@@ -108,6 +108,24 @@ and installed examples in step with every private build.
 - **Before distribution** — Recheck the [release decisions](docs/guides/migration.md#release-decisions-still-required).
   Compare actual onboarding results before making public usability claims.
 
+### npm release checklist
+
+For each package published to npm, update the installation **and usage**
+instructions as part of the same release.
+
+- [ ] Confirm the published name, version, distribution tag and supported
+  environments. Lead with the verified `npm install` command in the
+  [README](README.md), [overview](docs/guides/overview.md), [quick start](docs/guides/getting-started.md)
+  and package READMEs. Keep archive instructions for offline users and
+  checkout instructions in [Contributing](CONTRIBUTING.md).
+- [ ] Verify imports, type declarations, geometry access, loading and disposal
+  in the [recipes](docs/guides/integrations.md), [plain HTML guide](docs/guides/embedding.md)
+  and API examples. Document `npx` only if the package ships an executable.
+- [ ] Install the published version in a fresh app without a BrainBrowser
+  checkout. Run the documented JavaScript and TypeScript examples, confirm
+  the sample voxel value, test a clean reinstall and verify the live
+  [documentation](https://dlq.ca/brainbrowser/) and npm README.
+
 ## Compatibility with host applications
 
 **BrainBrowser owns the library and its compatibility tests.** BIDS Explorer

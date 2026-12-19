@@ -1,26 +1,13 @@
 # Open your first scan
 
-Try the [first image example](../../examples/consumer/index.html) in
-the running guide. It creates a small four-frame NIfTI scan in your
-browser. You can explore it without an account, a dataset or a GPU.
+Explore a four-frame NIfTI scan in your browser without an account,
+a dataset or a GPU.
 
 ## Run the examples
 
-If you have the offline guide, run `node serve.mjs` in its folder with
-Node 24. No installation or network connection is needed. If the guide
-is already running, skip ahead to the first image.
-
-To build from GitHub, use Git, Node 24 and npm 11.
-
-```sh
-git clone --depth 1 https://github.com/dlq/brainbrowser.git
-cd brainbrowser
-npm run setup
-npm run docs:serve
-```
-
-Open [the first image](http://127.0.0.1:8012/examples/). Leave the
-terminal running while you explore. Press Ctrl+C when finished.
+[Open the first image](../../examples/consumer/index.html) to try the built-in sample.
+If you received the offline guide as a folder, run `node serve.mjs` inside
+it with Node 24 and open the printed address.
 
 1. Look for three linked slices and **Voxel 24, 24, 24 · Value 144**.
    Click or drag in a slice, or focus it with Tab and press an arrow key.
@@ -38,26 +25,53 @@ The buttons, file picker and readout belong to the example. Choose
 
 ## Install in your app
 
-The JavaScript and TypeScript packages are private previews. Run
-`npm run setup` and `npm run pack:local` in a BrainBrowser checkout
-to produce the viewer archive in `build/viewer/`. If you have the
-offline guide, use its viewer download instead.
+[Get the viewer archive](#get-the-viewer-archive), put the `.tgz` file beside
+your app’s `package.json` and run this command from that directory.
 
-Save the archive beside **your app's** `package.json` and run the
-following command in that folder. Keep the archive available wherever
-you run `npm ci` on the app.
+```sh
+npm install ./brainbrowser-viewer-0.0.0-dev.50.tgz
+```
+
+Import `createViewer` from `@brainbrowser/viewer` in your application.
+The viewer includes TypeScript declarations, an offline reference in
+`node_modules/@brainbrowser/viewer/dist/api.html` and geometry functions
+at `@brainbrowser/viewer/geometry`. For an application that only measures
+images, use the [standalone geometry package](../../src/geometry/README.md).
+
+**Reinstalling and working offline.** npm saves a local `file:` dependency.
+Keep the archive at the same relative path on any machine that runs
+`npm ci`, including your build server. For an offline install with all
+other dependencies already cached, use these flags.
 
 ```sh
 npm install --offline --ignore-scripts ./brainbrowser-viewer-0.0.0-dev.50.tgz
 ```
 
-The viewer includes geometry. Import `createViewer` from
-`@brainbrowser/viewer` in a bundled app and use
-`@brainbrowser/viewer/geometry` for the matching measurement functions.
-For a script that only reads images and measures voxels, install the
-[standalone geometry package](../../src/geometry/README.md) instead.
-Both packages include TypeScript declarations and an offline reference
-in `dist/api.html`.
+**Can I use the registry or npx?** This preview is private. The public
+`brainbrowser` package is an older release with a different API. The
+viewer is a library with no command for [npx](https://docs.npmjs.com/cli/v11/commands/npx/)
+to run. To try it without installing anything, [open the viewer](../../examples/consumer/index.html).
+
+## Get the viewer archive
+
+If you have the offline guide, use the **viewer** link in its footer.
+If you already have the private `.tgz` file, go straight to
+[Install in your app](#install-in-your-app).
+
+To build a copy locally without Git, download the
+[source ZIP](https://github.com/dlq/brainbrowser/archive/refs/heads/dev.zip)
+and extract it. In the extracted folder containing `package.json`, use
+Node 24 and npm 11. Setup needs network access to fetch the build tools.
+
+```sh
+npm run setup
+npm run pack:local
+```
+
+Copy the `.tgz` from `build/viewer/` to your application. Use the filename
+from your build if the version differs. The separate geometry archive is
+in `build/geometry/`. To work on BrainBrowser itself, follow the
+[contributor setup](../../CONTRIBUTING.md#set-up-a-checkout).
 
 ## Choose a recipe
 

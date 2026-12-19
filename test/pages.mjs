@@ -45,9 +45,17 @@ try {
   await page.goto(base);
   assert.equal(await page.getByRole("link", { name: "BrainBrowser Docs", exact: true }).count(), 1);
   assert.equal(await page.locator(".links a").last().getAttribute("href"), repository);
-  assert.ok((await page.locator("article code").first().innerText()).includes(repository + ".git"));
+  const { version } = JSON.parse(readFileSync(new URL("../src/viewer/package.json", import.meta.url), "utf8"));
+  const install = "npm install ./brainbrowser-viewer-" + version + ".tgz";
+  const firstCommand = () => page.locator("article .shell").first().textContent();
+  assert.equal(await firstCommand(), install);
   assert.equal(await page.locator("a[download]").count(), 0);
   await checkGuideLinks(page);
+  await page.getByRole("link", { name: "Get the viewer archive" }).click();
+  await page.waitForURL(base + "getting-started.html#get-the-viewer-archive");
+  assert.equal(await firstCommand(), install);
+  assert.equal(await page.getByRole("link", { name: "source ZIP" }).getAttribute("href"),
+    repository + "/archive/" + (process.env.GITHUB_SHA ?? "HEAD") + ".zip");
   await page.locator("#query").fill("React");
   await page.locator('#matches a[href="integrations.html#react"]').click();
   await page.locator('.links a[href="api.html"]').click();

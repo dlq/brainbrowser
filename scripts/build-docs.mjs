@@ -98,7 +98,7 @@ function installExamples() {
 }
 
 function target(page, href) {
-  if (href === "http://127.0.0.1:8012/examples/") return "examples/index.html";
+  if (href === fork + "/archive/refs/heads/dev.zip") return `${repository}/archive/${revision}.zip`;
   if (href.startsWith("https://dlq.ca/brainbrowser/")) return href.slice("https://dlq.ca/brainbrowser/".length);
   if (href === fork) return repository;
   if (href.startsWith(fork + "/blob/dev/")) {
@@ -132,7 +132,7 @@ function render(source, page) {
   const ids = new Set();
   const renderer = new Renderer();
   renderer.link = function(token) {
-    if (page.key === "index" && token.text === "Download the viewer") {
+    if (!publishing && token.href === "getting-started.md#get-the-viewer-archive") {
       return `<a download href="./${packages[0].file}">Download the viewer</a>`;
     }
     const href = target(source, token.href);
@@ -157,16 +157,7 @@ function render(source, page) {
     return `<div class="snippet"><pre><code class="${type === "sh" ? "shell" : "source"}">${code}</code></pre>` +
       '<button type="button" aria-label="Copy code" title="Copy code"></button></div>';
   };
-  let markdown = read(source).replaceAll(fork + ".git", repository + ".git");
-  if (page.key === "index") {
-    markdown = markdown.replace(/<!-- source-install -->([\s\S]*?)<!-- \/source-install -->/,
-      (_, install) => publishing ? install : [
-        "[Download the viewer](getting-started.md#install-in-your-app) and save it beside your app's `package.json`.",
-        "This private preview includes geometry and has no runtime dependencies.",
-        "", "```sh", "npm install --offline --ignore-scripts ./" + packages[0].file, "```"
-      ].join("\n"));
-  }
-  let article = new Marked({ renderer }).parse(markdown);
+  let article = new Marked({ renderer }).parse(read(source));
   if (page.key === "index") article = article.replace(/<p>(<a [^>]+>Open the viewer →.*)<\/p>/,
     (_, links) => '<p class="actions">' + links.replace(" · ", " ") + "</p>");
   for (const section of article.split(/(?=<h[123] )/)) {
