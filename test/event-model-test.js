@@ -24,34 +24,29 @@
 * Author: Tarek Sherif <tsherif@gmail.com> (http://tareksherif.ca/)
 */
 
-function testException(assert, test, prevent_logging) {
-  var console_log, console_error;
-  
-  if (prevent_logging) {
-    console_log = console.log;
-    console_error = console.error;
-    console.log = function() {};
-    console.error = function() {};
-  }
+function eventSource() {
+  var object = {};
+  BrainBrowser.events.addEventModel(object);
+  return object;
+}
 
+// Dispatch and disposal should report a listener failure without rethrowing it.
+function testException(assert, run) {
+  var log = console.log;
+  var error = console.error;
   try {
-    test();
-    assert.ok(true);
-  } catch (exception) {
-    assert.ok(false);
-  }
-
-  if (prevent_logging) {
-    console.log = console_log;
-    console.error = console_error;
+    console.log = console.error = function() {};
+    run();
+    assert.ok(true, "The listener error did not escape");
+  } finally {
+    console.log = log;
+    console.error = error;
   }
 }
 
 QUnit.test("Listen for and trigger an event.", function(assert) {
-  var o = {};
+  var o = eventSource();
   var triggered = false;
-
-  BrainBrowser.events.addEventModel(o);
 
   o.addEventListener("event", function() { triggered = true; });
 
@@ -61,9 +56,7 @@ QUnit.test("Listen for and trigger an event.", function(assert) {
 });
 
 QUnit.test("Set 'this' to triggering object", function(assert) {
-  var o = {};
-
-  BrainBrowser.events.addEventModel(o);
+  var o = eventSource();
 
   o.addEventListener("event", function() { 
     assert.strictEqual(this, o);
@@ -73,9 +66,7 @@ QUnit.test("Set 'this' to triggering object", function(assert) {
 });
 
 QUnit.test("Pass event object to an handler", function(assert) {
-  var o = {};
-
-  BrainBrowser.events.addEventModel(o);
+  var o = eventSource();
 
   o.addEventListener("event", function(event) { 
     assert.notStrictEqual(event, undefined);
@@ -85,9 +76,7 @@ QUnit.test("Pass event object to an handler", function(assert) {
 });
 
 QUnit.test("Default event object should have 'target' and 'name' set", function(assert) {
-  var o = {};
-
-  BrainBrowser.events.addEventModel(o);
+  var o = eventSource();
 
   o.addEventListener("event", function(event) { 
     assert.strictEqual(event.name, "event");
@@ -98,9 +87,7 @@ QUnit.test("Default event object should have 'target' and 'name' set", function(
 });
 
 QUnit.test("Pass event object", function(assert) {
-  var o = {};
-
-  BrainBrowser.events.addEventModel(o);
+  var o = eventSource();
 
   o.addEventListener("event", function(event) { 
     assert.strictEqual(event.test, "test");
@@ -110,9 +97,7 @@ QUnit.test("Pass event object", function(assert) {
 });
 
 QUnit.test("Passed event object should have 'target' and 'name' set", function(assert) {
-  var o = {};
-
-  BrainBrowser.events.addEventModel(o);
+  var o = eventSource();
 
   o.addEventListener("event", function(event) { 
     assert.strictEqual(event.name, "event");
@@ -124,9 +109,7 @@ QUnit.test("Passed event object should have 'target' and 'name' set", function(a
 });
 
 QUnit.test("Don't allow override of event object 'target' and 'name'", function(assert) {
-  var o = {};
-
-  BrainBrowser.events.addEventModel(o);
+  var o = eventSource();
 
   o.addEventListener("event", function(event) { 
     assert.strictEqual(event.name, "event");
@@ -137,9 +120,7 @@ QUnit.test("Don't allow override of event object 'target' and 'name'", function(
 });
 
 QUnit.test("Event handlers should not throw exceptions", function(assert) {
-  var o = {};
-
-  BrainBrowser.events.addEventModel(o);
+  var o = eventSource();
 
   o.addEventListener("event", function() { 
     throw "Error";
@@ -147,14 +128,12 @@ QUnit.test("Event handlers should not throw exceptions", function(assert) {
 
   testException(assert, function() {
     o.triggerEvent("event");
-  }, true);
+  });
 });
 
 QUnit.test("Use '*' listen for any event", function(assert) {
-  var o = {};
+  var o = eventSource();
   var triggered = false;
-
-  BrainBrowser.events.addEventModel(o);
 
   o.addEventListener("*", function() { triggered = true; });
 
@@ -164,9 +143,7 @@ QUnit.test("Use '*' listen for any event", function(assert) {
 });
 
 QUnit.test("Pass default event object to '*' listener", function(assert) {
-  var o = {};
-
-  BrainBrowser.events.addEventModel(o);
+  var o = eventSource();
 
   o.addEventListener("*", function(event) { 
     assert.strictEqual(event.name, "event");
@@ -177,9 +154,7 @@ QUnit.test("Pass default event object to '*' listener", function(assert) {
 });
 
 QUnit.test("Pass event object to '*' listener", function(assert) {
-  var o = {};
-
-  BrainBrowser.events.addEventModel(o);
+  var o = eventSource();
 
   o.addEventListener("*", function(event) { 
     assert.strictEqual(event.test, "test");
@@ -189,9 +164,7 @@ QUnit.test("Pass event object to '*' listener", function(assert) {
 });
 
 QUnit.test("Passed event object should have 'target' and 'name' set in '*' listener", function(assert) {
-  var o = {};
-
-  BrainBrowser.events.addEventModel(o);
+  var o = eventSource();
 
   o.addEventListener("*", function(event) { 
     assert.strictEqual(event.name, "event");
@@ -203,9 +176,7 @@ QUnit.test("Passed event object should have 'target' and 'name' set in '*' liste
 });
 
 QUnit.test("Don't allow override of event object 'target' and 'name' in '*' listener", function(assert) {
-  var o = {};
-
-  BrainBrowser.events.addEventModel(o);
+  var o = eventSource();
 
   o.addEventListener("*", function(event) { 
     assert.strictEqual(event.name, "event");
@@ -216,9 +187,7 @@ QUnit.test("Don't allow override of event object 'target' and 'name' in '*' list
 });
 
 QUnit.test("Set 'this' to triggering object when listening for '*'", function(assert) {
-  var o = {};
-
-  BrainBrowser.events.addEventModel(o);
+  var o = eventSource();
 
   o.addEventListener("*", function() { 
     assert.strictEqual(this, o);
@@ -228,9 +197,7 @@ QUnit.test("Set 'this' to triggering object when listening for '*'", function(as
 });
 
 QUnit.test("'*'' handlers should not throw exceptions", function(assert) {
-  var o = {};
-
-  BrainBrowser.events.addEventModel(o);
+  var o = eventSource();
 
   o.addEventListener("*", function() { 
     throw "Error";
@@ -238,16 +205,13 @@ QUnit.test("'*'' handlers should not throw exceptions", function(assert) {
 
   testException(assert, function() {
     o.triggerEvent("event");
-  }, true);
+  });
 });
 
 QUnit.test("Propagate events", function(assert) {
-  var source = {};
-  var target = {};
+  var source = eventSource();
+  var target = eventSource();
   var triggered = false;
-
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target);
 
   source.propagateEventTo("event", target);
   target.addEventListener("event", function() { triggered = true; });
@@ -258,12 +222,9 @@ QUnit.test("Propagate events", function(assert) {
 });
 
 QUnit.test("Propagate events uniquely", function(assert) {
-  var source = {};
-  var target = {};
+  var source = eventSource();
+  var target = eventSource();
   var count = 0;
-
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target);
 
   source.propagateEventTo("event", target);
   source.propagateEventTo("event", target);
@@ -275,12 +236,9 @@ QUnit.test("Propagate events uniquely", function(assert) {
 });
 
 QUnit.test("Propagate event object", function(assert) {
-  var source = {};
-  var target = {};
+  var source = eventSource();
+  var target = eventSource();
   var event_object = {prop: "prop"};
-
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target);
 
   source.propagateEventTo("event", target);
   target.addEventListener("event", function(event) { 
@@ -291,12 +249,9 @@ QUnit.test("Propagate event object", function(assert) {
 });
 
 QUnit.test("Propagated event object should have source as target", function(assert) {
-  var source = {};
-  var target = {};
+  var source = eventSource();
+  var target = eventSource();
   var event_object = {prop: "prop"};
-
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target);
 
   source.propagateEventTo("event", target);
   target.addEventListener("event", function(event) { 
@@ -307,12 +262,9 @@ QUnit.test("Propagated event object should have source as target", function(asse
 });
 
 QUnit.test("Propagate events to '*' listener", function(assert) {
-  var source = {};
-  var target = {};
+  var source = eventSource();
+  var target = eventSource();
   var triggered = false;
-
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target);
 
   source.propagateEventTo("event", target);
   target.addEventListener("*", function() { triggered = true; });
@@ -323,11 +275,8 @@ QUnit.test("Propagate events to '*' listener", function(assert) {
 });
 
 QUnit.test("Set 'this' to source object when propagating events", function(assert) {
-  var source = {};
-  var target = {};
-
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target);
+  var source = eventSource();
+  var target = eventSource();
 
   source.propagateEventTo("event", target);
   target.addEventListener("event", function() { 
@@ -338,11 +287,8 @@ QUnit.test("Set 'this' to source object when propagating events", function(asser
 });
 
 QUnit.test("Set 'this' to source object when propagating events to '*' listener", function(assert) {
-  var source = {};
-  var target = {};
-
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target);
+  var source = eventSource();
+  var target = eventSource();
 
   source.propagateEventTo("event", target);
   target.addEventListener("*", function() { 
@@ -353,12 +299,9 @@ QUnit.test("Set 'this' to source object when propagating events to '*' listener"
 });
 
 QUnit.test("Propagate event from an object", function(assert) {
-  var source = {};
-  var target = {};
+  var source = eventSource();
+  var target = eventSource();
   var triggered = false;
-
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target);
 
   target.propagateEventFrom("event", source);
   target.addEventListener("event", function() { triggered = true; });
@@ -369,12 +312,9 @@ QUnit.test("Propagate event from an object", function(assert) {
 });
 
 QUnit.test("Receive event object when propagating event from an object", function(assert) {
-  var source = {};
-  var target = {};
+  var source = eventSource();
+  var target = eventSource();
   var event_object = {prop: "prop"};
-
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target);
 
   target.propagateEventFrom("event", source);
   target.addEventListener("event", function(event) { 
@@ -385,12 +325,9 @@ QUnit.test("Receive event object when propagating event from an object", functio
 });
 
 QUnit.test("Set event object target to source when propagating event from an object", function(assert) {
-  var source = {};
-  var target = {};
+  var source = eventSource();
+  var target = eventSource();
   var event_object = {prop: "prop"};
-
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target);
 
   target.propagateEventFrom("event", source);
   target.addEventListener("event", function(event) { 
@@ -401,11 +338,8 @@ QUnit.test("Set event object target to source when propagating event from an obj
 });
 
 QUnit.test("Set 'this' to source object when propagating event from an object", function(assert) {
-  var source = {};
-  var target = {};
-
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target);
+  var source = eventSource();
+  var target = eventSource();
 
   target.propagateEventFrom("event", source);
   target.addEventListener("event", function() { 
@@ -416,12 +350,9 @@ QUnit.test("Set 'this' to source object when propagating event from an object", 
 });
 
 QUnit.test("Propagate any event from an object with the '*' listener", function(assert) {
-  var source = {};
-  var target = {};
+  var source = eventSource();
+  var target = eventSource();
   var triggered = false;
-
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target);
 
   target.propagateEventFrom("event", source);
   target.addEventListener("*", function() { triggered = true; });
@@ -432,11 +363,8 @@ QUnit.test("Propagate any event from an object with the '*' listener", function(
 });
 
 QUnit.test("Set 'this' to source object when propagating events from an object to a '*' listener", function(assert) {
-  var source = {};
-  var target = {};
-
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target);
+  var source = eventSource();
+  var target = eventSource();
 
   target.propagateEventFrom("event", source);
   target.addEventListener("*", function() { 
@@ -447,12 +375,9 @@ QUnit.test("Set 'this' to source object when propagating events from an object t
 });
 
 QUnit.test("Propagate all events using '*'", function(assert) {
-  var source = {};
-  var target = {};
+  var source = eventSource();
+  var target = eventSource();
   var triggered = false;
-
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target);
 
   source.propagateEventTo("*", target);
   target.addEventListener("event", function() { triggered = true; });
@@ -463,12 +388,9 @@ QUnit.test("Propagate all events using '*'", function(assert) {
 });
 
 QUnit.test("Propagate events uniquely when using '*'", function(assert) {
-  var source = {};
-  var target = {};
+  var source = eventSource();
+  var target = eventSource();
   var count = 0;
-
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target);
 
   source.propagateEventTo("event", target);
   source.propagateEventTo("*", target);
@@ -480,12 +402,9 @@ QUnit.test("Propagate events uniquely when using '*'", function(assert) {
 });
 
 QUnit.test("Set 'this' to source object when propagating all events using '*'", function(assert) {
-  var source = {};
-  var target = {};
+  var source = eventSource();
+  var target = eventSource();
   var triggered = false;
-
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target);
 
   source.propagateEventTo("*", target);
   target.addEventListener("event", function() { 
@@ -496,12 +415,9 @@ QUnit.test("Set 'this' to source object when propagating all events using '*'", 
 });
 
 QUnit.test("Send event object when propagating all events using '*'", function(assert) {
-  var source = {};
-  var target = {};
+  var source = eventSource();
+  var target = eventSource();
   var event_object = {prop: "prop"};
-
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target);
 
   source.propagateEventTo("*", target);
   target.addEventListener("event", function(event) { 
@@ -512,12 +428,9 @@ QUnit.test("Send event object when propagating all events using '*'", function(a
 });
 
 QUnit.test("Set source event object target and name when propagating all events using '*'", function(assert) {
-  var source = {};
-  var target = {};
+  var source = eventSource();
+  var target = eventSource();
   var event_object = {prop: "prop"};
-
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target);
 
   source.propagateEventTo("*", target);
   target.addEventListener("event", function(event) { 
@@ -529,12 +442,9 @@ QUnit.test("Set source event object target and name when propagating all events 
 });
 
 QUnit.test("Propagate all events from an object using '*'", function(assert) {
-  var source = {};
-  var target = {};
+  var source = eventSource();
+  var target = eventSource();
   var triggered = false;
-
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target);
 
   target.propagateEventFrom("*", source);
   target.addEventListener("event", function() { triggered = true; });
@@ -545,12 +455,9 @@ QUnit.test("Propagate all events from an object using '*'", function(assert) {
 });
 
 QUnit.test("Set 'this' to source object when propagating all events from an object using '*'", function(assert) {
-  var source = {};
-  var target = {};
+  var source = eventSource();
+  var target = eventSource();
   var triggered = false;
-
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target);
 
   target.propagateEventFrom("*", source);
   target.addEventListener("event", function() { 
@@ -561,12 +468,9 @@ QUnit.test("Set 'this' to source object when propagating all events from an obje
 });
 
 QUnit.test("Send event object when propagating all events from an object using '*'", function(assert) {
-  var source = {};
-  var target = {};
+  var source = eventSource();
+  var target = eventSource();
   var event_object = {prop: "prop"};
-
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target);
 
   target.propagateEventFrom("*", source);
   target.addEventListener("event", function(event) { 
@@ -577,12 +481,9 @@ QUnit.test("Send event object when propagating all events from an object using '
 });
 
 QUnit.test("Set source event object target and name when propagating all events from an object using '*'", function(assert) {
-  var source = {};
-  var target = {};
+  var source = eventSource();
+  var target = eventSource();
   var event_object = {prop: "prop"};
-
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target);
 
   target.propagateEventFrom("*", source);
   target.addEventListener("event", function(event) { 
@@ -594,36 +495,37 @@ QUnit.test("Set source event object target and name when propagating all events 
 });
 
 QUnit.test("Propagate events to BrainBrowser.events", function(assert) {
-  var source = {};
+  var source = eventSource();
   var triggered = false;
 
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventListener("event", function() { triggered = true; });
-
-  source.triggerEvent("event");
+  var off = BrainBrowser.events.addEventListener("event", function() { triggered = true; });
+  try {
+    source.triggerEvent("event");
+  } finally {
+    off();
+  }
 
   assert.ok(triggered);
 });
 
 QUnit.test("Propagate events to BrainBrowser.events only once in a chain", function(assert) {
-  var source = {};
-  var target = {};
+  var source = eventSource();
+  var target = eventSource();
   var count = 0;
 
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target);
-
   source.propagateEventTo("event", target);
-  BrainBrowser.events.addEventListener("event", function() { count++; });
-
-  source.triggerEvent("event");
+  var off = BrainBrowser.events.addEventListener("event", function() { count++; });
+  try {
+    source.triggerEvent("event");
+  } finally {
+    off();
+  }
 
   assert.strictEqual(count, 1);
 });
 
 QUnit.test("Adding a relay during dispatch preserves global delivery for the current event", function(assert) {
-  var panel = {}, display = {}, viewer = {}, frames = [];
-  [panel, display, viewer].forEach(BrainBrowser.events.addEventModel);
+  var panel = eventSource(), display = eventSource(), viewer = eventSource(), frames = [];
   panel.propagateEventTo("draw", display);
   panel.addEventListener("draw", function() { display.propagateEventTo("*", viewer); });
   viewer.addEventListener("draw", function(event) { frames.push("viewer " + event.frame); });
@@ -639,206 +541,69 @@ QUnit.test("Adding a relay during dispatch preserves global delivery for the cur
   }
 });
 
-QUnit.test("List direct propagation targets", function(assert) {
-  var source = {};
-  var target = {};
+// Run the same graph checks for direct edges and transitive traversal.
+["directPropagationTargets", "allPropagationTargets"].forEach(function(method) {
+  var direct = method === "directPropagationTargets";
 
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target);
+  QUnit.test(direct ? "List direct propagation targets" : "List all propagation targets", function(assert) {
+    var source = eventSource(), target = eventSource();
+    source.propagateEventTo("event", target);
+    assert.deepEqual(source[method]("event"), [target]);
+  });
 
-  source.propagateEventTo("event", target);
+  QUnit.test(method + "() should list multiple propagation targets", function(assert) {
+    var source = eventSource(), first = eventSource(), second = eventSource();
+    source.propagateEventTo("event", first);
+    source.propagateEventTo("event", second);
+    assert.deepEqual(source[method]("event"), [first, second]);
+  });
 
-  assert.deepEqual(source.directPropagationTargets("event"), [target]);
-});
+  QUnit.test(direct ? "directPropagationTargets() should not list recursive targets" :
+    "allPropagationTargets() should list propagation targets recursively", function(assert) {
+    var source = eventSource(), first = eventSource(), second = eventSource();
+    source.propagateEventTo("event", first);
+    first.propagateEventTo("event", second);
+    assert.deepEqual(source[method]("event"), direct ? [first] : [first, second]);
+  });
 
-QUnit.test("directPropagationTargets() should list multiple propagation targets", function(assert) {
-  var source = {};
-  var target1 = {};
-  var target2 = {};
+  QUnit.test(method + "() should list propagation targets uniquely", function(assert) {
+    var source = eventSource(), first = eventSource(), second = eventSource();
+    source.propagateEventTo("event", first);
+    source.propagateEventTo("event", second);
+    first.propagateEventTo("event", second);
+    assert.deepEqual(source[method]("event"), [first, second]);
+  });
 
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target1);
-  BrainBrowser.events.addEventModel(target2);
+  QUnit.test(method + "() should list '*' propagation", function(assert) {
+    var source = eventSource(), target = eventSource();
+    source.propagateEventTo("*", target);
+    assert.deepEqual(source[method]("event"), [target]);
+  });
 
-  source.propagateEventTo("event", target1);
-  source.propagateEventTo("event", target2);
-
-  assert.deepEqual(source.directPropagationTargets("event"), [target1, target2]);
-});
-
-QUnit.test("directPropagationTargets() should not list recursive targets", function(assert) {
-  var source = {};
-  var target1 = {};
-  var target2 = {};
-
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target1);
-  BrainBrowser.events.addEventModel(target2);
-
-  source.propagateEventTo("event", target1);
-  target1.propagateEventTo("event", target2);
-
-  assert.deepEqual(source.directPropagationTargets("event"), [target1]);
-});
-
-QUnit.test("directPropagationTargets() should list propagation targets uniquely", function(assert) {
-  var source = {};
-  var target1 = {};
-  var target2 = {};
-
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target1);
-  BrainBrowser.events.addEventModel(target2);
-
-  source.propagateEventTo("event", target1);
-  source.propagateEventTo("event", target2);
-  target1.propagateEventTo("event", target2);
-
-  assert.deepEqual(source.directPropagationTargets("event"), [target1, target2]);
-});
-
-QUnit.test("directPropagationTargets() should list '*' propagation", function(assert) {
-  var source = {};
-  var target = {};
-
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target);
-
-  source.propagateEventTo("*", target);
-
-  assert.deepEqual(source.directPropagationTargets("event"), [target]);
-});
-
-QUnit.test("directPropagationTargets() should list '*' propagation uniquely", function(assert) {
-  var source = {};
-  var target = {};
-
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target);
-
-  source.propagateEventTo("event", target);
-  source.propagateEventTo("*", target);
-
-  assert.deepEqual(source.directPropagationTargets("event"), [target]);
+  QUnit.test(method + "() should list '*' propagation uniquely", function(assert) {
+    var source = eventSource(), target = eventSource();
+    source.propagateEventTo("event", target);
+    source.propagateEventTo("*", target);
+    assert.deepEqual(source[method]("event"), [target]);
+  });
 });
 
 QUnit.test("directPropagationTargets() should default to listing all direct targets", function(assert) {
-  var source = {};
-  var target1 = {};
-  var target2 = {};
-
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target1);
-  BrainBrowser.events.addEventModel(target2);
-
-  source.propagateEventTo("event", target1);
-  source.propagateEventTo("event", target2);
-
-  assert.deepEqual(source.directPropagationTargets(), [target1, target2]);
-});
-
-QUnit.test("List all propagation targets", function(assert) {
-  var source = {};
-  var target = {};
-
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target);
-
-  source.propagateEventTo("event", target);
-
-  assert.deepEqual(source.allPropagationTargets("event"), [target]);
-});
-
-QUnit.test("allPropagationTargets() should list multiple propagation targets", function(assert) {
-  var source = {};
-  var target1 = {};
-  var target2 = {};
-
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target1);
-  BrainBrowser.events.addEventModel(target2);
-
-  source.propagateEventTo("event", target1);
-  source.propagateEventTo("event", target2);
-
-  assert.deepEqual(source.allPropagationTargets("event"), [target1, target2]);
-});
-
-QUnit.test("allPropagationTargets() should list propagation targets recursively", function(assert) {
-  var source = {};
-  var target1 = {};
-  var target2 = {};
-
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target1);
-  BrainBrowser.events.addEventModel(target2);
-
-  source.propagateEventTo("event", target1);
-  target1.propagateEventTo("event", target2);
-
-  assert.deepEqual(source.allPropagationTargets("event"), [target1, target2]);
-});
-
-QUnit.test("allPropagationTargets() should list propagation targets uniquely", function(assert) {
-  var source = {};
-  var target1 = {};
-  var target2 = {};
-
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target1);
-  BrainBrowser.events.addEventModel(target2);
-
-  source.propagateEventTo("event", target1);
-  source.propagateEventTo("event", target2);
-  target1.propagateEventTo("event", target2);
-
-  assert.deepEqual(source.allPropagationTargets("event"), [target1, target2]);
-});
-
-QUnit.test("allPropagationTargets() should list '*' propagation", function(assert) {
-  var source = {};
-  var target = {};
-
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target);
-
-  source.propagateEventTo("*", target);
-
-  assert.deepEqual(source.allPropagationTargets("event"), [target]);
-});
-
-QUnit.test("allPropagationTargets() should list '*' propagation uniquely", function(assert) {
-  var source = {};
-  var target = {};
-
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target);
-
-  source.propagateEventTo("event", target);
-  source.propagateEventTo("*", target);
-
-  assert.deepEqual(source.allPropagationTargets("event"), [target]);
+  var source = eventSource(), first = eventSource(), second = eventSource();
+  source.propagateEventTo("event", first);
+  source.propagateEventTo("event", second);
+  assert.deepEqual(source.directPropagationTargets(), [first, second]);
 });
 
 QUnit.test("allPropagationTargets() should default to listing all targets", function(assert) {
-  var source = {};
-  var target1 = {};
-  var target2 = {};
-
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target1);
-  BrainBrowser.events.addEventModel(target2);
-
-  source.propagateEventTo("event", target1);
-  target1.propagateEventTo("event", target2);
-
-  assert.deepEqual(source.allPropagationTargets(), [target1, target2]);
+  var source = eventSource(), first = eventSource(), second = eventSource();
+  source.propagateEventTo("event", first);
+  first.propagateEventTo("event", second);
+  assert.deepEqual(source.allPropagationTargets(), [first, second]);
 });
 
 QUnit.test("Throw an exception on attempts to propagate to an object without an event model", function(assert) {
-  var source = {};
-
-  BrainBrowser.events.addEventModel(source);
+  var source = eventSource();
 
   assert.throws(function() {
       source.propagateEventTo("event", {});
@@ -848,9 +613,7 @@ QUnit.test("Throw an exception on attempts to propagate to an object without an 
 });
 
 QUnit.test("Throw an exception on attempts to propagate from BrainBrowser.events", function(assert) {
-  var target = {};
-
-  BrainBrowser.events.addEventModel(target);
+  var target = eventSource();
 
   assert.throws(function() {
       BrainBrowser.events.propagateEventTo("event", target);
@@ -860,13 +623,9 @@ QUnit.test("Throw an exception on attempts to propagate from BrainBrowser.events
 });
 
 QUnit.test("Throw an exception on cycles", function(assert) {
-  var source = {};
-  var target1 = {};
-  var target2 = {};
-
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target1);
-  BrainBrowser.events.addEventModel(target2);
+  var source = eventSource();
+  var target1 = eventSource();
+  var target2 = eventSource();
 
   source.propagateEventTo("event", target1);
   target1.propagateEventTo("event", target2);
@@ -879,12 +638,9 @@ QUnit.test("Throw an exception on cycles", function(assert) {
 });
 
 QUnit.test("Stop propagating events", function(assert) {
-  var source = {};
-  var target = {};
+  var source = eventSource();
+  var target = eventSource();
   var triggered = false;
-
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target);
 
   source.propagateEventTo("event", target);
   target.addEventListener("event", function() { triggered = true; });
@@ -902,15 +658,11 @@ QUnit.test("Stop propagating events", function(assert) {
 });
 
 QUnit.test("Stop propagating events should only stop propagating to given object", function(assert) {
-  var source = {};
-  var target1 = {};
-  var target2 = {};
+  var source = eventSource();
+  var target1 = eventSource();
+  var target2 = eventSource();
   var triggered1 = false;
   var triggered2 = false;
-
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target1);
-  BrainBrowser.events.addEventModel(target2);
 
   source.propagateEventTo("event", target1);
   source.propagateEventTo("event", target2);
@@ -933,12 +685,9 @@ QUnit.test("Stop propagating events should only stop propagating to given object
 });
 
 QUnit.test("Stop propagating '*'", function(assert) {
-  var source = {};
-  var target = {};
+  var source = eventSource();
+  var target = eventSource();
   var triggered = false;
-
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target);
 
   source.propagateEventTo("*", target);
   target.addEventListener("event", function() { triggered = true; });
@@ -956,12 +705,9 @@ QUnit.test("Stop propagating '*'", function(assert) {
 });
 
 QUnit.test("Triggering 'eventmodelcleanup' event should stop propagation", function(assert) {
-  var source = {};
-  var target = {};
+  var source = eventSource();
+  var target = eventSource();
   var triggered = false;
-
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target);
 
   source.propagateEventTo("event", target);
   target.addEventListener("event", function() { triggered = true; });
@@ -979,15 +725,11 @@ QUnit.test("Triggering 'eventmodelcleanup' event should stop propagation", funct
 });
 
 QUnit.test("Triggering 'eventmodelcleanup' event should not interfere with other propagation in a chain", function(assert) {
-  var source = {};
-  var target1 = {};
-  var target2 = {};
+  var source = eventSource();
+  var target1 = eventSource();
+  var target2 = eventSource();
   var triggered1 = false;
   var triggered2 = false;
-
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target1);
-  BrainBrowser.events.addEventModel(target2);
 
   source.propagateEventTo("event", target1);
   target1.propagateEventTo("event", target2);
@@ -1015,14 +757,11 @@ QUnit.test("Triggering 'eventmodelcleanup' event should not interfere with other
 });
 
 QUnit.test("Should not propagate unpropagated events", function(assert) {
-  var source = {};
-  var target = {};
+  var source = eventSource();
+  var target = eventSource();
   var triggered = false;
 
   BrainBrowser.events.unpropagatedEvent("unpropagated");
-
-  BrainBrowser.events.addEventModel(source);
-  BrainBrowser.events.addEventModel(target);
 
   source.propagateEventTo("unpropagated", target);
   target.addEventListener("unpropagated", function() { triggered = true; });
@@ -1033,9 +772,8 @@ QUnit.test("Should not propagate unpropagated events", function(assert) {
 });
 
 QUnit.test("Unsubscribing is independent and safe during dispatch", function(assert) {
-  var owner = {};
+  var owner = eventSource();
   var result = [];
-  BrainBrowser.events.addEventModel(owner);
   function twice() { result.push("same"); }
   var first = owner.addEventListener("constructor", twice);
   owner.addEventListener("constructor", function() { last(); });
@@ -1062,8 +800,7 @@ QUnit.test("A timer-backed frame can be cancelled and replaced before the next d
 });
 
 QUnit.test("Permanent disposal releases local and incoming and outgoing subscriptions", function(assert) {
-  var source = {}, middle = {}, target = {};
-  [source, middle, target].forEach(BrainBrowser.events.addEventModel);
+  var source = eventSource(), middle = eventSource(), target = eventSource();
   source.propagateEventTo("*", middle);
   middle.propagateEventTo("*", target);
   var calls = 0;
@@ -1088,16 +825,14 @@ QUnit.test("Permanent disposal releases local and incoming and outgoing subscrip
 });
 
 QUnit.test("A wildcard cannot complete a cycle through a named event", function(assert) {
-  var source = {}, relay = {}, target = {};
-  [source, relay, target].forEach(BrainBrowser.events.addEventModel);
+  var source = eventSource(), relay = eventSource(), target = eventSource();
   source.propagateEventTo("*", relay);
   relay.propagateEventTo("slice", target);
   assert.throws(function() { target.propagateEventTo("*", source); }, /cycle/);
 });
 
 QUnit.test("Traversal terminates for loops that carry different events", function(assert) {
-  var source = {}, relay = {}, target = {};
-  [source, relay, target].forEach(BrainBrowser.events.addEventModel);
+  var source = eventSource(), relay = eventSource(), target = eventSource();
   source.propagateEventTo("slice", relay);
   relay.propagateEventTo("time", target);
   target.propagateEventTo("*", source);
@@ -1106,8 +841,7 @@ QUnit.test("Traversal terminates for loops that carry different events", functio
 });
 
 QUnit.test("Removing a propagation target during dispatch stops pending delivery", function(assert) {
-  var source = {}, target = {};
-  [source, target].forEach(BrainBrowser.events.addEventModel);
+  var source = eventSource(), target = eventSource();
   source.propagateEventTo("slice", target);
   var calls = 0;
   source.addEventListener("slice", function() { source.stopPropagatingTo(target); });
@@ -1117,8 +851,7 @@ QUnit.test("Removing a propagation target during dispatch stops pending delivery
 });
 
 QUnit.test("remounting the same target during a draw cannot deliver the old draw", function(assert) {
-  var source = {}, target = {}, frames = [];
-  [source, target].forEach(BrainBrowser.events.addEventModel);
+  var source = eventSource(), target = eventSource(), frames = [];
   source.propagateEventTo("*", target);
   var off = source.addEventListener("draw", function() {
     off();
@@ -1133,9 +866,8 @@ QUnit.test("remounting the same target during a draw cannot deliver the old draw
 });
 
 QUnit.test("A mixed relay cannot forward a draw to a newly attached viewer or listener", function(assert) {
-  var panel = {}, display = {}, viewer = {};
+  var panel = eventSource(), display = eventSource(), viewer = eventSource();
   var frames = [];
-  [panel, display, viewer].forEach(BrainBrowser.events.addEventModel);
   panel.propagateEventTo("*", display);
   display.propagateEventTo("draw", viewer);
   viewer.addEventListener("draw", function(event) { frames.push("viewer " + event.frame); });
@@ -1152,9 +884,8 @@ QUnit.test("A mixed relay cannot forward a draw to a newly attached viewer or li
 });
 
 QUnit.test("Disposing a panel during a relay cancels the rest of that draw", function(assert) {
-  var panel = {}, display = {}, viewer = {};
+  var panel = eventSource(), display = eventSource(), viewer = eventSource();
   var calls = [];
-  [panel, display, viewer].forEach(BrainBrowser.events.addEventModel);
   panel.propagateEventTo("draw", display);
   display.propagateEventTo("*", viewer);
   display.addEventListener("draw", function() { panel.disposeEventModel(); });
@@ -1166,11 +897,10 @@ QUnit.test("Disposing a panel during a relay cancels the rest of that draw", fun
 });
 
 QUnit.test("A listener throwing a null value cannot break cleanup", function(assert) {
-  var source = {}, target = {};
-  [source, target].forEach(BrainBrowser.events.addEventModel);
+  var source = eventSource(), target = eventSource();
   target.addEventListener("eventmodelcleanup", function() { throw null; });
   source.propagateEventTo("*", target);
-  testException(assert, function() { target.disposeEventModel(); }, true);
+  testException(assert, function() { target.disposeEventModel(); });
   assert.deepEqual(source.directPropagationTargets(), []);
 });
 
@@ -1191,8 +921,7 @@ QUnit.test("Numeric inputs are finite scalars and extrema respect array boundari
 });
 
 QUnit.test("one zoom step per wheel gesture leaves horizontal scrolling to the host", function(assert) {
-  var owner = {};
-  BrainBrowser.events.addEventModel(owner);
+  var owner = eventSource();
   var modern = document.createElement("canvas");
   var legacy = new EventTarget();
   var changes = [];
@@ -1211,8 +940,7 @@ QUnit.test("one zoom step per wheel gesture leaves horizontal scrolling to the h
 });
 
 QUnit.test("Pointer trackers and temporary DOM listeners have independent lifetimes", function(assert) {
-  var owner = {};
-  BrainBrowser.events.addEventModel(owner);
+  var owner = eventSource();
   var canvas = document.createElement("canvas");
   var mouse = BrainBrowser.utils.captureMouse(canvas, owner);
   var touches = BrainBrowser.utils.captureTouch(canvas, owner);

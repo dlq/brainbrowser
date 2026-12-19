@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { launchGraphicsBrowser } from "../graphics-browser.mjs";
 import { nativeAssets, verifyNative } from "./sidebar.mjs";
 import { installViewer } from "../embedding/install.mjs";
-import { embeddingAssets } from "../verify-embedding.mjs";
+import { embeddingAssets } from "../embedding/assets.mjs";
 
 const base = "https://explorer.test/";
 const [checkout, ...args] = process.argv.slice(2);

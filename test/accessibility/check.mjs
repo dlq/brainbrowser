@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { installViewer } from "../embedding/install.mjs";
-import { embeddingAssets } from "../verify-embedding.mjs";
+import { embeddingAssets } from "../embedding/assets.mjs";
 
 const hostLabels = ["Neurological frame", "Radiological frame"];
 const left = "axial slice 1. Left L, right R, top A, bottom P.";

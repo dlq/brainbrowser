@@ -7,6 +7,21 @@ page uses the test/brainbrowser symlink. The bundle page uses the
 checked-in development build. The automated runner serves just the
 declared scripts and styles through Playwright interception.
 
+## Find the right test
+
+| Change | Start here |
+| --- | --- |
+| Scalar values, transforms and range reads | Node tests in `*.test.mjs`. Use independent expectations like [the scaled qform fixture](nifti-codec.test.mjs) |
+| Classic events or loaders | [QUnit runner](run-qunit.cjs) and `*-test.js`. Check both source and bundle |
+| Viewer interactions | [Browser checks](verify-viewer.mjs), [synthetic server](review-server.mjs) and [demo](../examples/review/) |
+| Public package | [Typed client](viewer-types.mts), [surface host](surface-types.mts) and [geometry client](../src/geometry/scripts/consumer.mts) |
+| Offline embedding | [Archive installation](embedding/install.mjs), [shared local assets](embedding/assets.mjs) and [two independent mounts](verify-embedding.mjs) |
+| Compatibility | [Version matrix](verify-upgrade.mjs), [session exchange](verify-rollback.mjs) and [pixel comparison](verify-raster.mjs) |
+
+Keep expected coordinates and pixel values independent of the implementation.
+Share setup and teardown across tests. The [benchmark helpers](benchmark.mjs)
+record the browser environment, loaded scripts and timing distributions.
+
 ## Command line
 
 The test directory has its own locked dependencies. From the repository root, use Node 24.24.0 and

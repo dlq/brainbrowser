@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { installViewer } from "./embedding/install.mjs";
-import { embeddingAssets } from "./verify-embedding.mjs";
+import { embeddingAssets } from "./embedding/assets.mjs";
 
 const driver = "/usr/bin/safaridriver";
 const loopback = "127.0.0.1";

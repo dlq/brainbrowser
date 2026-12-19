@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import playwright from "playwright";
 import { installViewer } from "../../embedding/install.mjs";
-import { embeddingAssets } from "../../verify-embedding.mjs";
+import { embeddingAssets } from "../../embedding/assets.mjs";
 import { reviewCheck } from "./review-check.mjs";
 
 const base = "https://portal.test/";

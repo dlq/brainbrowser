@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import playwright from "playwright";
 import { installViewer } from "../embedding/install.mjs";
-import { embeddingAssets } from "../verify-embedding.mjs";
+import { embeddingAssets } from "../embedding/assets.mjs";
 
 const base = "https://portal.test/brain/";
 const [checkout, ...engines] = process.argv.slice(2);

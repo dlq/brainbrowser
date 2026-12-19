@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // See docs/guides/benchmark-viewer.md. Keep stdout machine-readable.
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
-import { cpus, release } from "node:os";
+import { distribution, environment, runBenchmark, trackScripts } from "./benchmark.mjs";
 import { parseArgs } from "node:util";
-import { createRequire } from "node:module";
 import playwright from "playwright";
 import { serveReview } from "./review-server.mjs";
 
@@ -225,19 +223,16 @@ function summary(samples) {
   assert.ok(samples.length >= 20);
   const result = {};
   for (const metric of Object.keys(samples[0].ms)) {
-    const sorted = samples.map(s => s.ms[metric]).sort((a, b) => a - b);
-    assert.ok(sorted.every(Number.isFinite), "Missing " + metric);
-    const n = sorted.length;
-    result[metric] = { n, median: (sorted[Math.floor((n - 1) / 2)] + sorted[Math.floor(n / 2)]) / 2,
-      p95: sorted[Math.ceil(n * 0.95) - 1] };
+    const values = samples.map(s => s.ms[metric]);
+    assert.ok(values.every(Number.isFinite), "Missing " + metric);
+    result[metric] = distribution(values);
   }
   return result;
 }
 
 const report = {
   started: new Date().toISOString(), engine, viewport, display, dimensions, cycles, chunkBytes,
-  environment: { node: process.version, playwright: createRequire(import.meta.url)("playwright/package.json").version,
-    os: process.platform, release: release(), arch: process.arch, cpu: cpus()[0]?.model },
+  environment: environment(),
   source: "In-memory ranges, uncompressed int16 NIfTI-1. Loopback scripts with no-store.",
   unavailable: ["Exact ArrayBuffer allocation", "Internal copies", "Peak between snapshots",
     "GPU frame time", "Screen scanout", "Header parse and decode completion"],
@@ -247,18 +242,11 @@ const report = {
 async function run(browser, url) {
   const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
   page.on("pageerror", error => report.failures.push(error.message));
-  const modules = [];
-  page.on("response", response => {
-    if (response.request().resourceType() === "script") {
-      modules.push(response.body().then(bytes =>
-        [new URL(response.url()).pathname, createHash("sha256").update(bytes).digest("hex")]));
-    }
-  });
+  const scriptHash = trackScripts(page);
   await page.goto(url + "test-host/");
   await page.addScriptTag({ url: "/nifti1-fixture.js" });
   report.fixture = await page.evaluate(prepare, { dimensions, display, chunkBytes, overlay: values.overlay, paged: values.paged });
-  report.buildSHA256 = createHash("sha256").update(JSON.stringify((await Promise.all(modules)).sort())).digest("hex");
-  report.environment.browser = browser.version();
+  report.buildSHA256 = await scriptHash();
   const cdp = engine === "chromium" && await page.context().newCDPSession(page);
   if (cdp) {
     const info = await browser.newBrowserCDPSession();
@@ -323,17 +311,4 @@ async function run(browser, url) {
   }
 }
 
-const { server, url } = await serveReview();
-let browser;
-try {
-  browser = await playwright[engine].launch();
-  await run(browser, url);
-} catch (error) {
-  report.failures.push(error.message);
-  process.exitCode = 1;
-} finally {
-  await browser?.close();
-  server.closeAllConnections();
-  server.close();
-  console.log(JSON.stringify(report, null, 2));
-}
+await runBenchmark(await serveReview(), () => playwright[engine].launch(), report, run);

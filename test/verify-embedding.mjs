@@ -1,43 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { installViewer } from "./embedding/install.mjs";
 import { browserTree } from "./verify-accessibility.mjs";
-import niftiFixture from "./nifti1-fixture.js";
+import { embeddingAssets, policy } from "./embedding/assets.mjs";
 
 const base = "https://embed.test/portal/tools/scan/";
-const policy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; " +
-  "worker-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
-
-export function embeddingAssets(dist, origin) {
-  const responses = new Map();
-  const add = (path, contentType, body) => responses.set(origin + path, {
-    contentType, body, headers: { "Content-Security-Policy": policy, "X-Content-Type-Options": "nosniff" }
-  });
-  // Firefox probes the origin root for a default icon, even under a nested mount.
-  add("icon.svg", "image/svg+xml", '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>');
-  add("", "text/html", `<!doctype html><html lang="en"><meta charset="utf-8">
-    <title>Two scan viewers</title>
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <link rel="icon" href="./icon.svg"><link rel="stylesheet" href="./host.css"><script type="module" src="./host.mjs"></script>
-    <input id="before" aria-label="Before">
-    <section id="a" aria-label="First"><output aria-live="off"></output></section>
-    <input id="note" aria-label="Note" value="abc">
-    <section id="b" aria-label="Second"><output aria-live="off"></output></section>
-    <input id="after" aria-label="After">`);
-  add("host.css", "text/css", "section { max-width: 280px } canvas:focus { outline: 2px solid navy }");
-  add("host.mjs", "text/javascript", readFileSync(new URL("./embedding/host.mjs", import.meta.url)));
-  add("ramp.nii", "application/octet-stream", Buffer.from(niftiFixture([5, 5, 3], [1, 1, 1], 4,
-    [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]], (i, j, k, t) => i + 10 * j + 100 * k + 1000 * t)));
-  for (const dir of ["viewer", "geometry"]) {
-    for (const name of readdirSync(join(dist, dir))) {
-      if (name.endsWith(".mjs")) add("vendor/" + dir + "/" + name, "text/javascript", readFileSync(join(dist, dir, name)));
-    }
-  }
-  return responses;
-}
 
 async function accessibility(page, seeking = false) {
   const message = seeking ? "Stored voxel 3, 2, 1. Frame 1. Value 1123." : "Stored voxel 3, 2, 1. Frame 0. Value 123.";
@@ -329,12 +299,15 @@ async function check(browser, files, touch) {
     assert.equal(response.headers()["content-security-policy"], policy);
     await page.waitForFunction(() => !!window.embedding);
     await controls(page, touch);
-    assert.ok(!requests.has(base + "vendor/viewer/volume3d.mjs"));
+    // None of the optional renderer belongs in a slice-only mount.
+    const volumeScripts = [...files.keys()].filter(url => url.startsWith(base + "vendor/viewer/volume"));
+    assert.ok(volumeScripts.includes(base + "vendor/viewer/volume3d.mjs"));
+    for (const url of volumeScripts) assert.ok(!requests.has(url), "Loaded 3D before activation: " + url);
     if (!touch) await linkedPicks(page);
     assert.deepEqual(errors, []);
     await concurrent(page);
     assert.ok(requests.has(base + "vendor/viewer/index.mjs"));
-    assert.equal(requests.has(base + "vendor/viewer/volume3d.mjs"), !touch);
+    for (const url of volumeScripts) assert.equal(requests.has(url), !touch, url);
     assert.ok([...requests].every(url => files.has(url) && !/surface/.test(url)));
     assert.deepEqual(errors, []);
   } finally {

@@ -5,12 +5,11 @@ import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import { createRequire } from "node:module";
-import { cpus, release } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { gzipSync } from "node:zlib";
 import playwright from "playwright";
+import { distribution, environment, runBenchmark } from "./benchmark.mjs";
 import niftiFixture from "./nifti1-fixture.js";
 
 const { values } = parseArgs({ options: {
@@ -54,8 +53,7 @@ const frameOffset = frame => 352 + frame * frameBytes;
 const stallAt = frameOffset(frames - 2) + Math.floor(frameBytes / (2 * rangeBytes)) * rangeBytes;
 const report = {
   status: "failed", started: new Date().toISOString(), fixture, network, viewport: { width: 1600, height: 900 },
-  environment: { engine, node: process.version, os: process.platform, release: release(), arch: process.arch,
-    cpu: cpus()[0]?.model, playwright: createRequire(import.meta.url)("playwright/package.json").version },
+  environment: { engine, ...environment() },
   unavailable: ["copyCount", "peakHeapBytes", "peakBackingBytes", "gpuFrameMS", "textureBytes",
     "presentationMS", "liveWorkers", "activeCallbacks"],
   correctness: {}, samples: { paged: [], gzip: [] }, playback: [], failures: []
@@ -334,13 +332,6 @@ async function prepare(fixture) {
   return { display, paged, compressed, deviceScale: devicePixelRatio, longTasks: !!observer };
 }
 
-function distribution(times) {
-  assert.ok(times.every(Number.isFinite));
-  const sorted = times.toSorted((a, b) => a - b), n = sorted.length;
-  return { n, median: (sorted[Math.floor(n / 2)] + sorted[Math.floor((n - 1) / 2)]) / 2,
-    p95: n >= 20 ? sorted[Math.ceil(n * 0.95) - 1] : null };
-}
-
 function verifyRanges(requests) {
   const expected = [0];
   for (const index of [0, frames - 1, frames - 2, 1]) {
@@ -373,7 +364,6 @@ function verifyTrace(requests) {
 
 async function run(browser, url) {
   const page = await browser.newPage({ viewport: report.viewport, deviceScaleFactor: 1 });
-  report.environment.browser = browser.version();
   if (engine === "chromium") {
     const info = await browser.newBrowserCDPSession();
     const { gpu } = await info.send("SystemInfo.getInfo");
@@ -473,17 +463,8 @@ const server = createServer((req, res) => serve(req, res).catch(error => {
 }));
 server.listen(0, "127.0.0.1");
 await once(server, "listening");
-let browser;
-try {
-  browser = await playwright[engine].launch();
-  await run(browser, "http://127.0.0.1:" + server.address().port + "/");
+const url = "http://127.0.0.1:" + server.address().port + "/";
+await runBenchmark({ server, url }, () => playwright[engine].launch(), report, async (browser, base) => {
+  await run(browser, base);
   report.status = "verified";
-} catch (error) {
-  report.failures.push(error.message);
-  process.exitCode = 1;
-} finally {
-  await browser?.close();
-  server.closeAllConnections();
-  server.close();
-  console.log(JSON.stringify(report, null, 2));
-}
+});

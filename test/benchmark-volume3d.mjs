@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Optional WebGL2 experiment. See docs/guides/benchmark-viewer.md.
-import { createHash } from "node:crypto";
-import { createRequire } from "node:module";
-import { cpus, release } from "node:os";
+import { distribution, environment, runBenchmark, trackScripts } from "./benchmark.mjs";
 import { parseArgs } from "node:util";
 import { launchGraphicsBrowser, validateMetal } from "./graphics-browser.mjs";
 import { serveReview } from "./review-server.mjs";
@@ -18,8 +16,7 @@ if (!["256", "512", "1024"].includes(raster)) throw new RangeError("Use --raster
 const size = Number(raster);
 const report = {
   status: "failed", started: new Date().toISOString(), cycles: 24,
-  environment: { engine, node: process.version, os: process.platform, arch: process.arch,
-    release: release(), cpu: cpus()[0]?.model, playwright: createRequire(import.meta.url)("playwright/package.json").version },
+  environment: { engine, ...environment() },
   viewport: { width: Math.max(800, size + 32), height: Math.max(600, size + 32) },
   warmup: [], samples: [], failures: []
 };
@@ -198,25 +195,17 @@ async function prepare({ large, tint, size }) {
 }
 
 function summarize(input) {
-  const sorted = input.filter(Number.isFinite).sort((a, b) => a - b);
-  const n = sorted.length;
-  if (n < 20) return { n, median: null, p95: null };
-  return { n, median: (sorted[Math.floor((n - 1) / 2)] + sorted[Math.floor(n / 2)]) / 2,
-    p95: sorted[Math.ceil(n * 0.95) - 1] };
+  const values = input.filter(Number.isFinite);
+  return values.length < 20 ? { n: values.length, median: null, p95: null } : distribution(values);
 }
 
 async function run(browser, url) {
   const page = await browser.newPage({ viewport: report.viewport, deviceScaleFactor: 1 });
-  report.environment.browser = browser.version();
-  const scripts = [];
   page.on("pageerror", error => report.failures.push(error.message));
-  page.on("response", response => {
-    if (response.request().resourceType() === "script") scripts.push(response.body().then(bytes =>
-      [new URL(response.url()).pathname, createHash("sha256").update(bytes).digest("hex")]));
-  });
+  const scriptHash = trackScripts(page);
   await page.goto(url + "test-host/");
   report.fixture = await page.evaluate(prepare, { large, tint, size });
-  report.buildSHA256 = createHash("sha256").update(JSON.stringify((await Promise.all(scripts)).sort())).digest("hex");
+  report.buildSHA256 = await scriptHash();
   const cdp = large && engine === "chromium" && await page.context().newCDPSession(page);
   async function memory(collect) {
     if (collect) await cdp.send("HeapProfiler.collectGarbage");
@@ -261,17 +250,4 @@ async function run(browser, url) {
   report.status = "verified";
 }
 
-const { server, url } = await serveReview();
-let browser;
-try {
-  browser = await launchGraphicsBrowser(engine);
-  await run(browser, url);
-} catch (error) {
-  report.failures.push(error.message);
-  process.exitCode = 1;
-} finally {
-  await browser?.close();
-  server.closeAllConnections();
-  server.close();
-  console.log(JSON.stringify(report, null, 2));
-}
+await runBenchmark(await serveReview(), () => launchGraphicsBrowser(engine), report, run);

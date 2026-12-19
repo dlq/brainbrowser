@@ -2,15 +2,15 @@
 // Opt-in smoke test for two trusted local viewer archives. Install the
 // packages offline in separate hosts and exchange JSON sessions and findings.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { installArchive } from "./embedding/install.mjs";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import playwright from "playwright";
-import { embeddingAssets } from "./verify-embedding.mjs";
+import { embeddingAssets } from "./embedding/assets.mjs";
 import { verifyPairedRollback } from "./verify-paired-rollback.mjs";
 
 const engine = process.env.BROWSER_ENGINE ?? "chromium";
@@ -23,20 +23,16 @@ let browser;
 async function install(file, id) {
   const cwd = join(root, id);
   mkdirSync(cwd);
-  writeFileSync(join(cwd, "package.json"), '{"private":true}');
   const archive = resolve(file);
   const digest = createHash("sha256").update(readFileSync(archive)).digest("hex");
-  const args = ["install", "--offline", "--ignore-scripts", "--no-package-lock", "--no-save",
-    "--no-fund", "--no-audit", "--cache", join(cwd, "cache"), archive];
-  if (process.env.npm_execpath) execFileSync(process.execPath, [process.env.npm_execpath, ...args], { cwd });
-  else execFileSync("npm", args, { cwd });
-  const pkg = join(cwd, "node_modules/@brainbrowser/viewer");
+  const dist = installArchive(cwd, archive);
+  const pkg = dirname(dist);
   const manifest = JSON.parse(readFileSync(join(pkg, "package.json"), "utf8"));
   assert.equal(manifest.name, "@brainbrowser/viewer");
   console.log(id, manifest.version, digest);
   const entry = createRequire(join(cwd, "client.mjs")).resolve("@brainbrowser/viewer/geometry");
   const geometry = await import(pathToFileURL(entry));
-  return { digest, dist: join(pkg, "dist"), version: manifest.version, geometry };
+  return { digest, dist, version: manifest.version, geometry };
 }
 
 async function check({ dist, version }, record, overlay = null, addLayer = false, tinted = null) {

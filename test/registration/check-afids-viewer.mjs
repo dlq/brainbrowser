@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { installViewer } from "../embedding/install.mjs";
 import { launchGraphicsBrowser } from "../graphics-browser.mjs";
-import { embeddingAssets } from "../verify-embedding.mjs";
+import { embeddingAssets } from "../embedding/assets.mjs";
 
 const [directory, ...engines] = process.argv.slice(2);
 if (!engines.length) throw Error("Pass the atlas.py directory and at least one browser");

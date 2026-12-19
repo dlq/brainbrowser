@@ -10,7 +10,6 @@ on:
       - test/.nvmrc
       - test/package*.json
       - test/embedding/**
-      - test/verify-embedding.mjs
       - test/verify-accessibility.mjs
       - test/nifti1-fixture.js
       - test/registration/**

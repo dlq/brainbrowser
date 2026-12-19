@@ -24,17 +24,25 @@ export function installViewer(temp) {
   symlinkSync(resolve(import.meta.dirname, "../node_modules"), join(temp, "test/node_modules"), "junction");
   const host = join(temp, "host");
   mkdirSync(host);
-  writeFileSync(join(host, "package.json"), '{"private":true,"type":"module"}');
-  const npm = (cwd, ...args) => {
-    const cli = process.env.npm_execpath ? [process.execPath, process.env.npm_execpath] : ["npm"];
-    const env = { ...process.env, npm_config_offline: "true", npm_config_cache: join(temp, "cache"),
-      npm_config_update_notifier: "false", NO_UPDATE_NOTIFIER: "1" };
-    execFileSync(cli[0], [...cli.slice(1), ...args], { cwd, env, timeout: 45000, stdio: "inherit" });
-  };
-  npm(join(temp, "src/viewer"), "pack", "--pack-destination", host, "--loglevel=error");
+  npm(join(temp, "src/viewer"), join(temp, "cache"), "pack", "--pack-destination", host, "--loglevel=error");
   const archives = readdirSync(host).filter(file => file.endsWith(".tgz"));
   assert.equal(archives.length, 1);
-  npm(host, "install", "--ignore-scripts", "--no-audit", "--no-fund", "--no-save", "--no-package-lock", "./" + archives[0]);
+  return installArchive(host, join(host, archives[0]));
+}
+
+function npm(cwd, cache, ...args) {
+  const command = process.env.npm_execpath ? [process.execPath, process.env.npm_execpath] : ["npm"];
+  const env = { ...process.env, npm_config_offline: "true", npm_config_cache: cache,
+    npm_config_update_notifier: "false", NO_UPDATE_NOTIFIER: "1" };
+  execFileSync(command[0], [...command.slice(1), ...args], { cwd, env, timeout: 45000, stdio: "inherit" });
+}
+
+// Exercise package resolution from a new host, even for a previously built tarball.
+export function installArchive(host, archive) {
+  host = realpathSync(host);
+  writeFileSync(join(host, "package.json"), '{"private":true,"type":"module"}');
+  npm(host, join(host, "cache"), "install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund",
+    "--no-save", "--no-package-lock", resolve(archive));
   const entry = createRequire(join(host, "client.mjs")).resolve("@brainbrowser/viewer");
   assert.equal(entry, join(host, "node_modules/@brainbrowser/viewer/dist/viewer/index.mjs"));
   return dirname(dirname(entry));
