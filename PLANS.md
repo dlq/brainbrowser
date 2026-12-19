@@ -316,6 +316,19 @@ to compare the same scans, builds and hardware under matched conditions.
    disposal and failures to open supported scans as correctness issues
    whenever they surface.
 
+## Revisit the BrainBrowser license
+
+Keep AGPL-3.0-or-later for now and continue the [release checks](#private-release-rehearsal).
+When we discuss long-term stewardship with ACES and McGill, compare keeping
+the current license with MPL-2.0, Apache-2.0 and MIT. Weigh ease of adoption
+in research portals, desktop extensions and commercial applications against
+how much we want improvements to BrainBrowser to remain open.
+
+Use the [provenance review](docs/design/package-review.md#license-text-and-provenance)
+to identify rights holders and permissions needed for the classic code and
+the typed library separately. Record the decision and its rationale.
+Obtain the necessary approvals before changing any license terms.
+
 ## Next decisions
 
 1. Repeat the [T1 landmark checks](test/registration/README.md#reopen-landmarks-in-the-installed-viewer), [MGZ browser check](test/registration/README.md#open-the-same-mgz-in-the-browser) and [upgrade rehearsal](docs/guides/migration.md#rehearse-an-upgrade-and-rollback) on each candidate. Run the [camera replay](docs/guides/benchmark-viewer.md#repeat-the-volume-camera-regression) on a discrete GPU. Keep synthetic numerical regressions mandatory.
