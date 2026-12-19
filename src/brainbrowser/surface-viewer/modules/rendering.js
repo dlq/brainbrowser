@@ -41,7 +41,7 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
   var camera = new THREE.PerspectiveCamera(30, viewer.dom_element.offsetWidth / viewer.dom_element.offsetHeight, 1, 3000);
   var default_camera_distance = 500;
   var light = new THREE.PointLight(0xFFFFFF);
-  var current_frame;
+  var axes = ["x", "y", "z"];
   var last_frame;
   var effect = renderer;
   var effects = Object.create(null);
@@ -366,22 +366,21 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
     sphere.position.set(x, y, z);
 
     if (viewer.model) {
-      var offset     = viewer.model.userData.model_center_offset;
+      var offset = viewer.model.userData.model_center_offset;
       if (offset !== undefined) {
         sphere.translateX(-offset.x);
         sphere.translateY(-offset.y);
         sphere.translateZ(-offset.z);
       }
-      viewer.model.add(sphere);
-    } else {
-      scene.add(sphere);
     }
-
-    viewer.updated = true;
-
-    return sphere;
-
+    return addToScene(sphere);
   };
+
+  function addToScene(shape) {
+    (viewer.model || scene).add(shape);
+    viewer.updated = true;
+    return shape;
+  }
 
   /**
   * @doc function
@@ -432,18 +431,8 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
     grid.name = name;
     grid.setColors(color_center_line, color_grid);
     grid.position.set(x,y,z);
-    // Used euler_rotation only if present
-    if ( euler_rotation !== undefined ) { grid.setRotationFromEuler(euler_rotation); }
-
-    if (viewer.model) {
-      viewer.model.add(grid);
-    } else {
-      scene.add(grid);
-    }
-
-    viewer.updated = true;
-
-    return grid;
+    if (euler_rotation !== undefined) grid.setRotationFromEuler(euler_rotation);
+    return addToScene(grid);
   };
 
   /**
@@ -545,17 +534,7 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
     var line = new THREE.Line( geometry, material, THREE.LinePieces );
     viewer.trackShape(line);
 
-    if (options.draw === false) {return line;}
-
-    if (viewer.model) {
-      viewer.model.add(line);
-    } else {
-      scene.add(line);
-    }
-
-    viewer.updated = true;
-
-    return line;
+    return options.draw === false ? line : addToScene(line);
   };
 
   /**
@@ -582,45 +561,32 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
   */
   viewer.drawAxes = function(size, options) {
     if (viewer.disposed) return;
-    options      = options || {};
-    var name     = options.name   || "axes";
-    var center   = options.center || new THREE.Vector3(0,0,0);
-    var x_color  = options.x_color >= 0 ? options.x_color : 0xff0000 ;
-    var y_color  = options.y_color >= 0 ? options.y_color : 0x00ff00 ;
-    var z_color  = options.z_color >= 0 ? options.z_color : 0x0000ff ;
+    options = options || {};
+    var center = options.center || new THREE.Vector3();
+    var colors = {
+      x: options.x_color >= 0 ? options.x_color : 0xff0000,
+      y: options.y_color >= 0 ? options.y_color : 0x00ff00,
+      z: options.z_color >= 0 ? options.z_color : 0x0000ff
+    };
     var complete = options.complete === true;
-
-    // If size is not defined set a reasonable default value
+    var group = new THREE.Object3D();
+    group.name = options.name || "axes";
     if (size === undefined) {
       var data = viewer.model_data.get();
       var sizes = data && data.size;
       size = sizes ? Math.max(sizes.x, sizes.y, sizes.z) * 0.6 : 100;
     }
 
-    var axes  = new THREE.Object3D();
-    axes.name = name;
-
-    // X axes
-    axes.add(viewer.drawLine(center, new THREE.Vector3( center.x + size, center.y, center.z), {color: x_color, dashed: false, draw: false}));
-    if (complete) { axes.add(viewer.drawLine(center, new THREE.Vector3(-size + center.x, center.y, center.z), {color: x_color, dashed: true , draw: false})); }
-
-    // Y axes
-    axes.add(viewer.drawLine(center, new THREE.Vector3(center.x, center.y + size, center.z), {color: y_color, dashed: false, draw: false}));
-    if (complete) { axes.add(viewer.drawLine(center, new THREE.Vector3(center.x, -size + center.y, center.z), {color: y_color, dashed: true, draw: false})); }
-
-    // Z axes
-    axes.add(viewer.drawLine(center, new THREE.Vector3(center.x, center.y, center.z + size), {color: z_color, dashed: false, draw: false}));
-    if (complete) { axes.add(viewer.drawLine(center, new THREE.Vector3(center.x, center.y, -size + center.z), {color: z_color, dashed: true,  draw: false})); }
-
-    if (viewer.model) {
-      viewer.model.add(axes);
-    } else {
-      scene.add(axes);
+    function addLine(axis, dashed) {
+      var end = new THREE.Vector3(center.x, center.y, center.z);
+      end[axis] = dashed ? -size + center[axis] : center[axis] + size;
+      group.add(viewer.drawLine(center, end, { color: colors[axis], dashed: dashed, draw: false }));
     }
-
-    viewer.updated = true;
-
-    return axes;
+    axes.forEach(function(axis) {
+      addLine(axis, false);
+      if (complete) addLine(axis, true);
+    });
+    return addToScene(group);
   };
 
   /**
@@ -869,30 +835,18 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
   function renderFrame(timestamp) {
     if (viewer.disposed) return;
     var model = viewer.model;
-    var delta;
-    var rotation;
-
+    // render() draws synchronously, before the first animation timestamp.
+    var delta = last_frame === undefined ? 0 : timestamp - last_frame;
+    var rotation = delta * 0.00015;
+    last_frame = timestamp;
     frame = window.requestAnimationFrame(renderFrame);
 
-    last_frame = current_frame;
-    current_frame = timestamp;
-
-    // render() draws synchronously, before the first animation timestamp.
-    delta = last_frame === undefined ? 0 : current_frame - last_frame;
-    rotation = delta * 0.00015;
-
-    if (viewer.autorotate.x) {
-      model.rotation.x += rotation;
-      viewer.updated = true;
-    }
-    if (viewer.autorotate.y) {
-      model.rotation.y += rotation;
-      viewer.updated = true;
-    }
-    if (viewer.autorotate.z) {
-      model.rotation.z += rotation;
-      viewer.updated = true;
-    }
+    axes.forEach(function(axis) {
+      if (viewer.autorotate[axis]) {
+        model.rotation[axis] += rotation;
+        viewer.updated = true;
+      }
+    });
     if (old_zoom_level !== viewer.zoom) {
       old_zoom_level = viewer.zoom;
       viewer.updated = true;

@@ -29,6 +29,7 @@
   "use strict";
 
   var VolumeViewer = BrainBrowser.VolumeViewer;
+  var spatial = ["xspace", "yspace", "zspace"];
 
   VolumeViewer.volume_loaders.minc = function(description, callback) {
     var options = {
@@ -132,8 +133,7 @@
 
     // Populate the header with the universal fields.
     finishHeader(header);
-    var panels = ["xspace", "yspace", "zspace"];
-    var panelIndex = header.order.map(function(axis) { return panels.indexOf(axis); });
+    var panelIndex = header.order.map(function(axis) { return spatial.indexOf(axis); });
 
     var volume = {
       position: {},
@@ -457,33 +457,22 @@
     }
   }
 
-  /*
-   * Creates common fields all headers must contain.
-   */
+  // The two in-plane axes always follow X, Y, Z order regardless of
+  // the storage order used by the file.
   function finishHeader(header) {
-    header.xspace.name = "xspace";
-    header.yspace.name = "yspace";
-    header.zspace.name = "zspace";
-
-    header.xspace.width_space  = header.yspace;
-    header.xspace.width        = header.yspace.space_length;
-    header.xspace.height_space = header.zspace;
-    header.xspace.height       = header.zspace.space_length;
-
-    header.yspace.width_space  = header.xspace;
-    header.yspace.width        = header.xspace.space_length;
-    header.yspace.height_space = header.zspace;
-    header.yspace.height       = header.zspace.space_length;
-
-    header.zspace.width_space  = header.xspace;
-    header.zspace.width        = header.xspace.space_length;
-    header.zspace.height_space = header.yspace;
-    header.zspace.height       = header.yspace.space_length;
-
-    if (header.voxel_min === undefined)
-      header.voxel_min = 0;
-    if (header.voxel_max === undefined)
-      header.voxel_max = 255;
+    function plane(name, width, height) {
+      var axis = header[name];
+      axis.name = name;
+      axis.width_space = width;
+      axis.width = width.space_length;
+      axis.height_space = height;
+      axis.height = height.space_length;
+    }
+    plane("xspace", header.yspace, header.zspace);
+    plane("yspace", header.xspace, header.zspace);
+    plane("zspace", header.xspace, header.yspace);
+    if (header.voxel_min === undefined) header.voxel_min = 0;
+    if (header.voxel_max === undefined) header.voxel_max = 255;
   }
 
   // Keep accepting decimal strings. Require the whole value so a
@@ -510,7 +499,6 @@
       fail("Invalid MINC header JSON.");
     }
 
-    var spatial = ["xspace", "yspace", "zspace"];
     var order = header && header.order;
     if (Array.isArray(order) && order[0] === "time" && header.time) order = order.slice(1);
     if (!Array.isArray(order) || order.length !== 3 || !spatial.every(function(name) { return order.includes(name); })) {

@@ -640,30 +640,16 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
 
       if (BrainBrowser.WEBGL_UINT_INDEX_ENABLED && !layout.shared) {
         if (model_data.colors.length === 4) {
-          model_data.colors = unrollColors(model_data.colors, model_data.vertices.length / 3);
+          model_data.colors = unrollColors(model_data.colors, layout.count);
         }
-        ready(model_data);
-      } else {
-        // Each buffer must be transferable independently in both directions.
-        var transfer = new Set();
-        function collect(owner, key, Type) {
-          var buffer = owner[key].buffer;
-          if (!(buffer instanceof ArrayBuffer) || transfer.has(buffer)) owner[key] = new Type(owner[key]);
-          transfer.add(owner[key].buffer);
-        }
-        collect(model_data, "vertices", Float32Array);
-        if (model_data.normals) collect(model_data, "normals", Float32Array);
-        collect(model_data, "colors", Float32Array);
-        model_data.shapes.forEach(function(shape) {
-          collect(shape, "indices", Uint32Array);
-          if (shape.cornerNormals) collect(shape, "cornerNormals", Float32Array);
-        });
-
-        viewer.runWorker("deindex", model_data, function(result) {
-          if (!meshLayout(result, layout)) return invalidModel();
-          ready(result);
-        }, { signal: signal, transfer: Array.from(transfer) });
+        return ready(model_data);
       }
+
+      var transfer = deindexBuffers(model_data);
+      viewer.runWorker("deindex", model_data, function(result) {
+        if (!meshLayout(result, layout)) return invalidModel();
+        ready(result);
+      }, { signal: signal, transfer: transfer });
     }, { signal: signal });
 
     function ready(result) {
@@ -672,216 +658,121 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
     }
   }
 
-  function unrollColors(color, num_verts) {
-    var data_color_0, data_color_1, data_color_2, data_color_3;
-    var unrolled_colors;
-    var i, count;
-
-    unrolled_colors = new Float32Array(num_verts * 4);
-
-    data_color_0 = color[0];
-    data_color_1 = color[1];
-    data_color_2 = color[2];
-    data_color_3 = color[3];
-
-    for (i = 0, count = unrolled_colors.length; i < count; i += 4) {
-      unrolled_colors[i]     = data_color_0;
-      unrolled_colors[i + 1] = data_color_1;
-      unrolled_colors[i + 2] = data_color_2;
-      unrolled_colors[i + 3] = data_color_3;
+  // Each buffer must be transferable independently in both directions.
+  function deindexBuffers(model_data) {
+    var transfer = new Set();
+    function collect(owner, key, Type) {
+      var buffer = owner[key].buffer;
+      if (!(buffer instanceof ArrayBuffer) || transfer.has(buffer)) owner[key] = new Type(owner[key]);
+      transfer.add(owner[key].buffer);
     }
+    collect(model_data, "vertices", Float32Array);
+    if (model_data.normals) collect(model_data, "normals", Float32Array);
+    collect(model_data, "colors", Float32Array);
+    model_data.shapes.forEach(function(shape) {
+      collect(shape, "indices", Uint32Array);
+      if (shape.cornerNormals) collect(shape, "cornerNormals", Float32Array);
+    });
+    return Array.from(transfer);
+  }
 
-    return unrolled_colors;
+  function unrollColors(color, count) {
+    var colors = new Float32Array(count * 4);
+    for (var i = 0; i < colors.length; i += 4) colors.set(color, i);
+    return colors;
   }
 
   ///////////////////////////////////////////
   // DISPLAY OF LOADED MODELS
   ///////////////////////////////////////////
 
-  // Creates three.js objects based on the
-  // description in **model_data** and
-  // displays in on the viewer.
+  // Indexed shapes share the model's attributes. Expanded shapes have
+  // per-corner attributes, but picks still refer to the original IDs.
   function displayModel(model_data, filename, options) {
-    options      = options || {};
+    var model = viewer.model;
     var complete = options.complete;
-
-    var new_shapes = createModel(model_data, filename, options);
-    if (!new_shapes) return;
-
-    viewer.triggerEvent("displaymodel", {
-      model:      viewer.model,
-      model_data: model_data,
-      new_shapes: new_shapes,
-    });
-
-    if (complete && !options.signal.aborted) complete();
-  }
-
-  // Create a model that may be composed of several
-  // shapes. Each shape will get their own three.js
-  // object, though they may share attributes and
-  // buffers.
-  function createModel(model_data, filename, options){
-    var model         = viewer.model;
-    var shapes        = model_data.shapes;
-    var is_line       = model_data.type === "line";
-    var render_depth  = options.render_depth;
-    var pick_ignore   = options.pick_ignore;
-    var recenter      = options.recenter || model_data.split;
-    var new_shapes    = [];
-    var shape, shape_data;
-    var i, count;
-    var object_description = {is_line: is_line};
-    var position_buffer, normal_buffer, color_buffer;
-
-    if (!model_data.deindexed) {
-
-      position_buffer = new THREE.BufferAttribute(new Float32Array(model_data.vertices), 3);
-
-      if (model_data.normals) {
-        normal_buffer = new THREE.BufferAttribute(new Float32Array(model_data.normals), 3);
-      }
-
-      if (model_data.colors) {
-        color_buffer = new THREE.BufferAttribute(new Float32Array(model_data.colors), 4);
-      }
-    }
+    var recenter = options.recenter || model_data.split;
+    var new_shapes = [];
+    var shared = !model_data.deindexed && attributes(model_data.vertices, model_data.normals, model_data.colors);
 
     viewer.model_data.add(model_data.name, model_data);
     // A disposal listener on the previous model may have cleared the viewer.
     if (viewer.model_data.get(model_data.name) !== model_data) return;
 
-    if (shapes) {
-      for (i = 0, count = shapes.length; i < count; i++) {
-        shape_data = model_data.shapes[i];
+    model_data.shapes.forEach(function(group, i) {
+      if (!group.indices.length) return;
+      var shape = createShape(model_data, group, shared, recenter);
+      viewer.trackShape(shape);
+      shape.name = group.name || (options.name || filename) + "_" + (i + 1);
+      if (model_data.split) shape.name = i === 0 ? "left" : "right";
+      shape.userData.model_name = model_data.name;
+      shape.userData.original_data = {
+        deindexed: !!model_data.deindexed,
+        vertices: model_data.vertices,
+        indices: group.indices,
+        normals: model_data.normals,
+        colors: model_data.colors
+      };
+      shape.userData.pick_ignore = options.pick_ignore;
+      if (options.render_depth) shape.renderDepth = options.render_depth;
+      new_shapes.push(shape);
+      model.add(shape);
+    });
 
-        if (shape_data.indices.length === 0) {
-          continue;
-        }
-
-        if (!model_data.deindexed) {
-          setShapeColors(color_buffer.array, shape_data.color, shape_data.indices);
-
-          object_description = {
-            position: position_buffer,
-            source:   model_data.vertices,
-            normal:   normal_buffer,
-            color:    color_buffer,
-            index:    new THREE.BufferAttribute(new Uint32Array(shape_data.indices), 1),
-          };
-
-        } else {
-
-          position_buffer = normal_buffer = color_buffer = null;
-
-          position_buffer = new THREE.BufferAttribute(new Float32Array(shape_data.unindexed.position), 3);
-
-          if (shape_data.unindexed.normal) {
-            normal_buffer = new THREE.BufferAttribute(new Float32Array(shape_data.unindexed.normal), 3);
-          }
-
-          if (shape_data.unindexed.color) {
-            color_buffer = new THREE.BufferAttribute(new Float32Array(shape_data.unindexed.color), 4);
-          }
-
-          object_description = {
-            position: position_buffer,
-            normal:   normal_buffer,
-            color:    color_buffer
-          };
-
-        }
-
-        object_description.is_line  = is_line;
-        object_description.centroid = shape_data.centroid;
-        object_description.recenter = recenter;
-
-        shape      = createShape(object_description);
-        viewer.trackShape(shape);
-        shape.name = shape_data.name || (options.name || filename) + "_" + (i + 1);
-        if (model_data.split) shape.name = i === 0 ? "left" : "right";
-
-        shape.userData.model_name = model_data.name;
-
-        shape.userData.original_data = {
-          deindexed: !!model_data.deindexed,
-          vertices: model_data.vertices,
-          indices:  shape_data.indices,
-          normals:  model_data.normals,
-          colors:   model_data.colors,
-        };
-
-        shape.userData.pick_ignore = pick_ignore;
-
-        if (render_depth) {
-          shape.renderDepth = render_depth;
-        }
-
-        new_shapes.push(shape);
-        model.add(shape);
-      }
-    }
-
-    return new_shapes;
+    viewer.triggerEvent("displaymodel", {
+      model: viewer.model,
+      model_data: model_data,
+      new_shapes: new_shapes
+    });
+    if (complete && !options.signal.aborted) complete();
   }
 
-  // Create a three.js object to represent
-  // a shape from the model data 'shapes'
-  // array.
-  function createShape(object_description) {
-    var position       = object_description.position;
-    var position_array = position.array;
-    var normal         = object_description.normal;
-    var color          = object_description.color;
-    var index          = object_description.index;
-    var centroid       = object_description.centroid;
-    var is_line        = object_description.is_line;
-    var recenter       = object_description.recenter;
+  function attributes(position, normal, color) {
+    return {
+      position: new THREE.BufferAttribute(new Float32Array(position), 3),
+      normal: normal && new THREE.BufferAttribute(new Float32Array(normal), 3),
+      color: new THREE.BufferAttribute(new Float32Array(color), 4)
+    };
+  }
 
+  // A repeated index must always read its untouched source coordinates.
+  // Expanded corners occur only once, so they can be recentered in place.
+  function centerPositions(positions, source, indices, centroid) {
+    var count = indices ? indices.length : positions.length / 3;
+    for (var i = 0; i < count; i++) {
+      var offset = (indices ? indices[i] : i) * 3;
+      positions[offset]     = source[offset]     - centroid.x;
+      positions[offset + 1] = source[offset + 1] - centroid.y;
+      positions[offset + 2] = source[offset + 2] - centroid.z;
+    }
+  }
+
+  function createShape(model_data, group, shared, recenter) {
     var geometry = new THREE.BufferGeometry();
-    var index_array, source, position_index;
-    var material, shape;
-    var i, count;
+    var centroid = group.centroid;
+    var buffers = shared;
+    var material, shape, index;
+
+    if (shared) {
+      setShapeColors(shared.color.array, group.color, group.indices);
+      index = new THREE.BufferAttribute(new Uint32Array(group.indices), 1);
+    } else {
+      var expanded = group.unindexed;
+      buffers = attributes(expanded.position, expanded.normal, expanded.color);
+    }
 
     geometry.dynamic = true;
-
     if (recenter) {
-      if (index) {
-        index_array = index.array;
-        // Repeated corners must always use the untouched source coordinates.
-        source = object_description.source;
-        for (i = 0, count = index_array.length; i < count; i++) {
-          position_index = index_array[i] * 3;
-          position_array[position_index]     = source[position_index]     - centroid.x;
-          position_array[position_index + 1] = source[position_index + 1] - centroid.y;
-          position_array[position_index + 2] = source[position_index + 2] - centroid.z;
-        }
-      } else {
-        for (i = 0, count = position_array.length; i < count; i += 3) {
-          position_array[i]     -= centroid.x;
-          position_array[i + 1] -= centroid.y;
-          position_array[i + 2] -= centroid.z;
-        }
-      }
+      var positions = buffers.position.array;
+      centerPositions(positions, shared ? model_data.vertices : positions, index && index.array, centroid);
     }
+    geometry.addAttribute("position", buffers.position);
+    if (index) geometry.addAttribute("index", index);
+    if (buffers.normal) geometry.addAttribute("normal", buffers.normal);
+    else geometry.computeVertexNormals();
+    geometry.addAttribute("color", buffers.color);
 
-    geometry.addAttribute("position", position);
-
-    if (index) {
-      geometry.addAttribute("index", index);
-    }
-
-    if (normal) {
-      geometry.addAttribute("normal", normal);
-    } else {
-      geometry.computeVertexNormals();
-    }
-
-    if(color) {
-      geometry.addAttribute("color", color);
-    }
-
-    if (is_line) {
+    if (model_data.type === "line") {
       material = new THREE.LineBasicMaterial({vertexColors: THREE.VertexColors});
       shape    = new THREE.Line(geometry, material, THREE.LinePieces);
     } else {
@@ -928,41 +819,18 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
     model_data.size = { x: size.x, y: size.y, z: size.z };
   }
 
-  // Used for indexed models.
-  // Will adjust the color buffer by putting shape
-  // colors at the right positions.
+  // A shape can have one color, one per corner (face order), or one per
+  // vertex (original IDs). Prefer corner order when both lengths match.
   function setShapeColors(model_colors, shape_colors, indices) {
-    if (!shape_colors) {
-      return;
-    }
-
-    var mono_color = shape_colors.length === 4;
-    // Shape palettes matching the corner count are already in face order.
-    // A full vertex palette otherwise uses the model's original vertex IDs.
+    if (!shape_colors) return;
+    var single = shape_colors.length === 4;
     var by_corner = shape_colors.length === indices.length * 4;
-    var r, g, b, a;
-    var i, ic, count;
-
-    r = shape_colors[0];
-    g = shape_colors[1];
-    b = shape_colors[2];
-    a = shape_colors[3];
-
-    for (i = 0, count = indices.length; i < count; i++) {
-      if (!mono_color) {
-        ic = (by_corner ? i : indices[i]) * 4;
-        r = shape_colors[ic];
-        g = shape_colors[ic + 1];
-        b = shape_colors[ic + 2];
-        a = shape_colors[ic + 3];
+    for (var i = 0; i < indices.length; i++) {
+      var target = indices[i] * 4;
+      var source = single ? 0 : by_corner ? i * 4 : target;
+      for (var channel = 0; channel < 4; channel++) {
+        model_colors[target + channel] = shape_colors[source + channel];
       }
-
-      ic = indices[i] * 4;
-
-      model_colors[ic]     = r;
-      model_colors[ic + 1] = g;
-      model_colors[ic + 2] = b;
-      model_colors[ic + 3] = a;
     }
   }
 

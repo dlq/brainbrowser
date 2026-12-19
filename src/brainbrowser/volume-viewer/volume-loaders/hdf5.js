@@ -36,6 +36,7 @@
 (function () {
   'use strict';
 
+  var VolumeViewer = BrainBrowser.VolumeViewer;
   var signed_types = { 1: Int8Array, 2: Int16Array, 4: Int32Array };
   var unsigned_types = { 1: Uint8Array, 2: Uint16Array, 4: Uint32Array };
   var native_big_endian = new Uint8Array(new Uint16Array([1]).buffer)[0] === 0;
@@ -576,52 +577,36 @@
       return count;
     }
 
-    /*
-     * link info messages may contain a fractal heap address where we
-     * can find additional link messages for this object. This
-     * happens, for example, when there are lots of links in a
-     * particular group.
-     */
+    // Dense links include their names, so no separate name lookup is needed.
     function hdf5MsgLinkInfo(link) {
       if (getU8() !== 0) throw new Error("Unsupported HDF5 link info version");
       var flags = getU8();
-      if ((flags & 1) !== 0) {
-        getU64();          // max. creation index (IGNORE).
-      }
-      var fh_address = getOffset(); // fractal heap address
+      if (flags & 1) getU64(); // maximum creation index
+      var address = getOffset();
       skip(superblk.offsz); // name index
-      if ((flags & 2) !== 0) {
-        getOffset();       // creation order index (IGNORE).
-      }
-      var spp = tell();
-      if (fh_address < superblk.eof_addr) {
-        seek(fh_address);
-        /* If there is a valid fractal heap address in the link info message, that
-         * means the fractal heap is a collection of link messages. We can ignore
-         * the btree address because we can get the names from the link messages.
-         */
-        var fh = hdf5FractalHeapHeader();
-        var n_msg = 0;
-        fh.blocks.forEach(function(block) {
-          var end = block.end;
-          seek(block.start);
-          while (n_msg < fh.heap_nobj && tell() < end) {
-            // Links never straddle blocks. Unused space after the last
-            // link can exceed four bytes, depending on the next name.
-            if (dv.getUint8(tell()) === 0) {
-              while (tell() < end) {
-                if (getU8() !== 0) throw new Error("Invalid HDF5 link padding");
-              }
-              break;
+      if (flags & 2) getOffset(); // creation order index
+      if (address >= superblk.eof_addr) return;
+
+      seek(address);
+      var heap = hdf5FractalHeapHeader();
+      var count = 0;
+      heap.blocks.forEach(function(block) {
+        seek(block.start);
+        while (count < heap.heap_nobj && tell() < block.end) {
+          // Links never straddle blocks. Only zero padding can follow
+          // the final link when the next one needs a larger block.
+          if (dv.getUint8(tell()) === 0) {
+            while (tell() < block.end) {
+              if (getU8() !== 0) throw new Error("Invalid HDF5 link padding");
             }
-            hdf5MsgLink(link);
-            if (tell() > end) throw new Error("HDF5 link crosses block boundary");
-            n_msg += 1;
+            return;
           }
-        });
-        if (n_msg !== fh.heap_nobj) throw new Error("Missing HDF5 links");
-      }
-      seek(spp);
+          hdf5MsgLink(link);
+          if (tell() > block.end) throw new Error("HDF5 link crosses block boundary");
+          count++;
+        }
+      });
+      if (count !== heap.heap_nobj) throw new Error("Missing HDF5 links");
     }
 
     // MINC uses full-width integers, IEEE floats and fixed strings.
@@ -717,30 +702,19 @@
       link.inflate = true;
     }
 
-    /* Process an "attribute" message. This actually defines an attribute that is
-     * to be associated with a group or dataset (what I generally call a "link"
-     * in this code. Attributes include a name, a datatype, and a dataspace, followed
-     * by the actual data.
-     */
     function hdf5MsgAttribute(sz, link) {
       var ver = getU8();
       var flags = getU8();
-      var nm_len = getU16();
-      var dt_len = getU16();
-      var ds_len = getU16();
-
-      if ((flags & 3) !== 0) {
-        throw new Error('Shared dataspaces and datatypes are not supported.');
+      // Earlier versions pad each field separately to an eight-byte boundary.
+      function fieldLength() {
+        var length = getU16();
+        return ver < 3 ? Math.ceil(length / 8) * 8 : length;
       }
-
-      if (ver === 3) {
-        skip(1); // character set
-      }
-      if (ver < 3) {
-        nm_len = Math.floor((nm_len + 7) / 8) * 8;
-        dt_len = Math.floor((dt_len + 7) / 8) * 8;
-        ds_len = Math.floor((ds_len + 7) / 8) * 8;
-      }
+      var nm_len = fieldLength();
+      var dt_len = fieldLength();
+      var ds_len = fieldLength();
+      if (flags & 3) throw new Error("Shared dataspaces and datatypes are not supported.");
+      if (ver === 3) skip(1); // character set
 
       var att_name = getString(nm_len);
       if (defined(link.attributes[att_name])) throw new Error("Duplicate HDF5 attribute");
@@ -839,28 +813,18 @@
     // Attribute info points to the dense heap and its name index.
     function hdf5MsgAttrInfo(link) {
       var ver = getU8();
-      if (ver !== 0) {
-        throw new Error('Bad attribute information message version: ' + ver);
-      }
-
+      if (ver !== 0) throw new Error("Bad attribute information message version: " + ver);
       var flags = getU8();
+      if (flags & 1) getU16(); // maximum creation index
+      var heap = getOffset();
+      var index = getOffset();
+      if (flags & 2) getOffset(); // creation order index
+      if (heap === Infinity && index === Infinity) return;
 
-      if ((flags & 1) !== 0) {
-        getU16();          // maximum creation index (IGNORE)
-      }
-      var fh_addr = getOffset();
-      var bt_addr = getOffset();
-      if ((flags & 2) !== 0) {
-        getOffset();       // attribute creation order (IGNORE)
-      }
-
-      var spp = tell();
-      if (fh_addr === Infinity && bt_addr === Infinity) return;
-      seek(fh_addr);
+      seek(heap);
       var fh = hdf5FractalHeapHeader();
-      seek(bt_addr);
+      seek(index);
       hdf5IndexedAttributes(fh, hdf5V2BtreeHeader(), link);
-      seek(spp);
     }
 
     // Store one scalar's original bytes. The datatype may appear later in
@@ -934,7 +898,6 @@
       case 20:
       case 22:
       case 24:
-        skip(msg.hm_size);
         break;
       default:
         throw new Error('Unknown message type: ' + msg.hm_type);
@@ -975,6 +938,8 @@
           skip(legacy ? 4 : prefix - 3); // flags, reserved bytes or creation index
           var next = tell() + msg.hm_size;
           if (next > end || (legacy && msg.hm_size % 8)) throw new Error("Invalid HDF5 message size");
+          // A handler can visit a heap or ignore its payload. The block
+          // reader alone advances to the following message.
           hdf5ProcessMessage(msg, link, blocks, seen);
           seek(next);
           count--;
@@ -1002,7 +967,7 @@
         throw new RangeError("Invalid HDF5 dataset address");
       }
       var width = link.type.width;
-      var count = link.dims.reduce(function(n, size) { return n * size; }, 1);
+      var count = shapeProduct(link.dims);
       var length = count * width;
       if (stored && !link.chunk_size) {
         var stored_length = defined(link.data_length) ? link.data_length : length;
@@ -1014,7 +979,7 @@
       // allocating the dataset, even if all its chunks are missing.
       var shape = link.chunk_dims;
       if (link.chunk_size && (!shape.length || shape.length !== link.dims.length ||
-          shape.reduce(function(n, size) { return n * size; }, width) !== link.chunk_size)) {
+          shapeProduct(shape, width) !== link.chunk_size)) {
         throw new RangeError("Invalid HDF5 chunk shape");
       }
       if (!Number.isSafeInteger(length) || length > remaining || link.chunk_size > remaining) {
@@ -1068,6 +1033,10 @@
     return { images: images, dimensions: dimensions };
   }
 
+  function shapeProduct(dims, width) {
+    return dims.reduce(function(n, size) { return n * size; }, defined(width) ? width : 1);
+  }
+
   function childNamed(group, name) {
     if (!group) return;
     for (var i = 0; i < group.children.length; i++) {
@@ -1107,7 +1076,7 @@
     if (typeIsFloat(voxels)) {
       // Floating samples already represent real values. Copy only this
       // dataset, preserving doubles and leaving the input buffer intact.
-      if (image.dims.reduce(function(n, size) { return n * size; }, 1) !== voxels.length) {
+      if (shapeProduct(image.dims) !== voxels.length) {
         throw new Error("Invalid MINC floating data length");
       }
       return voxels.slice();
@@ -1189,7 +1158,7 @@
         order[order.length - 1] !== "vector_dimension" || spatial.sort().join() !== "xspace,yspace,zspace") {
       throw new Error("Expected a trailing MINC RGB vector of three unsigned bytes");
     }
-    var count = image.dims.reduce(function(n, size) { return n * size; }, 1);
+    var count = shapeProduct(image.dims);
     if (count !== image.array.length) throw new Error("Invalid MINC RGB data length");
     return true;
   }
@@ -1222,7 +1191,35 @@
     return new_abuf;
   }
 
-  var VolumeViewer = BrainBrowser.VolumeViewer;
+  // Normalize an individual NetCDF or HDF5 dimension for the classic reader.
+  function mincDimension(dimensions, name, expected) {
+    var dim = childNamed(dimensions, name);
+    if (!defined(dim)) throw new Error("Missing MINC dimension variable.");
+    var attrs = dim.attributes;
+    var spatial = ["xspace", "yspace", "zspace"].indexOf(name);
+    // One affine cannot represent an axis with per-sample coordinates.
+    if (spatial >= 0 && typeof attrs.spacing === "string" && attrs.spacing.trim() === "irregular") {
+      throw new Error("Unsupported irregular MINC spacing for " + name);
+    }
+    var sizes = attrs.length;
+    if (!defined(sizes)) throw new Error("Missing MINC dimension length.");
+    if (sizes.length !== 1 || sizes[0] !== expected || sizes[0] < 1) {
+      throw new Error("Invalid MINC dimension length for " + name);
+    }
+    var axis = {
+      step: defined(attrs.step) ? attrs.step[0] : 1,
+      start: defined(attrs.start) ? attrs.start[0] : 0,
+      space_length: sizes[0]
+    };
+    if (defined(attrs.direction_cosines)) {
+      // Emit an ordinary JSON array even if the file stored a typed array.
+      axis.direction_cosines = Array.from(attrs.direction_cosines);
+    } else if (spatial >= 0) {
+      axis.direction_cosines = [0, 0, 0];
+      axis.direction_cosines[spatial] = 1;
+    }
+    return axis;
+  }
 
   /**
    * @doc function
@@ -1247,64 +1244,12 @@
     if (!defined(image) || !defined(image.array)) {
       throw new Error("Can't find image dataset.");
     }
-    /* Create the header expected by the existing brainbrowser code.
-     */
-    var header = {};
-    var tmp = image.attributes.dimorder;
-    if (typeof tmp !== 'string') {
-      throw new Error("Can't find dimension order.");
-    }
-    header.order = tmp.split(',');
+    var order = image.attributes.dimorder;
+    if (typeof order !== "string") throw new Error("Can't find dimension order.");
+    var header = { order: order.split(",") };
     if (header.order.length !== image.dims.length) throw new Error("Invalid MINC dimension order");
-
-    header.order.forEach(function(dimname, index) {
-      var dim = childNamed(groups.dimensions, dimname);
-      if (!defined(dim)) {
-        throw new Error("Missing MINC dimension variable.");
-      }
-      // One affine cannot represent an axis with per-sample coordinates.
-      var spacing = dim.attributes.spacing;
-      if (/^[xyz]space$/.test(dimname) && typeof spacing === "string" && spacing.trim() === "irregular") {
-        throw new Error("Unsupported irregular MINC spacing for " + dimname);
-      }
-
-      header[dimname] = {};
-
-      tmp = dim.attributes.step;
-      if (!defined(tmp)) {
-        tmp = Float32Array.of(1);
-      }
-      header[dimname].step = tmp[0];
-
-      tmp = dim.attributes.start;
-      if (!defined(tmp)) {
-        tmp = Float32Array.of(0);
-      }
-      header[dimname].start = tmp[0];
-
-      tmp = dim.attributes.length;
-      if (!defined(tmp)) {
-        throw new Error("Missing MINC dimension length.");
-      }
-      if (tmp.length !== 1 || tmp[0] !== image.dims[index] || tmp[0] < 1) {
-        throw new Error("Invalid MINC dimension length for " + dimname);
-      }
-      header[dimname].space_length = tmp[0];
-
-      tmp = dim.attributes.direction_cosines;
-      if (defined(tmp)) {
-        // why is the bizarre call to slice needed?? it seems to work, though!
-        header[dimname].direction_cosines = Array.prototype.slice.call(tmp);
-      }
-      else {
-        if (dimname === "xspace") {
-          header[dimname].direction_cosines = [1, 0, 0];
-        } else if (dimname === "yspace") {
-          header[dimname].direction_cosines = [0, 1, 0];
-        } else if (dimname === "zspace") {
-          header[dimname].direction_cosines = [0, 0, 1];
-        }
-      }
+    header.order.forEach(function(name, index) {
+      header[name] = mincDimension(groups.dimensions, name, image.dims[index]);
     });
 
     var new_abuf;
