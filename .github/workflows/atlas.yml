@@ -15,9 +15,12 @@ on:
       - test/embedding/**
       - test/verify-accessibility.mjs
       - test/nifti1-fixture.js
+      - test/nifti-reference/nibabel.json
       - test/registration/**
       - test/graphics-browser.mjs
       - src/viewer/**
+      - examples/models/functional.nii
+      - examples/models/structural.nii
       - examples/review/viewer-demo.mjs
       - examples/review/viewer.html
       - test/parse-worker.mjs
@@ -55,6 +58,16 @@ jobs:
         run: |
           python -I test/registration/cortex.py "$RUNNER_TEMP/cortex" --download
           node test/registration/check-cortex.mjs "$RUNNER_TEMP/cortex"
+      - name: Verify every scalar in stored and closest RAS order
+        run: |
+          python -I test/registration/samples.py "$RUNNER_TEMP"
+          node test/registration/check-samples.mjs "$RUNNER_TEMP" > "$RUNNER_TEMP/verified-samples.json"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: verified-samples-${{ github.sha }}
+          path: ${{ runner.temp }}/verified-samples.json
+          if-no-files-found: error
+          retention-days: 30
       - name: Check frame rotations and relative directions against QSIPrep
         run: |
           python -I test/registration/diffusion.py "$RUNNER_TEMP/diffusion" --download

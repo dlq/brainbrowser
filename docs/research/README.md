@@ -16,6 +16,30 @@ The audit below describes the pinned baseline. See [P0 verification](evidence.md
 
 The [upstream correction](https://github.com/aces/brainbrowser/pull/378) changes the shared inverse transform and adds a regression test. The [fork integration](https://github.com/dlq/brainbrowser/tree/02f3b5b) combines the typed NIfTI-1 bridge, the private geometry package and an optional DICOM loader. See the [dependency plan](../design/dependencies.md) for the build transition, shipped components and compatibility checks.
 
+## Cite and reproduce a measurement
+
+The [development citation](../../CITATION.cff) credits BrainBrowser contributors
+collectively pending review. Include the exact software you ran. For example,
+cite *BrainBrowser (dlq development fork)*, viewer `0.0.0-dev.52`,
+[commit `18d7e49`](https://github.com/dlq/brainbrowser/tree/18d7e49f19d6e9b8a1c773ad69956cc8dab67ee5)
+for the [dev.52 checks](validation.md#viewer-dev52). Get the commit and
+archive digest from the matching [inventory](../guides/candidate-inventory.md).
+Use `git rev-parse HEAD` for a clean source checkout. Describe any local edits.
+
+- Credit the [original project](https://github.com/aces/brainbrowser) and
+  [Sherif et al. (2015)](https://doi.org/10.3389/fninf.2014.00089) for the
+  original software design. That DOI identifies the paper.
+- Cite each dataset, template and annotation set with its revision, terms
+  and transformations. Credit the acquisition instrument, protocol and
+  processing tools where known, including versions. Record unknowns explicitly.
+  See the [template and landmark credits](../../test/registration/README.md#sources-and-notices)
+  and [FreeSurfer reconstruction](../../test/registration/README.md#individual-cortical-surfaces).
+- Record the coordinate convention, units, transform and direction, frame
+  numbering, interpolation and tolerance. Supply the command, tool versions
+  and expected result, as in the [whole-image check](../../test/registration/README.md#verify-every-sample).
+  Share only permitted outputs. Use a synthetic case for private data and
+  omit participant identifiers, private file paths and sensitive metadata.
+
 ## Age and scope of work
 
 BrainBrowser's [first commit](https://github.com/aces/brainbrowser/commit/996b2c8f6761b16a2a01f772cb3ec738db9cae3b) was on 18 March 2010. At the pinned upstream revision, 38 of 41 tracked paths under src last changed during 2014–2016. This includes vendored files. Last change measures maintenance activity and does not establish code quality.

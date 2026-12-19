@@ -1,0 +1,12 @@
+# Provisional development metadata. Review author credits before a public release.
+cff-version: 1.2.0
+type: software
+title: "BrainBrowser (dlq development fork)"
+authors:
+  - name: "BrainBrowser contributors"
+message: >-
+  Cite this fork with the exact Git commit and package version used.
+  Credit the original BrainBrowser work, datasets and analysis tools separately.
+repository-code: "https://github.com/dlq/brainbrowser"
+url: "https://dlq.ca/brainbrowser/"
+license: AGPL-3.0-or-later

@@ -179,8 +179,10 @@ the archives with `tar` through a local browser route. No scan is served.
 ```sh
 BB_REQUIRE_METAL=1 node test/registration/benchmark-mgz.mjs "$scratch/cortex" \
   build/viewer/brainbrowser-viewer-0.0.0-dev.43.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.52.tgz > comparison.json 2> device.log
+  build/viewer/brainbrowser-viewer-0.0.0-dev.53.tgz > comparison.json 2> device.log
 ```
+
+Repeat with viewer dev.52 as the first archive to isolate candidate changes.
 
 Omit `BB_REQUIRE_METAL` to use Playwright's default device. Both archives
 load under separate module paths in a single browser page. The benchmark
@@ -231,6 +233,37 @@ Use a new directory to repeat with fresh downloads. The Python step
 writes a notice and numerical references there. The Node step checks
 compressed file digests before passing 4 KiB chunks through the gzip
 stream reader. It reports counts and maximum absolute errors.
+
+## Verify every sample
+
+Start with [Reproduce](#reproduce) and [Individual cortical surfaces](#individual-cortical-surfaces)
+using the same scratch directory. Keep the two tracked NIfTI demos in
+`examples/models/`. Once the inputs and geometry build are ready, run offline.
+
+```sh
+"$scratch/env/bin/python" -I test/registration/samples.py "$scratch" &&
+node test/registration/check-samples.mjs "$scratch" > "$scratch/verified-samples.json"
+```
+
+The [NiBabel reference](samples.py) verifies the eight original file hashes
+before decoding. It writes `samples.json` with dimensions and SHA-256 for
+each stream of scaled values. Stored order follows the file grid. Closest
+RAS order uses NiBabel's `as_closest_canonical` without interpolation.
+Both orders vary X fastest and frame last. Compare little-endian binary64
+values exactly, normalizing signed zero and rejecting missing or nonfinite samples.
+
+The [Node check](check-samples.mjs) calls `sample()` for every point in each
+order. Expect `status` to be `verified` and `samplesPerOrder` to be
+**91,962,338** across two demos (including all 137 functional frames),
+four MNI volumes and two FreeSurfer volumes. A mismatch exits with an
+error. The test checks scalar interpretation and ordering. Anatomical
+correspondence requires [separate review](#reopen-landmarks-in-the-installed-viewer).
+
+Retain `verified-samples.json` alongside the tested Git commit. CI uploads
+only this report as `verified-samples-<commit>` for 30 days. It records
+tool versions, source digests, shapes and the two verified digests per image.
+Keep input volumes in place and follow the [source notices](#sources-and-notices)
+and [demo provenance review](../../docs/research/provenance.md).
 
 ## What is being compared
 
