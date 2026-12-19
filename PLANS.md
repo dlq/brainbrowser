@@ -335,14 +335,16 @@ preview hold and the rest of the scan. Neither time measures screen presentation
 Backing storage after disposal returned to its warmup level in all four runs.
 These samples cannot capture all transient allocations or GPU memory.
 
-With dev.41, Chromium, Firefox and WebKit each ran the [eight-frame
+With dev.43, Chromium, Firefox and WebKit each ran the [eight-frame
 fixture](test/benchmark-viewer.mjs) 100 times in each of three modes
 (sequential, paged and paged with a registered mask). Each also ran 20
 cycles with a 256³ volume and mask. All 960 measured disposals left zero
-pending reads, playback callbacks, host children or workers. In Chromium,
-backing storage, node count and listener count were unchanged between
-the last warmup and final disposal after garbage collection. The heap
-grew by 173–294 KiB across the four runs. These counters exclude GPU memory.
+pending reads, playback callbacks, host children or workers. The browser
+script hashes matched the modules in the private viewer archive and the
+fixture at `7b02c3b`. In Chromium, backing storage, node count and
+listener count were unchanged between the last warmup and final disposal
+after garbage collection. The heap grew by 198.5–294.4 KiB across the
+four runs. These counters exclude GPU memory.
 
 In the [longer check](docs/guides/benchmark-viewer.md) on dev.36, Chromium
 completed 1,000 cycles per mode. Every disposal cleared the same four

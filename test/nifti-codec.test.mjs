@@ -303,19 +303,23 @@ test("NIfTI-2 accepts exact large dimensions and offsets, rejects unsafe fields 
 const interval = (start, end) => Array.from({ length: end - start }, (_, i) => start + i);
 function trackedSource(bytes) {
   const visited = [];
+  // Reuse an unaligned range buffer. Only the latest read remains valid.
+  const staging = new Uint8Array(3 + 17).subarray(3);
   return {
     size: bytes.length, visited,
     async read(start, length, signal) {
       signal.throwIfAborted();
-      assert.ok(length > 0 && length <= 17);
+      assert.ok(start >= 0 && length > 0 && length <= staging.length && start + length <= bytes.length);
       visited.push(...interval(start, start + length));
-      return bytes.slice(start, start + length);
+      staging.fill(0xa5);
+      staging.set(bytes.subarray(start, start + length));
+      return staging.subarray(0, length);
     }
   };
 }
 
 for (const version of [1, 2]) {
-  test(`NIfTI-${version} sequential and paged reads match direct qform sampling of scaled uint32`, async () => {
+  test(`NIfTI-${version} sequential and paged reads match direct scaled uint32 qform samples with a reused buffer`, async () => {
     const little = version === 1;
     const { bytes, view, prefix, offset } = fixture({ version, little, code: 768, bits: 32, extra: 32 });
     if (version === 1) {
