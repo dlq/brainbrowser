@@ -1,13 +1,34 @@
-# Validation history through viewer dev.52
+# Validation history through viewer dev.53
 
 This record preserves results for the builds and environments named below.
 See the [active plan](../../PLANS.md) for pending decisions, the
 [acceptance criteria](../design/acceptance.md) for test requirements
 and the [refactor audit](../audit.md) for comparisons with dev.43.
 
+## Viewer dev.53
+
+The [candidate archives](../design/package-review.md) pair viewer dev.53
+with unchanged geometry dev.37. The [error review](../design/errors.md)
+covers playback recovery and classic surface diagnostics. Tests compare
+saved selections and rendered tiles against dev.43 and dev.52.
+
+The [whole-image comparison](../../test/registration/README.md#verify-every-sample)
+now runs as part of the registration workflow. The packaged viewer matched
+NiBabel on all 91,962,338 scalar values per order in both stored and
+closest-RAS traversals. MNI and FreeSurfer results matched dev.52 exactly.
+Each of Chromium, Firefox and WebKit reopened 64 independent anatomical
+landmarks and matched 288 oblique panel pixels. Metal on the integrated
+Apple M3 GPU checked 49,152 measured rays against the two references.
+The maximum difference was one level per colour channel.
+
+On the synthetic examples, the three engines passed the 320 CSS pixel
+layout, keyboard focus, reduced motion and retry checks. Chromium also
+exercised forced colours. The WKWebView accessibility tree check passed
+on macOS. See [open manual and device trials](../../PLANS.md#accessibility-before-release).
+
 ## Viewer dev.52
 
-Compare [viewer dev.52 and geometry dev.37](../design/package-review.md)
+Compare [viewer dev.52 and geometry dev.37](https://github.com/dlq/brainbrowser/blob/18d7e49f19d6e9b8a1c773ad69956cc8dab67ee5/docs/design/package-review.md)
 with dev.51 and the fixed dev.43 reference. The [regression cases](https://github.com/dlq/brainbrowser/commit/b62168fdd5a66be3d2f6285e0aa2236b872137f9)
 exercise sheared half-voxel ties in both registration directions, missing
 reslice samples, invalidated paired findings, malformed NIfTI-1 and NIfTI-2

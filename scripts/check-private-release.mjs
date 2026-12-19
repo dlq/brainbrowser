@@ -4,9 +4,11 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
+import { inspectArchive } from "./archive-contents.mjs";
+import { packageFiles } from "./package-contents.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const json = path => JSON.parse(readFileSync(path, "utf8"));
@@ -34,13 +36,43 @@ export function checkReceipt(pkg, bytes, receipt) {
   assert.deepEqual(files.sort(), pkg.members.map(m => [m.path.slice("package/".length), m.bytes]).sort());
 }
 
-function check(pkg) {
+// Exercise the proposed version without making a publishable manifest.
+// Only the version and its two documentation references may differ.
+export function betaManifest(preview) {
+  checkMetadata(preview, "viewer");
+  return { ...preview, version: "1.0.0-beta.1" };
+}
+
+function packBeta(scratch, pkg, preview, offline) {
+  const manifest = betaManifest(preview);
+  const stage = join(scratch, "viewer");
+  const expected = new Map(pkg.members.map(m => [m.path, m.sha256]));
+  for (const [file, source] of packageFiles(root, "viewer", preview)) {
+    let bytes = readFileSync(join(root, source));
+    if (["package.json", "README.md", "dist/api.html"].includes(file)) {
+      assert.equal(createHash("sha256").update(bytes).digest("hex"), expected.get("package/" + file), file);
+      const text = bytes.toString();
+      assert(text.includes(preview.version), "Missing viewer version in " + file);
+      bytes = Buffer.from(text.replaceAll(preview.version, manifest.version));
+      expected.set("package/" + file, createHash("sha256").update(bytes).digest("hex"));
+    }
+    const target = join(stage, file);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, bytes);
+  }
+  assert.deepEqual(json(join(stage, "package.json")), manifest);
+  const file = "brainbrowser-viewer-" + manifest.version + ".tgz";
+  offline(stage, "pack", "--pack-destination", scratch, "--silent");
+  const bytes = readFileSync(join(scratch, file));
+  const members = inspectArchive(file, bytes, expected, 32 * 1024 * 1024);
+  return { manifest, file, bytes, members };
+}
+
+function check(pkg, beta = false) {
   const id = pkg.name.split("/")[1];
   const archive = join(root, pkg.path);
-  const manifest = json(join(root, "src", id, "package.json"));
-  checkMetadata(manifest, id);
-  const { name, version } = manifest;
-  const file = basename(archive);
+  const preview = json(join(root, "src", id, "package.json"));
+  checkMetadata(preview, id);
   const scratch = mkdtempSync(join(tmpdir(), "brainbrowser-" + id + "-"));
   try {
     const install = mkdtempSync(join(scratch, "install-"));
@@ -58,12 +90,15 @@ function check(pkg) {
     ], { cwd, env, encoding: "utf8", timeout: 45000 });
 
     // Inspect exactly the bytes we will install. Never accept flags from the caller.
-    const bytes = readFileSync(archive);
-    assert.equal(createHash("sha256").update(bytes).digest("hex"), pkg.sha256, "Candidate changed");
-    writeFileSync(join(scratch, file), bytes);
+    const original = readFileSync(archive);
+    assert.equal(createHash("sha256").update(original).digest("hex"), pkg.sha256, "Candidate changed");
+    const { manifest, file, bytes, members } = beta ? packBeta(scratch, pkg, preview, offline) :
+      { manifest: preview, file: basename(archive), bytes: original, members: pkg.members };
+    const { name, version } = manifest;
+    if (!beta) writeFileSync(join(scratch, file), bytes);
     const output = offline(scratch, "publish", "--dry-run", "--tag=next", "--json", "--loglevel=error", "./" + file);
     const receipt = JSON.parse(output)[name];
-    checkReceipt(pkg, bytes, receipt);
+    checkReceipt({ name, version, bytes: bytes.length, members }, bytes, receipt);
     console.log(receipt.id, "offline npm dry run passed", receipt.integrity);
 
     writeFileSync(join(install, "package.json"), '{"private":true,"type":"module"}');
@@ -110,5 +145,6 @@ if (import.meta.main) {
     { cwd: root, encoding: "utf8", maxBuffer: 8 * 1024 * 1024 }));
   assert.deepEqual(inventory.source.differingPaths, [], "Rehearse a committed candidate");
   for (const pkg of inventory.packages) check(pkg);
+  check(inventory.packages.find(pkg => pkg.name === "@brainbrowser/viewer"), true);
   console.log("Private rehearsal passed at", inventory.source.commit, "without publication");
 }

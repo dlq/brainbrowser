@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Create or verify a private dev.52 reviewer ZIP after npm run test:release."""
+"""Create or verify a private dev.53 reviewer ZIP after npm run test:release."""
 import argparse
 import hashlib
 import io
@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DOCS = ROOT / "build/docs"
-VERSIONS = {"@brainbrowser/viewer": "0.0.0-dev.52", "@brainbrowser/geometry": "0.0.0-dev.37"}
+VERSIONS = {"@brainbrowser/viewer": "0.0.0-dev.53", "@brainbrowser/geometry": "0.0.0-dev.37"}
 
 
 def digest(data):
@@ -30,7 +30,7 @@ def kit():
     revision = report["source"]["commit"]
     packages = report["packages"]
     if {p["name"]: p["version"] for p in packages if p["private"]} != VERSIONS:
-        raise SystemExit("Expected private viewer dev.52 and geometry dev.37")
+        raise SystemExit("Expected private viewer dev.53 and geometry dev.37")
 
     npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
     if not npm:
@@ -50,6 +50,8 @@ def kit():
     files = {
         "README.md": Path(__file__).with_name("candidate.md").read_bytes().replace(b"@REVISION@", revision.encode()),
         "LICENSE": (ROOT / "LICENSE").read_bytes(),
+        "CITATION.cff": (ROOT / "CITATION.cff").read_bytes(),
+        "SECURITY.md": (ROOT / "SECURITY.md").read_bytes(),
         "notices/viewer.txt": (ROOT / "src/viewer/NOTICE.txt").read_bytes(),
         "notices/geometry.txt": (ROOT / "src/geometry/NOTICE.txt").read_bytes(),
         "inventory.json": raw,

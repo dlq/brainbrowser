@@ -14,10 +14,19 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Viewer dev.53 stops a failed playback run and keeps `playing` accurate
+  when a custom clock throws. A delayed failure reports stage `playback`.
+  The [examples](docs/guides/examples.md) give recovery instructions and
+  clear stale values on fatal display loss. Geometry remains dev.37. See
+  the [compatibility matrix](docs/guides/support.md#beta-compatibility)
+  and [reviewer kit](docs/guides/candidate-inventory.md#assemble-the-dev53-evaluation-kit).
+- Classic surface errors use fixed messages. Hosts should stop parsing
+  worker diagnostics out of error text. Use the viewer and matching
+  workers from the same revision.
 - Viewer dev.52 and geometry dev.37 add credits and source instructions
   in `NOTICE.txt` and mark experimental APIs and implementation helpers
   in the installed reference. Runtime modules, declarations and saved
-  formats are unchanged. See the [private evaluation guide](docs/guides/candidate-inventory.md#assemble-the-dev52-evaluation-kit).
+  formats are unchanged. See the [dev.52 evaluation guide](https://github.com/dlq/brainbrowser/blob/18d7e49f19d6e9b8a1c773ad69956cc8dab67ee5/docs/guides/candidate-inventory.md#assemble-the-dev52-evaluation-kit).
 - The [support guide](docs/guides/support.md) identifies the preferred
   imports, experimental 3D controls, source and license. The combined
   reference flags implementation helpers.

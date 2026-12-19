@@ -31,6 +31,10 @@ separate from these commands.
 
 ## Library consumers
 
+The [failure and recovery review](../docs/design/errors.md) maps errors
+to tests and recovery steps. All three public examples exercise narrow
+layouts, keyboard focus and failure recovery. Run the [whole-image check](registration/README.md#verify-every-sample)
+separately with its pinned public inputs.
 From a clean checkout after setup, `npm run test:release` rehearses the
 [private release](../docs/guides/candidate-inventory.md#rehearse-a-private-release)
 without a browser. It checks the [API baseline](../docs/design/public-api.md),
@@ -263,9 +267,9 @@ unmodified builds.
 
 | Component | Minimum lines | Minimum branches |
 | --- | ---: | ---: |
-| Geometry | 96% | 95% |
-| Viewer | 94% | 91% |
-| Classic including workers | 95% | 88% |
+| Geometry | 99% | 98% |
+| Viewer | 97% | 95% |
+| Classic including workers | 98% | 93% |
 | Plugins | 99% | 99% |
 
 The runner fails if an entire source of counts goes missing (Node,

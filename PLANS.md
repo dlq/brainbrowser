@@ -16,22 +16,19 @@ This is the active plan for the fork. See the [changelog](CHANGELOG.md),
 
 ## Current phase · Stabilize the private build
 
-Keep **dev.43** as the stable private reference. Its archived ZIP and
-checksums give us a fixed point before the refactoring passes. Compare
-also with [dev.51](https://github.com/dlq/brainbrowser/tree/cfc2675ca505911d6c11906528e6b5c86dbc540b)
-(geometry dev.36) to isolate changes since the last pass. The
-[module boundaries](docs/design/architecture.md#module-boundaries) apply
-to the [private candidate](docs/guides/candidate-inventory.md#assemble-the-dev52-evaluation-kit)
-at [`18d7e49`](https://github.com/dlq/brainbrowser/tree/18d7e49f19d6e9b8a1c773ad69956cc8dab67ee5)
-with viewer dev.52 and geometry dev.37. Run the [migration checks](docs/guides/migration.md#rehearse-an-upgrade-and-rollback)
-against both before considering a change to the evaluation pin.
+Keep **dev.43** as the stable private reference. Use
+[dev.52](https://github.com/dlq/brainbrowser/tree/18d7e49f19d6e9b8a1c773ad69956cc8dab67ee5)
+as the comparison for the [dev.53 evaluation kit](docs/guides/candidate-inventory.md#assemble-the-dev53-evaluation-kit).
+The viewer changes playback failure recovery. Geometry stays at dev.37.
+Run the [migration checks](docs/guides/migration.md#rehearse-an-upgrade-and-rollback)
+against both references and keep the [module boundaries](docs/design/architecture.md#module-boundaries)
+and [API support policy](docs/design/public-api.md) in force.
 
-To reproduce the dev.52 ZIP, start at that exact commit. The
-[Linux, Windows and macOS builders](https://github.com/dlq/brainbrowser/actions/runs/50536349467)
+To reproduce the comparison ZIP, use the exact dev.52 commit above.
+The [Linux, Windows and macOS builders](https://github.com/dlq/brainbrowser/actions/runs/50536349467)
 matched the local SHA-256
 `092d6f4282ab0fd1646517edefa27ed86a99de1e88650de6ddd77fb8acf06fac`.
-Later roadmap edits leave the [package hashes](docs/design/package-review.md)
-unchanged but produce a different ZIP because it records the checkout.
+Use the [package review](docs/design/package-review.md) for dev.53 archive hashes.
 
 Independent anatomy and screen-reader trials and a discrete GPU replay
 remain open. Keep the evaluation ZIP, its source revision and its hashes intact.
@@ -123,16 +120,16 @@ Apply this to numerical changes, examples, benchmarks and published claims.
   changed input being rejected. Keep the record usable outside the UI.
 - **Make the evidence repeatable.** Ask contributors for a minimal fixture,
   a command, expected values and justified tolerances. Prefer an analytical
-  answer or an independent tool. Turn the [dev.52 whole-image comparison](docs/research/validation.md#viewer-dev52)
-  into a repeatable check against NiBabel in stored and RAS order. Report
+  answer or an independent tool. Run the [whole-image comparison](test/registration/README.md#verify-every-sample)
+  against NiBabel in stored and RAS order. Keep the JSON results. Report
   disagreements, skipped cases and hardware limits alongside successes.
 - **Respect data access and credit.** Prefer synthetic inputs. For public
   data, record the source, version, checksum, citation and reuse terms.
   Provide download steps when redistribution is restricted. Keep private
   scans, paths, identifiers and sensitive findings out of public examples,
   logs and reports. Use a synthetic substitute for confidential cases.
-- **Make releases citable.** Before public distribution, add a reviewed
-  `CITATION.cff`, credit software and dataset contributors and plan a
+- **Make releases citable.** Before public distribution, review the provisional
+  [citation metadata](CITATION.cff), credit software and dataset contributors and plan a
   durable archive with a version-specific DOI. Link each release to its
   source, locked tools, [build inventory](docs/guides/candidate-inventory.md),
   checksums, methods and machine-readable results. Ask an independent
@@ -155,28 +152,18 @@ and installed examples in step with every private build.
 - **Before distribution** — Recheck the [release decisions](docs/guides/migration.md#release-decisions-still-required).
   Compare actual onboarding results before making public usability claims.
 
-### Deferred error handling and troubleshooting
+### Error handling and troubleshooting
 
-Schedule a separate review after the private release rehearsal. The
-[code audit](docs/audit.md) covered individual failures. Trace each failure
-from the typed and classic loaders, workers and renderers through the public
-API to the controls, readouts and announcements in the examples.
+The [dev.53 review](docs/design/errors.md) covers typed loading, display,
+playback, overlays, surfaces, exports and classic loading and worker errors.
+Regression tests cover all three reported failures from dev.51. Keep checking
+that replacement stays quiet, a failed clock stops its run, a lost display
+clears invalid measurements and truncated input gets useful recovery advice.
 
-- Record which calls throw, reject, emit an event or fall back to slices.
-  Check cancellation, duplicate reports and failures after a preview or
-  successful load. Specify which measurements remain valid and when to
-  clear them. Keep raw causes, file names and private URLs out of messages.
-- Start with three cases reproduced on dev.51. A truncated file gets advice
-  to try a smaller scan. A simulated loss of a slice canvas stops the playback
-  example without an explanation. A custom clock that throws while scheduling
-  playback can leave `viewer.playing` true.
-- Test one actionable, accessible message per failure, quiet replacement
-  of superseded requests, accurate controls and successful retry. Include
-  keyboard and [screen reader trials](#accessibility-before-release).
-- Expand [Troubleshooting](docs/guides/troubleshooting.md) by symptom.
-  Show how to diagnose failed imports, incomplete reads, memory limits,
-  playback, 3D fallback and failed exports. Include a tested host example
-  that handles both events and rejected operations without reporting twice.
+Repeat the [consumer tests](test/README.md#library-consumers) with each
+candidate. Check [Troubleshooting](docs/guides/troubleshooting.md) against
+the actual controls and [private reporting guidance](SECURITY.md). Human
+review of announcements and host-specific logging remains open.
 
 ## Versions and revisions
 
@@ -189,8 +176,8 @@ without rebuilding the packages.
 | Role | Viewer | Standalone geometry |
 | --- | --- | --- |
 | Stable private reference | `0.0.0-dev.43` | `0.0.0-dev.29` |
-| Comparison | `0.0.0-dev.51` | `0.0.0-dev.36` |
-| Next private evaluation | `0.0.0-dev.52` | `0.0.0-dev.37` |
+| Comparison | `0.0.0-dev.52` | `0.0.0-dev.37` |
+| Next private evaluation | `0.0.0-dev.53` | `0.0.0-dev.37` |
 
 - **Git revisions** identify the checkout. Tests, CI and site-only edits
   can advance the revision without changing either package.
@@ -241,7 +228,10 @@ the [private archives](docs/design/package-review.md), the
 [public API baseline](docs/design/public-api.md), npm's offline dry run
 and fresh installs of each package. Keep [release evidence and rollback
 instructions](docs/guides/candidate-inventory.md#rehearse-a-private-release)
-with the candidate. The rehearsal grants no publishing authority.
+with the candidate. The [temporary beta rehearsal](docs/guides/candidate-inventory.md#rehearse-the-viewer-beta-offline)
+keeps the private flag. [Rebuild the source download](docs/guides/candidate-inventory.md#verify-the-source-download)
+before release. Follow the [release procedure](docs/guides/migration.md#beta-publication-and-rollback)
+only after the release owners authorize publication.
 
 The [archive and licensing review](docs/design/package-review.md) found
 that minification can drop every BrainBrowser notice. Run the [bundle

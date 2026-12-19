@@ -67,6 +67,7 @@ and saved measurements as sensitive.
 
 ## Development and evidence
 
+- [Error handling and recovery](design/errors.md), [private reporting](../SECURITY.md) and [how to cite and reproduce a measurement](research/README.md#cite-and-reproduce-a-measurement)
 - [Contributing](../CONTRIBUTING.md), [test guide](../test/README.md) and [current code audit](audit.md)
 - [Product direction](design/positioning.md), [target architecture](design/architecture.md), [decision records](design/decisions.md), [dependency migration](design/dependencies.md) and [acceptance criteria](design/acceptance.md)
 - [Viewer lifecycle and GPU benchmark](guides/benchmark-viewer.md) and [HTTP loading and playback benchmark](guides/benchmark-remote.md)

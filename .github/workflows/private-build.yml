@@ -74,6 +74,13 @@ jobs:
           python -I test/private-build/candidate.py "$KIT"
           python -I test/private-build/candidate.py --verify "$KIT"
           node -p "process.env.RUNNER_OS + '=' + require('node:crypto').hash('sha256', require('node:fs').readFileSync(process.env.KIT))" >> "$GITHUB_OUTPUT"
+      - name: Rebuild the packages from the public source download
+        if: runner.os == 'Linux' && github.event_name == 'push' && !github.event.repository.private
+        run: |
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --max-time 150 --retry 2 --output "$RUNNER_TEMP/source.zip" \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/archive/$GITHUB_SHA.zip"
+          python -I test/private-build/source.py "$RUNNER_TEMP/source.zip"
 
   compare-kits:
     needs: candidate

@@ -1,4 +1,4 @@
-# BrainBrowser private evaluation · viewer dev.52
+# BrainBrowser private evaluation · viewer dev.53
 
 Keep this kit private. It includes geometry dev.37, local documentation and
 three synthetic examples. It includes no scans or classic viewer binaries.
@@ -7,8 +7,8 @@ Keep the stable build and the comparison available for rollback.
 | Role | Viewer | Geometry | Source commit |
 | --- | --- | --- | --- |
 | Stable reference | dev.43 | dev.29 | `7b02c3b6d4fa727818a26e9236eb9269eb69973a` |
-| Comparison | dev.51 | dev.36 | `cfc2675ca505911d6c11906528e6b5c86dbc540b` |
-| This candidate | dev.52 | dev.37 | `@REVISION@` |
+| Comparison | dev.52 | dev.37 | `18d7e49f19d6e9b8a1c773ad69956cc8dab67ee5` |
+| This candidate | dev.53 | dev.37 | `@REVISION@` |
 
 ## Try it offline
 
@@ -28,12 +28,15 @@ you use for work. Stop the server with Ctrl+C when finished.
   176 and 192. Play from frame 1 and check that playback stops at frame 4.
 - [ ] **Findings.** Save a point, move away and restore it. Check that both
   the stored voxel and value return to what you saved.
+- [ ] **Recovery.** Try a truncated synthetic file, then reload the
+  sample. Confirm there is one useful message, no old result and no
+  file name in the status. Verify the centre again. Do not use a real scan.
 
 For an embedding trial start with the [local quick start](http://127.0.0.1:8012/getting-started.html).
 In an isolated project, substitute the absolute path to this kit.
 
 ```sh
-npm install --offline --ignore-scripts --no-audit --no-fund /path/to/kit/docs/brainbrowser-viewer-0.0.0-dev.52.tgz
+npm install --offline --ignore-scripts --no-audit --no-fund /path/to/kit/docs/brainbrowser-viewer-0.0.0-dev.53.tgz
 ```
 
 Use `@brainbrowser/viewer/geometry` with this viewer. For a separate
@@ -48,7 +51,7 @@ revision. The inventory describes the build checkout, including classic and
 demo inputs. Its two package hashes correspond to the files under `docs/`
 with the same filenames. Use the [matching source](https://github.com/dlq/brainbrowser/tree/@REVISION@)
 or ask the builder for that revision if it is only available locally.
-See `LICENSE`, the package notices under `notices/` and the
+See `LICENSE`, `CITATION.cff`, `SECURITY.md`, the notices under `notices/` and the
 [credits](http://127.0.0.1:8012/support.html#source-and-license).
 
 From a clean clone with the ZIP outside it, use Node 24.24.0, npm 11.21.3
@@ -65,8 +68,8 @@ python3 -I test/private-build/candidate.py --verify /path/to/kit.zip
 ## Independent checks in the source checkout
 
 Keep the same device, fixtures and settings between runs. Use the Git
-revisions above in separate checkouts. Start with the same task on dev.51,
-compare dev.52 and check any differences against dev.43. Follow these
+revisions above in separate checkouts. Start with the same task on dev.52,
+compare dev.53 and check any differences against dev.43. Follow these
 protocols in the candidate checkout. Its review demo uses a different
 synthetic image from the three offline examples.
 

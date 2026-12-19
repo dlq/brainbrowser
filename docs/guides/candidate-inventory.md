@@ -73,16 +73,41 @@ and its lockfiles available. To roll back, restore the matching archives,
 manifest and lockfile together, reinstall and repeat the
 [saved-state checks](migration.md#rehearse-an-upgrade-and-rollback).
 
-### Assemble the dev.52 evaluation kit
+### Rehearse the viewer beta offline
+
+The release test also creates a temporary `@brainbrowser/viewer@1.0.0-beta.1`
+from the checked preview. It keeps `private: true` and replaces the version
+in the manifest, README and offline reference. Every other packed file
+must match the preview. It repeats the offline dry run under `next`,
+fresh install, relocated clean reinstall, five imports, reflected voxel
+check and TypeScript client. The temporary archive is discarded. Standalone
+geometry remains a private development package.
+
+### Verify the source download
+
+After setup and `npm run test:release`, download the source ZIP for the
+same commit from the [support page](support.md#source-and-license).
+Use the ZIP outside the checkout. The [check](../../test/private-build/source.py)
+compares the build inputs against the trusted local inventory before
+writing them to an empty directory. It rebuilds both packages there
+without Git or a network connection using the warmed npm cache, then
+compares the complete tarball hashes. Keep the checkout and its package
+cache on the same platform. A different commit or a missing input fails.
+
+```sh
+python3 -I test/private-build/source.py /path/to/source.zip
+```
+
+### Assemble the dev.53 evaluation kit
 
 Keep the [stable dev.43 ZIP](#reproduce-the-private-zip) intact. Compare
-the candidate with both dev.43 and dev.51 using the [migration checks](migration.md#rehearse-an-upgrade-and-rollback).
+the candidate with both dev.43 and dev.52 using the [migration checks](migration.md#rehearse-an-upgrade-and-rollback).
 After `npm run test:release`, use Python 3.9 or later from a clean
 checkout of the candidate. Choose a new output path outside the checkout.
 
 ```sh
-python3 -I test/private-build/candidate.py ../brainbrowser-dev52.zip
-python3 -I test/private-build/candidate.py --verify ../brainbrowser-dev52.zip
+python3 -I test/private-build/candidate.py ../brainbrowser-dev53.zip
+python3 -I test/private-build/candidate.py --verify ../brainbrowser-dev53.zip
 ```
 
 Record the ZIP's SHA-256 separately. The [builder](../../test/private-build/candidate.py)

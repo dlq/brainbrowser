@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { checkMetadata, checkReceipt } from "../scripts/check-private-release.mjs";
+import { betaManifest, checkMetadata, checkReceipt } from "../scripts/check-private-release.mjs";
 
 test("only private development packages with matching fork metadata can enter the rehearsal", () => {
   for (const id of ["viewer", "geometry"]) {
@@ -15,6 +15,15 @@ test("only private development packages with matching fork metadata can enter th
       { publishConfig: { access: "public" } }, { scripts: { prepublishOnly: "do-something" } }
     ]) assert.throws(() => checkMetadata({ ...manifest, ...override }, id), assert.AssertionError);
   }
+});
+
+test("the offline beta rehearsal is viewer-only, stays private and leaves the preview intact", () => {
+  const viewer = Object.freeze(JSON.parse(readFileSync(new URL("../src/viewer/package.json", import.meta.url))));
+  const beta = betaManifest(viewer);
+  assert.deepEqual(beta, { ...viewer, version: "1.0.0-beta.1", private: true });
+  assert.throws(() => betaManifest(beta));
+  assert.throws(() => betaManifest({ ...viewer, private: false }));
+  assert.throws(() => betaManifest(JSON.parse(readFileSync(new URL("../src/geometry/package.json", import.meta.url)))));
 });
 
 test("the npm dry run must describe the inspected tarball and its exact file list", () => {

@@ -1,6 +1,6 @@
 # Private npm archive review
 
-19 December 2026 · [Evaluation kit](../guides/candidate-inventory.md#assemble-the-dev52-evaluation-kit) · [Consumer guide](../guides/support.md)
+19 December 2026 · [Evaluation kit](../guides/candidate-inventory.md#assemble-the-dev53-evaluation-kit) · [Consumer guide](../guides/support.md)
 
 **Keep AGPL-3.0-or-later for this fork.** The evidence below covers two
 private archives and a sample build. It cannot establish rights ownership
@@ -9,13 +9,20 @@ remain private pending the [release decisions](../../PLANS.md#npm-release-strate
 
 | Archive | Bytes | Files | SHA-256 |
 | --- | ---: | ---: | --- |
-| `build/viewer/brainbrowser-viewer-0.0.0-dev.52.tgz` | 332,411 | 242 | `98d7a40633914edebfddc2f75419ee2318cb34d74521dfa89bf9f9f362622be0` |
+| `build/viewer/brainbrowser-viewer-0.0.0-dev.53.tgz` | 332,888 | 242 | `27fb4485e0c803dd152d1a9218eab0946001116aa46bbcb3a2c0051f99550312` |
 | `build/geometry/brainbrowser-geometry-0.0.0-dev.37.tgz` | 172,251 | 151 | `3e9ead57b609ae0a6810c0170c43802000cae34b9cdd9bfc6d0dc73654d6a7be` |
 
-Compared with [viewer dev.51 and geometry dev.36](https://github.com/dlq/brainbrowser/tree/cfc2675ca505911d6c11906528e6b5c86dbc540b),
-each package adds `NOTICE.txt` and updates `package.json`, `README.md`
-and `dist/api.html`. All source modules, runtime JavaScript, type
-declarations and maps match their predecessors byte for byte.
+Compared with [viewer dev.52](https://github.com/dlq/brainbrowser/tree/18d7e49f19d6e9b8a1c773ad69956cc8dab67ee5),
+the viewer changes the playback module, its TypeScript source and both
+maps, `package.json`, `README.md` and the version in `dist/api.html`.
+Runtime exports and declarations are unchanged. Standalone geometry
+dev.37 is byte-identical to the comparison archive. The classic surface
+privacy fix is outside both npm packages.
+
+The [source download check](../guides/candidate-inventory.md#verify-the-source-download)
+rebuilds both packages from verified inputs without Git and compares
+their hashes. It tests the build inputs and current availability. Review
+the actual source offer and retention arrangements separately.
 
 ## Contents and attribution
 
