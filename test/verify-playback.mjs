@@ -650,6 +650,15 @@ export async function verifyPlayback(page) {
         if (!await viewer.setVolume("only")) return; // Headless fallback without WebGL2.
         const canvas = node.querySelector(".brainbrowser-volume canvas");
         await viewer.setFrame(1);
+        // Hidden planes should repaint only when needed for the fallback.
+        const ctx = slice.getContext("2d");
+        slice.dispatchEvent(new Event("contextlost"));
+        ctx.clearRect(0, 0, slice.width, slice.height);
+        slice.dispatchEvent(new Event("contextrestored"));
+        if (ctx.getImageData(0, 0, 1, 1).data[3] !== 0 || viewer.volumeMode !== "only" ||
+            !planes.hidden || document.activeElement !== canvas || viewer.selection.frame !== 1) {
+          throw Error("A hidden slice restoration redrew the grid or disrupted the active volume");
+        }
         // The first page will be gone while frame 2 is in flight.
         viewer.setPosition({ space: "storedVoxel", xyz: [2, 3, 0] });
         const pending = viewer.setFrame(2);
@@ -679,7 +688,8 @@ export async function verifyPlayback(page) {
         }
         release.resolve();
         await pending;
-        if (planes.hidden || document.activeElement !== (moveFocus ? node : slice) || viewer.selection.value !== 2232 ||
+        if (planes.hidden || ctx.getImageData(0, 0, 1, 1).data[3] !== 255 ||
+            document.activeElement !== (moveFocus ? node : slice) || viewer.selection.value !== 2232 ||
             !slice.getAttribute("aria-description")?.includes("Frame 2. Value 2232.")) {
           throw Error("Did not restore the new frame on WebGL fallback");
         }

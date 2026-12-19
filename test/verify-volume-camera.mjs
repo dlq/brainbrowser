@@ -104,6 +104,19 @@ export async function verifyVolumeCamera(page) {
         await viewer.restore(source, checkpoint);
         chords.push([original, read()]);
       }
+      // Capture refreshes the raster synchronously. Exercise aiming through
+      // a paint at the same size, then a resize before ResizeObserver runs.
+      const target = panel();
+      const aiming = () => target.getAttribute("aria-keyshortcuts").includes("Escape");
+      const value = viewer.selection.value;
+      target.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+      await viewer.exportPNG({ panels: "visible" });
+      if (!aiming()) throw Error("An unchanged raster cancelled keyboard aiming");
+      host.style.width = 256 / devicePixelRatio + "px";
+      await viewer.exportPNG({ panels: "visible" });
+      if (target.width !== 256 || aiming() || viewer.selection.value !== value) {
+        throw Error("A resized raster retained an obsolete keyboard target or changed the sample");
+      }
       return { before, after, session, restored, a, b, edges, chords, errors, wheel, maximum };
     });
     const { before, after, session, restored, a, b, errors, wheel, maximum } = results;

@@ -379,14 +379,26 @@ export async function verifySlices(page) {
     assert.deepEqual(await tiles.evaluateAll(all => all.map(c => c.dataset.slice)), ["1", "3"]);
     await click(tiles.nth(1), 0.1, 0.1);
     assert.deepEqual((await picks()).at(-1), [4, 6, 3]);
+    // Loss on a host-owned canvas in the grid must not invalidate the tiles.
+    assert.equal(await tile.evaluate(async canvas => {
+      const extra = canvas.parentElement.appendChild(document.createElement("canvas"));
+      extra.dispatchEvent(new Event("contextlost"));
+      extra.remove();
+      return (await window.sliceTest.view.exportPNG(128)).type;
+    }), "image/png");
     // A standalone view has no viewer to redraw a restored canvas. It
     // must refuse a blank export until its caller paints the grid again.
-    assert.ok(await tile.evaluate(async canvas => {
+    assert.deepEqual(await tile.evaluate(async canvas => {
+      const { view, draw } = window.sliceTest;
+      const exportable = () => view.exportPNG(128).then(() => true, () => false);
       canvas.dispatchEvent(new Event("contextlost"));
+      let failure;
+      try { draw(); } catch (error) { failure = error.message; }
+      const during = await exportable();
       canvas.getContext("2d").clearRect(0, 0, canvas.width, canvas.height);
       canvas.dispatchEvent(new Event("contextrestored"));
-      return window.sliceTest.view.exportPNG().then(() => false, () => true);
-    }));
+      return { failure, during, restored: await exportable() };
+    }), { failure: "Canvas 2D unavailable", during: false, restored: false });
     await draw({ cursor: true });
     const png = await page.evaluate(async () => {
       const blob = await window.sliceTest.view.exportPNG(768);

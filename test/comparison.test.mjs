@@ -141,7 +141,24 @@ test("reject malformed, singular, nonfinite and ill-conditioned registrations", 
     assert.equal(result.reason, "invalid-registration");
     assert.equal(result.b.value, null);
   }
-  assert.equal(createComparison(image(), image(), { registration: {} }).probe(cursor).linked, false);
+  for (const registration of [{}, { aToB: identity, bToA: identity }]) {
+    assert.equal(createComparison(image(), image(), { registration }).probe(cursor).reason, "invalid-registration");
+  }
+  assert.equal(createComparison(image(), image()).probe(cursor).reason, "missing-registration");
+  assert.throws(() => createComparison(image(), image(), shared).probe({ ...cursor, from: "c" }), /a or b/);
+});
+
+test("an unavailable source orientation stops the probe while host errors propagate", () => {
+  const b = { ...image(), sample() { assert.fail("invalid link sampled the partner"); } };
+  for (const [space, reason] of [["worldMM", "missing-world"], ["rasVoxel", "invalid-position"]]) {
+    const position = { space, xyz: [0, 0, 0] };
+    const result = createComparison(image(null), b, shared).probe({ ...cursor, position });
+    assert.equal(result.reason, reason);
+    assert.equal(result.b.location, null);
+  }
+  const error = new Error("decoder retired");
+  const host = { ...image(), locate() { throw error; } };
+  assert.throws(() => createComparison(host, b, shared).probe(cursor), error);
 });
 
 test("missing volumes or unknown geometry never silently use index alignment", () => {
@@ -232,6 +249,23 @@ test("continuous nonlinear probes use the corresponding directed field before sa
   assert.deepEqual(pair.probe({
     ...cursor, from: "b", position: { space: "worldMM", xyz: [2.5, 1, 1] }
   }), forward);
+});
+
+test("world probes retain a displacement at a translated half voxel and reject overflow", () => {
+  for (const [origin, dx, expected] of [
+    [100, .5 - 2 ** -54, 0], [100, .5, 1], [100, .5 + 2 ** -53, 1],
+    [Number.MAX_VALUE, Number.MAX_VALUE, null]
+  ]) {
+    const affineMM = [[1, 0, 0, origin], identity[1], identity[2]];
+    const aToB = createDisplacementField({
+      dimensions: [1, 1, 1], affineMM, vectorsMM: Float64Array.of(dx, 0, 0)
+    });
+    const pair = createComparison(image(affineMM), image(affineMM), { registration: { deformation, aToB } });
+    const result = pair.probe({ ...cursor, position: { space: "worldMM", xyz: [origin, 0, 0] } });
+    assert.equal(result.a.value, 0);
+    assert.equal(result.b.value, expected);
+    assert.equal(result.reason, expected === null ? "outside-deformation" : null);
+  }
 });
 
 test("missing directions, unavailable displacement support and incorrect field objects fail closed", () => {

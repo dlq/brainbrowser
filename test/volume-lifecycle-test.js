@@ -355,6 +355,35 @@
     }
   });
 
+  QUnit.test("a host redirecting focus during a mouse press keeps the drag and shortcuts inactive", function(assert) {
+    var viewer = mount();
+    try {
+      viewer.loadVolume(fixture());
+      var panel = viewer.volumes[0].display.getPanel("zspace");
+      var canvas = panel.canvas;
+      var input = viewer.dom_element.appendChild(document.createElement("input"));
+      var point = panel.volume.getWorldCoords();
+      var box = canvas.getBoundingClientRect();
+      canvas.addEventListener("focus", function() { input.focus(); }, { once: true });
+      canvas.dispatchEvent(new MouseEvent("mousedown", {
+        bubbles: true, cancelable: true, ctrlKey: true, clientX: box.left + 4, clientY: box.top + 4
+      }));
+      assert.strictEqual(document.activeElement, input);
+      assert.strictEqual(viewer.active_panel, null);
+      assert.notOk(panel.mouse.left, "the rejected press releases the tracked button without a mouseup");
+      assert.ok(canvas.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, cancelable: true })),
+        "no document drag handler consumes the next move");
+      assert.notOk(pressRight(canvas), "the canvas does not own shortcuts");
+      assert.deepEqual(panel.volume.getWorldCoords(), point, "the rejected press leaves the voxel alone");
+      canvas.focus();
+      press(canvas, 17);
+      assert.strictEqual(panel.anchor, null, "refocusing cannot revive the rejected measurement");
+      assert.ok(pressRight(canvas), "a fresh focus restores keyboard navigation");
+    } finally {
+      viewer.dispose();
+    }
+  });
+
   QUnit.test("an interrupted mouse drag cannot move linked voxels or restart a measurement", function(assert) {
     var viewer = mount();
     try {
