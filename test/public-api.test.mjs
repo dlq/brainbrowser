@@ -20,17 +20,20 @@ function fixture(t, changes = {}) {
   });
   const files = {
     "src/geometry/package.json": manifest("geometry", "./dist/index.mjs", { "./sample": "./dist/sample.mjs" }),
-    "src/viewer/package.json": manifest("viewer", "./dist/viewer/index.mjs"),
+    "src/viewer/package.json": manifest("viewer", "./dist/viewer/index.mjs", { "./geometry": "./dist/geometry/index.mjs" }),
     "build/geometry/index.mjs": 'export { sample } from "./sample.mjs";',
     "build/geometry/index.d.mts": 'export { sample, type Options } from "./sample.mjs";',
-    "build/geometry/sample.mjs": "export function sample() {} export function helper() {}",
+    "build/geometry/sample.mjs": "export function sample() {} export function helper() {} export function detail() {}",
     "build/geometry/detail.d.mts": "export type Scale = number;",
     "build/geometry/sample.d.mts": `type Limit = number;
       export interface Options { max?: Limit; scale?: import("./detail.mjs").Scale }
       export declare function sample(options: Options): string;
       export declare function sample(): string;
+      export declare function detail(): void;
       /** @internal Low-level helper. */
       export declare function helper(): void;`,
+    "build/geometry/mirror.mjs": 'export { sample } from "./sample.mjs";',
+    "build/geometry/mirror.d.mts": 'export { sample, type Options } from "./sample.mjs";',
     "build/viewer/index.mjs": "export function createViewer() {}",
     "build/viewer/index.d.mts": `import type { Options } from "../geometry/sample.mjs";
       export declare function createViewer(): { load(options: Options): Promise<void>; };`
@@ -41,7 +44,7 @@ function fixture(t, changes = {}) {
     const [before, after] = changes[path] ?? [];
     writeFileSync(file, before ? source.replace(before, after) : source);
   }
-  return publicAPI(root);
+  return publicAPI(root, { internalHelpers: ["helper"], previewHelpers: ["detail"] });
 }
 
 test("report the affected export, type, overload, viewer member or supporting declaration", async t => {
@@ -51,18 +54,69 @@ test("report the affected export, type, overload, viewer member or supporting de
   for (const [file, before, after, reason] of [
     ["src/geometry/package.json", '"./sample"', '"./other"', /@brainbrowser\/geometry\/other/],
     ["build/geometry/sample.mjs", "function sample() {}", "const sample = {};", /sample \w+ object/],
-    ["build/geometry/index.d.mts", ", type Options", "", /Options \w+ type geometry\/sample/],
     [types, "max?", "max", /Options \w+ type/],
     [types, "Limit = number", "Limit = string", /Limit \w+ support/],
     ["build/geometry/detail.d.mts", "number", "string", /Scale \w+ support/],
     [types, "export declare function sample(): string;", "", /sample \w+ function/],
-    [types, "@internal", "", /helper \w+ function/],
     ["build/viewer/index.d.mts", "options:", "options?:", /viewer\.load/]
   ]) {
     const actual = await fixture(t, { [file]: [before, after] });
     assert.throws(() => checkAPI(actual, expected), reason);
   }
   checkAPI(await fixture(t, { [types]: ["max?", "/** Small maximum. */   max ?"] }), expected);
+});
+
+test("both geometry roots must expose the same types and runtime bindings", async t => {
+  const mirror = { "src/viewer/package.json": ["geometry/index.mjs", "geometry/mirror.mjs"] };
+  await fixture(t, mirror);
+  await assert.rejects(fixture(t, {
+    "src/viewer/package.json": ['"./geometry"', '"./other"']
+  }), /Both geometry roots/);
+  await assert.rejects(fixture(t, {
+    ...mirror, "build/geometry/mirror.d.mts": [", type Options", ""]
+  }), /mirror geometry export Options/);
+  await assert.rejects(fixture(t, {
+    ...mirror, "build/geometry/mirror.d.mts": [", type Options", ", type Options, type Options as Extra"]
+  }), /mirror geometry export Extra/);
+  await assert.rejects(fixture(t, {
+    ...mirror, "build/geometry/mirror.mjs": ['{ sample } from "./sample.mjs";', "function sample() {}"]
+  }), /mirror geometry export sample/);
+});
+
+test("helpers stay on standalone geometry subpaths even through aliases", async t => {
+  for (const name of ["helper", "detail"]) {
+    await assert.rejects(fixture(t, {
+      "build/geometry/index.mjs": ["{ sample", "{ " + name + ", sample"],
+      "build/geometry/index.d.mts": ["{ sample", "{ " + name + ", sample"]
+    }), /Unexpected helper export geometry /);
+    const alias = 'export { ' + name + ' as exposed } from "../geometry/sample.mjs";';
+    await assert.rejects(fixture(t, {
+      "build/viewer/index.mjs": ["export function", alias + " export function"],
+      "build/viewer/index.d.mts": ["import type", alias + " import type"]
+    }), /Unexpected helper export viewer exposed/);
+  }
+  await assert.rejects(fixture(t, {
+    "src/viewer/package.json": ['"./geometry":', '"./slices":"./dist/geometry/sample.mjs","./geometry":']
+  }), /Unexpected helper export viewer\/slices/);
+  await assert.rejects(fixture(t, {
+    "build/viewer/index.mjs": ["function createViewer() {}", '{ detail as createViewer } from "../geometry/sample.mjs";']
+  }), /Unexpected helper binding viewer createViewer/);
+});
+
+test("only reviewed standalone geometry helpers may sit outside the root", async t => {
+  const types = "build/geometry/sample.d.mts";
+  await assert.rejects(fixture(t, { [types]: ["@internal", ""] }), /Unexpected helper export .* helper/);
+  await assert.rejects(fixture(t, {
+    [types]: ["export declare function detail(): void;", ""],
+    "build/geometry/sample.mjs": ["export function detail() {}", ""]
+  }), /Missing geometry preview helper detail/);
+  await assert.rejects(fixture(t, {
+    [types]: ["function detail", "function extra"],
+    "build/geometry/sample.mjs": ["function detail", "function extra"]
+  }), /Unreviewed geometry subpath export .* extra/);
+  await assert.rejects(fixture(t, {
+    "build/geometry/index.d.mts": [", type Options", ""]
+  }), /Unreviewed geometry subpath export .* Options/);
 });
 
 test("reject mismatches between runtime and declared exports before accepting a baseline", async t => {

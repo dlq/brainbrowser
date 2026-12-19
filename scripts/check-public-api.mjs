@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, posix } from "node:path";
 import { pathToFileURL } from "node:url";
+import { previewHelpers, internalHelpers } from "./api-support.mjs";
 
 const root = dirname(import.meta.dirname);
 const require = createRequire(join(root, "test/package.json"));
@@ -77,10 +78,53 @@ function collect(item, seen) {
   });
 }
 
-export async function publicAPI(checkout = root) {
+// Resolve aliases before classifying exports. Updating a signature baseline
+// must never promote an implementation helper to a supported entry point.
+function checkSupport(entries, policy) {
+  const root = entries.get("geometry");
+  const bundled = entries.get("viewer/geometry");
+  if (!root || !bundled) throw Error("Both geometry roots are required");
+  const exceptions = new Map([
+    ...policy.internalHelpers.map(name => [name, "@internal function"]),
+    ...policy.previewHelpers.map(name => [name, "function"])
+  ]);
+  const helpers = new Map();
+  for (const [path, { names, runtime }] of entries) {
+    const subpath = path.startsWith("geometry/");
+    for (const [name, item] of names) {
+      if (item.internal || exceptions.has(item.name) || exceptions.has(name)) {
+        if (!subpath || name !== item.name || exceptions.get(name) !== item.kind || helpers.has(name)) {
+          throw Error(`Unexpected helper export ${path} ${name} (${item.name})`);
+        }
+        helpers.set(name, runtime[name]);
+      } else if (subpath && (root.names.get(name) !== item || root.runtime[name] !== runtime[name])) {
+        throw Error(`Unreviewed geometry subpath export ${path} ${name}`);
+      }
+    }
+  }
+  for (const name of exceptions.keys()) {
+    if (!helpers.has(name)) throw Error(`Missing geometry preview helper ${name}`);
+  }
+  // A stale declaration can give a re-exported function an unrelated name.
+  const bindings = new Set(helpers.values());
+  for (const [path, { runtime }] of entries) {
+    if (path.startsWith("geometry/")) continue;
+    for (const [name, value] of Object.entries(runtime)) {
+      if (bindings.has(value)) throw Error(`Unexpected helper binding ${path} ${name}`);
+    }
+  }
+  for (const name of new Set([...root.names.keys(), ...bundled.names.keys()])) {
+    if (root.names.get(name) !== bundled.names.get(name) || root.runtime[name] !== bundled.runtime[name]) {
+      throw Error(`viewer/geometry must mirror geometry export ${name}`);
+    }
+  }
+}
+
+export async function publicAPI(checkout = root, policy = { previewHelpers, internalHelpers }) {
   const build = join(checkout, "build");
   const load = declarations(build);
   const seen = new Set();
+  const entries = new Map();
   const lines = [];
   for (const id of ["geometry", "viewer"]) {
     const pkg = JSON.parse(read(join(checkout, "src", id, "package.json")));
@@ -94,6 +138,7 @@ export async function publicAPI(checkout = root) {
       const file = (id === "geometry" ? "geometry/" : "") + target.slice("./dist/".length);
       const names = load(file);
       const runtime = await import(pathToFileURL(join(build, file)));
+      entries.set(id + path.slice(1), { names, runtime });
       lines.push(`${specifier} -> ${target}`);
       for (const name of Object.keys(runtime)) {
         if (!names.has(name) || names.get(name).type) throw Error(`Undeclared runtime export ${specifier} ${name}`);
@@ -108,6 +153,7 @@ export async function publicAPI(checkout = root) {
       }
     }
   }
+  checkSupport(entries, policy);
   const signatures = [];
   for (const item of seen) {
     signatures.push([item.file.slice(0, -4), item.name, digest(item.signatures.join("\n")),
