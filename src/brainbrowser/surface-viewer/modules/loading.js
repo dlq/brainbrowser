@@ -324,7 +324,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
   * viewer.loadColorMapFromURL(url);
   * ```
   */
-  viewer.loadColorMapFromURL  = function(url, options) {
+  viewer.loadColorMapFromURL = function(url, options) {
     load(loader.loadColorMapFromURL, url, loadColorMap, options);
   };
 
@@ -343,7 +343,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
   * viewer.loadColorMapFromFile(file_input);
   * ```
   */
-  viewer.loadColorMapFromFile = function(file_input, options){
+  viewer.loadColorMapFromFile = function(file_input, options) {
     load(loader.loadColorMapFromFile, file_input, loadColorMap, options);
   };
 
@@ -407,20 +407,6 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
     return !options.signal.aborted;
   }
 
-  function loadModel(data, filename, options) {
-    options           = options        || {};
-    var type          = options.format || "mniobj";
-    var parse_options = options.parse  || {};
-
-    // Parse model info based on the given file type.
-    parseModel(data, type, parse_options, options.signal, function(model_data) {
-      model_data.name = options.name || model_data.name || filename;
-      if (!BrainBrowser.loader.checkCancel(options.cancel) && claimModel(model_data.name, options)) {
-        displayModel(model_data, filename, options);
-      }
-    });
-  }
-
   function cancelIntensityLoads(name) {
     var loads = intensity_loads[name];
     if (!loads) return;
@@ -438,15 +424,12 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
   }
 
   function loadIntensityData(text, filename, options) {
-    var name           = options.name   || filename;
-    var type           = options.format || "text";
-    var blend          = options.blend;
-    var model_name     = options.model_name;
-    var model_data     = viewer.model_data.get(model_name);
+    var model_name = options.model_name;
+    var model_data = viewer.model_data.get(model_name);
     var loads = intensity_loads[model_name];
     if (options.order < loads.applied) return;
 
-    SurfaceViewer.parseIntensityData(text, type, function(intensity_data) {
+    SurfaceViewer.parseIntensityData(text, options.format || "text", function(intensity_data) {
       if (options.order < loads.applied || viewer.model_data.get(model_name) !== model_data) return;
       var values = intensity_data && intensity_data.values;
       if (!model_data.vertices || !validScalars(values, model_data.vertices.length / 3) ||
@@ -474,12 +457,12 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
       if (slot < 0) slot = layers.length;
       var fixed = viewer.getAttribute("fix_color_range");
       var previous = fixed && slot > 0 && layers[0];
-      intensity_data.name = name;
+      intensity_data.name = options.name || filename;
       intensity_data.range_min = previous ? previous.range_min : options.min === undefined ? intensity_data.min : options.min;
       intensity_data.range_max = previous ? previous.range_max : options.max === undefined ? intensity_data.max : options.max;
       overlay_order.set(intensity_data, options.order);
       assignPalette(intensity_data, palette);
-      if (blend) {
+      if (options.blend) {
         layers.splice(slot, 0, intensity_data);
       } else {
         loads.applied = options.order;
@@ -642,13 +625,14 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
     viewer.triggerEvent("error", { message: "Invalid surface geometry or vertex attributes." });
   }
 
-  function parseModel(data, type, options, signal, callback) {
-    var error_message;
+  function loadModel(data, filename, options) {
+    var type = options.format || "mniobj";
+    var signal = options.signal;
 
     var worker_url_type = type + "_model";
 
     if (!viewer.worker_urls[worker_url_type]) {
-      error_message = "error in SurfaceViewer configuration.\n" +
+      var error_message = "error in SurfaceViewer configuration.\n" +
         "Model worker URL for " + type + " not defined.\n" +
         "Use 'BrainBrowser.config.set(\"model_types." + type + ".worker\", ...)' to set it.";
 
@@ -657,7 +641,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
     }
 
     viewer.runWorker(worker_url_type, {
-      data: data, options: options, url: viewer.worker_import_url
+      data: data, options: options.parse || {}, url: viewer.worker_import_url
     }, function(model_data) {
       var layout = meshLayout(model_data);
       if (!layout) return invalidModel();
@@ -679,8 +663,10 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
     }, { signal: signal });
 
     function ready(result) {
+      result.name = options.name || result.name || filename;
+      if (loader.checkCancel(options.cancel) || !claimModel(result.name, options)) return;
       findCentroid(result);
-      callback(result);
+      displayModel(result, filename, options);
     }
   }
 
@@ -716,7 +702,6 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
   // per-corner attributes, but picks still refer to the original IDs.
   function displayModel(model_data, filename, options) {
     var model = viewer.model;
-    var complete = options.complete;
     var recenter = options.recenter || model_data.split;
     var new_shapes = [];
     var shared = !model_data.deindexed && attributes(model_data.vertices, model_data.normals, model_data.colors);
@@ -746,10 +731,11 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
     });
 
     viewer.triggerEvent("displaymodel", {
-      model: viewer.model,
+      model: model,
       model_data: model_data,
       new_shapes: new_shapes
     });
+    var complete = options.complete;
     if (complete && !options.signal.aborted) complete();
   }
 
@@ -867,7 +853,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
     options.order = ++sequence;
     var signal = config_base ? viewer.model_signal : viewer.signal;
     options.signal = options.signal ? window.AbortSignal.any([signal, options.signal]) : signal;
-    var format = options.format || "mniobj";
+    var format = options.format || (config_base === "model_types" ? "mniobj" : "text");
     var format_config = config_base && BrainBrowser.config.get(config_base + "." + format);
 
     if (format_config && format_config.binary) {

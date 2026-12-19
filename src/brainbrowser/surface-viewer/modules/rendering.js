@@ -47,6 +47,7 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
   var effects = Object.create(null);
   var canvas = renderer.domElement;
   var old_zoom_level;
+  var draw_failed = false;
   var frame = null;
   var owned = new window.WeakSet();
 
@@ -188,8 +189,8 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
     // The host can restore the previous zoom before the next frame.
     // Keep the canvas dirty until that frame reconciles any export.
     if (old_zoom_level !== viewer.zoom) viewer.updated = true;
-    if (viewer.updated) drawScene();
-    return canvas.toDataURL();
+    if (viewer.updated || draw_failed) drawScene();
+    if (!viewer.disposed) return canvas.toDataURL();
   };
 
   /**
@@ -203,13 +204,13 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
   * ```
   */
   viewer.addEffect = function(effect_name) {
-    if (viewer.disposed || effects[effect_name]) return;
-    var effect;
-    if (BrainBrowser.utils.isFunction(THREE[effect_name])) {
-      effect = new THREE[effect_name](renderer);
-      effect.setSize(viewer.dom_element.offsetWidth, viewer.dom_element.offsetHeight);
-
-      effects[effect_name] = effect;
+    if (viewer.disposed || effects[effect_name] || !BrainBrowser.utils.isFunction(THREE[effect_name])) return;
+    var candidate = new THREE[effect_name](renderer);
+    try {
+      if (!viewer.disposed) candidate.setSize(viewer.dom_element.offsetWidth, viewer.dom_element.offsetHeight);
+      if (!viewer.disposed) effects[effect_name] = candidate;
+    } finally {
+      if (viewer.disposed || effects[effect_name] !== candidate) disposeResource(candidate);
     }
   };
 
@@ -225,11 +226,12 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
   */
   viewer.setEffect = function(effect_name) {
     if (viewer.disposed) return;
-    effect = effects[effect_name] ? effects[effect_name] : renderer;
-    effect.setSize(viewer.dom_element.offsetWidth, viewer.dom_element.offsetHeight);
-    effect.render(scene, camera);  // Not sure why: effects seem to need to render twice before they work properly.
-
+    var candidate = effects[effect_name] || renderer;
+    // Prime the effect before switching so a failed draw leaves the old one usable.
     viewer.updated = true;
+    candidate.setSize(viewer.dom_element.offsetWidth, viewer.dom_element.offsetHeight);
+    if (!viewer.disposed) candidate.render(scene, camera);
+    if (!viewer.disposed) effect = candidate;
   };
 
   /**
@@ -249,7 +251,7 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
     camera.position.set(x, y, z);
     light.position.set(x, y, z);
     // drawScene derives depth from zoom on every redraw.
-    if (z > camera.near && z < 0.9 * camera.far) viewer.zoom = default_camera_distance / z;
+    if (validDepth(z)) viewer.zoom = default_camera_distance / z;
 
     viewer.updated = true;
   };
@@ -277,6 +279,7 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
   * ```
   */
   viewer.resetView = function() {
+    if (viewer.disposed) return;
     var model = viewer.model;
     var inv   = new THREE.Matrix4();
     inv.getInverse(model.matrix);
@@ -287,14 +290,9 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
 
     var offset = model.userData.model_center_offset || new THREE.Vector3(0,0,0);
     model.children.forEach(function(shape) {
-      var centroid   = shape.userData.centroid;
-      var recentered = shape.userData.recentered;
-
-      // The check for original_data tells us
-      // this is a loaded model, rather than
-      // an annotation, etc.
-      if (shape.userData.original_data) {
-        if (centroid && recentered) shape.position.copy(centroid);
+      var data = shape.userData;
+      if (data.original_data) {
+        if (data.recentered && data.centroid) shape.position.copy(data.centroid);
         else shape.position.set(0, 0, 0);
         shape.position.sub(offset);
         shape.rotation.set(0, 0, 0);
@@ -306,8 +304,8 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
           wireframe.material.opacity = 1;
           wireframe.material.transparent = false;
         }
-      } else if (shape.userData.annotation_info) {
-        shape.position.copy(shape.userData.annotation_info.position).sub(offset);
+      } else if (data.annotation_info) {
+        shape.position.copy(data.annotation_info.position).sub(offset);
       }
     });
 
@@ -365,14 +363,8 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
     viewer.trackShape(sphere);
     sphere.position.set(x, y, z);
 
-    if (viewer.model) {
-      var offset = viewer.model.userData.model_center_offset;
-      if (offset !== undefined) {
-        sphere.translateX(-offset.x);
-        sphere.translateY(-offset.y);
-        sphere.translateZ(-offset.z);
-      }
-    }
+    var offset = viewer.model && viewer.model.userData.model_center_offset;
+    if (offset) sphere.position.sub(offset);
     return addToScene(sphere);
   };
 
@@ -407,31 +399,17 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
   */
   viewer.drawGrid = function(size, step, options) {
     if (viewer.disposed) return;
-    options               = options || {};
-    var name              = options.name;
-    var color_center_line = options.color_center_line;
-    var color_grid        = options.color_grid;
-    var x                 = options.x || 0;
-    var y                 = options.y || 0;
-    var z                 = options.z || 0;
-    var euler_rotation    = options.euler_rotation;
-
-    // Define default size and step
-    if (size === undefined || size <= 0) { size = 100; }
-    if (step === undefined || step <= 0) { step = 10; }
+    options = options || {};
+    if (size === undefined || size <= 0) size = 100;
+    if (step === undefined || step <= 0) step = 10;
     checkGridStep(-size, size, step);
-
-    // Define default colors
-    color_center_line = color_center_line >= 0 ? color_center_line : 0x444444;
-    color_grid        = color_grid        >= 0 ? color_grid        : 0x888888;
-
-    // Create the grid
-    var grid  = new THREE.GridHelper(size, step);
+    var grid = new THREE.GridHelper(size, step);
     viewer.trackShape(grid);
-    grid.name = name;
-    grid.setColors(color_center_line, color_grid);
-    grid.position.set(x,y,z);
-    if (euler_rotation !== undefined) grid.setRotationFromEuler(euler_rotation);
+    grid.name = options.name;
+    grid.setColors(options.color_center_line >= 0 ? options.color_center_line : 0x444444,
+      options.color_grid >= 0 ? options.color_grid : 0x888888);
+    grid.position.set(options.x || 0, options.y || 0, options.z || 0);
+    if (options.euler_rotation !== undefined) grid.setRotationFromEuler(options.euler_rotation);
     return addToScene(grid);
   };
 
@@ -639,7 +617,7 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
     viewer.model.traverseVisible(function(shape) {
       var data = shape.userData;
       if ((data.original_data || data.annotation_info) && !data.pick_ignore &&
-          shape.material.opacity >= opacity_threshold) targets.push(shape);
+          shape.material.visible !== false && shape.material.opacity >= opacity_threshold) targets.push(shape);
     });
     var hits = raycaster.intersectObjects(targets, false);
     for (var i = 0; i < hits.length; i++) {
@@ -719,7 +697,7 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
   /**
   * @doc function
   * @name viewer.rendering:changeCenterRotation
-  * @param {center} a Vector3 that indigate the new center
+  * @param {center} a Vector3 with the new center
   *
   * @description
   * Use to change center of rotation.
@@ -818,9 +796,13 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
     }
   }
 
+  function validDepth(z) {
+    return z > camera.near && z < 0.9 * camera.far;
+  }
+
   function updateCameraDepth() {
     var z = default_camera_distance / viewer.zoom;
-    if (z > camera.near && z < 0.9 * camera.far) {
+    if (validDepth(z)) {
       camera.position.z = z;
       light.position.z = z;
     }
@@ -828,7 +810,10 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
 
   function drawScene() {
     updateCameraDepth();
+    // Retry an interrupted draw on export without scheduling endless retries.
+    draw_failed = true;
     effect.render(scene, camera);
+    draw_failed = false;
   }
 
   // Render a single frame on the viewer.
@@ -856,6 +841,7 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
     if (!viewer.disposed && viewer.updated) {
       viewer.updated = false;
       drawScene();
+      if (viewer.disposed) return;
       viewer.triggerEvent("draw", {
         renderer: effect,
         scene: scene,
@@ -893,11 +879,10 @@ BrainBrowser.SurfaceViewer.modules.rendering = function(viewer) {
           });
         }
       } else {
-        multiplier *= camera.position.z / default_camera_distance;
-        camera.position.x -= dx * multiplier * 0.25;
-        light.position.x  -= dx * multiplier * 0.25;
-        camera.position.y += dy * multiplier * 0.25;
-        light.position.y  += dy * multiplier * 0.25;
+        multiplier *= 0.25 * camera.position.z / default_camera_distance;
+        camera.position.x -= dx * multiplier;
+        camera.position.y += dy * multiplier;
+        light.position.copy(camera.position);
       }
       viewer.updated = true;
     }

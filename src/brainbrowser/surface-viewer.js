@@ -691,37 +691,22 @@
       wireframe: "wireframe.worker.js"
     };
 
-    var workers_loaded = 0;
-    var worker_names;
-    var model_types = BrainBrowser.config.get("model_types");
-    var intensity_data_types = BrainBrowser.config.get("intensity_data_types");
-
-    if (model_types !== null) {
-      Object.keys(model_types).forEach(function(type) {
-        workers[type + "_model"] = model_types[type].worker;
+    function register(config, suffix) {
+      var formats = BrainBrowser.config.get(config) || {};
+      Object.keys(formats).forEach(function(type) {
+        workers[type + suffix] = formats[type].worker;
       });
     }
-
-    if (intensity_data_types !== null) {
-      Object.keys(intensity_data_types).forEach(function(type) {
-        workers[type + "_intensity"] = intensity_data_types[type].worker;
-      });
-    }
+    register("model_types", "_model");
+    register("intensity_data_types", "_intensity");
 
     worker_dir = worker_dir.replace(/\/?$/, "/");
     viewer.worker_import_url = BrainBrowser.utils.getWorkerImportURL();
-    worker_names = Object.keys(workers);
-
-    if (worker_names.length === 0) {
-      callback();
-      return;
-    }
-
+    var names = Object.keys(workers);
     var blobs = [];
-    var requests = {};
+    var requests = new Set();
     viewer.addEventListener("eventmodelcleanup", function() {
-      Object.keys(requests).forEach(function(name) {
-        var request = requests[name];
+      requests.forEach(function(request) {
         request.onreadystatechange = null;
         request.abort();
       });
@@ -729,20 +714,20 @@
       viewer.worker_urls = {};
     });
 
-    worker_names.forEach(function(name) {
-      var url = worker_dir + workers[name];
-      SurfaceViewer.worker_urls[name] = viewer.worker_urls[name] = url;
-      if (!inline || !window.URL.createObjectURL || !window.URL.revokeObjectURL) {
-        if (++workers_loaded === worker_names.length) callback();
-        return;
-      }
+    names.forEach(function(name) {
+      SurfaceViewer.worker_urls[name] = viewer.worker_urls[name] = worker_dir + workers[name];
+    });
+    if (!inline || !window.URL.createObjectURL || !window.URL.revokeObjectURL) return callback();
 
-      var request = requests[name] = new XMLHttpRequest();
-      request.open("GET", url);
+    var remaining = names.length;
+    names.forEach(function(name) {
+      var request = new XMLHttpRequest();
+      requests.add(request);
+      request.open("GET", viewer.worker_urls[name]);
       request.onreadystatechange = function() {
         if (request.readyState !== 4 || viewer.disposed) return;
         request.onreadystatechange = null;
-        delete requests[name];
+        requests.delete(request);
         if (request.status >= 200 && request.status < 300 || request.status === 304) {
           try {
             var blob = BrainBrowser.utils.createDataURL(request.response, "application/javascript");
@@ -752,7 +737,7 @@
             // Keep the direct worker URL, just as when createObjectURL is absent.
           }
         }
-        if (++workers_loaded === worker_names.length) callback();
+        if (--remaining === 0) callback();
       };
       request.send();
     });
