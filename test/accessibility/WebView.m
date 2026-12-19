@@ -43,17 +43,17 @@ static id attribute(id element, NSString *key) {
   return CFBridgingRelease(result);
 }
 
-// AXWindows may return the application itself for a nonactivating host.
-// Ask this child alone for a point within its web view, then follow
-// parents only as far as the WebKit document.
-static id webArea(AXUIElementRef app) {
-  AXUIElementRef hit = NULL;
-  CGFloat y = NSScreen.screens.firstObject.frame.size.height - 480;
-  if (AXUIElementCopyElementAtPosition(app, 60, y, &hit) != kAXErrorSuccess) return nil;
-  id node = CFBridgingRelease(hit);
-  for (int i = 0; node && i < 10; i++) {
-    if ([attribute(node, @"AXRole") isEqual:@"AXWebArea"]) return node;
-    node = attribute(node, @"AXParent");
+// AppKit can move the window to accommodate the Dock. Search only our
+// child's AX tree so discovery never depends on a fixed screen coordinate.
+// A nonactivating host can return the application itself as a child.
+static id webArea(id node, int depth) {
+  if (depth > 12) return nil;
+  NSString *role = attribute(node, @"AXRole");
+  if ([role isEqual:@"AXWebArea"]) return node;
+  if (depth && [role isEqual:@"AXApplication"]) return nil;
+  for (id child in attribute(node, @"AXChildren")) {
+    id area = webArea(child, depth + 1);
+    if (area) return area;
   }
   return nil;
 }
@@ -114,7 +114,7 @@ static int observe(NSURL *executable, NSURL *url) {
     @autoreleasepool {
       [[NSRunLoop mainRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.08]];
       if (!host.running) break;
-      id web = webArea(app);
+      id web = webArea((__bridge id)app, 0);
       NSString *phase = web ? attribute(web, @"AXDescription") : nil;
       if (![phase hasPrefix:@"probe "] || [phase isEqual:previous]) continue;
       previous = phase;

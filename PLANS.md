@@ -16,7 +16,7 @@ checksums give us a fixed point before the refactoring passes. Compare
 also with [dev.45](https://github.com/dlq/brainbrowser/tree/d9767acb23a9597835080fe5203182da3e090282)
 (geometry dev.31) to isolate changes since the last pass. The
 [module boundaries](docs/design/architecture.md#module-boundaries) apply
-to the current viewer dev.50 and geometry dev.35. Run the [migration checks](docs/guides/migration.md#rehearse-an-upgrade-and-rollback)
+to the current viewer dev.51 and geometry dev.36. Run the [migration checks](docs/guides/migration.md#rehearse-an-upgrade-and-rollback)
 against both before considering a change to the evaluation pin.
 
 Independent anatomy and screen-reader trials and a discrete GPU replay
@@ -133,6 +133,20 @@ source repository and release process.
    release after external evaluation. Verify the documentation and installed
    package at each stage.
 
+### Private release rehearsal
+
+From a clean checkout after setup, run `npm run test:release`. It checks
+the [private archives](docs/design/package-review.md), the
+[public API baseline](docs/design/public-api.md), npm's offline dry run
+and fresh installs of each package. Keep [release evidence and rollback
+instructions](docs/guides/candidate-inventory.md#rehearse-a-private-release)
+with the candidate. The rehearsal grants no publishing authority.
+
+Before a beta, resolve the standalone geometry exports, review the license
+and notice findings, and agree on the scope and release process. Keep the
+independent anatomical, accessibility and discrete GPU checks open until
+there is evidence from reviewers and target devices.
+
 ### npm release checklist
 
 For each package published to npm, update the installation **and usage**
@@ -150,6 +164,21 @@ instructions as part of the same release.
   checkout. Run the documented JavaScript and TypeScript examples, confirm
   the sample voxel value, test a clean reinstall and verify the live
   [documentation](https://dlq.ca/brainbrowser/) and npm README.
+
+## Accessibility before release
+
+- Run the [installed viewer checks](docs/guides/embedding.md) on each candidate.
+  Verify keyboard-only navigation, focus across layout changes and disposal,
+  frame and voxel readouts, narrow layouts and forced colours. Repeat the
+  [native macOS check](test/accessibility/README.md#check-the-macos-accessibility-tree)
+  where available.
+- Run the [manual screen reader trial](test/accessibility/README.md#manual-screen-reader-trial)
+  with VoiceOver and Safari, then NVDA and Firefox on Windows. Record the
+  actual speech, shortcut conflicts, unexpected repetitions and focus traps.
+- Follow the [low vision and motor access checklist](test/accessibility/README.md#manual-release-checklist)
+  for zoom, reflow, contrast, non-colour feedback, reduced motion and
+  alternatives to dragging. Check 3D rotation separately for pointer-only use.
+  Record untested combinations and distinguish library issues from host controls.
 
 ## Compatibility with host applications
 

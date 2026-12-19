@@ -16,6 +16,8 @@ npm run review
 Keep the server running. Open the [viewer](http://127.0.0.1:8011/viewer/)
 with its synthetic NIfTI. Try the steps by keyboard, then repeat on a
 fresh page with your screen reader. Record any keys that require pass-through.
+Try VoiceOver with Safari and NVDA with Firefox or Chrome where available.
+Include the target host or webview in a separate run.
 
 1. Tab to axial slice 36. Check directions L/R/A/P (left/right/top/bottom)
    and the arrow instructions. Stored voxel (40, 48, 36) has value 136 at
@@ -26,7 +28,7 @@ fresh page with your screen reader. Record any keys that require pass-through.
 3. Return to **Layout**, choose **Lightbox** and Tab to the grid. Press
    Page Down. Focus moves from tile 1 (slice 3) to tile 2 of 12 (slice 9)
    and selects (41, 48, 9), value 92. One Tab should leave the grid.
-4. **Reload** for a changing signal. The last voxel stays at 92 throughout.
+4. Reload the page for a changing signal. The last voxel stays at 92 throughout.
    Activate **Play** and listen for unwanted frame announcements. When
    playback stops, Tab to **Frame**. Check for frame 12 of 12 at 11 seconds.
 5. Open **Voxel signal** and Tab to **Signal frame**. Press Home, Right,
@@ -34,13 +36,46 @@ fresh page with your screen reader. Record any keys that require pass-through.
    Expect frames 1, 2 and 12 of 12 at 0, 1 and 11 seconds, with values
    136, 137 and 147 respectively. Sliders count from one, panels from zero.
 
-Stop the server with Ctrl+C. Copy the following record for each run.
-Include silence, repeated speech and focus traps. Leave skipped checks untested.
+## Manual release checklist
+
+Keep the same server running. Start each check with the [synthetic viewer](http://127.0.0.1:8011/viewer/)
+at frame 1 of 12. These trials cover this demo and build. They do not establish
+conformance or replace testing a host's controls.
+
+- **Magnification and reflow.** Try browser zoom at 200% and a 320 CSS pixel
+  viewport (400% from 1280 pixels). Tab through the controls, panels and
+  Lightbox. Look for clipped labels, obscured focus, unreadable direction
+  letters and horizontal scrolling needed to reach a control. Check that
+  magnifying the page preserves the selection.
+- **Forced colours.** With a system contrast theme active, check focus,
+  buttons, selected options and sliders. Submit `56, 36` under **Stored voxel**.
+  Expect a readable error and unchanged selection. Correct it to `56, 36, 36`
+  and press Enter. Expect **Value 240** and no error. Inspect the crosshair
+  and orientation letters separately. Canvas pixels can keep their own colours.
+- **Without colour.** At `56, 36, 36`, choose **Segmentation** → **Moving sphere**.
+  Switch from **Fill** to **Outline**. Read **Label 1** in both modes, then
+  press End on **Frame** and check **Label 0**. These numbers describe the
+  selected voxel. They cannot convey the shape of a region.
+- **Reduced motion.** With Reduce Motion enabled, check that playback waits
+  for **Play**, **Pause** stops it and **Frame** works one step at a time.
+  In [Compare scans](http://127.0.0.1:8011/), choose **Flicker**. Expect a
+  still image until you act. Use **Show A** and **Show B** to compare manually.
+- **Without dragging.** Click or tap once inside a slice, then reach the same
+  voxel by keyboard or coordinate entry. Check both readouts. Try a single
+  click on the frame track and compare with keyboard steps. In 3D, arrows
+  rotate and +/− zoom. Record the lack of a single-pointer alternative to
+  free rotation separately, even when the keyboard works.
+
+Stop the server with Ctrl+C. Copy this record per run. Include silence,
+repeated speech, lost focus and barriers. For each failure, record the
+affected task, workaround if any, issue or owner and retest result. Mark
+unavailable modes untested and give the reason. Use only synthetic data.
 
 ```text
 Date ____  Revision ____  ZIP hash if verified ____
 OS/version ____  Browser/version ____  Screen reader/version and mode ____
-Step and keys | Focus and displayed result | Actual speech | Pass, fail or untested and why
+Host ____  Input ____  Zoom/viewport ____  Contrast and motion settings ____
+Step and input | Focus and displayed result | Actual speech | Pass, fail or untested and why
 _____________ | __________________________ | _____________ | _____________________________
 ```
 

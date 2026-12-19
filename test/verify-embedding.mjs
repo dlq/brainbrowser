@@ -50,10 +50,25 @@ async function controls(page, touch) {
     document.documentElement.scrollWidth <= innerWidth, document.getAnimations().length]),
     [touch ? 2 : 1, touch, true, 0]);
 
+  // Exercise the existing keyboard path at a narrow width, including the
+  // host's focus outlines and numeric alternative to the two colour maps.
+  const viewport = page.viewportSize();
+  const forced = !touch && page.context().browser().browserType().name() === "chromium";
+  if (!touch) await page.setViewportSize({ ...viewport, width: 320 });
+  if (forced) {
+    await page.emulateMedia({ forcedColors: "active" });
+    assert.ok(await page.evaluate(() => matchMedia("(forced-colors: active)").matches));
+  }
   await page.locator("#before").focus();
   async function tab(selector, key = "Tab") {
     await page.keyboard.press(key);
     assert.equal(await page.evaluate(s => document.activeElement.matches(s), selector), true, selector);
+    if (selector.endsWith("canvas")) {
+      assert.ok(await page.locator(selector).evaluate(canvas => {
+        const style = getComputedStyle(canvas);
+        return canvas.matches(":focus-visible") && parseFloat(style.outlineWidth) > 0 && style.outlineStyle !== "none";
+      }), "Missing keyboard focus outline on " + selector);
+    }
   }
   await tab("#a canvas");
   await page.keyboard.press("ArrowRight");
@@ -84,10 +99,15 @@ async function controls(page, touch) {
   await tab("#b canvas");
   await page.keyboard.press("ArrowRight");
   assert.deepEqual(await values(), ["123", "121"]);
+  assert.equal(await page.locator("section output:visible").count(), 2);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+    "Both viewers must fit without horizontal scrolling");
   await tab("#b input[type=range]");
   await tab("#after");
   await tab("#b input[type=range]", "Shift+Tab");
   await tab("#b canvas", "Shift+Tab");
+  if (forced) await page.emulateMedia({ forcedColors: "none" });
+  if (!touch) await page.setViewportSize(viewport);
   if (touch) {
     for (const canvas of [a, b]) await canvas.tap({ position: { x: 36, y: 36 } });
     assert.deepEqual(await values(), ["140", "144"]);
