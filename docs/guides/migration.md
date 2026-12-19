@@ -276,13 +276,14 @@ the current slices and check the image before retrying. Surface picks
 skip annotations hidden through material visibility. With dev.42,
 check the exported panels and hide the marker object itself.
 
-Viewer dev.44 includes geometry dev.30. The public imports, typed commands,
-session format and finding formats are unchanged. Keep dev.43 as the
-evaluation baseline and compare the same scan and saved record in both.
+Keep viewer dev.43 with geometry dev.29 as the evaluation baseline. Use
+dev.44 with geometry dev.30 as the second comparison. The current candidate
+pairs dev.45 with geometry dev.31. All three use the same public imports,
+typed commands, session format and finding formats.
 
 After setup in a full checkout of the fork, compare the candidate with
-all 36 previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
-through [dev.43](https://github.com/dlq/brainbrowser/commit/7b02c3b6d4fa727818a26e9236eb9269eb69973a).
+all 37 previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
+through [dev.44](https://github.com/dlq/brainbrowser/commit/dc6eb0fe2ed009c4a17534e603761cdb9463e045).
 The [upgrade script](../../test/verify-upgrade.mjs) rebuilds each revision
 from local Git objects in a temporary directory, verifies its archive
 SHA-256 and packs the current viewer. This requires `tar` and the installed
@@ -294,11 +295,12 @@ node test/verify-upgrade.mjs chromium firefox webkit
 
 To use retained archives instead, check each SHA-256 against its saved
 inventory before running the [rollback test](../../test/verify-rollback.mjs).
+Run both commands below again using dev.44 as the first argument.
 
 ```sh
 node test/verify-rollback.mjs \
   build/viewer/brainbrowser-viewer-0.0.0-dev.43.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.44.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.45.tgz
 ```
 
 The check installs each archive offline, runs three isolated pages in
@@ -328,7 +330,7 @@ read individual modules from each archive.
 ```sh
 node test/verify-raster.mjs \
   build/viewer/brainbrowser-viewer-0.0.0-dev.43.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.44.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.45.tgz
 ```
 
 Both versions draw in the same browser with identical fonts, inputs

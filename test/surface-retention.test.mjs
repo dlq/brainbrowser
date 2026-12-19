@@ -76,7 +76,8 @@ if (process.argv[2] === "--probe") {
       assert.equal(shape.pick(hits).scalar, 92);
       // A partial or stale host hit must not mask the next valid intersection.
       const hit = hits.find(entry => entry.object === shape.object);
-      const invalid = line ? [undefined, -1, 0.5, 1, 2].map(index => ({ ...hit, index })) : [{ ...hit, face: null }];
+      const invalid = line ? [undefined, -1, 0.5, 1, 2].map(index => ({ ...hit, index })) :
+        [null, {}, ...[-1, 0.5, 3].map(a => ({ ...hit.face, a }))].map(face => ({ ...hit, face }));
       assert.equal(shape.pick(invalid), null);
       assert.equal(shape.pick([...invalid, hit]).scalar, 92);
       const fail = () => { throw new Error("Host rejected marker"); };
@@ -88,6 +89,39 @@ if (process.argv[2] === "--probe") {
     }
     marker.geometry.dispose();
     marker.material.dispose();
+  });
+
+  test("incomplete surface and line setup releases owned buffers and materials exactly once", () => {
+    for (const create of [createSurface, createLineSegments]) {
+      const line = create === createLineSegments;
+      const failure = new Error("host rejected colours");
+      const disposed = [];
+      let mesh;
+      class Renderable extends (line ? THREE.LineSegments : THREE.Mesh) {
+        constructor(geometry, material) {
+          super(geometry, material);
+          material.addEventListener("dispose", () => disposed.push(material));
+          if (geometry) return; // The wireframe shares the fill geometry.
+          mesh = this;
+          this.geometry.addEventListener("dispose", () => {
+            disposed.push(this.geometry);
+            throw new Error("secondary disposal failure");
+          });
+          this.geometry.setAttribute = function (name, attribute) {
+            THREE.BufferGeometry.prototype.setAttribute.call(this, name, attribute);
+            if (name === "color") throw failure;
+          };
+        }
+      }
+      const data = { vertices: new Float32Array(9), indices: new Uint16Array(line ? [0,1] : [0,1,2]) };
+      assert.throws(() => create({ ...THREE, Mesh: Renderable, LineSegments: Renderable }, data),
+        error => error === failure);
+      assert.equal(disposed.length, line ? 2 : 3);
+      assert.equal(new Set(disposed).size, disposed.length);
+      assert.deepEqual(mesh.children, []);
+      assert.deepEqual(mesh.geometry.attributes, {});
+      assert.equal(mesh.geometry.index, null);
+    }
   });
 
   test("only visible marker faces intercept picks over a wireframe", () => {

@@ -57,6 +57,12 @@ export interface ViewerOptions {
   centerSpace?: "storedVoxel" | "rasVoxel";
 }
 
+// Swap the sampler, its public view and preview status together.
+interface MountedImage extends LoadedImage {
+  access: ReturnType<typeof imageAccess>;
+  provisional: boolean;
+}
+
 interface PendingView {
   origin: "reset" | "restore";
   position: Position;
@@ -83,8 +89,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   const listeners = new EventTarget();
   const lifetime = new AbortController();
   let display = initial;
-  let current: LoadedImage | undefined;
-  let access: ReturnType<typeof imageAccess> | undefined;
+  let current: MountedImage | undefined;
   let request: AbortController | undefined;
   let probe: AbortController | undefined;
   const traces = traceReader();
@@ -93,7 +98,6 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   let pendingPosition: Position | undefined;
   let position: Position;
   let frame = 0, id = 0, navigation = 0;
-  let provisional = false;
   let layer: PreparedOverlay | undefined;
   const panels = mountPanels(element, {
     requireImage: loaded, setPosition, frameResident, draw, redrawSlices, fallback,
@@ -138,7 +142,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     return visible;
   }
   function snapshot(origin: Selection["origin"]): Selection {
-    const { image } = loaded();
+    const { image, provisional } = loaded();
     const value = image.sample(position, frame);
     const active = layer?.prepare(position, display, frame);
     const overlay = active && layer && Object.freeze({
@@ -292,6 +296,27 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     }
   }
 
+  // A cancelled request may have evicted the displayed frame. Only a newer
+  // seek or closing the scan can cancel recovery of that frame and cursor.
+  async function recover(series: NonNullable<LoadedImage["owned"]>, signal: AbortSignal) {
+    let point: Position | undefined;
+    try {
+      await series.loadFrame(frame, signal);
+      signal.throwIfAborted();
+      point = pendingPosition;
+      if (point) setPosition(point);
+      else draw();
+    } catch (error) {
+      if (signal.aborted) throw error;
+      if (error instanceof PendingSliceContext) {
+        pendingPosition ??= point;
+        return;
+      }
+      failLoad(error);
+      throw error;
+    }
+  }
+
   async function navigate(next: number, target?: PendingView, run?: AbortSignal) {
     const item = loaded();
     if (!Number.isSafeInteger(next) || next < 0 || next >= item.image.frames) {
@@ -333,25 +358,9 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       committed = true;
       return token;
     } catch (cause) {
-      if (seek?.job === job) seek.target = undefined;
-      // A superseding seek owns the cache now. A failed restore may
-      // have reloaded every page but still owe the user a cursor edit.
-      if (job.signal.aborted || (!pendingPosition && frameResident())) throw cause;
-      let point: Position | undefined;
-      try {
-        await item.owned.loadFrame(frame, job.signal);
-        job.signal.throwIfAborted();
-        point = pendingPosition;
-        if (point) setPosition(point);
-        else draw();
-      } catch (error) {
-        if (job.signal.aborted) throw error;
-        if (error instanceof PendingSliceContext) {
-          pendingPosition ??= point;
-          throw cause;
-        }
-        failLoad(error);
-        throw error;
+      if (seek?.job === job) {
+        seek.target = undefined;
+        if (pendingPosition || !frameResident()) await recover(item.owned, job.signal);
       }
       throw cause;
     } finally {
@@ -385,21 +394,20 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     seek = undefined;
     probe = undefined;
     traces.resume();
-    access?.release();
-    access = undefined;
+    closing?.access.release();
     layer = undefined;
     visible = null;
     pendingPosition = undefined;
     panels.clear();
     frame = 0;
-    provisional = false;
     // Detach the old state before host cancellation callbacks run.
     try {
       pause();
+    } finally {
+      // A host playback clock can throw while cancelling its timer.
       pending?.job.abort();
       sampling?.abort();
       closing?.owned?.dispose();
-    } finally {
       // A cancellation callback can start another load on this mount.
       previous?.abort();
     }
@@ -431,13 +439,11 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       // Borrowed metadata and coordinate lookups can run host code. Prepare
       // the new view before committing any part of it to the live mount.
       const next = imageAccess(item.image);
-      const point = provisional ? position : center(next.image);
-      const settings = provisional ? display : fitDisplay(next.image, display);
+      const point = current?.provisional ? position : center(next.image);
+      const settings = current?.provisional ? display : fitDisplay(next.image, display);
       verify();
-      access?.release();
-      access = next;
-      current = item;
-      provisional = preview;
+      current?.access.release();
+      current = { ...item, access: next, provisional: preview };
       position = point;
       display = settings;
       changed("load");
@@ -488,7 +494,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
 
   function completeImage(action: "capturing" | "restoring") {
     const item = loaded();
-    if (provisional) throw new Error("Wait for complete image before " + action);
+    if (item.provisional) throw new Error("Wait for complete image before " + action);
     if (action === "capturing" && !frameResident()) throw new Error("Wait for the current frame before capturing");
     return item;
   }
@@ -497,11 +503,14 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     on, load, setPosition, pause, sampleSeries, setVolume,
     /** Synchronous, read-only sampling of resident data. Preview promotion, replacement,
      * failure and disposal revoke this view. Acquire it again on each new load event. */
-    get image() { return access?.image ?? null; },
+    get image() { return current?.access.image ?? null; },
     get selection() { return visible; },
-    get timing() { return access?.image.timing ?? null; },
+    get timing() { return current?.access.image.timing ?? null; },
     /** Slice counts in display order, falling back to storage order for unorientable grids. */
-    get sliceCounts() { return access?.image.rasDimensions ?? access?.image.dimensions ?? null; },
+    get sliceCounts() {
+      const image = current?.access.image;
+      return image?.rasDimensions ?? image?.dimensions ?? null;
+    },
     get display() { return display; },
     get volumeMode() { return panels.mode; },
     get playing() { return timer.active; },
@@ -555,7 +564,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     setFrame(next: number) { return move(next); },
     /** Borrow a registered layer. Tinting the volume never changes base measurements. */
     setOverlay(input: SliceOverlay | null) {
-      const { image } = loaded();
+      const { image, provisional } = loaded();
       if (provisional || !frameResident()) throw new Error("Wait for the current frame before changing overlays");
       const next = input === null ? undefined : prepareOverlay(image, input);
       next?.prepare(position, display, frame);
@@ -605,8 +614,8 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       if (lifetime.signal.aborted) return;
       lifetime.abort();
       id++;
-      clear();
-      panels.root.remove();
+      try { clear(); }
+      finally { panels.root.remove(); }
     }
   };
 }

@@ -12,9 +12,12 @@ export async function verifyLoadLifecycle(page) {
     const point = { space: "storedVoxel", xyz: [1, 2, 3] };
     const results = {};
     for (const action of ["replace", "dispose", "loading", "header", "preempt", "metadata", "centre",
-      "replaceFile", "disposeFile"]) {
+      "replaceFile", "disposeFile", "clockFailure"]) {
       const node = document.body.appendChild(document.createElement("div"));
-      const viewer = createViewer(node, { centerSpace: action === "centre" ? "rasVoxel" : "storedVoxel" });
+      const clock = action === "clockFailure" ? {
+        now: () => 0, request: () => 1, cancel() { throw Error("Host clock closed"); }
+      } : undefined;
+      const viewer = createViewer(node, { clock, centerSpace: action === "centre" ? "rasVoxel" : "storedVoxel" });
       const stop = new AbortController();
       const events = [];
       const record = results[action] = { events };
@@ -25,7 +28,15 @@ export async function verifyLoadLifecycle(page) {
         }
         viewer.on("selection", e => events.push(["selection", e.id, e.value]));
         viewer.on("ready", e => events.push(["ready", e.id]));
-        if (action === "replaceFile" || action === "disposeFile") {
+        if (action === "clockFailure") {
+          await viewer.load(bytes, { mode: "paged" });
+          const sampler = viewer.image;
+          events.length = 0;
+          viewer.play();
+          try { viewer.dispose(); } catch (error) { record.error = error.message; }
+          record.detached = !viewer.image && !viewer.selection && !node.firstChild;
+          try { sampler.sample(point); } catch (error) { record.sample = error.name; }
+        } else if (action === "replaceFile" || action === "disposeFile") {
           // A native File read can outlive the mount. Stall only gzip
           // detection and finish the read after cancellation has settled.
           const started = Promise.withResolvers(), held = Promise.withResolvers();
@@ -82,6 +93,7 @@ export async function verifyLoadLifecycle(page) {
   const cancelled = { rejected: "AbortError", detached: true };
   const started = [["loading", 1]];
   assert.deepEqual(results, {
+    clockFailure: { detached: true, error: "Host clock closed", sample: "InvalidStateError", events: [] },
     replace: { ...retired, events: [["loading", 2], ["selection", 2, 13], ["ready", 2]] },
     dispose: { ...retired, events: [] },
     replaceFile: { range: [0, 2], result: "AbortError", value: 13,

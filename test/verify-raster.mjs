@@ -16,11 +16,11 @@ assert.notEqual(...hashes);
 console.log("Raster comparison", ...hashes);
 
 async function compare() {
-  const { createSampledNiftiGeometry } = await import("/0/geometry/nifti-volume.mjs");
   const sides = await Promise.all([0, 1].map(async index => {
+    const { createSampledNiftiGeometry } = await import("/" + index + "/geometry/nifti-volume.mjs");
     const { createSliceView, normalizeSliceDisplay } = await import("/" + index + "/viewer/slices.mjs");
     const host = document.body.appendChild(document.createElement("section"));
-    return { host, view: createSliceView(host, () => {}), normalizeSliceDisplay, reads: 0 };
+    return { host, createSampledNiftiGeometry, view: createSliceView(host, () => {}), normalizeSliceDisplay, reads: 0 };
   }));
   const aligned = [[1,0,0,0], [0,1,0,0], [0,0,1,0]];
   const anisotropic = [[-0.75,0,0,31], [0,1.25,0,-8], [0,0,3,0]];
@@ -32,7 +32,7 @@ async function compare() {
   function draw(matrix, dimensions, display, sample = ramp, frame = 0, xyz = dimensions.map(n => n >> 1)) {
     draws++;
     const [reference, candidate] = sides.map(side => {
-      const image = createSampledNiftiGeometry({ dimensions, xyztUnits: 2,
+      const image = side.createSampledNiftiGeometry({ dimensions, xyztUnits: 2,
         qform: { code: 0, qfac: 1 }, sform: { code: matrix ? 1 : 0, matrix }
       }, 2, i => { side.reads++; return sample(i); });
       side.view.draw(image, { space: "storedVoxel", xyz }, frame, side.normalizeSliceDisplay(display));

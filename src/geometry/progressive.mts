@@ -114,9 +114,11 @@ function transport<S extends CancellationSignal>(reader: RangeReader<S>, options
   let source: { reader: RangeReader<S>; signal: S } | undefined = { reader, signal: options.signal };
   let cancel: (() => void) | undefined;
   function check(request?: S) {
-    if (!source) throw new Error("NIfTI reader disposed");
-    if (source.signal.aborted) throw abortReason(source.signal);
+    const signal = source?.signal;
+    if (signal?.aborted) throw abortReason(signal);
     if (request?.aborted) throw abortReason(request);
+    // Either structural signal can run host code while answering aborted.
+    if (!source) throw new Error("NIfTI reader disposed");
     return source;
   }
   function close() {
@@ -126,16 +128,15 @@ function transport<S extends CancellationSignal>(reader: RangeReader<S>, options
     return signal;
   }
   async function step<T>(task: () => T | Promise<T>, child?: S): Promise<T> {
-    const { signal } = check();
+    const { signal } = check(child);
     const request = child ?? signal;
-    if (request.aborted) throw abortReason(request);
     let rejectStep!: (reason: unknown) => void;
     const interrupted = new Promise<never>((_, reject) => { rejectStep = reject; });
     const stop = () => rejectStep(stopped);
     cancel = stop;
-    signal.addEventListener("abort", stop);
-    if (request !== signal) request.addEventListener("abort", stop);
     try {
+      signal.addEventListener("abort", stop);
+      if (request !== signal) request.addEventListener("abort", stop);
       const value = await Promise.race([interrupted, Promise.resolve().then(() => {
         check(request);
         return task();
@@ -416,15 +417,19 @@ export async function openNiftiSeries<S extends CancellationSignal>(
     cachedBytes += length;
     spare = undefined;
   }
-  // Releasing the next waiter's listener can synchronously close the scan
-  // or cancel this operation. Check after the handoff, before publication.
-  function checkResult(signal: S, request: S) {
-    if (signal.aborted) throw abortReason(signal);
-    io.check(request);
-  }
-  async function schedule(frame: number, k?: number, child?: S) {
+  // A seek or multi-frame probe uses one request. Releasing the next
+  // waiter's listener can cancel it, so verify after every queue handoff.
+  function operation(child?: S) {
     const { signal } = io.check();
     const request = transferSignal(signal, child);
+    function verify() {
+      if (signal.aborted) throw abortReason(signal);
+      io.check(request);
+    }
+    return { request, verify };
+  }
+  async function schedule(frame: number, k?: number, child?: S) {
+    const { request, verify } = operation(child);
     await enqueue(async () => {
       const page = pageFor(frame, k ?? 0);
       const count = k === undefined ? perFrame : 1;
@@ -441,7 +446,7 @@ export async function openNiftiSeries<S extends CancellationSignal>(
         await ensure(page + n * pageBytes, request);
       }
     }, request);
-    checkResult(signal, request);
+    verify();
   }
   function probeVoxel(position: Position) {
     const voxel = image.locate(position).nearestStoredVoxel;
@@ -474,33 +479,33 @@ export async function openNiftiSeries<S extends CancellationSignal>(
       return createNiftiSampler(header, bytes)(0);
     }, request);
   }
-  function checkedSample(value: number, signal: S, request: S) {
-    checkResult(signal, request);
+  function checkedSample(value: number, verify: () => void) {
+    verify();
     return Number.isFinite(value) ? value : null;
   }
   async function readVoxel(position: Position, frame: number, child?: S) {
-    const { signal } = io.check();
-    const request = transferSignal(signal, child);
-    return checkedSample(await readSample(probeVoxel(position), frame, request), signal, request);
+    const { request, verify } = operation(child);
+    return checkedSample(await readSample(probeVoxel(position), frame, request), verify);
   }
   async function sampleSignal(position: Position, { maxSamples, signal: child }: SignalOptions<S>) {
-    const { signal } = io.check();
+    const { request, verify } = operation(child);
     if (!Number.isSafeInteger(maxSamples) || maxSamples < 1) throw new RangeError("Invalid signal sample limit");
     const voxel = probeVoxel(position);
-    const request = transferSignal(signal, child);
     const samples = [];
     for (const frame of signalFrames(frames, maxSamples)) {
       if (request.aborted) throw abortReason(request);
       const value = await readSample(voxel, frame, request);
-      samples.push(Object.freeze({ frame, value: checkedSample(value, signal, request) }));
+      samples.push(Object.freeze({ frame, value: checkedSample(value, verify) }));
     }
     return Object.freeze(samples);
   }
   function dispose() {
-    io.close()?.removeEventListener("abort", dispose);
+    const signal = io.close();
     cache.clear();
     cachedBytes = 0;
     spare = undefined;
+    // Host teardown may inspect the series, reenter dispose or throw.
+    signal?.removeEventListener("abort", dispose);
   }
   io.check().signal.addEventListener("abort", dispose);
   return Object.freeze({

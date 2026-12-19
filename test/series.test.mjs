@@ -519,6 +519,24 @@ class HandoffSignal extends EventTarget {
   }
 }
 
+test("disposal revokes all pages before the host can inspect or reject listener removal", async () => {
+  const { open } = fixture();
+  const signal = new HandoffSignal();
+  const series = await open({ signal });
+  await series.loadFrame(0);
+  const failure = Error("host cleanup");
+  signal.handoff = () => {
+    assert.equal(series.cachedBytes, 0);
+    assert.equal(series.sample(point), null);
+    assert.equal(series.isResident(0, 0), false);
+    throw failure;
+  };
+  assert.throws(() => series.dispose(), error => error === failure);
+  series.dispose();
+  assert.equal(series.cachedBytes, 0);
+  await assert.rejects(series.loadFrame(0), /disposed/);
+});
+
 test("cancelling before or after the short final read preserves the cached pages", async t => {
   // Each 280-byte frame has a three-slice page and a 70-byte final slice.
   // The cache fits one full frame plus one short page.

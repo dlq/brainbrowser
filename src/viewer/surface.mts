@@ -169,11 +169,7 @@ export function createSurface<A extends Attribute, M extends MeshMaterial, O ext
   const wire = new three.Mesh(geometry, lines);
   wire.visible = false;
   wire.raycast = () => {}; // Avoid testing all faces twice on recursive picks.
-  object.add(wire);
-  const { api, live } = bindShape(three.BufferAttribute, data, object, [fill, lines], wire, !!cornerNormals);
-  const normal = cornerNormals ?? normals;
-  if (normal) geometry.setAttribute("normal", new three.BufferAttribute(normal, 3));
-  else geometry.computeVertexNormals();
+  const { api, live } = bindShape(three.BufferAttribute, data, object, [fill, lines], { wire, cornerNormals, normals });
 
   function setWireframe(enabled: boolean, keepSurface = false) {
     live();
@@ -314,8 +310,7 @@ export function createSurfaceModel<A extends Attribute, M extends MeshMaterial,
     const { x, y, z } = sphere.center;
     return { object, shape, center: [x, y, z], setView, separateHalves, pick, dispose };
   } catch (error) {
-    dispose();
-    throw error;
+    rollback(error, dispose);
   }
 }
 
@@ -339,7 +334,7 @@ function hiddenMarkerMaterial({ object, face }: Intersection) {
 }
 
 // Return original file IDs in hit order, even for expanded hard-edge meshes.
-function hitVertices(hit: Intersection, indices: Uint16Array | Uint32Array, size: 2 | 3, expanded: boolean)
+function hitVertices(hit: Intersection, indices: Uint16Array | Uint32Array, size: 2 | 3, expanded: boolean, count: number)
   : [number, number] | [number, number, number] | undefined {
   if (size === 2) {
     // Three reports an offset into the segment list.
@@ -350,6 +345,8 @@ function hitVertices(hit: Intersection, indices: Uint16Array | Uint32Array, size
   }
   if (!hit.face) return;
   const { a, b, c } = hit.face;
+  const limit = expanded ? indices.length : count;
+  if (![a, b, c].every(id => Number.isSafeInteger(id) && id >= 0 && id < limit)) return;
   return expanded ? [indices[a], indices[b], indices[c]] : [a, b, c];
 }
 
@@ -374,6 +371,13 @@ function once(action: (() => void) | undefined) {
     action = undefined;
     run?.();
   };
+}
+
+// A failed attachment returns no cleanup handle. Roll back even if a host
+// listener throws during teardown, and preserve the original setup error.
+function rollback(error: unknown, release: () => void): never {
+  try { release(); } catch { /* Keep the setup error. */ }
+  throw error;
 }
 
 // Three dispatches synchronous removed and dispose events. Finish releasing
@@ -430,16 +434,28 @@ function attachBuffers<A extends Attribute>(BufferAttribute: AttributeConstructo
 }
 
 function bindShape<A extends Attribute, O extends Renderable<A>>(BufferAttribute: AttributeConstructor<A>,
-  data: ReturnType<typeof buffers>, object: O, materials: Material[], wire?: Node, expanded = false) {
+  data: ReturnType<typeof buffers>, object: O, materials: Material[],
+  { wire, normals, cornerNormals }: Pick<IndexedSurface, "normals" | "cornerNormals"> & { wire?: Node } = {}) {
   const { size, count } = data;
+  const expanded = !!cornerNormals;
   const geometry = object.geometry;
-  const { channels, translucent, arrays } = attachBuffers(BufferAttribute, geometry, data, expanded);
-  for (const material of materials) {
-    material.vertexColors = true;
-    material.transparent = translucent;
-    material.depthWrite = !translucent;
-  }
   const markers = new Map<Node, { index: number; detach(): void }>();
+  let attached;
+  try {
+    if (wire) object.add(wire);
+    attached = attachBuffers(BufferAttribute, geometry, data, expanded);
+    for (const material of materials) {
+      material.vertexColors = true;
+      material.transparent = attached.translucent;
+      material.depthWrite = !attached.translucent;
+    }
+    const normal = cornerNormals ?? normals;
+    if (normal) geometry.setAttribute("normal", new BufferAttribute(normal, 3));
+    else if (size === 3) geometry.computeVertexNormals();
+  } catch (error) {
+    rollback(error, release);
+  }
+  const { channels, translucent, arrays } = attached;
   let storage: (typeof arrays & { values?: Float64Array }) | undefined = arrays;
   function live() {
     if (!storage) throw new Error("Surface disposed");
@@ -508,13 +524,8 @@ function bindShape<A extends Attribute, O extends Renderable<A>>(BufferAttribute
     // Three dispatches synchronous 'added' events. A listener may dispose
     // the surface before add() returns, so register the cleanup first.
     markers.set(marker, { index, detach });
-    try {
-      object.add(marker);
-    } catch (error) {
-      // No detach handle reaches the host when an 'added' listener throws.
-      try { detach(); } catch { /* Preserve the original attachment error. */ }
-      throw error;
-    }
+    try { object.add(marker); }
+    catch (error) { rollback(error, detach); }
     return detach;
   }
 
@@ -537,7 +548,7 @@ function bindShape<A extends Attribute, O extends Renderable<A>>(BufferAttribute
         continue;
       }
       if (materials[0].opacity < minimumOpacity) continue;
-      const candidates = hitVertices(hit, indices, size, expanded);
+      const candidates = hitVertices(hit, indices, size, expanded, count);
       if (!candidates) continue;
       const local = object.worldToLocal(hit.point.clone());
       let closest = candidates[0], best = Infinity;
@@ -554,6 +565,9 @@ function bindShape<A extends Attribute, O extends Renderable<A>>(BufferAttribute
   function dispose() {
     if (!storage) return;
     storage = undefined;
+    release();
+  }
+  function release() {
     releaseAll(run => {
       for (const marker of markers.values()) run(marker.detach);
       if (wire) run(() => wire.removeFromParent());
@@ -561,10 +575,10 @@ function bindShape<A extends Attribute, O extends Renderable<A>>(BufferAttribute
       // Three needs the attributes during its dispose event to delete GL
       // buffers. Then drop our references without mutating shared arrays.
       run(() => geometry.dispose());
-      geometry.setIndex(null);
-      geometry.deleteAttribute("position");
-      geometry.deleteAttribute("color");
-      if (size === 3) geometry.deleteAttribute("normal");
+      run(() => geometry.setIndex(null));
+      run(() => geometry.deleteAttribute("position"));
+      run(() => geometry.deleteAttribute("color"));
+      if (size === 3) run(() => geometry.deleteAttribute("normal"));
       for (const material of materials) run(() => material.dispose());
     });
   }
