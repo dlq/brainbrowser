@@ -16,6 +16,7 @@
     "report": "npm run report --prefix test --silent",
     "browsers": "npm run browsers --prefix test --",
     "test": "npm run test:classic && npm run test:docs && npm test --prefix test && npm run test:package",
+    "test:boundaries": "node --test test/architecture/*.test.mjs",
     "test:docs": "node scripts/check-docs.mjs",
     "test:unit": "npm run test:unit --prefix test",
     "test:coverage": "node test/coverage/run.mjs",

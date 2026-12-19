@@ -1,0 +1,24 @@
+{
+  "packages": {
+    "geometry": [],
+    "viewer": ["geometry"]
+  },
+  "privateGeometry": {
+    "viewer.mjs": ["*"],
+    "mgh.mjs": ["input.mjs"],
+    "sampling.mjs": ["slice-layout.mjs"]
+  },
+  "lazyVolume": {
+    "from": "panels.mjs",
+    "entry": "volume3d.mjs",
+    "modules": ["volume3d.mjs", "volume-renderer.mjs", "volume-ray.mjs"]
+  },
+  "hostGlobals": ["acquireVsCodeApi", "vscode", "CBRAIN", "Cbrain", "BIDSExplorer", "fetch", "XMLHttpRequest"],
+  "classic": {
+    "core": [],
+    "surface-viewer": ["SurfaceViewer"],
+    "volume-viewer": ["VolumeViewer"],
+    "workers": [],
+    "plugins/dicom.js": ["VolumeViewer", "daikon"]
+  }
+}

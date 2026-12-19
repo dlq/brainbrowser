@@ -54,6 +54,8 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm test
       - run: npm ci --ignore-scripts --prefix ../../test
+      - name: Check typed and classic module boundaries
+        run: npm run test:boundaries --prefix ../..
       - run: npm test --prefix ../viewer
       - run: node ../../scripts/api-reference.mjs
       - run: npm run test:candidate --prefix ../..

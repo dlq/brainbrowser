@@ -14,10 +14,12 @@
     "check:types": "tsc --strict --module nodenext --noEmit geometry-types.mts",
     "test": "npm run test:unit && node run-qunit.cjs && node benchmark-remote.mjs --verify-only",
     "browsers": "playwright install",
-    "test:unit": "npm run build:geometry && npm run build:viewer && npm run check:types && node --test *.test.mjs && node --expose-gc benchmark-retention.mjs",
+    "test:unit": "npm run build:geometry && npm run build:viewer && npm run check:types && node --test *.test.mjs architecture/*.test.mjs && node --expose-gc benchmark-retention.mjs",
     "build:viewer": "tsc -p ../src/viewer"
   },
   "devDependencies": {
+    "@babel/parser": "7.29.20",
+    "@babel/traverse": "7.29.20",
     "@types/three": "0.187.0",
     "@vscode/test-electron": "4.0.0",
     "daikon": "1.2.45",
