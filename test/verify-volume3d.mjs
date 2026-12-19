@@ -160,10 +160,13 @@ export async function verifyVolume3d(page) {
       check(octants.filter(p => inside(p, sign)).length === 1, "One labelled corner removed");
     }
 
-    let view;
+    let view, rejectPick;
     try {
       view = createVolumeView(host,
-        point => { host.dataset.pick = JSON.stringify(point); },
+        point => {
+          if (rejectPick) throw rejectPick;
+          host.dataset.pick = JSON.stringify(point);
+        },
         camera => { host.dataset.camera = JSON.stringify(camera); },
         error => { host.dataset.loss = error.message; }
       );
@@ -196,6 +199,25 @@ export async function verifyVolume3d(page) {
       } }
     });
     const image = slabs([[0, -1, 0, 12], [1, 0, 0, -13], [0, 0, 1, 21]]);
+
+    // A standalone host can throw the same message as a recovering
+    // slice. Its own error must still reach the browser unchanged.
+    view.draw(image, position, 0, display);
+    rejectPick = new Error("Canvas 2D unavailable");
+    let reported = false;
+    function observe(event) {
+      if (event.error !== rejectPick) return;
+      event.preventDefault();
+      reported = true;
+    }
+    window.addEventListener("error", observe);
+    try {
+      for (let i = 0; i < 2; i++) canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+      check(reported && !host.dataset.loss, "The host's pick error must remain visible");
+    } finally {
+      window.removeEventListener("error", observe);
+      rejectPick = undefined;
+    }
 
     // Analytical emission integral over complete slabs. Independent of the
     // shader march, its sampling rate, the image transform and GPU storage.

@@ -124,6 +124,59 @@ async function controls(page, touch) {
   }
 }
 
+async function linkedPicks(page) {
+  // Saturate the centre ray so its first voxel [2, 0, 1] wins the pick.
+  const unavailable = await page.evaluate(async () => {
+    const { viewer } = embedding.a;
+    let failure;
+    const off = viewer.on("error", e => { failure = e.cause.message; });
+    const active = await viewer.setVolume("alongside", { window: [0, 1], camera: { yaw: 0, pitch: 0, zoom: 1 } });
+    off();
+    return active ? null : failure || "Volume startup failed";
+  });
+  if (unavailable) {
+    assert.match(unavailable, /^WebGL2 is unavailable/);
+    assert.notEqual(process.env.BB_REQUIRE_WEBGL2, "1", unavailable);
+    assert.deepEqual(await page.evaluate(() => embedding.errors.splice(0)), ["volume"]);
+    return;
+  }
+  const slice = page.locator("#a .brainbrowser-planes canvas");
+  const volume = page.locator("#a .brainbrowser-volume canvas");
+  const status = page.locator("#a .brainbrowser-volume [role=status]");
+  const retry = "Selection unchanged. Retry after the slices return.";
+  const keyboard = async () => {
+    await volume.press("Enter");
+    await volume.press("Enter");
+  };
+  const check = async value => {
+    assert.deepEqual(await page.locator("output").allTextContents(), [String(value), "121"]);
+    assert.deepEqual(await page.evaluate(() => [embedding.a.viewer.selection.value, embedding.b.viewer.selection.value,
+      embedding.a.viewer.volumeMode, embedding.errors]), [value, 121, "alongside", []]);
+    for (const panel of [slice, volume]) {
+      assert.ok((await panel.getAttribute("aria-description")).includes("Frame 0. Value " + value + "."));
+    }
+  };
+  await slice.dispatchEvent("contextlost");
+  await assert.rejects(page.evaluate(() =>
+    embedding.a.viewer.setPosition({ space: "storedVoxel", xyz: [2, 0, 1] })), /Canvas 2D unavailable/);
+  await keyboard();
+  assert.equal(await status.textContent(), retry);
+  await check(123);
+  await volume.click();
+  assert.equal(await status.textContent(), retry);
+  await check(123);
+  await slice.dispatchEvent("contextrestored");
+  await check(123);
+  await keyboard();
+  await check(102);
+  assert.match(await status.textContent(), /Stored voxel 2, 0, 1\. Frame 0\. Value 102\./);
+  await page.evaluate(() => embedding.a.viewer.setPosition({ space: "storedVoxel", xyz: [3, 2, 1] }));
+  await check(123);
+  await volume.click();
+  await check(102);
+  await page.evaluate(() => embedding.a.viewer.setVolume("off"));
+}
+
 async function remountedLightbox(page) {
   await page.evaluate(() => embedding.a.viewer.setDisplay({
     layout: "lightbox", lightbox: { plane: "axial", first: 0, step: 1, count: 3 }
@@ -276,9 +329,13 @@ async function check(browser, files, touch) {
     assert.equal(response.headers()["content-security-policy"], policy);
     await page.waitForFunction(() => !!window.embedding);
     await controls(page, touch);
+    assert.ok(!requests.has(base + "vendor/viewer/volume3d.mjs"));
+    if (!touch) await linkedPicks(page);
+    assert.deepEqual(errors, []);
     await concurrent(page);
     assert.ok(requests.has(base + "vendor/viewer/index.mjs"));
-    assert.ok([...requests].every(url => files.has(url) && !/surface|volume3d/.test(url)));
+    assert.equal(requests.has(base + "vendor/viewer/volume3d.mjs"), !touch);
+    assert.ok([...requests].every(url => files.has(url) && !/surface/.test(url)));
     assert.deepEqual(errors, []);
   } finally {
     await page.close();

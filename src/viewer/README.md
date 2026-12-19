@@ -30,7 +30,7 @@ This example limits local maps to 64 MiB and 256³ voxels.
 `npm run pack:local` produces two tarballs. Install the viewer alone in a host.
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.41.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.42.tgz
 ```
 
 ## Mount and unmount
@@ -253,7 +253,9 @@ If a slice canvas reports context loss, edits that need the missing
 panel reject. Keep the previous selection and retry after the last
 panel has recovered. A layout change can remove an unavailable panel.
 Until the grid repaints, slice input is ignored and PNG export of the
-grid rejects. A failed playback step pauses playback.
+grid rejects. If a linked 3D pick needs a missing slice, the viewer
+keeps the selection and announces that the pick can be retried.
+A failed playback step pauses playback.
 
 If WebGL cannot draw a frame or read a pick, the viewer emits a
 `volume` error and returns to the current slices. A failed pick leaves

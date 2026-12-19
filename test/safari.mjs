@@ -2,8 +2,9 @@
 // Optional macOS check. Never enable automation or attach to an existing session.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -134,7 +135,7 @@ async function checkHost() {
   // window geometry and the enclosing page's intrinsic height.
   const panel = document.querySelector("#a .brainbrowser-volume");
   panel.style.width = panel.style.height = "101px";
-  let failure, unavailable = null;
+  let failure, unavailable = null, ray = null;
   const off = a.viewer.on("error", e => { if (e.stage === "volume") failure = e.cause?.message; });
   const gpu = await a.viewer.setVolume("alongside", { window: [0, 1], camera: { yaw: 0, pitch: 0, zoom: 1 } });
   await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -149,10 +150,21 @@ async function checkHost() {
     const rgba = new Uint8Array(4);
     gl.readPixels(Math.floor(scene.width / 2), Math.floor(scene.height / 2), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
     const error = gl.getError();
-    if (gl.isContextLost() || error !== gl.NO_ERROR || rgba[3] !== 255 ||
-        rgba.slice(0, 3).some(v => Math.abs(v - 253) > 1)) {
-      throw Error("WebGL2 ray " + rgba + " at " + scene.width + "x" + scene.height + " GL error " + error);
-    }
+    if (gl.isContextLost() || error !== gl.NO_ERROR) throw Error("WebGL2 readback failed " + error);
+    // The first saturated voxel under the central ray is [2, 0, 1].
+    // A lost linked slice must reject this pick until it can repaint.
+    const pick = () => {
+      for (let i = 0; i < 2; i++) scene.dispatchEvent(new KeyboardEvent("keydown",
+        { key: "Enter", bubbles: true, cancelable: true }));
+      return a.viewer.selection.value;
+    };
+    document.title = "linked pick recovery";
+    scene.focus();
+    canvas.dispatchEvent(new Event("contextlost"));
+    const blocked = pick();
+    const status = panel.querySelector('[role="status"]').textContent;
+    canvas.dispatchEvent(new Event("contextrestored"));
+    ray = { rgba: [...rgba], blocked, status, retry: pick() };
   } else {
     // A shader or upload error on a capable machine must fail the test.
     document.title = "slice fallback";
@@ -172,12 +184,12 @@ async function checkHost() {
   a.viewer.dispose();
   b.viewer.dispose();
   const remaining = document.querySelectorAll(".brainbrowser-viewer, canvas, input[type=range]").length;
-  return { pixel, center, values, readout, slider, png, restored, finding, gpu, unavailable, remaining, errors };
+  return { pixel, center, values, readout, slider, png, restored, finding, gpu, ray, unavailable, remaining, errors };
 }
 
 // The hosted VM can verify slices without a usable GPU. Target hardware
 // checks must be able to require the ray, just as in the Playwright suite.
-export function verifySafariResult({ unavailable, ...result }, requireWebGL2 = process.env.BB_REQUIRE_WEBGL2 === "1") {
+export function verifySafariResult({ unavailable, ray, ...result }, requireWebGL2 = process.env.BB_REQUIRE_WEBGL2 === "1") {
   const gpu = result.gpu === true;
   assert.deepEqual(result, {
     pixel: 140, center: 122, values: [121, 124, 3121], readout: true, slider: "Frame 4 of 4",
@@ -186,11 +198,60 @@ export function verifySafariResult({ unavailable, ...result }, requireWebGL2 = p
   });
   if (gpu) {
     assert.equal(unavailable, null);
+    const { rgba, ...pick } = ray;
+    assert.equal(rgba.length, 4);
+    assert.equal(rgba[3], 255);
+    const expected = Math.round(255 * (1 - Math.exp(-5)));
+    assert.ok(rgba.slice(0, 3).every(v => Number.isInteger(v) && Math.abs(v - expected) <= 1),
+      "Unexpected WebGL2 ray " + rgba);
+    assert.deepEqual(pick, { blocked: 122, status: "Selection unchanged. Retry after the slices return.", retry: 102 });
     return "WebGL2 ray verified";
   }
+  assert.equal(ray, null);
   assert.ok(unavailable);
   assert.ok(!requireWebGL2, "WebGL2 required for Safari ray verification (" + unavailable + ")");
   return "3D unverified (" + unavailable + "), slice fallback verified";
+}
+
+// A local browser can run the same page without granting automation
+// access. Accept one small same-origin report on a single-use URL.
+async function localCheck(server, url, module) {
+  const { origin, host, pathname } = new URL(url);
+  const result = Promise.withResolvers();
+  module.body += `
+    const response = await fetch("./result", { method: "POST",
+      headers: { "Content-Type": "application/json" }, body: document.title });
+    document.title = "BrainBrowser graphics check";
+    document.body.textContent = await response.text() + " You can close this tab.";
+  `;
+  // The host module awaits its checks before sending the title.
+  server.on("request", async (request, response) => {
+    if (request.method !== "POST") return;
+    if (request.url !== pathname + "result" ||
+        request.headers.host !== host || request.headers.origin !== origin ||
+        request.headers["content-type"] !== "application/json" ||
+        !(Number(request.headers["content-length"]) <= 4096)) return response.writeHead(404).end();
+    try {
+      let body = "";
+      for await (const chunk of request) body += chunk;
+      const report = JSON.parse(body);
+      const message = verifySafariResult(report, true);
+      response.end("BrainBrowser passed the slice, finding and WebGL2 checks.", () => result.resolve({
+        report, message, browser: request.headers["user-agent"]
+      }));
+    } catch (error) {
+      response.end("BrainBrowser check failed. See the terminal.", () => result.reject(error));
+    }
+  });
+  console.log("Open this address in the target browser within two minutes:", url);
+  const timer = setTimeout(() => result.reject(Error("No local browser report received")), 120000);
+  try {
+    const { report, message, browser } = await result.promise;
+    console.log(JSON.stringify({ browser, report }));
+    console.log(message);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function test(command) {
@@ -198,24 +259,29 @@ async function test(command) {
   const server = createServer();
   try {
     const dist = installViewer(temp);
+    const host = join(temp, "host");
+    const archive = readdirSync(host).find(name => name.endsWith(".tgz"));
+    console.log(archive, createHash("sha256").update(readFileSync(join(host, archive))).digest("hex"));
     server.listen(0, loopback);
     await once(server, "listening");
     const origin = "http://" + loopback + ":" + server.address().port;
-    const url = origin + "/portal/tools/scan/";
+    const url = origin + "/portal/tools/scan/" + randomUUID() + "/";
     const files = embeddingAssets(dist, url);
     // Run after both mounts inside the permitted host module. Only read
     // the title via WebDriver, avoiding injected async scripts under CSP.
     const module = files.get(url + "host.mjs");
-    module.body += "\n(" + checkHost + `)().then(
+    module.body += "\nawait (" + checkHost + `)().then(
       result => { document.title = JSON.stringify(result); },
       failure => { document.title = JSON.stringify({ stage: document.title, name: failure.name,
         reason: String(failure.message).slice(0, 200) }); }
     );`;
     server.on("request", (request, response) => {
+      if (!command && request.method === "POST") return;
       const asset = files.get(origin + request.url);
       if (!asset || request.method !== "GET") return response.writeHead(404).end();
       response.writeHead(200, { ...asset.headers, "Content-Type": asset.contentType }).end(asset.body);
     });
+    if (!command) return await localCheck(server, url, module);
     await command("url", { url });
     let title;
     for (let n = 0; n < 100; n++) {
@@ -284,4 +350,7 @@ async function run() {
   }
 }
 
-if (import.meta.main) await run();
+if (import.meta.main) {
+  if (process.argv[2] === "--local") await test();
+  else await run();
+}

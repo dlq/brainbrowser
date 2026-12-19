@@ -22,7 +22,7 @@ In a separate host project, install the resulting archive. Adjust the
 checkout path and package version for the build you want to test.
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.41.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.42.tgz
 ```
 
 Bundlers can import `createViewer` from `@brainbrowser/viewer`. For plain
@@ -146,6 +146,9 @@ last panel to recover before repainting the grid. [PNG export](../../test/verify
 rejects while a panel is blank. From dev.41, a frame or layer edit that
 needs a lost panel rejects and preserves the prior selection. Retry after
 recovery. With dev.40 an edit during recovery can also clear the scan.
+From dev.42 a [linked 3D pick](../../test/verify-embedding.mjs) that
+needs a lost panel keeps the existing selection and reports a retry
+in the 3D status region. Direct calls to `setPosition` still throw.
 On a `load` error, reload the scan before retrying.
 
 ## Size the 3D panel
@@ -211,9 +214,24 @@ The automated checks cannot establish that a particular screen reader
 speaks every update or passes each shortcut to the canvas.
 
 Run the [browser tests](../../test/README.md#command-line) for Chromium,
-Firefox or WebKit. To check the installed Safari browser separately on a
-Mac already configured for WebDriver, run the optional smoke from the
-checkout root.
+Firefox or WebKit. To check a specific browser and graphics device
+without WebDriver, run this from the checkout root after setup.
+
+```sh
+node test/safari.mjs --local
+```
+
+Open the printed loopback URL in the target browser within two minutes.
+The page runs the synthetic test, sends its result back to that local
+process and can then be closed. No browser automation permission is
+needed. Compare the viewer archive hash with the [private build](../../PLANS.md#current-phase--stabilize-the-private-build).
+Keep the reported browser, pixel and pick values with the OS, GPU and
+driver details. This mode requires WebGL2. The five-voxel ray should
+give RGB (253, 253, 253) within one level. A simulated slice context
+loss should keep value 122. After restoration the same pick selects 102.
+
+For an automated Safari run on a Mac already configured for WebDriver,
+use the default command.
 
 ```sh
 node test/safari.mjs

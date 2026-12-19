@@ -5,6 +5,7 @@ import type { Position } from "../geometry/voxel-geometry.mjs";
 import { createStatus, describeOverlay, describeVoxel } from "./readout.mjs";
 import type { VolumeTint } from "./overlay.mjs";
 import { palettes, type ColorMap } from "./palette.mjs";
+import { PendingSliceContext } from "./png.mjs";
 
 export interface VolumeCamera {
   /** Degrees around superior, from posterior towards right. */
@@ -742,7 +743,17 @@ export function createVolumeView(
       return;
     }
     const picked = scene;
-    if (point) select(point);
+    if (point) {
+      try {
+        select(point);
+      } catch (error) {
+        // A linked slice can reject an otherwise valid GPU pick before
+        // changing the selection. Keep the scene and let the user retry.
+        if (!(error instanceof PendingSliceContext)) throw error;
+        status.textContent = "Selection unchanged. Retry after the slices return.";
+        return;
+      }
+    }
     if (keyboard && scene?.image === picked.image && scene.frame === picked.frame) {
       // Standalone callers can handle the pick without redrawing. The
       // embedded viewer redraws synchronously or queues it for a later frame.

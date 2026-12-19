@@ -9,6 +9,10 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Viewer dev.42 keeps the selected voxel when a linked 3D pick needs
+  a slice that is recovering. Keyboard and pointer picks can be retried
+  after the grid repaints. The viewer no longer throws a page error or
+  leaves stale aiming instructions in the live region.
 - The classic surface viewer now looks up embedded GIFTI label colours
   by signed ID. Subsets and constant labels retain their colours, and
   a second mesh can use a different table. Replace the viewer and
