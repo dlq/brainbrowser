@@ -16,6 +16,7 @@ on:
       - test/registration/check-ranges.mjs
       - test/verify-upgrade.mjs
       - test/verify-rollback.mjs
+      - test/verify-paired-rollback.mjs
       - test/verify-raster.mjs
       - src/viewer/package.json
   workflow_dispatch:
@@ -82,7 +83,7 @@ jobs:
           BB_EXPLORER_SOURCE: ${{ github.workspace }}/explorer-source
           BB_FINDING_DIR: ${{ runner.temp }}/handoff
         run: xvfb-run -a npm run test:vscode --prefix test
-      - name: Rebuild the previous viewer and check session rollback and slice pixels
+      - name: Rebuild previous viewers and check paired findings, session rollback and slice pixels
         run: node test/verify-upgrade.mjs chromium firefox webkit
       - name: Replay pinned CBRAIN scripts with synthetic fragments
         run: node test/portal/check.mjs portal-source chromium firefox webkit
