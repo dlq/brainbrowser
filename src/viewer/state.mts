@@ -37,8 +37,13 @@ export interface SessionState {
 }
 
 function exact(value: unknown, keys: string[]) {
-  if (!value || typeof value !== "object" || Array.isArray(value) ||
-      Reflect.ownKeys(value).length !== keys.length || keys.some(key => !Object.hasOwn(value, key))) {
+  if (
+    !value ||
+    typeof value !== "object" ||
+    Array.isArray(value) ||
+    Reflect.ownKeys(value).length !== keys.length ||
+    keys.some(key => !Object.hasOwn(value, key))
+  ) {
     throw new TypeError("Unexpected session fields");
   }
 }
@@ -59,26 +64,53 @@ export function normalizeVolumeDisplay(input: VolumeDisplay): VolumeDisplay {
     throw new RangeError("Expected an anatomical octant");
   }
   const { window } = normalizeSliceDisplay({ window: input.window });
-  return Object.freeze({ camera: Object.freeze({ yaw, pitch, zoom }), window,
+  return Object.freeze({
+    camera: Object.freeze({ yaw, pitch, zoom }),
+    window,
     // Keep the original session shape when the cut planes use world axes.
     ...(cutawaySpace === "rasVoxel" ? { cutawaySpace } : {}),
-    cutaway: cut && Object.freeze([...cut]) as Octant });
+    cutaway: cut && (Object.freeze([...cut]) as Octant)
+  });
 }
 
-export function captureSelection(image: ScalarImage, source: SourceRef, position: Position, frame: number,
-  { layout, zoom, convention, window, lightbox }: SliceDisplay) {
-  return captureViewerState(image, { position, source, frame,
-    display: { zoom, convention, window, layout: layout === "lightbox" ? lightbox.plane : layout } });
+export function captureSelection(
+  image: ScalarImage,
+  source: SourceRef,
+  position: Position,
+  frame: number,
+  { layout, zoom, convention, window, lightbox }: SliceDisplay
+) {
+  return captureViewerState(image, {
+    position,
+    source,
+    frame,
+    display: { zoom, convention, window, layout: layout === "lightbox" ? lightbox.plane : layout }
+  });
 }
 
-export function captureSession(image: ScalarImage, source: SourceRef, position: Position, frame: number,
-  display: SliceDisplay, mode: VolumeMode, volume?: VolumeDisplay, layer?: PreparedOverlay): SessionState {
+export function captureSession(
+  image: ScalarImage,
+  source: SourceRef,
+  position: Position,
+  frame: number,
+  display: SliceDisplay,
+  mode: VolumeMode,
+  volume?: VolumeDisplay,
+  layer?: PreparedOverlay
+): SessionState {
   const { layout, colorMap, cursor } = display;
   const lightbox = layout === "lightbox" ? display.lightbox : null;
   const selection = captureSelection(image, source, position, frame, display);
-  return Object.freeze({ kind: "brainbrowser.session", version: 1, selection, lightbox, colorMap, cursor,
+  return Object.freeze({
+    kind: "brainbrowser.session",
+    version: 1,
+    selection,
+    lightbox,
+    colorMap,
+    cursor,
     ...(layer ? { overlay: layer.capture(selection.storedVoxel, frame) } : {}),
-    volume: mode === "off" || !volume ? null : Object.freeze({ mode, settings: normalizeVolumeDisplay(volume) }) });
+    volume: mode === "off" || !volume ? null : Object.freeze({ mode, settings: normalizeVolumeDisplay(volume) })
+  });
 }
 
 export function restoreSession(image: ScalarImage, source: SourceRef, input: unknown, binding?: OverlaySource) {
@@ -93,8 +125,12 @@ export function restoreSession(image: ScalarImage, source: SourceRef, input: unk
     exact(lightbox, ["plane", "first", "count", "step"]);
     if (state.display.layout !== lightbox.plane) throw new RangeError("Inconsistent lightbox plane");
   }
-  const display = normalizeSliceDisplay({ ...state.display, colorMap, cursor,
-    ...(lightbox ? { layout: "lightbox", lightbox } : {}) });
+  const display = normalizeSliceDisplay({
+    ...state.display,
+    colorMap,
+    cursor,
+    ...(lightbox ? { layout: "lightbox", lightbox } : {})
+  });
   const position: Position = { space: "storedVoxel", xyz: state.storedVoxel };
   layoutSlices(image, position, display);
   let scene;
@@ -107,6 +143,8 @@ export function restoreSession(image: ScalarImage, source: SourceRef, input: unk
     }
     scene = { mode: volume.mode, settings };
   }
-  const layer = hasOverlay ? restoreOverlay(image, binding, record.overlay!, state.storedVoxel, state.frame) : undefined;
+  const layer = hasOverlay
+    ? restoreOverlay(image, binding, record.overlay!, state.storedVoxel, state.frame)
+    : undefined;
   return { display, position, frame: state.frame, scene, layer };
 }

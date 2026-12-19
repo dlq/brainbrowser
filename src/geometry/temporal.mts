@@ -60,7 +60,7 @@ export function temporalEnvelope(values: Samples, maxBins: number): readonly Tem
   const result: TemporalBin[] = [];
   let start = 0;
   for (let bin = 0; bin < bins; bin++) {
-    const end = Math.floor((bin + 1) * n / bins);
+    const end = Math.floor(((bin + 1) * n) / bins);
     let min: TemporalExtremum | null = null;
     let max: TemporalExtremum | null = null;
     for (let frame = start; frame < end; frame++) {
@@ -69,9 +69,14 @@ export function temporalEnvelope(values: Samples, maxBins: number): readonly Tem
       if (!min || value < min.value) min = { frame, value };
       if (!max || value > max.value) max = { frame, value };
     }
-    result.push(Object.freeze({
-      start, end, min: min && Object.freeze(min), max: max && Object.freeze(max)
-    }));
+    result.push(
+      Object.freeze({
+        start,
+        end,
+        min: min && Object.freeze(min),
+        max: max && Object.freeze(max)
+      })
+    );
     start = end;
   }
   return Object.freeze(result);
@@ -105,8 +110,13 @@ export function inspectFrame(series: TemporalSeries, frame: number): TemporalFra
   const active: TemporalEvent[] = [];
   for (const { onset, duration, label } of events) {
     const stop = onset + duration;
-    if (!Number.isFinite(onset) || !Number.isFinite(duration) || duration < 0 ||
-        !Number.isFinite(stop) || typeof label !== "string") {
+    if (
+      !Number.isFinite(onset) ||
+      !Number.isFinite(duration) ||
+      duration < 0 ||
+      !Number.isFinite(stop) ||
+      typeof label !== "string"
+    ) {
       throw new TypeError("Invalid timed event");
     }
     const startsInTime = end === undefined ? onset <= time : onset < end;
@@ -116,10 +126,13 @@ export function inspectFrame(series: TemporalSeries, frame: number): TemporalFra
   }
 
   return Object.freeze({
-    frame, time, value: sample(signal[frame]), motion: motion === undefined ? null : aligned(motion),
-    confounds: Object.freeze(Object.fromEntries(
-      Object.entries(confounds).map(([key, values]) => [key, aligned(values)])
-    )),
+    frame,
+    time,
+    value: sample(signal[frame]),
+    motion: motion === undefined ? null : aligned(motion),
+    confounds: Object.freeze(
+      Object.fromEntries(Object.entries(confounds).map(([key, values]) => [key, aligned(values)]))
+    ),
     events: Object.freeze(active)
   });
 }

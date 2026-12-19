@@ -32,21 +32,28 @@ function text(value: string): string {
 /** Sample a fixed reference point across variants. Keep input order and
  * retain a row with the reason for each unavailable measurement. */
 export function inspectContrasts(
-  reference: ComparisonVolume, position: Position, entries: readonly ContrastEntry[]
+  reference: ComparisonVolume,
+  position: Position,
+  entries: readonly ContrastEntry[]
 ): readonly ContrastReadout[] {
   const ids = new Set<string>();
-  return Object.freeze(entries.map(({ id, label, volume, frame, registration, parameters = [] }) => {
-    if (ids.has(id)) throw new RangeError("Duplicate contrast identifier");
-    ids.add(text(id));
-    const metadata = parameters.map(({ name, value, unit }) => {
-      if (!Number.isFinite(value)) throw new RangeError("Expected a finite contrast parameter");
-      return Object.freeze({ name: text(name), value, unit: text(unit) });
-    });
-    const { b } = createComparison(reference, volume, { registration }).probe({
-      from: "a", position, frameA: 0, frameB: frame
-    });
-    return Object.freeze({ ...b, id, label: text(label), parameters: Object.freeze(metadata) });
-  }));
+  return Object.freeze(
+    entries.map(({ id, label, volume, frame, registration, parameters = [] }) => {
+      if (ids.has(id)) throw new RangeError("Duplicate contrast identifier");
+      ids.add(text(id));
+      const metadata = parameters.map(({ name, value, unit }) => {
+        if (!Number.isFinite(value)) throw new RangeError("Expected a finite contrast parameter");
+        return Object.freeze({ name: text(name), value, unit: text(unit) });
+      });
+      const { b } = createComparison(reference, volume, { registration }).probe({
+        from: "a",
+        position,
+        frameA: 0,
+        frameB: frame
+      });
+      return Object.freeze({ ...b, id, label: text(label), parameters: Object.freeze(metadata) });
+    })
+  );
 }
 
 export interface DiffusionInput {
@@ -104,7 +111,9 @@ function checkGradient({ bValue, gradient }: DiffusionInput) {
 
 /** Validate a host-supplied table, indexing rows by frame rather than input order. */
 export function diffusionTable(
-  frames: number, rows: readonly DiffusionInput[], space: string
+  frames: number,
+  rows: readonly DiffusionInput[],
+  space: string
 ): readonly DiffusionFrame[] {
   text(space);
   if (!Number.isSafeInteger(frames) || frames < 1 || rows.length !== frames) {
@@ -135,24 +144,31 @@ function checkedTable(table: readonly DiffusionFrame[]) {
 
 /** Output frame i reads input frame sourceFrames[i]. Use the same permutation for image data. */
 export function reorderDiffusion(
-  table: readonly DiffusionFrame[], sourceFrames: readonly number[]
+  table: readonly DiffusionFrame[],
+  sourceFrames: readonly number[]
 ): readonly DiffusionFrame[] {
   const checked = checkedTable(table);
   if (sourceFrames.length !== table.length) throw new RangeError("Diffusion frame count mismatch");
   const seen = new Set<number>();
-  return Object.freeze(Array.from(sourceFrames, (index, frame) => {
-    claimIndex(index, seen, table.length);
-    return Object.freeze({ ...checked[index], frame });
-  }));
+  return Object.freeze(
+    Array.from(sourceFrames, (index, frame) => {
+      claimIndex(index, seen, table.length);
+      return Object.freeze({ ...checked[index], frame });
+    })
+  );
 }
 
 function checkedRotation(rotation: Rotation): Rotation {
   if (rotation?.length !== 3) throw new TypeError("Expected a 3 × 3 rotation");
   const [x, y, z] = Array.from(rotation, vector);
-  const cross: Point = [x[1]*y[2] - x[2]*y[1], x[2]*y[0] - x[0]*y[2], x[0]*y[1] - x[1]*y[0]];
-  if ([x, y, z].some(row => Math.abs(dot(row, row) - 1) > 1e-6) ||
-      Math.abs(dot(x, y)) > 1e-6 || Math.abs(dot(y, z)) > 1e-6 ||
-      Math.abs(dot(z, x)) > 1e-6 || Math.abs(dot(cross, z) - 1) > 1e-6) {
+  const cross: Point = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
+  if (
+    [x, y, z].some(row => Math.abs(dot(row, row) - 1) > 1e-6) ||
+    Math.abs(dot(x, y)) > 1e-6 ||
+    Math.abs(dot(y, z)) > 1e-6 ||
+    Math.abs(dot(z, x)) > 1e-6 ||
+    Math.abs(dot(cross, z) - 1) > 1e-6
+  ) {
     throw new RangeError("Expected an orthonormal rotation with determinant +1");
   }
   return [x, y, z];
@@ -162,7 +178,9 @@ function rotateFrame(row: DiffusionFrame, [x, y, z]: Rotation, space: string) {
   const g = row.gradient;
   // Input and rotation tolerances can accumulate. Keep the result valid
   // for subsequent rotations and reordering without changing b-values.
-  const a = dot(x, g), b = dot(y, g), c = dot(z, g);
+  const a = dot(x, g),
+    b = dot(y, g),
+    c = dot(z, g);
   const length = Math.hypot(a, b, c);
   const gradient = row.bValue === 0 ? g : vector([a / length, b / length, c / length]);
   return Object.freeze({ ...row, gradient, space });
@@ -170,7 +188,9 @@ function rotateFrame(row: DiffusionFrame, [x, y, z]: Rotation, space: string) {
 
 /** Apply one explicit proper rotation to all gradient directions. */
 export function rotateDiffusion(
-  table: readonly DiffusionFrame[], rotation: Rotation, targetSpace: string
+  table: readonly DiffusionFrame[],
+  rotation: Rotation,
+  targetSpace: string
 ): readonly DiffusionFrame[] {
   const matrix = checkedRotation(rotation);
   text(targetSpace);
@@ -179,7 +199,8 @@ export function rotateDiffusion(
 
 /** Match a host's motion rotations by original frame ID, even after reordering. */
 export function rotateDiffusionByFrame(
-  table: readonly DiffusionFrame[], { sourceSpace, targetSpace, rotations }: DiffusionMotion
+  table: readonly DiffusionFrame[],
+  { sourceSpace, targetSpace, rotations }: DiffusionMotion
 ): readonly DiffusionFrame[] {
   const checked = checkedTable(table);
   if (text(sourceSpace) !== checked[0].space) throw new RangeError("Unexpected motion source space");

@@ -32,9 +32,7 @@ function finding(state: ViewerState, value: number, note: string): Finding {
 }
 
 /** Sample the nearest voxel in the selected frame without moving the viewer. */
-export function captureFinding(
-  image: ScalarImage, source: SourceRef, state: ViewerState, note = ""
-): Finding {
+export function captureFinding(image: ScalarImage, source: SourceRef, state: ViewerState, note = ""): Finding {
   const text = plainText(note);
   const snapshot = restoreViewerState(image, source, state);
   const sample = image.sample({ space: "storedVoxel", xyz: snapshot.storedVoxel }, snapshot.frame);

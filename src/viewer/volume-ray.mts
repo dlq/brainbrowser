@@ -166,12 +166,13 @@ type GL = WebGL2RenderingContext;
 // coarse dot product of the half-integer inputs is exact on the GPU.
 function faceProjection(basis: number[], size: readonly number[], width: number, height: number) {
   const speed = Math.max(...basis.slice(6).map(Math.abs));
-  const scale = 1024 * speed / Math.max(...size);
+  const scale = (1024 * speed) / Math.max(...size);
   const parallel = (v: number) => Math.abs(Math.fround(v)) < Math.fround(1e-12);
   if (parallel(speed) || !Number.isFinite(Math.fround(scale))) {
     throw new RangeError("Physical geometry exceeds float32 display limits");
   }
-  const high: number[] = [], low: number[] = [];
+  const high: number[] = [],
+    low: number[] = [];
   for (let i = 0; i < 3; i++) {
     const v = basis[i + 6];
     const factor = parallel(v) ? 1 : scale / v;
@@ -194,7 +195,10 @@ export function compileProgram(gl: GL) {
   const program = gl.createProgram();
   if (!program) throw new Error("Cannot allocate a WebGL2 volume program");
   try {
-    for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]] as const) {
+    for (const [type, source] of [
+      [gl.VERTEX_SHADER, vertex],
+      [gl.FRAGMENT_SHADER, fragment]
+    ] as const) {
       const shader = gl.createShader(type);
       if (!shader) throw new Error("Cannot allocate a WebGL2 volume shader");
       gl.shaderSource(shader, source);
@@ -225,8 +229,10 @@ export function project(gl: GL, image: ScalarImage, position: Position, display:
     throw new RangeError("Use a finite camera, pitch within ±90° and zoom from 0.25 to 8");
   }
   const { cutaway: corner, cutawaySpace = "worldMM" } = display;
-  if (corner !== null && (!Array.isArray(corner) || corner.length !== 3 ||
-      !Array.from(corner).every(v => v === -1 || v === 1))) {
+  if (
+    corner !== null &&
+    (!Array.isArray(corner) || corner.length !== 3 || !Array.from(corner).every(v => v === -1 || v === 1))
+  ) {
     throw new RangeError("Expected three anatomical octant signs");
   }
   if (cutawaySpace !== "worldMM" && cutawaySpace !== "rasVoxel") throw new RangeError("Unknown cutaway space");
@@ -237,31 +243,40 @@ export function project(gl: GL, image: ScalarImage, position: Position, display:
   const offsets = [i - (nx - 1) / 2, j - (ny - 1) / 2, k - (nz - 1) / 2];
   const [x, y, z] = offsets;
   const axes = affineMM.slice(0, 3);
-  const size = axes.map(([a, b, c]) => Math.abs(a*nx) + Math.abs(b*ny) + Math.abs(c*nz));
+  const size = axes.map(([a, b, c]) => Math.abs(a * nx) + Math.abs(b * ny) + Math.abs(c * nz));
   const centre = axes.map(([a, b, c], r) => {
     // An oblique inverse followed by this dot product can leave a few
     // double-precision ulps on a central plane. Preserve exact zero
     // for the shader's strict sign test, relative to this axis's extent.
-    const offset = nativeCuts ? offsets[r] : a*x + b*y + c*z;
+    const offset = nativeCuts ? offsets[r] : a * x + b * y + c * z;
     const extent = nativeCuts ? image.dimensions[r] : size[r];
     return Math.abs(offset) <= 8 * Number.EPSILON * extent ? 0 : offset;
   });
-  const width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
+  const width = gl.drawingBufferWidth,
+    height = gl.drawingBufferHeight;
   const mm = Math.hypot(...size) / (zoom * Math.min(width, height));
   const degrees = 180 / Math.PI;
-  const a = yaw / degrees, b = pitch / degrees;
+  const a = yaw / degrees,
+    b = pitch / degrees;
   // Keep exact axial views on their boundary planes at right angles.
-  const snap = (n: number) => Math.abs(n) < 1e-14 ? 0 : n;
-  const ca = snap(Math.cos(a)), sa = snap(Math.sin(a)), cb = snap(Math.cos(b)), sb = snap(Math.sin(b));
-  const across = [ca*mm, sa*mm, 0], up = [-sa*sb*mm, ca*sb*mm, cb*mm], direction = [-sa*cb, ca*cb, -sb];
+  const snap = (n: number) => (Math.abs(n) < 1e-14 ? 0 : n);
+  const ca = snap(Math.cos(a)),
+    sa = snap(Math.sin(a)),
+    cb = snap(Math.cos(b)),
+    sb = snap(Math.sin(b));
+  const across = [ca * mm, sa * mm, 0],
+    up = [-sa * sb * mm, ca * sb * mm, cb * mm],
+    direction = [-sa * cb, ca * cb, -sb];
   // Project once in double precision. Rounding the inverse and camera
   // separately to float32 can tilt a ray out of a native cut plane.
   const inverse = inverseMM.slice(0, 3);
-  const storedBasis = [across, up, direction].flatMap(([u, v, w]) => inverse.map(([r, s, t]) => {
-    const dot = r*u + s*v + t*w;
-    const scale = Math.abs(r*u) + Math.abs(s*v) + Math.abs(t*w);
-    return Math.abs(dot) <= 8 * Number.EPSILON * scale ? 0 : dot;
-  }));
+  const storedBasis = [across, up, direction].flatMap(([u, v, w]) =>
+    inverse.map(([r, s, t]) => {
+      const dot = r * u + s * v + t * w;
+      const scale = Math.abs(r * u) + Math.abs(s * v) + Math.abs(t * w);
+      return Math.abs(dot) <= 8 * Number.EPSILON * scale ? 0 : dot;
+    })
+  );
   if (!(Math.fround(mm) > 0) || ![mm, ...centre, ...storedBasis].every(v => Number.isFinite(Math.fround(v)))) {
     throw new RangeError("Physical geometry exceeds float32 display limits");
   }

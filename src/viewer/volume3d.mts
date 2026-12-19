@@ -9,7 +9,9 @@ import { PendingSliceContext } from "./png.mjs";
 
 export type { Octant, VolumeCamera, VolumeDisplay };
 export const defaultVolumeDisplay: VolumeDisplay = Object.freeze({
-  camera: Object.freeze({ yaw: 35, pitch: 25, zoom: 1 }), window: null, cutaway: null
+  camera: Object.freeze({ yaw: 35, pitch: 25, zoom: 1 }),
+  window: null,
+  cutaway: null
 });
 
 const degrees = 180 / Math.PI;
@@ -28,8 +30,10 @@ interface Scene extends VolumeFrame {
  * sample contributing most to a ray. Press Enter to aim or select.
  * A paged host can defer pick announcements while the displayed frame is evicted. */
 export function createVolumeView(
-  element: HTMLElement, select: (position: Position) => void,
-  onCamera?: (camera: VolumeCamera) => void, onError?: (error: Error) => void,
+  element: HTMLElement,
+  select: (position: Position) => void,
+  onCamera?: (camera: VolumeCamera) => void,
+  onError?: (error: Error) => void,
   frameResident: () => boolean = () => true
 ) {
   const doc = element.ownerDocument;
@@ -48,8 +52,13 @@ export function createVolumeView(
   canvas.style.maxWidth = canvas.style.maxHeight = "100%";
   canvas.style.aspectRatio = "2 / 1";
   canvas.style.touchAction = "none";
-  const context = canvas.getContext("webgl2", { alpha: true, premultipliedAlpha: false,
-    antialias: false, depth: false, preserveDrawingBuffer: true });
+  const context = canvas.getContext("webgl2", {
+    alpha: true,
+    premultipliedAlpha: false,
+    antialias: false,
+    depth: false,
+    preserveDrawingBuffer: true
+  });
   if (!context) throw new Error("WebGL2 is unavailable. Use the slice viewer.");
   const gl = context;
   let gpu: ReturnType<typeof createVolumeRenderer> | undefined;
@@ -66,9 +75,16 @@ export function createVolumeView(
   const status = createStatus(panel);
   const marker = panel.appendChild(doc.createElement("span"));
   marker.setAttribute("aria-hidden", "true");
-  Object.assign(marker.style, { position: "absolute", pointerEvents: "none", width: "9px", height: "9px",
-    border: "2px solid #60e9db", boxShadow: "0 0 0 1px black, inset 0 0 0 1px black",
-    borderRadius: "50%", transform: "translate(-50%, -50%)" });
+  Object.assign(marker.style, {
+    position: "absolute",
+    pointerEvents: "none",
+    width: "9px",
+    height: "9px",
+    border: "2px solid #60e9db",
+    boxShadow: "0 0 0 1px black, inset 0 0 0 1px black",
+    borderRadius: "50%",
+    transform: "translate(-50%, -50%)"
+  });
 
   // Keep the keyboard target in raster coordinates, independent of CSS size
   // and device scale. Its ring never changes the sampled WebGL image.
@@ -77,7 +93,8 @@ export function createVolumeView(
   const baseKeys = arrows.join(" ") + " Enter Space ";
   const aimKeys = "Home Escape " + arrows.map(key => "Shift+" + key).join(" ");
   const controls = "Arrow keys rotate. Plus and minus zoom. Enter or Space starts aiming.";
-  const aiming = "Arrow keys move one pixel. Hold Shift for larger steps. Home centres the target. " +
+  const aiming =
+    "Arrow keys move one pixel. Hold Shift for larger steps. Home centres the target. " +
     "Enter or Space selects. Escape cancels.";
   function readout({ image, frame, tint }: Scene, point: Position) {
     const voxel = describeVoxel(image, point, frame);
@@ -85,17 +102,32 @@ export function createVolumeView(
     return voxel + (tint && xyz ? describeOverlay(tint.index, tint.selected(xyz)) : "");
   }
   function cameraInfo(camera: VolumeCamera) {
-    return "Yaw " + Math.round(camera.yaw) + " degrees, pitch " + Math.round(camera.pitch) +
-      " degrees, zoom " + Math.round(100 * camera.zoom) + " percent.";
+    return (
+      "Yaw " +
+      Math.round(camera.yaw) +
+      " degrees, pitch " +
+      Math.round(camera.pitch) +
+      " degrees, zoom " +
+      Math.round(100 * camera.zoom) +
+      " percent."
+    );
   }
   function describe() {
     if (!scene?.measurement) return "";
-    const { measurement, display: { camera, cutaway, cutawaySpace } } = scene;
+    const {
+      measurement,
+      display: { camera, cutaway, cutawaySpace }
+    } = scene;
     const basis = cutawaySpace === "rasVoxel" ? "Native slice cutaway " : "Cutaway ";
-    const corner = cutaway ? basis + (cutaway[0] > 0 ? "right" : "left") +
-      (cutaway[1] > 0 ? " anterior" : " posterior") + (cutaway[2] > 0 ? " superior." : " inferior.") : "No cutaway.";
-    const location = aim ? "Column " + (aim.x + 1) + " of " + canvas.width +
-      ", row " + (aim.y + 1) + " of " + canvas.height + "." : cameraInfo(camera);
+    const corner = cutaway
+      ? basis +
+        (cutaway[0] > 0 ? "right" : "left") +
+        (cutaway[1] > 0 ? " anterior" : " posterior") +
+        (cutaway[2] > 0 ? " superior." : " inferior.")
+      : "No cutaway.";
+    const location = aim
+      ? "Column " + (aim.x + 1) + " of " + canvas.width + ", row " + (aim.y + 1) + " of " + canvas.height + "."
+      : cameraInfo(camera);
     const info = [measurement, corner, location, aim ? aiming : controls].join(" ");
     if (canvas.getAttribute("aria-description") !== info) canvas.setAttribute("aria-description", info);
     return location;
@@ -107,8 +139,8 @@ export function createVolumeView(
     }
     aim = next;
     if (aim) {
-      marker.style.left = (aim.x + 0.5) * 100 / canvas.width + "%";
-      marker.style.top = (aim.y + 0.5) * 100 / canvas.height + "%";
+      marker.style.left = ((aim.x + 0.5) * 100) / canvas.width + "%";
+      marker.style.top = ((aim.y + 0.5) * 100) / canvas.height + "%";
     }
     return describe();
   }
@@ -132,9 +164,11 @@ export function createVolumeView(
       return;
     }
     scene = undefined;
-    const width = element.clientWidth || 320, height = element.clientHeight || 320;
+    const width = element.clientWidth || 320,
+      height = element.clientHeight || 320;
     const scale = Math.min(window.devicePixelRatio || 1, 1024 / Math.max(width, height));
-    const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
+    const w = Math.max(1, Math.round(width * scale)),
+      h = Math.max(1, Math.round(height * scale));
     if (aim && (canvas.width !== w || canvas.height !== h)) stopAiming();
     if (canvas.width !== w) canvas.width = w;
     if (canvas.height !== h) canvas.height = h;
@@ -158,8 +192,14 @@ export function createVolumeView(
       requested = undefined;
     }
   }
-  function draw(image: ScalarImage, position: Position, frame: number, display: VolumeDisplay,
-                colorMap: ColorMap = "gray", tint?: VolumeTint) {
+  function draw(
+    image: ScalarImage,
+    position: Position,
+    frame: number,
+    display: VolumeDisplay,
+    colorMap: ColorMap = "gray",
+    tint?: VolumeTint
+  ) {
     if (disposed) return;
     if (status.textContent) status.textContent = "";
     const next = { image, position, frame, display, colorMap, tint };
@@ -183,13 +223,26 @@ export function createVolumeView(
   function change(yaw: number, pitch: number, factor = 1) {
     if (!scene || !gpu) return;
     const { display } = scene;
-    const camera = { yaw, pitch: Math.max(-90, Math.min(90, pitch)),
-      zoom: Math.max(0.25, Math.min(8, display.camera.zoom * factor)) };
+    const camera = {
+      yaw,
+      pitch: Math.max(-90, Math.min(90, pitch)),
+      zoom: Math.max(0.25, Math.min(8, display.camera.zoom * factor))
+    };
     if (redraw({ ...scene, display: { ...display, camera } })) onCamera?.(camera);
   }
   function pick(x: number, y: number, keyboard: boolean) {
-    if (!scene || !gpu || gl.isContextLost() || !Number.isFinite(x) || !Number.isFinite(y) ||
-        x < 0 || y < 0 || x >= canvas.width || y >= canvas.height) return;
+    if (
+      !scene ||
+      !gpu ||
+      gl.isContextLost() ||
+      !Number.isFinite(x) ||
+      !Number.isFinite(y) ||
+      x < 0 ||
+      y < 0 ||
+      x >= canvas.width ||
+      y >= canvas.height
+    )
+      return;
     let point;
     try {
       point = gpu.pick(x, canvas.height - 1 - y);
@@ -215,7 +268,7 @@ export function createVolumeView(
       // embedded viewer redraws synchronously or queues it for a later frame.
       if (!point) status.textContent = "No visible sample.";
       else if (!frameResident()) status.textContent = "Waiting for the image frame";
-      else status.textContent = scene === picked ? readout(scene, point) : scene.measurement ?? "";
+      else status.textContent = scene === picked ? readout(scene, point) : (scene.measurement ?? "");
     }
   }
   function stopAiming() {
@@ -223,100 +276,161 @@ export function createVolumeView(
     if (status.textContent) status.textContent = "";
   }
   canvas.addEventListener("blur", stopAiming, listener);
-  canvas.addEventListener("keydown", event => {
-    const key = event.key;
-    if (!scene || !gpu || event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey ||
-        event.altKey || (event.shiftKey && key !== "+" && !(aim && arrows.includes(key)))) return;
-    if (key === "Enter" || key === " ") {
-      event.preventDefault();
-      if (event.repeat) return;
-      if (aim) {
-        const { x, y } = aim;
-        setTarget();
-        pick(x, y, true);
-      } else {
-        status.textContent = setTarget({ x: Math.floor(canvas.width / 2), y: Math.floor(canvas.height / 2) }) + " " + aiming;
+  canvas.addEventListener(
+    "keydown",
+    event => {
+      const key = event.key;
+      if (
+        !scene ||
+        !gpu ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        (event.shiftKey && key !== "+" && !(aim && arrows.includes(key)))
+      )
+        return;
+      if (key === "Enter" || key === " ") {
+        event.preventDefault();
+        if (event.repeat) return;
+        if (aim) {
+          const { x, y } = aim;
+          setTarget();
+          pick(x, y, true);
+        } else {
+          status.textContent =
+            setTarget({ x: Math.floor(canvas.width / 2), y: Math.floor(canvas.height / 2) }) + " " + aiming;
+        }
+        return;
       }
-      return;
-    }
-    if (aim) {
-      if (key === "Escape") {
-        setTarget();
-        status.textContent = controls;
-      } else if (key === "Home" || arrows.includes(key)) {
-        const move = (n: number, size: number, delta: number) => {
-          if (key === "Home") return Math.floor(size / 2);
-          const step = event.shiftKey ? Math.max(1, Math.round(size / 10)) : 1;
-          return Math.max(0, Math.min(size - 1, n + delta * step));
-        };
-        status.textContent = setTarget({
-          x: move(aim.x, canvas.width, Number(key === "ArrowRight") - Number(key === "ArrowLeft")),
-          y: move(aim.y, canvas.height, Number(key === "ArrowDown") - Number(key === "ArrowUp"))
-        });
-      } else return;
+      if (aim) {
+        if (key === "Escape") {
+          setTarget();
+          status.textContent = controls;
+        } else if (key === "Home" || arrows.includes(key)) {
+          const move = (n: number, size: number, delta: number) => {
+            if (key === "Home") return Math.floor(size / 2);
+            const step = event.shiftKey ? Math.max(1, Math.round(size / 10)) : 1;
+            return Math.max(0, Math.min(size - 1, n + delta * step));
+          };
+          status.textContent = setTarget({
+            x: move(aim.x, canvas.width, Number(key === "ArrowRight") - Number(key === "ArrowLeft")),
+            y: move(aim.y, canvas.height, Number(key === "ArrowDown") - Number(key === "ArrowUp"))
+          });
+        } else return;
+        event.preventDefault();
+        return;
+      }
+      const { yaw, pitch } = scene.display.camera;
+      switch (key) {
+        case "ArrowRight":
+          change(yaw + 5, pitch);
+          break;
+        case "ArrowLeft":
+          change(yaw - 5, pitch);
+          break;
+        case "ArrowUp":
+          change(yaw, pitch + 5);
+          break;
+        case "ArrowDown":
+          change(yaw, pitch - 5);
+          break;
+        case "+":
+        case "=":
+          change(yaw, pitch, 1.1);
+          break;
+        case "-":
+          change(yaw, pitch, 1 / 1.1);
+          break;
+        default:
+          return;
+      }
+      if (scene) status.textContent = cameraInfo(scene.display.camera);
       event.preventDefault();
-      return;
-    }
-    const { yaw, pitch } = scene.display.camera;
-    switch (key) {
-      case "ArrowRight": change(yaw + 5, pitch); break;
-      case "ArrowLeft": change(yaw - 5, pitch); break;
-      case "ArrowUp": change(yaw, pitch + 5); break;
-      case "ArrowDown": change(yaw, pitch - 5); break;
-      case "+": case "=": change(yaw, pitch, 1.1); break;
-      case "-": change(yaw, pitch, 1 / 1.1); break;
-      default: return;
-    }
-    if (scene) status.textContent = cameraInfo(scene.display.camera);
-    event.preventDefault();
-  }, listener);
-  canvas.addEventListener("wheel", event => {
-    if (!scene || event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    stopAiming();
-    const { yaw, pitch } = scene.display.camera;
-    change(yaw, pitch, Math.exp(-0.001 * event.deltaY));
-  }, { ...listener, passive: false });
+    },
+    listener
+  );
+  canvas.addEventListener(
+    "wheel",
+    event => {
+      if (!scene || event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      stopAiming();
+      const { yaw, pitch } = scene.display.camera;
+      change(yaw, pitch, Math.exp(-0.001 * event.deltaY));
+    },
+    { ...listener, passive: false }
+  );
   let drag: { id: number; x: number; y: number; camera: VolumeCamera; moved: boolean } | undefined;
-  canvas.addEventListener("pointerdown", event => {
-    if (!scene || !event.isPrimary || event.button !== 0) return;
-    stopAiming();
-    canvas.setPointerCapture(event.pointerId);
-    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, camera: scene.display.camera, moved: false };
-  }, listener);
-  canvas.addEventListener("pointermove", event => {
-    if (drag?.id !== event.pointerId) return;
-    const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
-    if (Math.hypot(dx, dy) > 3) drag.moved = true;
-    if (drag.moved) change(drag.camera.yaw - dx * 0.5, drag.camera.pitch + dy * 0.5);
-  }, listener);
-  canvas.addEventListener("pointerup", event => {
-    if (drag?.id !== event.pointerId) return;
-    const { moved } = drag;
-    drag = undefined;
-    if (!gpu || !scene || moved) return;
-    const rect = canvas.getBoundingClientRect();
-    const x = Math.floor((event.clientX - rect.left) / rect.width * canvas.width);
-    const y = Math.floor((event.clientY - rect.top) / rect.height * canvas.height);
-    pick(x, y, false);
-  }, listener);
-  canvas.addEventListener("lostpointercapture", () => { drag = undefined; }, listener);
-  canvas.addEventListener("webglcontextlost", event => {
-    event.preventDefault();
-    stopAiming();
-    canvas.removeAttribute("aria-description");
-    gpu = undefined;
-    onError?.(new Error("WebGL2 context lost. Slice viewing remains available."));
-  }, listener);
-  canvas.addEventListener("webglcontextrestored", () => {
-    try {
-      gpu = createVolumeRenderer(gl);
-      if (scene) paint(scene);
-    } catch (error) {
-      onError?.(error as Error);
-    }
-  }, listener);
-  const resize = new ResizeObserver(() => { if (scene) redraw(scene); });
+  canvas.addEventListener(
+    "pointerdown",
+    event => {
+      if (!scene || !event.isPrimary || event.button !== 0) return;
+      stopAiming();
+      canvas.setPointerCapture(event.pointerId);
+      drag = { id: event.pointerId, x: event.clientX, y: event.clientY, camera: scene.display.camera, moved: false };
+    },
+    listener
+  );
+  canvas.addEventListener(
+    "pointermove",
+    event => {
+      if (drag?.id !== event.pointerId) return;
+      const dx = event.clientX - drag.x,
+        dy = event.clientY - drag.y;
+      if (Math.hypot(dx, dy) > 3) drag.moved = true;
+      if (drag.moved) change(drag.camera.yaw - dx * 0.5, drag.camera.pitch + dy * 0.5);
+    },
+    listener
+  );
+  canvas.addEventListener(
+    "pointerup",
+    event => {
+      if (drag?.id !== event.pointerId) return;
+      const { moved } = drag;
+      drag = undefined;
+      if (!gpu || !scene || moved) return;
+      const rect = canvas.getBoundingClientRect();
+      const x = Math.floor(((event.clientX - rect.left) / rect.width) * canvas.width);
+      const y = Math.floor(((event.clientY - rect.top) / rect.height) * canvas.height);
+      pick(x, y, false);
+    },
+    listener
+  );
+  canvas.addEventListener(
+    "lostpointercapture",
+    () => {
+      drag = undefined;
+    },
+    listener
+  );
+  canvas.addEventListener(
+    "webglcontextlost",
+    event => {
+      event.preventDefault();
+      stopAiming();
+      canvas.removeAttribute("aria-description");
+      gpu = undefined;
+      onError?.(new Error("WebGL2 context lost. Slice viewing remains available."));
+    },
+    listener
+  );
+  canvas.addEventListener(
+    "webglcontextrestored",
+    () => {
+      try {
+        gpu = createVolumeRenderer(gl);
+        if (scene) paint(scene);
+      } catch (error) {
+        onError?.(error as Error);
+      }
+    },
+    listener
+  );
+  const resize = new ResizeObserver(() => {
+    if (scene) redraw(scene);
+  });
   element.appendChild(panel);
   resize.observe(element);
   return {

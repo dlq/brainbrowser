@@ -15,13 +15,26 @@ function transform(input: ScalarImage["transform"]): ScalarImage["transform"] {
   const diagnostics = Object.freeze([...input.diagnostics]);
   const { selected, units, affine, affineMM, inverseMM } = input;
   if (selected === "affine") {
-    return Object.freeze({ selected, units, diagnostics,
-      affine: matrix(affine), affineMM: matrix(affineMM), inverseMM: matrix(inverseMM) });
+    return Object.freeze({
+      selected,
+      units,
+      diagnostics,
+      affine: matrix(affine),
+      affineMM: matrix(affineMM),
+      inverseMM: matrix(inverseMM)
+    });
   }
-  return Object.freeze({ selected, units, diagnostics, conflict: input.conflict,
-    sform: form(input.sform), qform: form(input.qform),
-    affine: affine && matrix(affine), affineMM: affineMM && matrix(affineMM),
-    inverseMM: inverseMM && matrix(inverseMM) });
+  return Object.freeze({
+    selected,
+    units,
+    diagnostics,
+    conflict: input.conflict,
+    sform: form(input.sform),
+    qform: form(input.qform),
+    affine: affine && matrix(affine),
+    affineMM: affineMM && matrix(affineMM),
+    inverseMM: inverseMM && matrix(inverseMM)
+  });
 }
 
 // Copy only public metadata once per image. The decoder keeps its own mutable
@@ -29,8 +42,12 @@ function transform(input: ScalarImage["transform"]): ScalarImage["transform"] {
 function snapshot(source: ScalarImage) {
   const { dimensions, rasDimensions, diagnostics, timing, frames, presentation } = source;
   return {
-    source, frames, dimensions: copyPoint(dimensions), rasDimensions: rasDimensions && copyPoint(rasDimensions),
-    diagnostics: Object.freeze([...diagnostics]), transform: transform(source.transform),
+    source,
+    frames,
+    dimensions: copyPoint(dimensions),
+    rasDimensions: rasDimensions && copyPoint(rasDimensions),
+    diagnostics: Object.freeze([...diagnostics]),
+    transform: transform(source.transform),
     timing: timing && Object.freeze({ stepSeconds: timing.stepSeconds, offsetSeconds: timing.offsetSeconds }),
     window: presentation && Object.freeze([presentation.window[0], presentation.window[1]] as const),
     inverted: presentation?.inverted
@@ -45,25 +62,54 @@ export function imageAccess(source: ScalarImage | undefined) {
     if (!active) throw new DOMException("Image no longer loaded", "InvalidStateError");
     return active;
   }
-  const presentation = source?.presentation && Object.freeze<NonNullable<ScalarImage["presentation"]>>({
-    get window() { return current().window!; },
-    get inverted() { return current().inverted!; },
-    ...(source.presentation.isPadding && {
-      isPadding(position, frame) { return current().source.presentation!.isPadding!(position, frame); }
-    })
-  });
+  const presentation =
+    source?.presentation &&
+    Object.freeze<NonNullable<ScalarImage["presentation"]>>({
+      get window() {
+        return current().window!;
+      },
+      get inverted() {
+        return current().inverted!;
+      },
+      ...(source.presentation.isPadding && {
+        isPadding(position, frame) {
+          return current().source.presentation!.isPadding!(position, frame);
+        }
+      })
+    });
   const image = Object.freeze<ScalarImage>({
-    get dimensions() { return current().dimensions; },
-    get rasDimensions() { return current().rasDimensions; },
-    get diagnostics() { return current().diagnostics; },
-    get transform() { return current().transform; },
-    get timing() { return current().timing; },
-    get frames() { return current().frames; },
+    get dimensions() {
+      return current().dimensions;
+    },
+    get rasDimensions() {
+      return current().rasDimensions;
+    },
+    get diagnostics() {
+      return current().diagnostics;
+    },
+    get transform() {
+      return current().transform;
+    },
+    get timing() {
+      return current().timing;
+    },
+    get frames() {
+      return current().frames;
+    },
     ...(presentation && { presentation }),
-    locate(position) { return copyLocation(current().source.locate(position)); },
-    sample(position, frame) { return current().source.sample(position, frame); }
+    locate(position) {
+      return copyLocation(current().source.locate(position));
+    },
+    sample(position, frame) {
+      return current().source.sample(position, frame);
+    }
   });
-  return { image, release() { active = undefined; } };
+  return {
+    image,
+    release() {
+      active = undefined;
+    }
+  };
 }
 
 /** A paged viewer shares one range reader between the frame and the optional
@@ -100,7 +146,7 @@ export function traceReader() {
           });
           continue;
         }
-        const job = active = new AbortController();
+        const job = (active = new AbortController());
         try {
           return await series.readVoxel(point, frame, AbortSignal.any([signal, job.signal]));
         } catch (error) {
@@ -113,8 +159,13 @@ export function traceReader() {
   };
 }
 
-export async function sampleTrace({ image, owned }: LoadedImage, point: Position, maxSamples: number, signal: AbortSignal,
-  reader: ReturnType<typeof traceReader>) {
+export async function sampleTrace(
+  { image, owned }: LoadedImage,
+  point: Position,
+  maxSamples: number,
+  signal: AbortSignal,
+  reader: ReturnType<typeof traceReader>
+) {
   const values = [];
   const turns = hostTurns();
   signal.addEventListener("abort", turns.cancel);

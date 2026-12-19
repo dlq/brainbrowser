@@ -8,7 +8,13 @@ import { readImage, type ImageSource, type LoadedImage, type LoadOptions } from 
 import { playback, type PlaybackClock, type PlaybackMode } from "./playback.mjs";
 import { PendingSliceContext, type PNGOptions } from "./png.mjs";
 import { mountPanels } from "./panels.mjs";
-import { prepareOverlay, type PreparedOverlay, type SliceOverlay, type OverlaySource, type OverlaySample } from "./overlay.mjs";
+import {
+  prepareOverlay,
+  type PreparedOverlay,
+  type SliceOverlay,
+  type OverlaySource,
+  type OverlaySample
+} from "./overlay.mjs";
 import { restoreViewerState, type SourceRef } from "../geometry/viewer-state.mjs";
 import { captureFinding, parseFinding, verifyFinding, type Finding } from "../geometry/finding.mjs";
 import { captureSelection, captureSession, restoreSession, type VolumeDisplay, type VolumeMode } from "./state.mjs";
@@ -91,13 +97,26 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   let visible: Selection | null = null;
   let pendingPosition: Position | undefined;
   let position: Position;
-  let frame = 0, id = 0, navigation = 0;
+  let frame = 0,
+    id = 0,
+    navigation = 0;
   let layer: PreparedOverlay | undefined;
   const panels = mountPanels(element, {
-    requireImage: loaded, setPosition, frameResident, draw, redrawSlices, fallback,
-    get hasImage() { return !!current; },
-    get display() { return display; },
-    get pendingPosition() { return pendingPosition; }
+    requireImage: loaded,
+    setPosition,
+    frameResident,
+    draw,
+    redrawSlices,
+    fallback,
+    get hasImage() {
+      return !!current;
+    },
+    get display() {
+      return display;
+    },
+    get pendingPosition() {
+      return pendingPosition;
+    }
   });
 
   function assertLive() {
@@ -119,13 +138,17 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       const detail = (e as CustomEvent<ViewerEvents[K]>).detail;
       // An earlier subscriber may have synchronously replaced this image
       // or moved the cursor and published a newer selection.
-      if (detail.id !== id || (event === "selection" && detail !== visible) ||
-          ((event === "loading" || event === "header") && !request) ||
-          ("playing" in detail && detail.playing !== timer.active) ||
-          ((event === "ready" || event === "preview") && !current)) return;
+      if (
+        detail.id !== id ||
+        (event === "selection" && detail !== visible) ||
+        ((event === "loading" || event === "header") && !request) ||
+        ("playing" in detail && detail.playing !== timer.active) ||
+        ((event === "ready" || event === "preview") && !current)
+      )
+        return;
       // Readiness describes the mount. An earlier readiness listener may
       // have selected another voxel on this same image.
-      receive(event === "ready" || event === "preview" ? published() as ViewerEvents[K] : detail);
+      receive(event === "ready" || event === "preview" ? (published() as ViewerEvents[K]) : detail);
     };
     listeners.addEventListener(event, send, { signal });
     // A retained cleanup handle must not close over the callback or viewer.
@@ -139,12 +162,26 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     const { image, provisional } = loaded();
     const value = image.sample(position, frame);
     const active = layer?.prepare(position, display, frame);
-    const overlay = active && layer && Object.freeze({
-      source: layer.binding.source, frame: active.index, value: active.value
-    });
+    const overlay =
+      active &&
+      layer &&
+      Object.freeze({
+        source: layer.binding.source,
+        frame: active.index,
+        value: active.value
+      });
     const timeSeconds = image.timing ? image.timing.offsetSeconds + frame * image.timing.stepSeconds : null;
-    return Object.freeze({ ...copyLocation(image.locate(position)), frame, frames: image.frames, id, origin,
-      provisional, timeSeconds, value: Number.isFinite(value) ? value : null, ...(overlay ? { overlay } : {}) });
+    return Object.freeze({
+      ...copyLocation(image.locate(position)),
+      frame,
+      frames: image.frames,
+      id,
+      origin,
+      provisional,
+      timeSeconds,
+      value: Number.isFinite(value) ? value : null,
+      ...(overlay ? { overlay } : {})
+    });
   }
   function center(image = loaded().image): Position {
     const oriented = centerSpace === "rasVoxel" && image.rasDimensions;
@@ -152,11 +189,16 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     const xyz = [Math.floor(x / 2), Math.floor(y / 2), Math.floor(z / 2)] as const;
     // For even dimensions reflection swaps the two central voxels. Resolve
     // the tie once in the requested space, then keep all state in storage order.
-    return { space: "storedVoxel", xyz: oriented ? copyPoint(image.locate({ space: "rasVoxel", xyz }).storedVoxel) : xyz };
+    return {
+      space: "storedVoxel",
+      xyz: oriented ? copyPoint(image.locate({ space: "rasVoxel", xyz }).storedVoxel) : xyz
+    };
   }
 
   function redrawSlices() {
-    const item = current, renderer = panels.volume, before = visible;
+    const item = current,
+      renderer = panels.volume,
+      before = visible;
     try {
       // A pending seek will repaint when its frame is resident.
       draw("off");
@@ -196,7 +238,8 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     if (!seek && pendingPosition) setPosition(pendingPosition);
   }
   function changed(reason: Selection["origin"], slicesOnly = false, verify?: () => void) {
-    const item = current, before = visible;
+    const item = current,
+      before = visible;
     draw(slicesOnly ? "off" : panels.mode);
     if (current !== item || visible !== before) return;
     const next = snapshot(reason);
@@ -213,8 +256,11 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   // changed. Restore pixels, readouts and capture state together, unless
   // a host callback already replaced the scan or published a newer point.
   function editView(change: () => void) {
-    const item = current, before = visible, renderer = panels.volume;
-    const target = seek?.target, staged = target?.layer;
+    const item = current,
+      before = visible,
+      renderer = panels.volume;
+    const target = seek?.target,
+      staged = target?.layer;
     const previous = { frame, position, display, layer, volumeDisplay: panels.settings };
     try {
       change();
@@ -236,7 +282,13 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       throw cause;
     }
   }
-  function commit(reason: Selection["origin"], next: number, point: Position, target?: PendingView, verify?: () => void) {
+  function commit(
+    reason: Selection["origin"],
+    next: number,
+    point: Position,
+    target?: PendingView,
+    verify?: () => void
+  ) {
     editView(() => {
       frame = next;
       position = point;
@@ -268,7 +320,9 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   }
 
   function applyFrame(next: number, target: PendingView | undefined, verify: () => void) {
-    const item = current, before = visible, settings = display;
+    const item = current,
+      before = visible,
+      settings = display;
     target?.validate?.();
     if (target) target.layer?.prepare(target.position, target.display, next);
     else layer?.prepare(pendingPosition ?? position, display, next);
@@ -281,7 +335,13 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     const point = pendingPosition;
     pendingPosition = undefined;
     try {
-      commit(target?.origin ?? (point ? "position" : "frame"), next, target?.position ?? point ?? position, target, verify);
+      commit(
+        target?.origin ?? (point ? "position" : "frame"),
+        next,
+        target?.position ?? point ?? position,
+        target,
+        verify
+      );
     } catch (error) {
       // A failed paint rolls back the frame. Carry its queued cursor to
       // recovery unless a host callback has already made a newer edit.
@@ -369,20 +429,37 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     }
   }
 
-  async function move(next: number, run?: AbortSignal) { await navigate(next, undefined, run); }
-  const timer = playback(options.clock ?? {
-    now: () => win.performance.now(),
-    request: fn => win.requestAnimationFrame(fn),
-    cancel: handle => win.cancelAnimationFrame(handle)
-  }, move, cause => emit("error", { id, stage: "playback", cause }),
-  playing => emit("playback", Object.freeze({ id, playing })));
-  function pause() { timer.pause(); }
-  doc.addEventListener("visibilitychange", () => { if (doc.hidden) pause(); }, { signal: lifetime.signal });
+  async function move(next: number, run?: AbortSignal) {
+    await navigate(next, undefined, run);
+  }
+  const timer = playback(
+    options.clock ?? {
+      now: () => win.performance.now(),
+      request: fn => win.requestAnimationFrame(fn),
+      cancel: handle => win.cancelAnimationFrame(handle)
+    },
+    move,
+    cause => emit("error", { id, stage: "playback", cause }),
+    playing => emit("playback", Object.freeze({ id, playing }))
+  );
+  function pause() {
+    timer.pause();
+  }
+  doc.addEventListener(
+    "visibilitychange",
+    () => {
+      if (doc.hidden) pause();
+    },
+    { signal: lifetime.signal }
+  );
   win.addEventListener("pagehide", pause, { signal: lifetime.signal });
 
   function clear() {
     navigation++;
-    const closing = current, pending = seek, sampling = probe, previous = request;
+    const closing = current,
+      pending = seek,
+      sampling = probe,
+      previous = request;
     request = undefined;
     current = undefined;
     seek = undefined;
@@ -422,7 +499,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     const parent = config.signal;
     if (id !== ticket) throw cancelled();
     parent?.throwIfAborted();
-    const job = request = new AbortController();
+    const job = (request = new AbortController());
     const signal = requestSignal(job, parent);
     function verify() {
       signal.throwIfAborted();
@@ -446,13 +523,27 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       verify();
       return published();
     }
-    signal.addEventListener("abort", () => {
-      if (id === ticket) clear();
-    }, { once: true });
+    signal.addEventListener(
+      "abort",
+      () => {
+        if (id === ticket) clear();
+      },
+      { once: true }
+    );
     try {
       emit("loading", { id: ticket });
-      const item = await readImage(source, config, signal, image => { show({ image }, true); },
-        info => { verify(); emit("header", { ...info, id: ticket }); });
+      const item = await readImage(
+        source,
+        config,
+        signal,
+        image => {
+          show({ image }, true);
+        },
+        info => {
+          verify();
+          emit("header", { ...info, id: ticket });
+        }
+      );
       return show(item, false);
     } catch (cause) {
       if (id === ticket && !signal.aborted) failLoad(cause);
@@ -465,15 +556,20 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     return panels.applyVolume(next, overrides);
   }
 
-  async function sampleSeries({ maxSamples = 4096, signal }: { maxSamples?: number; signal?: AbortSignal } = {})
-    : Promise<MeasurementReport["samples"]> {
+  async function sampleSeries({
+    maxSamples = 4096,
+    signal
+  }: {
+    maxSamples?: number;
+    signal?: AbortSignal;
+  } = {}): Promise<MeasurementReport["samples"]> {
     const item = loaded();
     if (!Number.isSafeInteger(maxSamples) || maxSamples < 1) throw new RangeError("Invalid sample count");
     // A paged seek has already superseded the visible voxel. Do not queue
     // its stale trace ahead of the read that may need to restore this frame.
     if (pendingPosition) throw cancelled();
     const previous = probe;
-    const job = probe = new AbortController();
+    const job = (probe = new AbortController());
     previous?.abort();
     try {
       const stop = requestSignal(job, signal);
@@ -494,23 +590,51 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   }
 
   return {
-    on, load, setPosition, pause, sampleSeries, setVolume,
+    on,
+    load,
+    setPosition,
+    pause,
+    sampleSeries,
+    setVolume,
     /** Synchronous, read-only sampling of resident data. Preview promotion, replacement,
      * failure and disposal revoke this view. Acquire it again on each new load event. */
-    get image() { return current?.access.image ?? null; },
-    get selection() { return visible; },
-    get timing() { return current?.access.image.timing ?? null; },
+    get image() {
+      return current?.access.image ?? null;
+    },
+    get selection() {
+      return visible;
+    },
+    get timing() {
+      return current?.access.image.timing ?? null;
+    },
     /** Slice counts in display order, falling back to storage order for unorientable grids. */
     get sliceCounts() {
       const image = current?.access.image;
       return image?.rasDimensions ?? image?.dimensions ?? null;
     },
-    get display() { return display; },
-    get volumeMode() { return panels.mode; },
-    get playing() { return timer.active; },
-    get disposed() { return lifetime.signal.aborted; },
+    get display() {
+      return display;
+    },
+    get volumeMode() {
+      return panels.mode;
+    },
+    get playing() {
+      return timer.active;
+    },
+    get disposed() {
+      return lifetime.signal.aborted;
+    },
     capture(source: SourceRef) {
-      return captureSession(completeImage("capturing").image, source, position, frame, display, panels.mode, panels.settings, layer);
+      return captureSession(
+        completeImage("capturing").image,
+        source,
+        position,
+        frame,
+        display,
+        panels.mode,
+        panels.settings,
+        layer
+      );
     },
     /** Save the base voxel and its slice display. The host controls note storage. */
     captureFinding(source: SourceRef, note = ""): Finding {
@@ -518,7 +642,11 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       return captureFinding(image, source, captureSelection(image, source, position, frame, display), note);
     },
     /** Reopen a base measurement only after checking its source, grid and sampled value. */
-    async restoreFinding(source: SourceRef, input: unknown, { signal }: { signal?: AbortSignal } = {}): Promise<Finding> {
+    async restoreFinding(
+      source: SourceRef,
+      input: unknown,
+      { signal }: { signal?: AbortSignal } = {}
+    ): Promise<Finding> {
       signal?.throwIfAborted();
       const item = completeImage("restoring");
       const saved = parseFinding(input);
@@ -528,7 +656,9 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       const settings = normalizeSliceDisplay(state.display);
       layoutSlices(item.image, point, settings);
       const next: PendingView = {
-        origin: "restore", position: point, display: settings,
+        origin: "restore",
+        position: point,
+        display: settings,
         validate() {
           // Unlike session edits, a change of point during a seek must
           // never associate the note with the edited view. Reject before
@@ -538,12 +668,16 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
         }
       };
       const token = await navigate(state.frame, next, signal);
-      if (token !== navigation || item !== current || position !== point || display !== settings || layer) throw cancelled();
+      if (token !== navigation || item !== current || position !== point || display !== settings || layer)
+        throw cancelled();
       return saved;
     },
     async restore(source: SourceRef, input: unknown, overlay?: OverlaySource) {
       const item = completeImage("restoring");
-      const next = { ...restoreSession(item.image, source, input, overlay ?? layer?.binding), origin: "restore" as const };
+      const next = {
+        ...restoreSession(item.image, source, input, overlay ?? layer?.binding),
+        origin: "restore" as const
+      };
       try {
         const token = await navigate(next.frame, next);
         if (next.scene && panels.pending === next.scene) {
@@ -555,7 +689,9 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
         if (panels.pending === next.scene) panels.pending = undefined;
       }
     },
-    setFrame(next: number) { return move(next); },
+    setFrame(next: number) {
+      return move(next);
+    },
     /** Borrow a registered layer. Tinting the volume never changes base measurements. */
     setOverlay(input: SliceOverlay | null) {
       const { image, provisional } = loaded();
@@ -580,7 +716,8 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       layer?.prepare(pendingPosition ?? position, next, frame);
       // Apply only the edited fields to a pending reset or restore. The live
       // view keeps the same edits if the new frame fails to load.
-      const target = seek?.target, restoring = panels.pending;
+      const target = seek?.target,
+        restoring = panels.pending;
       const staged = target && normalizeSliceDisplay({ ...target.display, ...update });
       if (target && staged) layoutSlices(loaded().image, target.position, staged);
       // Hidden slices must be ready to draw on a mode switch or WebGL fallback.
@@ -608,8 +745,11 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       if (lifetime.signal.aborted) return;
       lifetime.abort();
       id++;
-      try { clear(); }
-      finally { panels.root.remove(); }
+      try {
+        clear();
+      } finally {
+        panels.root.remove();
+      }
     }
   };
 }

@@ -1,8 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { validateAffine, type MatrixInput } from "./affine.mjs";
 import { checkedDeformation, displacedPoint, displacement, type DeformationRegistration } from "./deformation.mjs";
-import { probeLocation, project, projectionContext, registrationContext,
-  type ProjectionContext, type RegisteredPosition } from "./sampling.mjs";
+import {
+  probeLocation,
+  project,
+  projectionContext,
+  registrationContext,
+  type ProjectionContext,
+  type RegisteredPosition
+} from "./sampling.mjs";
 import type { Location, Point, Position, VoxelGeometry } from "./voxel-geometry.mjs";
 
 export interface ComparisonVolume extends VoxelGeometry {
@@ -37,9 +43,15 @@ export interface ComparisonProbe {
   readonly frameB: number;
 }
 
-type LinkIssue = "missing-registration" | "invalid-registration" | "missing-direction" |
-  "outside-deformation" | "missing-volume" |
-  "missing-world" | "invalid-position" | "out-of-bounds";
+type LinkIssue =
+  | "missing-registration"
+  | "invalid-registration"
+  | "missing-direction"
+  | "outside-deformation"
+  | "missing-volume"
+  | "missing-world"
+  | "invalid-position"
+  | "out-of-bounds";
 
 export interface ComparisonReadout {
   readonly frame: number;
@@ -65,7 +77,10 @@ export interface Comparison {
 
 /** Map one continuous world point without reading image samples. */
 export function mapRegisteredPoint(
-  mapping: NonNullable<ReturnType<typeof checkedRegistration>>, from: "a" | "b", point: Point, link?: ProjectionContext
+  mapping: NonNullable<ReturnType<typeof checkedRegistration>>,
+  from: "a" | "b",
+  point: Point,
+  link?: ProjectionContext
 ): Point | "missing-direction" | "outside-deformation" {
   if (mapping === "same-world") return point;
   const reverse = from === "b";
@@ -79,13 +94,22 @@ export function mapRegisteredPoint(
     return displacedPoint(point, vector) ?? "outside-deformation";
   }
   const { matrix, inverse } = mapping;
-  return reverse ? project(inverse, point.map((v, i) => v - matrix[i][3]), false) : project(matrix, point);
+  return reverse
+    ? project(
+        inverse,
+        point.map((v, i) => v - matrix[i][3]),
+        false
+      )
+    : project(matrix, point);
 }
 
 // Applying an affine can lose which side of a half voxel a point
 // occupied. Only nearest sampling needs the original cursor.
 export function registeredPosition(
-  mapping: NonNullable<ReturnType<typeof checkedRegistration>>, from: "a" | "b", point: Point, link: ProjectionContext
+  mapping: NonNullable<ReturnType<typeof checkedRegistration>>,
+  from: "a" | "b",
+  point: Point,
+  link: ProjectionContext
 ): RegisteredPosition | "missing-direction" | "outside-deformation" {
   // A host wrapper may adjust the location after delegating to locate().
   // Never reuse the inner projection for a different world point.
@@ -101,19 +125,25 @@ export function registeredPosition(
 }
 
 function unavailable(
-  frame: number, reason: NonNullable<ComparisonReadout["reason"]>, location: Location | null = null
+  frame: number,
+  reason: NonNullable<ComparisonReadout["reason"]>,
+  location: Location | null = null
 ): ComparisonReadout {
   return { frame, location, value: null, reason };
 }
 
-function locate(volume: ComparisonVolume | null, position: Position, frame: number, link?: ProjectionContext): ComparisonReadout {
+function locate(
+  volume: ComparisonVolume | null,
+  position: Position,
+  frame: number,
+  link?: ProjectionContext
+): ComparisonReadout {
   if (!volume) return unavailable(frame, "missing-volume");
   const location = probeLocation(volume, position, link);
   if (typeof location === "string") return unavailable(frame, location);
   const xyz = location.nearestStoredVoxel;
   if (!xyz) return unavailable(frame, "out-of-bounds", location);
-  if (!Number.isSafeInteger(frame) || !Number.isSafeInteger(volume.frames) ||
-      frame < 0 || frame >= volume.frames) {
+  if (!Number.isSafeInteger(frame) || !Number.isSafeInteger(volume.frames) || frame < 0 || frame >= volume.frames) {
     return unavailable(frame, "invalid-frame", location);
   }
   const value = volume.sample({ space: "storedVoxel", xyz }, frame);
@@ -134,8 +164,9 @@ function subtract(a: number | null, b: number | null, commonUnits: boolean, reas
   if (!commonUnits) return { difference: null, differenceReason: "units-unconfirmed" } as const;
   if (a === null || b === null) return { difference: null, differenceReason: "missing-value" } as const;
   const difference = b - a;
-  return Number.isFinite(difference) ? { difference, differenceReason: null } :
-    { difference: null, differenceReason: "nonfinite-difference" } as const;
+  return Number.isFinite(difference)
+    ? { difference, differenceReason: null }
+    : ({ difference: null, differenceReason: "nonfinite-difference" } as const);
 }
 
 /** Map a continuous cursor before nearest-neighbour sampling on each grid. */
@@ -161,13 +192,16 @@ export function createComparison(
       target = unavailable(targetFrame, registration == null ? "missing-registration" : "invalid-registration");
     } else {
       const mapped = registeredPosition(mapping, from, mm, link);
-      target = typeof mapped === "string" ? unavailable(targetFrame, mapped) :
-        locate(reverse ? a : b, mapped, targetFrame);
+      target =
+        typeof mapped === "string" ? unavailable(targetFrame, mapped) : locate(reverse ? a : b, mapped, targetFrame);
     }
     const reason = blocked ?? spatialIssue(target);
     const [left, right] = reverse ? [target, source] : [source, target];
     return Object.freeze({
-      a: Object.freeze(left), b: Object.freeze(right), linked: !reason, reason,
+      a: Object.freeze(left),
+      b: Object.freeze(right),
+      linked: !reason,
+      reason,
       ...subtract(left.value, right.value, commonUnits === true, reason)
     });
   }

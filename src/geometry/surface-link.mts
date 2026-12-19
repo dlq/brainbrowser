@@ -5,7 +5,9 @@ export type { SurfaceLink, SurfaceLinkOptions, SurfaceMesh, SurfaceProbe } from 
 
 /** Snapshot the mesh once. Volume samples are read from the active frame on demand. */
 export function createSurfaceLink(
-  mesh: SurfaceMesh | null, volume: ComparisonVolume | null, options: SurfaceLinkOptions
+  mesh: SurfaceMesh | null,
+  volume: ComparisonVolume | null,
+  options: SurfaceLinkOptions
 ): SurfaceLink {
   return indexSurface(mesh, volume, options).link;
 }

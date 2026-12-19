@@ -17,9 +17,18 @@ export interface SurfaceLinkOptions {
   readonly maxDistanceMM: number;
 }
 
-type LinkIssue = "missing-mesh" | "missing-volume" | "missing-registration" | "invalid-registration" |
-  "missing-world" | "invalid-vertex" | "invalid-position" | "invalid-frame" | "out-of-bounds" |
-  "too-far" | "missing-value";
+type LinkIssue =
+  | "missing-mesh"
+  | "missing-volume"
+  | "missing-registration"
+  | "invalid-registration"
+  | "missing-world"
+  | "invalid-vertex"
+  | "invalid-position"
+  | "invalid-frame"
+  | "out-of-bounds"
+  | "too-far"
+  | "missing-value";
 
 export interface SurfaceProbe {
   readonly linked: boolean;
@@ -54,9 +63,11 @@ function vertexIndex(points: Float64Array) {
     if (end - start <= leafSize) return;
     const middle = (start + end) >>> 1;
     // Split along the widest dimension, including for near-planar patches.
-    let axis = 0, widest = -1;
+    let axis = 0,
+      widest = -1;
     for (let r = 0; r < 3; r++) {
-      let min = Infinity, max = -Infinity;
+      let min = Infinity,
+        max = -Infinity;
       for (let i = start; i < end; i++) {
         const x = points[3 * ids[i] + r];
         if (x < min) min = x;
@@ -70,7 +81,9 @@ function vertexIndex(points: Float64Array) {
     axes[middle] = axis;
     // Partition around a median in place. Bound work for hostile input order
     // by sorting the remaining interval if repeated pivots make little progress.
-    let lo = start, hi = end - 1, budget = 3 * (end - start);
+    let lo = start,
+      hi = end - 1,
+      budget = 3 * (end - start);
     while (lo < hi) {
       budget -= hi - lo + 1;
       if (budget < 0) {
@@ -78,7 +91,8 @@ function vertexIndex(points: Float64Array) {
         break;
       }
       const pivot = points[3 * ids[(lo + hi) >>> 1] + axis];
-      let left = lo, right = hi;
+      let left = lo,
+        right = hi;
       while (left <= right) {
         while (points[3 * ids[left] + axis] < pivot) left++;
         while (points[3 * ids[right] + axis] > pivot) right--;
@@ -98,7 +112,8 @@ function vertexIndex(points: Float64Array) {
   build(0, count);
 
   return function nearest(point: Point) {
-    let distance = Infinity, vertex = -1;
+    let distance = Infinity,
+      vertex = -1;
     function consider(id: number) {
       const i = 3 * id;
       const d = Math.hypot(points[i] - point[0], points[i + 1] - point[1], points[i + 2] - point[2]);
@@ -130,32 +145,46 @@ function vertexIndex(points: Float64Array) {
 }
 
 export function indexSurface(
-  mesh: SurfaceMesh | null, volume: ComparisonVolume | null,
+  mesh: SurfaceMesh | null,
+  volume: ComparisonVolume | null,
   { registration, maxDistanceMM }: SurfaceLinkOptions
 ) {
   if (!Number.isFinite(maxDistanceMM) || maxDistanceMM < 0) {
     throw new RangeError("Expected a finite nonnegative distance cutoff in mm");
   }
   const count = mesh ? mesh.vertices.length / 3 : 0;
-  if (!Number.isSafeInteger(count) || count < 0 || count > 0x7fffffff ||
-      (mesh?.values && mesh.values.length !== count) || (mesh?.labels && mesh.labels.length !== count)) {
+  if (
+    !Number.isSafeInteger(count) ||
+    count < 0 ||
+    count > 0x7fffffff ||
+    (mesh?.values && mesh.values.length !== count) ||
+    (mesh?.labels && mesh.labels.length !== count)
+  ) {
     throw new RangeError("Expected complete XYZ triples and one entry per vertex for each supplied attribute");
   }
   const labels = mesh?.labels && Array.from(mesh.labels);
   if (labels?.some(label => typeof label !== "string")) throw new TypeError("Expected text labels");
   // JS hosts may supply missing scalars. Numeric coercion would turn null into zero.
-  const values = mesh?.values && Float64Array.from(mesh.values, value => Number.isFinite(value) ? value : NaN);
+  const values = mesh?.values && Float64Array.from(mesh.values, value => (Number.isFinite(value) ? value : NaN));
   const checked = registration && registration !== "same-world" ? validateAffine(registration.surfaceToWorld) : null;
   const matrix = checked?.matrix;
-  const blocked = !count ? "missing-mesh" : !volume ? "missing-volume" :
-    registration == null ? "missing-registration" : registration !== "same-world" && !matrix ?
-      "invalid-registration" : null;
+  const blocked = !count
+    ? "missing-mesh"
+    : !volume
+      ? "missing-volume"
+      : registration == null
+        ? "missing-registration"
+        : registration !== "same-world" && !matrix
+          ? "invalid-registration"
+          : null;
 
   // Compare distances after registration, including nonuniform scale and shear.
   const points = new Float64Array(blocked ? 0 : 3 * count);
   if (mesh && !blocked) {
     for (let i = 0; i < points.length; i += 3) {
-      const x = mesh.vertices[i], y = mesh.vertices[i + 1], z = mesh.vertices[i + 2];
+      const x = mesh.vertices[i],
+        y = mesh.vertices[i + 1],
+        z = mesh.vertices[i + 2];
       if (![x, y, z].every(Number.isFinite)) throw new RangeError("Invalid surface coordinates");
       for (let r = 0; r < 3; r++) {
         const row = matrix?.[r];
@@ -173,12 +202,19 @@ export function indexSurface(
     let distanceMM: number | null = null;
     function result(reason: SurfaceProbe["reason"], value: number | null = null): SurfaceProbe {
       const i = vertex === null ? 0 : 3 * vertex;
-      const worldMM: Point | null = vertex === null || blocked ? null :
-        Object.freeze([points[i], points[i + 1], points[i + 2]]);
-      const scalar = vertex === null ? null : values?.[vertex] ?? null;
+      const worldMM: Point | null =
+        vertex === null || blocked ? null : Object.freeze([points[i], points[i + 1], points[i + 2]]);
+      const scalar = vertex === null ? null : (values?.[vertex] ?? null);
       return Object.freeze({
-        linked: reason === null, reason, frame, vertex, worldMM, location, distanceMM, value,
-        label: vertex === null ? null : labels?.[vertex] ?? null,
+        linked: reason === null,
+        reason,
+        frame,
+        vertex,
+        worldMM,
+        location,
+        distanceMM,
+        value,
+        label: vertex === null ? null : (labels?.[vertex] ?? null),
         scalar: Number.isFinite(scalar) ? scalar : null
       });
     }

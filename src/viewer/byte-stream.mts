@@ -5,8 +5,11 @@ import type { RangeReader } from "../geometry/progressive.mjs";
 /** A host may keep its promise pending after cancellation. Reject our wait
  * without letting that promise retain the reader, signal or abort reason.
  * A body arriving after cancellation still needs to be closed. */
-export async function waitForInput<T>(signal: AbortSignal, start: () => T | Promise<T>,
-  releaseLate?: (value: T) => Promise<void>): Promise<T> {
+export async function waitForInput<T>(
+  signal: AbortSignal,
+  start: () => T | Promise<T>,
+  releaseLate?: (value: T) => Promise<void>
+): Promise<T> {
   signal.throwIfAborted();
   let stop!: () => void;
   let pending: Promise<T> | undefined;
@@ -58,14 +61,22 @@ export function gzipDecoder(chunkBytes: number) {
       }
     }
     const iterator = blocks();
-    const compressed = new ReadableStream<Uint8Array<ArrayBuffer>>({
-      async pull(controller) {
-        const { value, done } = await iterator.next();
-        if (done) controller.close();
-        else controller.enqueue(value.buffer instanceof ArrayBuffer ? value as Uint8Array<ArrayBuffer> : value.slice());
+    const compressed = new ReadableStream<Uint8Array<ArrayBuffer>>(
+      {
+        async pull(controller) {
+          const { value, done } = await iterator.next();
+          if (done) controller.close();
+          else
+            controller.enqueue(
+              value.buffer instanceof ArrayBuffer ? (value as Uint8Array<ArrayBuffer>) : value.slice()
+            );
+        },
+        async cancel() {
+          await iterator.return?.();
+        }
       },
-      async cancel() { await iterator.return?.(); }
-    }, { highWaterMark: 0 });
+      { highWaterMark: 0 }
+    );
     const reader = compressed.pipeThrough(new DecompressionStream("gzip"), { signal }).getReader();
     signal.addEventListener("abort", turns.cancel);
     try {

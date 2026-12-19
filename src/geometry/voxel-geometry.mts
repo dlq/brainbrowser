@@ -1,13 +1,26 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { toMillimeters, validateAffine } from "./affine.mjs";
 import type { Matrix, MatrixInput, SpatialUnits } from "./affine.mjs";
-import { nearHalf, project, projectionContext, recoverHalfTies, registrationContext,
-  type Location, type Point, type RegisteredPosition, type VoxelGeometry } from "./sampling.mjs";
+import {
+  nearHalf,
+  project,
+  projectionContext,
+  recoverHalfTies,
+  registrationContext,
+  type Location,
+  type Point,
+  type RegisteredPosition,
+  type VoxelGeometry
+} from "./sampling.mjs";
 export type { Location, Point, Position, VoxelGeometry } from "./sampling.mjs";
 
 const permutations = [
-  [0, 1, 2], [0, 2, 1], [1, 0, 2],
-  [1, 2, 0], [2, 0, 1], [2, 1, 0]
+  [0, 1, 2],
+  [0, 2, 1],
+  [1, 0, 2],
+  [1, 2, 0],
+  [2, 0, 1],
+  [2, 1, 0]
 ];
 
 // Choose one stored axis per RAS axis. Score normalized columns so voxel
@@ -21,8 +34,7 @@ function orientation(matrix: Matrix) {
   });
   candidates.sort((a, b) => b.score - a.score);
   const best = candidates[0];
-  if (best.score - candidates[1].score <= 1e-6 ||
-      best.components.some(value => Math.abs(value) <= 1e-6)) return null;
+  if (best.score - candidates[1].score <= 1e-6 || best.components.some(value => Math.abs(value) <= 1e-6)) return null;
   return best.axes.map((axis, r) => ({ axis, reversed: best.components[r] < 0 }));
 }
 
@@ -70,7 +82,12 @@ export function createVoxelGeometry(
     return reversed ? size[axis] - 1 - value : value;
   }
 
-  function locate({ space, xyz, [registrationContext]: context, [projectionContext]: link }: RegisteredPosition): Location {
+  function locate({
+    space,
+    xyz,
+    [registrationContext]: context,
+    [projectionContext]: link
+  }: RegisteredPosition): Location {
     const input = triplet(xyz);
     let stored: Point;
     let nearest: number[];
@@ -100,8 +117,16 @@ export function createVoxelGeometry(
       case "worldMM":
         if (!world?.valid) throw new RangeError("World coordinates unavailable");
         // Subtract the origin first to avoid cancellation at sampling boundaries.
-        stored = triplet(project(world.inverse, input.map((v, i) => v - world.matrix[i][3]), false));
-        nearest = recoverHalfTies(stored, input, world.matrix, world.inverse, context, link?.projection).map(nearestTransformed);
+        stored = triplet(
+          project(
+            world.inverse,
+            input.map((v, i) => v - world.matrix[i][3]),
+            false
+          )
+        );
+        nearest = recoverHalfTies(stored, input, world.matrix, world.inverse, context, link?.projection).map(
+          nearestTransformed
+        );
         break;
       default:
         throw new RangeError("Expected storedVoxel, rasVoxel or worldMM");
@@ -120,19 +145,26 @@ export function createVoxelGeometry(
       if (link) {
         // A comparison can use the original offset even when its rounded
         // world coordinate is indistinguishable from an exact half tie.
-        const reference = stored.map(v => nearHalf(v) ? Math.floor(v) + .5 : v);
+        const reference = stored.map(v => (nearHalf(v) ? Math.floor(v) + 0.5 : v));
         const delta = stored.map((v, i) => v - reference[i] + (residual?.[i] ?? 0));
         const m = world.matrix;
-        link.projection = { origin: [m[0][3], m[1][3], m[2][3]], basis: { rows: m, position: reference },
+        link.projection = {
+          origin: [m[0][3], m[1][3], m[2][3]],
+          basis: { rows: m, position: reference },
           grid: { affine: m, nearest: triplet(nearest), worldMM },
-          correction: delta.some(Boolean) ? project(m, delta, false) : undefined };
+          correction: delta.some(Boolean) ? project(m, delta, false) : undefined
+        };
       }
     }
     const inside = nearest.every((value, i) => value >= 0 && value < size[i]);
     return Object.freeze({
       storedVoxel: stored,
-      rasVoxel: space === "rasVoxel" ? input :
-        mapping ? triplet(mapping.map(entry => orient(stored[entry.axis], entry))) : null,
+      rasVoxel:
+        space === "rasVoxel"
+          ? input
+          : mapping
+            ? triplet(mapping.map(entry => orient(stored[entry.axis], entry)))
+            : null,
       worldMM,
       nearestStoredVoxel: inside ? triplet(nearest) : null
     });

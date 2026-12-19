@@ -59,16 +59,37 @@ function sameMapping(a: Mapping, b: Mapping) {
 
 /** Validate decoded JSON. Only a live review can check the mesh, nearest vertex and samples. */
 export function parseSurfaceFinding(input: unknown): SurfaceFinding {
-  const raw = fields(input, ["kind", "version", "from", "mesh", "vertexCount", "vertex",
-    "vertexWorldMM", "scalar", "registration", "maxDistanceMM", "volume", "note"]);
+  const raw = fields(input, [
+    "kind",
+    "version",
+    "from",
+    "mesh",
+    "vertexCount",
+    "vertex",
+    "vertexWorldMM",
+    "scalar",
+    "registration",
+    "maxDistanceMM",
+    "volume",
+    "note"
+  ]);
   const { kind, version, from, vertexCount, vertex, scalar, maxDistanceMM } = raw;
   if (kind !== "brainbrowser.surface-finding" || version !== 1 || (from !== "vertex" && from !== "volume")) {
     throw new TypeError("Unsupported surface finding");
   }
-  if (typeof vertexCount !== "number" || !Number.isSafeInteger(vertexCount) || vertexCount > 0x7fffffff ||
-      typeof vertex !== "number" || !Number.isSafeInteger(vertex) || vertex < 0 || vertex >= vertexCount ||
-      (scalar !== null && (typeof scalar !== "number" || !Number.isFinite(scalar))) ||
-      typeof maxDistanceMM !== "number" || !Number.isFinite(maxDistanceMM) || maxDistanceMM < 0) {
+  if (
+    typeof vertexCount !== "number" ||
+    !Number.isSafeInteger(vertexCount) ||
+    vertexCount > 0x7fffffff ||
+    typeof vertex !== "number" ||
+    !Number.isSafeInteger(vertex) ||
+    vertex < 0 ||
+    vertex >= vertexCount ||
+    (scalar !== null && (typeof scalar !== "number" || !Number.isFinite(scalar))) ||
+    typeof maxDistanceMM !== "number" ||
+    !Number.isFinite(maxDistanceMM) ||
+    maxDistanceMM < 0
+  ) {
     throw new RangeError("Invalid surface measurement");
   }
   const volume = parseFinding(raw.volume);
@@ -84,13 +105,27 @@ export function parseSurfaceFinding(input: unknown): SurfaceFinding {
     const nearest = geometry.locate({ space: "worldMM", xyz: vertexWorldMM }).nearestStoredVoxel;
     if (!nearest || nearest.some((v, i) => v !== storedVoxel[i])) throw new RangeError("Vertex maps to another voxel");
   }
-  return Object.freeze({ kind, version, from, mesh: sourceRef(raw.mesh), vertexCount, vertex, vertexWorldMM,
-    scalar: scalar === 0 ? 0 : scalar, registration: mapping(raw.registration), maxDistanceMM, volume, note: plainText(raw.note) });
+  return Object.freeze({
+    kind,
+    version,
+    from,
+    mesh: sourceRef(raw.mesh),
+    vertexCount,
+    vertex,
+    vertexWorldMM,
+    scalar: scalar === 0 ? 0 : scalar,
+    registration: mapping(raw.registration),
+    maxDistanceMM,
+    volume,
+    note: plainText(raw.note)
+  });
 }
 
 /** Bind independently resolved sources and build one index for all captures and replays. */
 export function createSurfaceReview(
-  mesh: SurfaceMesh, image: ScalarImage, options: SurfaceReviewOptions
+  mesh: SurfaceMesh,
+  image: ScalarImage,
+  options: SurfaceReviewOptions
 ): SurfaceReview {
   const source = sourceRef(options.mesh);
   const volume = sourceRef(options.volume);
@@ -124,9 +159,18 @@ export function createSurfaceReview(
       throw new RangeError("Inconsistent volume sample");
     }
     return parseSurfaceFinding({
-      kind: "brainbrowser.surface-finding", version: 1, from: selected ? "volume" : "vertex",
-      mesh: source, vertexCount, vertex: hit.vertex, vertexWorldMM: hit.worldMM, scalar: hit.scalar,
-      registration, maxDistanceMM, volume: sample, note
+      kind: "brainbrowser.surface-finding",
+      version: 1,
+      from: selected ? "volume" : "vertex",
+      mesh: source,
+      vertexCount,
+      vertex: hit.vertex,
+      vertexWorldMM: hit.worldMM,
+      scalar: hit.scalar,
+      registration,
+      maxDistanceMM,
+      volume: sample,
+      note
     });
   }
 
@@ -142,11 +186,17 @@ export function createSurfaceReview(
         throw new RangeError("Surface registration or distance limit has changed");
       }
       const { state } = verifyFinding(image, volume, saved.volume);
-      const hit = saved.from === "vertex" ? link.probeVertex(saved.vertex, state.frame) :
-        probeCentre(state);
-      if (!hit.linked || hit.vertex !== saved.vertex || hit.scalar !== saved.scalar || hit.value !== saved.volume.value ||
-          !hit.worldMM || hit.worldMM.some((v, i) => v !== saved.vertexWorldMM[i]) ||
-          !hit.location?.nearestStoredVoxel || hit.location.nearestStoredVoxel.some((v, i) => v !== state.storedVoxel[i])) {
+      const hit = saved.from === "vertex" ? link.probeVertex(saved.vertex, state.frame) : probeCentre(state);
+      if (
+        !hit.linked ||
+        hit.vertex !== saved.vertex ||
+        hit.scalar !== saved.scalar ||
+        hit.value !== saved.volume.value ||
+        !hit.worldMM ||
+        hit.worldMM.some((v, i) => v !== saved.vertexWorldMM[i]) ||
+        !hit.location?.nearestStoredVoxel ||
+        hit.location.nearestStoredVoxel.some((v, i) => v !== state.storedVoxel[i])
+      ) {
         throw new RangeError("Surface measurement has changed");
       }
       return saved;

@@ -3,8 +3,7 @@ export type SpatialUnits = "m" | "mm" | "µm";
 export type MatrixInput = readonly (readonly number[] | Float32Array | Float64Array)[];
 type Row = readonly [number, number, number, number];
 export type Matrix = readonly [Row, Row, Row, Row];
-export type InvalidReason = "shape" | "nonfinite" | "non-affine" | "singular" |
-  "ill-conditioned" | "nonfinite-inverse";
+export type InvalidReason = "shape" | "nonfinite" | "non-affine" | "singular" | "ill-conditioned" | "nonfinite-inverse";
 export type CheckedAffine =
   | { readonly valid: true; readonly reason: null; readonly matrix: Matrix; readonly inverse: Matrix }
   | { readonly valid: false; readonly reason: InvalidReason; readonly matrix: null; readonly inverse: null };
@@ -77,16 +76,23 @@ export function validateAffine(rows: unknown): CheckedAffine {
   }
   inverse.push(lastRow);
   return Object.freeze({
-    valid: true, reason: null, matrix: Object.freeze(matrix) as Matrix, inverse: Object.freeze(inverse) as Matrix
+    valid: true,
+    reason: null,
+    matrix: Object.freeze(matrix) as Matrix,
+    inverse: Object.freeze(inverse) as Matrix
   });
 }
 
-const factors = new Map([["m", 1000], ["mm", 1], ["µm", 0.001]]);
+const factors = new Map([
+  ["m", 1000],
+  ["mm", 1],
+  ["µm", 0.001]
+]);
 
 // Convert the output space only. The homogeneous row remains unchanged.
 // Input is the matrix from validateAffine or null.
 export function toMillimeters(matrix: Matrix | null, units: SpatialUnits | null): CheckedAffine | null {
   const factor = units && factors.get(units);
   if (!matrix || !factor) return null;
-  return validateAffine(matrix.map((row, r) => r === 3 ? row : row.map(v => v * factor)));
+  return validateAffine(matrix.map((row, r) => (r === 3 ? row : row.map(v => v * factor))));
 }

@@ -53,8 +53,10 @@ export function mountPanels(element: HTMLElement, host: PanelHost) {
     }
     planes.hidden = false;
     if (focus) {
-      const panel = priorSlice?.tabIndex === 0 && planes.contains(priorSlice)
-        ? priorSlice : planes.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]');
+      const panel =
+        priorSlice?.tabIndex === 0 && planes.contains(priorSlice)
+          ? priorSlice
+          : planes.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]');
       panel?.focus({ preventScroll: true });
     }
     priorSlice = null;
@@ -78,15 +80,32 @@ export function mountPanels(element: HTMLElement, host: PanelHost) {
     } else if (!waiting || !host.hasImage) showSlices(!!returnFocus);
   }
 
-  function drawSlices(image: ScalarImage, position: Position, frame: number, display: SliceDisplay, layer?: PreparedOverlay) {
-    slices ??= createSliceView(planes, setPosition, () => host.pendingPosition, () => {
-      if (mode !== "only") redrawSlices();
-    });
+  function drawSlices(
+    image: ScalarImage,
+    position: Position,
+    frame: number,
+    display: SliceDisplay,
+    layer?: PreparedOverlay
+  ) {
+    slices ??= createSliceView(
+      planes,
+      setPosition,
+      () => host.pendingPosition,
+      () => {
+        if (mode !== "only") redrawSlices();
+      }
+    );
     slices.draw(image, position, frame, display, layer?.prepare(position, display, frame));
     if (waiting) showSlices(false);
   }
 
-  function drawVolume(image: ScalarImage, position: Position, frame: number, display: SliceDisplay, layer?: PreparedOverlay) {
+  function drawVolume(
+    image: ScalarImage,
+    position: Position,
+    frame: number,
+    display: SliceDisplay,
+    layer?: PreparedOverlay
+  ) {
     if (!volume || !volumeDisplay) return;
     const renderer = volume;
     try {
@@ -123,10 +142,21 @@ export function mountPanels(element: HTMLElement, host: PanelHost) {
       if (!frameResident()) return !!volume;
       scene.hidden = false;
       const settings = restoring?.settings ?? overrides;
-      volumeDisplay = normalizeVolumeDisplay({ ...defaultVolumeDisplay, window: host.display.window, ...volumeDisplay, ...settings });
-      volume ??= createVolumeView(scene, setPosition, camera => {
-        if (volumeDisplay) volumeDisplay = { ...volumeDisplay, camera };
-      }, fallback, frameResident);
+      volumeDisplay = normalizeVolumeDisplay({
+        ...defaultVolumeDisplay,
+        window: host.display.window,
+        ...volumeDisplay,
+        ...settings
+      });
+      volume ??= createVolumeView(
+        scene,
+        setPosition,
+        camera => {
+          if (volumeDisplay) volumeDisplay = { ...volumeDisplay, camera };
+        },
+        fallback,
+        frameResident
+      );
       // Keep keyboard focus in this mount only if its focused plane is
       // disappearing. A host toolbar or another viewer keeps its own focus.
       const focused = next === "only" && activeCanvas(planes);
@@ -168,13 +198,30 @@ export function mountPanels(element: HTMLElement, host: PanelHost) {
   }
 
   return {
-    root, drawSlices, drawVolume, capture, applyVolume, releaseVolume,
-    get volume(): object | undefined { return volume; },
-    get mode() { return mode; },
-    get settings() { return volumeDisplay; },
-    set settings(value: VolumeDisplay | undefined) { volumeDisplay = value; },
-    get pending() { return pendingScene; },
-    set pending(value: SavedScene) { pendingScene = value; },
+    root,
+    drawSlices,
+    drawVolume,
+    capture,
+    applyVolume,
+    releaseVolume,
+    get volume(): object | undefined {
+      return volume;
+    },
+    get mode() {
+      return mode;
+    },
+    get settings() {
+      return volumeDisplay;
+    },
+    set settings(value: VolumeDisplay | undefined) {
+      volumeDisplay = value;
+    },
+    get pending() {
+      return pendingScene;
+    },
+    set pending(value: SavedScene) {
+      pendingScene = value;
+    },
     clear() {
       pendingScene = undefined;
       slices?.dispose();

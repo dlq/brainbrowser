@@ -16,7 +16,9 @@ export interface IndexedSurface extends IndexedShape {
 
 // Only the host imports Three.js. Preserve its concrete mesh type for scene.add(),
 // camera controls and raycasting without requiring Three.js in the viewer package.
-interface Attribute { set needsUpdate(value: boolean); }
+interface Attribute {
+  set needsUpdate(value: boolean);
+}
 type AttributeConstructor<A> = new (array: Float32Array | Uint16Array | Uint32Array, size: number) => A;
 interface Geometry<A> {
   readonly boundingBox?: Box | null;
@@ -43,8 +45,14 @@ interface MeshMaterial extends Material {
   polygonOffset: boolean;
   polygonOffsetUnits: number;
 }
-interface Vector { x: number; y: number; z: number; }
-interface Sphere { center: Vector; }
+interface Vector {
+  x: number;
+  y: number;
+  z: number;
+}
+interface Sphere {
+  center: Vector;
+}
 interface Box {
   min: Vector;
   max: Vector;
@@ -85,8 +93,10 @@ export interface SurfaceVertex {
 export interface ShapeHandle<O> {
   readonly object: O;
   vertex(index: number): SurfaceVertex | null;
-  pick(hits: readonly Intersection[], minimumOpacity?: number):
-    (SurfaceVertex & { annotation: boolean; segment?: [number, number] }) | null;
+  pick(
+    hits: readonly Intersection[],
+    minimumOpacity?: number
+  ): (SurfaceVertex & { annotation: boolean; segment?: [number, number] }) | null;
   annotate(index: number, marker: Node): () => void;
   setScalars(input: ArrayLike<number>, map: (value: number, index: number) => Point): void;
   setOpacity(opacity: number): void;
@@ -112,17 +122,28 @@ export interface SurfaceModel<G, O> {
   setView(view: SurfaceView, pivot?: Point): void;
   /** Move each hemisphere by this amount along its outward model X axis. */
   separateHalves(increment?: number): void;
-  pick(hits: readonly Intersection[], minimumOpacity?: number):
-    (SurfaceVertex & { part: SurfacePart; annotation: boolean }) | null;
+  pick(
+    hits: readonly Intersection[],
+    minimumOpacity?: number
+  ): (SurfaceVertex & { part: SurfacePart; annotation: boolean }) | null;
   dispose(): void;
 }
 
 function buffers({ vertices, indices, colors }: IndexedShape, size: 2 | 3) {
   const count = vertices.length / 3;
-  if (!(vertices instanceof Float32Array) || !Number.isInteger(count) || count < size ||
-      !vertices.every(Number.isFinite)) throw new RangeError("Expected finite XYZ triples");
-  if (!(indices instanceof Uint16Array || indices instanceof Uint32Array || indices instanceof Int32Array) ||
-      !indices.length || indices.length % size || indices.some(index => index < 0 || index >= count)) {
+  if (
+    !(vertices instanceof Float32Array) ||
+    !Number.isInteger(count) ||
+    count < size ||
+    !vertices.every(Number.isFinite)
+  )
+    throw new RangeError("Expected finite XYZ triples");
+  if (
+    !(indices instanceof Uint16Array || indices instanceof Uint32Array || indices instanceof Int32Array) ||
+    !indices.length ||
+    indices.length % size ||
+    indices.some(index => index < 0 || index >= count)
+  ) {
     throw new RangeError(size === 2 ? "Expected valid indexed segments" : "Expected valid indexed triangles");
   }
   if (indices instanceof Uint16Array && indices.includes(65535)) {
@@ -133,9 +154,13 @@ function buffers({ vertices, indices, colors }: IndexedShape, size: 2 | 3) {
   if (indices instanceof Int32Array) {
     indices = new Uint32Array(indices.buffer, indices.byteOffset, indices.length);
   }
-  if (colors !== undefined && (!(colors instanceof Float32Array) ||
+  if (
+    colors !== undefined &&
+    (!(colors instanceof Float32Array) ||
       (colors.length !== 4 && colors.length !== 4 * count) ||
-      !colors.every(c => c >= 0 && c <= 1))) throw new RangeError("Expected RGBA colours in [0, 1]");
+      !colors.every(c => c >= 0 && c <= 1))
+  )
+    throw new RangeError("Expected RGBA colours in [0, 1]");
   return { vertices, indices, colors, count, size };
 }
 
@@ -147,16 +172,23 @@ interface MeshEngine<A extends Attribute, M extends MeshMaterial, O extends Rend
 
 /** One indexed triangle shape. The host owns the scene, renderer, lights and markers. */
 export function createSurface<A extends Attribute, M extends MeshMaterial, O extends Renderable<A>>(
-  three: MeshEngine<A, M, O>, input: IndexedSurface
+  three: MeshEngine<A, M, O>,
+  input: IndexedSurface
 ): SurfaceHandle<O> {
   const data = buffers(input, 3);
   const { normals, cornerNormals } = input;
-  if (normals !== undefined && (!(normals instanceof Float32Array) ||
-      normals.length !== data.vertices.length || !normals.every(Number.isFinite))) {
+  if (
+    normals !== undefined &&
+    (!(normals instanceof Float32Array) || normals.length !== data.vertices.length || !normals.every(Number.isFinite))
+  ) {
     throw new RangeError("Expected one finite normal per vertex");
   }
-  if (cornerNormals !== undefined && (!(cornerNormals instanceof Float32Array) ||
-      cornerNormals.length !== data.indices.length * 3 || !cornerNormals.every(Number.isFinite))) {
+  if (
+    cornerNormals !== undefined &&
+    (!(cornerNormals instanceof Float32Array) ||
+      cornerNormals.length !== data.indices.length * 3 ||
+      !cornerNormals.every(Number.isFinite))
+  ) {
     throw new RangeError("Expected one finite normal per triangle corner");
   }
   const fill = new three.MeshPhongMaterial();
@@ -182,20 +214,27 @@ export function createSurface<A extends Attribute, M extends MeshMaterial, O ext
 }
 
 /** Classic anatomical presets for a whole mesh or two explicitly identified hemispheres. */
-export function createSurfaceModel<A extends Attribute, M extends MeshMaterial,
-  O extends Renderable<A> & { geometry: { boundingBox: Box | null; boundingSphere: Sphere | null } }, G extends Group>(
+export function createSurfaceModel<
+  A extends Attribute,
+  M extends MeshMaterial,
+  O extends Renderable<A> & { geometry: { boundingBox: Box | null; boundingSphere: Sphere | null } },
+  G extends Group
+>(
   three: MeshEngine<A, M, O> & { Group: new () => G; Box3: new () => Box; Sphere: new () => Sphere },
   input: SurfaceModelInput
 ): SurfaceModel<G, O> {
   const object = new three.Group();
   const bounds = new three.Box3();
-  const parts = new Map<SurfacePart, {
-    shape: Omit<SurfaceHandle<O>, "dispose">;
-    dispose(): void;
-    group: G;
-    center: Vector;
-    referenced: Uint8Array;
-  }>();
+  const parts = new Map<
+    SurfacePart,
+    {
+      shape: Omit<SurfaceHandle<O>, "dispose">;
+      dispose(): void;
+      group: G;
+      center: Vector;
+      referenced: Uint8Array;
+    }
+  >();
   const split = input.whole === undefined;
   let disposed = false;
   function live() {
@@ -216,10 +255,9 @@ export function createSurfaceModel<A extends Attribute, M extends MeshMaterial,
     function includes(id: number) {
       live();
       const { referenced } = parts.get(part)!;
-      return Number.isSafeInteger(id) && id >= 0 && id < count &&
-        (referenced[id >>> 3] & (1 << (id & 7))) !== 0;
+      return Number.isSafeInteger(id) && id >= 0 && id < count && (referenced[id >>> 3] & (1 << (id & 7))) !== 0;
     }
-    shape.vertex = id => includes(id) ? vertex(id) : null;
+    shape.vertex = id => (includes(id) ? vertex(id) : null);
     shape.annotate = (id, marker) => {
       if (!includes(id)) throw new RangeError("Vertex outside this surface part");
       return annotate(id, marker);
@@ -243,13 +281,26 @@ export function createSurfaceModel<A extends Attribute, M extends MeshMaterial,
     const q = Math.PI / 2;
     let rotation: Point;
     switch (view) {
-      case "superior": rotation = [0, 0, 0]; break;
-      case "inferior": rotation = [0, Math.PI, 0]; break;
-      case "anterior": rotation = [-q, 0, Math.PI]; break;
-      case "posterior": rotation = [-q, 0, 0]; break;
-      case "medial": rotation = split ? [-q, 0, 0] : [q, Math.PI, q]; break;
-      case "lateral": rotation = [q, Math.PI, split ? 0 : -q]; break;
-      default: throw new RangeError("Unknown surface view");
+      case "superior":
+        rotation = [0, 0, 0];
+        break;
+      case "inferior":
+        rotation = [0, Math.PI, 0];
+        break;
+      case "anterior":
+        rotation = [-q, 0, Math.PI];
+        break;
+      case "posterior":
+        rotation = [-q, 0, 0];
+        break;
+      case "medial":
+        rotation = split ? [-q, 0, 0] : [q, Math.PI, q];
+        break;
+      case "lateral":
+        rotation = [q, Math.PI, split ? 0 : -q];
+        break;
+      default:
+        throw new RangeError("Unknown surface view");
     }
     object.position.set(...pivot);
     object.rotation.set(...rotation);
@@ -263,9 +314,15 @@ export function createSurfaceModel<A extends Attribute, M extends MeshMaterial,
   }
   function separateHalves(increment = 1) {
     live();
-    const left = parts.get("left")?.group, right = parts.get("right")?.group;
-    if (!left || !right || !Number.isFinite(increment) ||
-        !Number.isFinite(left.position.x - increment) || !Number.isFinite(right.position.x + increment)) {
+    const left = parts.get("left")?.group,
+      right = parts.get("right")?.group;
+    if (
+      !left ||
+      !right ||
+      !Number.isFinite(increment) ||
+      !Number.isFinite(left.position.x - increment) ||
+      !Number.isFinite(right.position.x + increment)
+    ) {
       throw new RangeError("Invalid hemisphere separation");
     }
     left.position.x -= increment;
@@ -334,13 +391,24 @@ function hiddenMarkerMaterial({ object, face }: Intersection) {
 }
 
 // Return original file IDs in hit order, even for expanded hard-edge meshes.
-function hitVertices(hit: Intersection, indices: Uint16Array | Uint32Array, size: 2 | 3, expanded: boolean, count: number)
-  : [number, number] | [number, number, number] | undefined {
+function hitVertices(
+  hit: Intersection,
+  indices: Uint16Array | Uint32Array,
+  size: 2 | 3,
+  expanded: boolean,
+  count: number
+): [number, number] | [number, number, number] | undefined {
   if (size === 2) {
     // Three reports an offset into the segment list.
     const offset = hit.index;
-    if (offset === undefined || !Number.isSafeInteger(offset) || offset < 0 ||
-        offset % 2 || offset + 1 >= indices.length) return;
+    if (
+      offset === undefined ||
+      !Number.isSafeInteger(offset) ||
+      offset < 0 ||
+      offset % 2 ||
+      offset + 1 >= indices.length
+    )
+      return;
     return [indices[offset], indices[offset + 1]];
   }
   if (!hit.face) return;
@@ -351,11 +419,14 @@ function hitVertices(hit: Intersection, indices: Uint16Array | Uint32Array, size
 }
 
 /** Each consecutive pair of indices defines one segment, including inside polylines. */
-export function createLineSegments<A extends Attribute, M extends Material, O extends Renderable<A>>(three: {
-  BufferAttribute: AttributeConstructor<A>;
-  LineBasicMaterial: new () => M;
-  LineSegments: new (geometry: O["geometry"] | undefined, material: M) => O;
-}, input: IndexedShape): ShapeHandle<O> {
+export function createLineSegments<A extends Attribute, M extends Material, O extends Renderable<A>>(
+  three: {
+    BufferAttribute: AttributeConstructor<A>;
+    LineBasicMaterial: new () => M;
+    LineSegments: new (geometry: O["geometry"] | undefined, material: M) => O;
+  },
+  input: IndexedShape
+): ShapeHandle<O> {
   const data = buffers(input, 2);
   const material = new three.LineBasicMaterial();
   const object = new three.LineSegments(undefined, material);
@@ -376,7 +447,11 @@ function once(action: (() => void) | undefined) {
 // A failed attachment returns no cleanup handle. Roll back even if a host
 // listener throws during teardown, and preserve the original setup error.
 function rollback(error: unknown, release: () => void): never {
-  try { release(); } catch { /* Keep the setup error. */ }
+  try {
+    release();
+  } catch {
+    /* Keep the setup error. */
+  }
   throw error;
 }
 
@@ -385,23 +460,35 @@ function rollback(error: unknown, release: () => void): never {
 function releaseAll(cleanup: (run: (action: () => void) => void) => void) {
   let failure: { cause: unknown } | undefined;
   cleanup(action => {
-    try { action(); }
-    catch (cause) { failure ??= { cause }; }
+    try {
+      action();
+    } catch (cause) {
+      failure ??= { cause };
+    }
   });
   if (failure) throw failure.cause;
 }
 
 // When one vertex has multiple normals, expand only the render attributes.
 // All host-facing measurements, scalars and annotations retain the file IDs.
-function copyCorners(source: Float32Array, indices: Uint16Array | Uint32Array, width: number,
-  target: Float32Array, channels = width) {
+function copyCorners(
+  source: Float32Array,
+  indices: Uint16Array | Uint32Array,
+  width: number,
+  target: Float32Array,
+  channels = width
+) {
   for (let i = 0; i < indices.length; i++) {
     for (let c = 0; c < channels; c++) target[i * width + c] = source[indices[i] * width + c];
   }
 }
 
-function attachBuffers<A extends Attribute>(BufferAttribute: AttributeConstructor<A>, geometry: Geometry<A>,
-  { vertices, indices, colors, count }: ReturnType<typeof buffers>, expanded: boolean) {
+function attachBuffers<A extends Attribute>(
+  BufferAttribute: AttributeConstructor<A>,
+  geometry: Geometry<A>,
+  { vertices, indices, colors, count }: ReturnType<typeof buffers>,
+  expanded: boolean
+) {
   // Allocate Three's empty bounds before attaching the file-wide position
   // attribute. Its default bounds scan every vertex, including other shapes,
   // shifting the pivot and the depth used for transparent draw ordering.
@@ -433,9 +520,13 @@ function attachBuffers<A extends Attribute>(BufferAttribute: AttributeConstructo
   return { channels, translucent, arrays: { vertices, indices, rgb, color } };
 }
 
-function bindShape<A extends Attribute, O extends Renderable<A>>(BufferAttribute: AttributeConstructor<A>,
-  data: ReturnType<typeof buffers>, object: O, materials: Material[],
-  { wire, normals, cornerNormals }: Pick<IndexedSurface, "normals" | "cornerNormals"> & { wire?: Node } = {}) {
+function bindShape<A extends Attribute, O extends Renderable<A>>(
+  BufferAttribute: AttributeConstructor<A>,
+  data: ReturnType<typeof buffers>,
+  object: O,
+  materials: Material[],
+  { wire, normals, cornerNormals }: Pick<IndexedSurface, "normals" | "cornerNormals"> & { wire?: Node } = {}
+) {
   const { size, count } = data;
   const expanded = !!cornerNormals;
   const geometry = object.geometry;
@@ -524,8 +615,11 @@ function bindShape<A extends Attribute, O extends Renderable<A>>(BufferAttribute
     // Three dispatches synchronous 'added' events. A listener may dispose
     // the surface before add() returns, so register the cleanup first.
     markers.set(marker, { index, detach });
-    try { object.add(marker); }
-    catch (error) { rollback(error, detach); }
+    try {
+      object.add(marker);
+    } catch (error) {
+      rollback(error, detach);
+    }
     return detach;
   }
 
@@ -551,11 +645,17 @@ function bindShape<A extends Attribute, O extends Renderable<A>>(BufferAttribute
       const candidates = hitVertices(hit, indices, size, expanded, count);
       if (!candidates) continue;
       const local = object.worldToLocal(hit.point.clone());
-      let closest = candidates[0], best = Infinity;
+      let closest = candidates[0],
+        best = Infinity;
       for (const index of candidates) {
-        const distance = (local.x - vertices[3 * index]) ** 2 +
-          (local.y - vertices[3 * index + 1]) ** 2 + (local.z - vertices[3 * index + 2]) ** 2;
-        if (distance < best) { best = distance; closest = index; }
+        const distance =
+          (local.x - vertices[3 * index]) ** 2 +
+          (local.y - vertices[3 * index + 1]) ** 2 +
+          (local.z - vertices[3 * index + 2]) ** 2;
+        if (distance < best) {
+          best = distance;
+          closest = index;
+        }
       }
       return { ...vertex(closest)!, annotation: false, ...(candidates.length === 2 && { segment: candidates }) };
     }

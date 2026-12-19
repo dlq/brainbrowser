@@ -11,18 +11,21 @@ export interface Landmark {
 
 export type LandmarkResidual = {
   readonly id: string;
-} & ({
-  readonly reason: null;
-  readonly mappedMM: Point;
-  /** Mapped source minus observed target, in target RAS millimetres. */
-  readonly residualMM: Point;
-  readonly distanceMM: number;
-} | {
-  readonly reason: "missing-a" | "missing-b" | "missing-direction" | "outside-deformation" | "nonfinite-distance";
-  readonly mappedMM: null;
-  readonly residualMM: null;
-  readonly distanceMM: null;
-});
+} & (
+  | {
+      readonly reason: null;
+      readonly mappedMM: Point;
+      /** Mapped source minus observed target, in target RAS millimetres. */
+      readonly residualMM: Point;
+      readonly distanceMM: number;
+    }
+  | {
+      readonly reason: "missing-a" | "missing-b" | "missing-direction" | "outside-deformation" | "nonfinite-distance";
+      readonly mappedMM: null;
+      readonly residualMM: null;
+      readonly distanceMM: null;
+    }
+);
 
 export interface LandmarkReport {
   readonly from: "a" | "b";
@@ -51,17 +54,22 @@ function landmarkMap(landmarks: readonly Landmark[]) {
 /** Evaluate an independently supplied registration at paired continuous landmarks.
  * Match by ID without rounding either observation to a voxel centre. */
 export function compareLandmarks(
-  a: readonly Landmark[], b: readonly Landmark[],
+  a: readonly Landmark[],
+  b: readonly Landmark[],
   { registration, from }: { readonly registration: Registration; readonly from: "a" | "b" }
 ): LandmarkReport {
   const mapping = checkedRegistration(registration);
   if (!mapping || (from !== "a" && from !== "b")) throw new RangeError("Expected a registration and direction");
-  const left = landmarkMap(a), right = landmarkMap(b);
+  const left = landmarkMap(a),
+    right = landmarkMap(b);
   const ids = new Set([...left.keys(), ...right.keys()]);
-  let measured = 0, mean = 0, maximum = 0;
+  let measured = 0,
+    mean = 0,
+    maximum = 0;
   const results = Array.from(ids, (id): LandmarkResidual => {
     const missing = { id, mappedMM: null, residualMM: null, distanceMM: null };
-    const first = left.get(id), second = right.get(id);
+    const first = left.get(id),
+      second = right.get(id);
     if (!first || !second) return Object.freeze({ ...missing, reason: !first ? "missing-a" : "missing-b" });
     const mapped = mapRegisteredPoint(mapping, from, from === "a" ? first : second);
     if (typeof mapped === "string") return Object.freeze({ ...missing, reason: mapped });
@@ -73,11 +81,21 @@ export function compareLandmarks(
     mean += (distanceMM - mean) / measured;
     maximum = Math.max(maximum, distanceMM);
     const mappedMM: Point = [mapped[0], mapped[1], mapped[2]];
-    return Object.freeze({ id, reason: null, mappedMM: Object.freeze(mappedMM),
-      residualMM: Object.freeze(residualMM), distanceMM });
+    return Object.freeze({
+      id,
+      reason: null,
+      mappedMM: Object.freeze(mappedMM),
+      residualMM: Object.freeze(residualMM),
+      distanceMM
+    });
   });
-  return Object.freeze({ from, results: Object.freeze(results), measured,
-    meanMM: measured ? mean : null, maxMM: measured ? maximum : null });
+  return Object.freeze({
+    from,
+    results: Object.freeze(results),
+    measured,
+    meanMM: measured ? mean : null,
+    maxMM: measured ? maximum : null
+  });
 }
 
 function validatePlane(plane: ResliceResult) {
@@ -85,8 +103,14 @@ function validatePlane(plane: ResliceResult) {
     throw new TypeError("Expected Float64Array data and a Uint8Array validity mask");
   }
   const { width, height, data, valid } = plane;
-  if (!Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0 ||
-      data.length !== width * height || valid.length !== data.length) {
+  if (
+    !Number.isSafeInteger(width) ||
+    width <= 0 ||
+    !Number.isSafeInteger(height) ||
+    height <= 0 ||
+    data.length !== width * height ||
+    valid.length !== data.length
+  ) {
     throw new RangeError("Invalid plane dimensions or buffer lengths");
   }
   if (valid.some(bit => bit > 1)) throw new RangeError("Validity mask must contain only 0 or 1");
@@ -101,7 +125,8 @@ function outputPlane(a: ResliceResult, b: ResliceResult): ResliceResult {
     throw new RangeError("Expected equal plane dimensions");
   }
   return {
-    width: a.width, height: a.height,
+    width: a.width,
+    height: a.height,
     data: new Float64Array(a.data.length).fill(NaN),
     valid: new Uint8Array(a.data.length)
   };
@@ -130,7 +155,9 @@ export function checkerboard(a: ResliceResult, b: ResliceResult, tileSize: numbe
 
 /** Signed B minus A on the overlap. The host must confirm comparable units. */
 export function differencePlane(
-  a: ResliceResult, b: ResliceResult, options: { readonly commonUnits: true }
+  a: ResliceResult,
+  b: ResliceResult,
+  options: { readonly commonUnits: true }
 ): ResliceResult {
   if (options?.commonUnits !== true) throw new TypeError("Difference requires confirmed common units");
   const result = outputPlane(a, b);
@@ -160,10 +187,12 @@ export function segmentationBoundaries(labels: ResliceResult): Uint8Array {
     }
     if (label === 0) continue;
     const x = i % width;
-    if ((x > 0 && valid[i - 1] && data[i - 1] !== label) ||
-        (x + 1 < width && valid[i + 1] && data[i + 1] !== label) ||
-        (i >= width && valid[i - width] && data[i - width] !== label) ||
-        (i + width < data.length && valid[i + width] && data[i + width] !== label)) {
+    if (
+      (x > 0 && valid[i - 1] && data[i - 1] !== label) ||
+      (x + 1 < width && valid[i + 1] && data[i + 1] !== label) ||
+      (i >= width && valid[i - width] && data[i - width] !== label) ||
+      (i + width < data.length && valid[i + width] && data[i + width] !== label)
+    ) {
       boundary[i] = 1;
     }
   }

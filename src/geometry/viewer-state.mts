@@ -54,13 +54,23 @@ export function sourceRef(input: unknown): SourceRef {
 
 function displayState(input: unknown): DisplayState {
   const { layout, convention, window, zoom } = fields(input, ["layout", "convention", "window", "zoom"]);
-  if ((layout !== "three" && layout !== "axial" && layout !== "coronal" && layout !== "sagittal") ||
-      (convention !== "neurological" && convention !== "radiological") ||
-      typeof zoom !== "number" || !Number.isFinite(zoom) || zoom <= 0) {
+  if (
+    (layout !== "three" && layout !== "axial" && layout !== "coronal" && layout !== "sagittal") ||
+    (convention !== "neurological" && convention !== "radiological") ||
+    typeof zoom !== "number" ||
+    !Number.isFinite(zoom) ||
+    zoom <= 0
+  ) {
     throw new RangeError("Invalid display settings");
   }
-  if (window !== null && (!Array.isArray(window) || window.length !== 2 ||
-      !Number.isFinite(window[0]) || !Number.isFinite(window[1]) || window[0] >= window[1])) {
+  if (
+    window !== null &&
+    (!Array.isArray(window) ||
+      window.length !== 2 ||
+      !Number.isFinite(window[0]) ||
+      !Number.isFinite(window[1]) ||
+      window[0] >= window[1])
+  ) {
     throw new RangeError("Expected an increasing intensity window");
   }
   const range = window === null ? null : Object.freeze([window[0], window[1]] as const);
@@ -71,9 +81,13 @@ function parseGrid(input: unknown): Grid {
   const raw = fields(input, ["dimensions", "frames", "form", "code", "units", "affine"]);
   const { frames, form, code, units } = raw;
   const dimensions = copyPoint(raw.dimensions);
-  if (!dimensions.every(n => Number.isSafeInteger(n) && n > 0) ||
-      typeof frames !== "number" || !Number.isSafeInteger(frames) || frames < 1 ||
-      !Number.isSafeInteger(dimensions.reduce((n, size) => n * size, frames))) {
+  if (
+    !dimensions.every(n => Number.isSafeInteger(n) && n > 0) ||
+    typeof frames !== "number" ||
+    !Number.isSafeInteger(frames) ||
+    frames < 1 ||
+    !Number.isSafeInteger(dimensions.reduce((n, size) => n * size, frames))
+  ) {
     throw new RangeError("Invalid grid size");
   }
   if (units !== null && units !== "m" && units !== "mm" && units !== "µm") {
@@ -84,8 +98,12 @@ function parseGrid(input: unknown): Grid {
   }
   const affine = validateAffine(raw.affine);
   const explicit = form === "affine" && code === null && units === "mm";
-  const nifti = (form === "sform" || form === "qform") && typeof code === "number" &&
-    Number.isInteger(code) && code >= 1 && code <= 5;
+  const nifti =
+    (form === "sform" || form === "qform") &&
+    typeof code === "number" &&
+    Number.isInteger(code) &&
+    code >= 1 &&
+    code <= 5;
   if (!affine.valid || !(explicit || nifti)) {
     throw new RangeError("Invalid selected transform");
   }
@@ -95,15 +113,22 @@ function parseGrid(input: unknown): Grid {
 function gridOf(image: ScalarImage): Grid {
   const { selected: form, units, affine } = image.transform;
   return parseGrid({
-    dimensions: image.dimensions, frames: image.frames, form,
-    code: form && form !== "affine" ? image.transform[form].code : null, units, affine
+    dimensions: image.dimensions,
+    frames: image.frames,
+    form,
+    code: form && form !== "affine" ? image.transform[form].code : null,
+    units,
+    affine
   });
 }
 
 function liveWorld(image: ScalarImage, xyz: Point): Point | null {
   const { storedVoxel, nearestStoredVoxel, worldMM } = image.locate({ space: "storedVoxel", xyz });
-  if (storedVoxel?.length !== 3 || nearestStoredVoxel?.length !== 3 ||
-      xyz.some((v, i) => v !== storedVoxel[i] || v !== nearestStoredVoxel[i])) {
+  if (
+    storedVoxel?.length !== 3 ||
+    nearestStoredVoxel?.length !== 3 ||
+    xyz.some((v, i) => v !== storedVoxel[i] || v !== nearestStoredVoxel[i])
+  ) {
     throw new RangeError("Image does not resolve the selected voxel centre");
   }
   return worldMM === null ? null : copyPoint(worldMM);
@@ -115,8 +140,14 @@ function checkWorld(expected: Point | null, actual: Point | null) {
   }
 }
 
-function snapshot(source: SourceRef, grid: Grid, storedVoxel: Point, worldMM: Point | null,
-                  frame: unknown, display: DisplayState): ViewerState {
+function snapshot(
+  source: SourceRef,
+  grid: Grid,
+  storedVoxel: Point,
+  worldMM: Point | null,
+  frame: unknown,
+  display: DisplayState
+): ViewerState {
   if (typeof frame !== "number" || !Number.isSafeInteger(frame) || frame < 0 || frame >= grid.frames) {
     throw new RangeError("Frame outside the image");
   }
@@ -126,7 +157,14 @@ function snapshot(source: SourceRef, grid: Grid, storedVoxel: Point, worldMM: Po
   }
   checkWorld(location.worldMM, worldMM);
   return Object.freeze({
-    kind: "brainbrowser.viewer-state", version: 1, source, grid, storedVoxel, worldMM: location.worldMM, frame, display
+    kind: "brainbrowser.viewer-state",
+    version: 1,
+    source,
+    grid,
+    storedVoxel,
+    worldMM: location.worldMM,
+    frame,
+    display
   });
 }
 
@@ -141,9 +179,20 @@ export function captureViewerState(image: ScalarImage, selection: ViewerSelectio
   // A host decoder can reuse its coordinate buffers on the next locate() call.
   const xyz = copyPoint(nearest);
   const world = liveWorld(image, xyz);
-  return snapshot(sourceRef(source), gridOf(image), xyz, world, frame, displayState({
-    layout: "three", convention: "neurological", window: null, zoom: 1, ...display
-  }));
+  return snapshot(
+    sourceRef(source),
+    gridOf(image),
+    xyz,
+    world,
+    frame,
+    displayState({
+      layout: "three",
+      convention: "neurological",
+      window: null,
+      zoom: 1,
+      ...display
+    })
+  );
 }
 
 /** Check decoded JSON independently of the host's image resolver. */
@@ -166,8 +215,14 @@ export function restoreViewerState(image: ScalarImage, source: SourceRef, input:
   }
   const a = state.grid;
   const b = gridOf(image);
-  if (a.frames !== b.frames || a.dimensions.some((n, i) => n !== b.dimensions[i]) ||
-      a.form !== b.form || a.code !== b.code || a.units !== b.units || !sameMatrix(a.affine, b.affine)) {
+  if (
+    a.frames !== b.frames ||
+    a.dimensions.some((n, i) => n !== b.dimensions[i]) ||
+    a.form !== b.form ||
+    a.code !== b.code ||
+    a.units !== b.units ||
+    !sameMatrix(a.affine, b.affine)
+  ) {
     throw new RangeError("Image geometry or selected transform has changed");
   }
   // A host decoder's live coordinate mapping can differ from its metadata.

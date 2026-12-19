@@ -8,8 +8,12 @@ export interface PlaybackClock {
 /** Follow elapsed time, or give each completed frame a full interval. */
 export type PlaybackMode = "elapsed" | "every-frame";
 
-export function playback(clock: PlaybackClock, move: (frame: number, signal: AbortSignal) => Promise<void>,
-  report: (cause: unknown) => void, changed?: (playing: boolean) => void) {
+export function playback(
+  clock: PlaybackClock,
+  move: (frame: number, signal: AbortSignal) => Promise<void>,
+  report: (cause: unknown) => void,
+  changed?: (playing: boolean) => void
+) {
   let pending: number | undefined;
   let active: AbortController | undefined;
   let waiting: ((frame: number) => void) | undefined;
@@ -24,14 +28,17 @@ export function playback(clock: PlaybackClock, move: (frame: number, signal: Abo
   function replace(next?: AbortController) {
     // Cancellation can synchronously start a different operation. Install
     // the new owner first so that operation can stop it, even before tick 1.
-    const previous = active, handle = pending;
+    const previous = active,
+      handle = pending;
     active = next;
     pending = waiting = undefined;
     if (!!previous !== !!next && changed) queueMicrotask(publish);
     if (handle !== undefined) clock.cancel(handle);
     previous?.abort();
   }
-  function pause() { replace(); }
+  function pause() {
+    replace();
+  }
 
   // During a paged seek the old frame is still visible. Anchor playback to
   // what actually becomes available, excluding time spent waiting for it.
@@ -74,13 +81,16 @@ export function playback(clock: PlaybackClock, move: (frame: number, signal: Abo
       pending = undefined;
       const now = clock.now();
       start ??= now;
-      const steps = Math.floor((now - start) * fps / 1000);
+      const steps = Math.floor(((now - start) * fps) / 1000);
       const next = Math.min(count - 1, first + (mode === "every-frame" ? Math.min(steps, 1) : steps));
       if (next !== shown) {
         try {
           await move(next, signal);
         } catch (cause) {
-          if (!signal.aborted) { pause(); report(cause); }
+          if (!signal.aborted) {
+            pause();
+            report(cause);
+          }
           return;
         }
         if (signal.aborted) return;
@@ -96,5 +106,12 @@ export function playback(clock: PlaybackClock, move: (frame: number, signal: Abo
       else schedule();
     }
   }
-  return { pause, play, seekSettled, get active() { return !!active; } };
+  return {
+    pause,
+    play,
+    seekSettled,
+    get active() {
+      return !!active;
+    }
+  };
 }

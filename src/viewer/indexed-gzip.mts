@@ -23,8 +23,11 @@ function positive(value: number) {
 /** Adapt an immutable concatenation of gzip members to a decoded byte reader.
  * The host supplies a trusted size index bound to that exact source revision.
  * No decompressed page is cached here. The NIfTI series owns its page cache. */
-export function createIndexedGzipReader(source: RangeReader<AbortSignal>, members: readonly GzipMember[],
-  options: IndexedGzipOptions = {}): RangeReader<AbortSignal> {
+export function createIndexedGzipReader(
+  source: RangeReader<AbortSignal>,
+  members: readonly GzipMember[],
+  options: IndexedGzipOptions = {}
+): RangeReader<AbortSignal> {
   const maxInput = positive(options.maxCompressedMemberBytes ?? 8 * 1024 ** 2);
   const maxOutput = positive(options.maxDecodedMemberBytes ?? 8 * 1024 ** 2);
   const maxRange = positive(options.maxRangeBytes ?? 8 * 1024 ** 2);
@@ -51,7 +54,8 @@ export function createIndexedGzipReader(source: RangeReader<AbortSignal>, member
     if (!Number.isSafeInteger(offset) || offset < 0 || positive(length) > maxRange || offset > size - length) {
       throw new RangeError("Invalid decoded gzip range");
     }
-    let lo = 0, hi = output.length - 1;
+    let lo = 0,
+      hi = output.length - 1;
     while (hi - lo > 1) {
       const mid = Math.floor((hi + lo) / 2);
       if (output[mid] <= offset) lo = mid;

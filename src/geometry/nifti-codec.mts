@@ -26,11 +26,11 @@ interface Scalar {
 }
 
 const scalars = new Map<number, Scalar>([
-  [2,   { bytes: 1, read: (v, i) => v.getUint8(i) }],
-  [4,   { bytes: 2, read: (v, i, le) => v.getInt16(i, le) }],
-  [8,   { bytes: 4, read: (v, i, le) => v.getInt32(i, le) }],
-  [16,  { bytes: 4, read: (v, i, le) => v.getFloat32(i, le) }],
-  [64,  { bytes: 8, read: (v, i, le) => v.getFloat64(i, le) }],
+  [2, { bytes: 1, read: (v, i) => v.getUint8(i) }],
+  [4, { bytes: 2, read: (v, i, le) => v.getInt16(i, le) }],
+  [8, { bytes: 4, read: (v, i, le) => v.getInt32(i, le) }],
+  [16, { bytes: 4, read: (v, i, le) => v.getFloat32(i, le) }],
+  [64, { bytes: 8, read: (v, i, le) => v.getFloat64(i, le) }],
   [256, { bytes: 1, read: (v, i) => v.getInt8(i) }],
   [512, { bytes: 2, read: (v, i, le) => v.getUint16(i, le) }],
   [768, { bytes: 4, read: (v, i, le) => v.getUint32(i, le) }]
@@ -66,13 +66,11 @@ function matrix(rows: number[][]) {
 
 // The qform rotates scaled column vectors. Handedness applies only to the
 // third stored axis. Leave invalid forms unavailable for affine selection.
-function quaternion(
-  [b, c, d]: Point, [x, y, z]: Point, [dx, dy, dz]: Point, qfac: number, doublePrecision: boolean
-) {
+function quaternion([b, c, d]: Point, [x, y, z]: Point, [dx, dy, dz]: Point, qfac: number, doublePrecision: boolean) {
   if (![dx, dy, dz].every(n => Number.isFinite(n) && n > 0) || ![-1, 0, 1].includes(qfac)) {
     return undefined;
   }
-  const norm2 = b*b + c*c + d*d;
+  const norm2 = b * b + c * c + d * d;
   if (!Number.isFinite(norm2) || norm2 > 1 + 1e-6) return undefined;
   // A nearly exact half-turn may round to unit norm. Retain the extra
   // precision of a NIfTI-2 quaternion when computing its scalar component.
@@ -87,9 +85,9 @@ function quaternion(
   }
   if (qfac < 0) dz = -dz;
   return matrix([
-    [(1 - 2*(c*c + d*d))*dx, 2*(b*c - a*d)*dy, 2*(b*d + a*c)*dz, x],
-    [2*(b*c + a*d)*dx, (1 - 2*(b*b + d*d))*dy, 2*(c*d - a*b)*dz, y],
-    [2*(b*d - a*c)*dx, 2*(c*d + a*b)*dy, (1 - 2*(b*b + c*c))*dz, z]
+    [(1 - 2 * (c * c + d * d)) * dx, 2 * (b * c - a * d) * dy, 2 * (b * d + a * c) * dz, x],
+    [2 * (b * c + a * d) * dx, (1 - 2 * (b * b + d * d)) * dy, 2 * (c * d - a * b) * dz, y],
+    [2 * (b * d - a * c) * dx, 2 * (c * d + a * b) * dy, (1 - 2 * (b * b + c * c)) * dz, z]
   ]);
 }
 
@@ -118,8 +116,8 @@ export function parseNiftiPrefix(bytes: Uint8Array, size: number): NiftiHeader {
 
   const short = (offset: number) => view.getInt16(offset, littleEndian);
   const long = (offset: number) => positiveInt64(view.getBigInt64(offset, littleEndian));
-  const real = (offset: number) => v2 ? view.getFloat64(offset, littleEndian) : view.getFloat32(offset, littleEndian);
-  const dim = (axis: number) => v2 ? long(16 + axis * 8) : short(40 + axis * 2);
+  const real = (offset: number) => (v2 ? view.getFloat64(offset, littleEndian) : view.getFloat32(offset, littleEndian));
+  const dim = (axis: number) => (v2 ? long(16 + axis * 8) : short(40 + axis * 2));
   const datatype = short(v2 ? 12 : 70);
   const scalar = scalars.get(datatype);
   if (!scalar || short(v2 ? 14 : 72) !== scalar.bytes * 8) {
@@ -152,23 +150,29 @@ export function parseNiftiPrefix(bytes: Uint8Array, size: number): NiftiHeader {
   const xyztUnits = v2 ? view.getInt32(500, littleEndian) : bytes[123];
   const sCode = v2 ? view.getInt32(348, littleEndian) : short(254);
   const qCode = v2 ? view.getInt32(344, littleEndian) : short(252);
-  const sMatrix = sCode > 0 ? matrix([0, 1, 2].map(r =>
-    [0, 1, 2, 3].map(c => real((v2 ? 400 : 280) + (4 * r + c) * stride))
-  )) : undefined;
+  const sMatrix =
+    sCode > 0
+      ? matrix([0, 1, 2].map(r => [0, 1, 2, 3].map(c => real((v2 ? 400 : 280) + (4 * r + c) * stride))))
+      : undefined;
   const qfac = real(v2 ? 104 : 76);
-  const qMatrix = qCode > 0
-    ? quaternion(triple(v2 ? 352 : 256), triple(v2 ? 376 : 268), triple(v2 ? 112 : 80), qfac, v2)
-    : undefined;
+  const qMatrix =
+    qCode > 0 ? quaternion(triple(v2 ? 352 : 256), triple(v2 ? 376 : 268), triple(v2 ? 112 : 80), qfac, v2) : undefined;
   const nifti = Object.freeze({
-    dimensions, xyztUnits,
+    dimensions,
+    xyztUnits,
     frameStep: rank === 4 ? real(v2 ? 136 : 92) : undefined,
     timeOffset: rank === 4 ? real(v2 ? 216 : 136) : undefined,
     sform: Object.freeze({ code: sCode, matrix: sMatrix }),
     qform: Object.freeze({ code: qCode, qfac, matrix: qMatrix })
   });
   return Object.freeze({
-    version: v2 ? 2 : 1, littleEndian, datatype, bytesPerVoxel: scalar.bytes,
-    slope: slope === 0 ? 1 : slope, intercept, nifti,
+    version: v2 ? 2 : 1,
+    littleEndian,
+    datatype,
+    bytesPerVoxel: scalar.bytes,
+    slope: slope === 0 ? 1 : slope,
+    intercept,
+    nifti,
     info: Object.freeze({ dimensions, frames, offset, frameBytes, totalBytes })
   });
 }
@@ -179,8 +183,13 @@ export function createNiftiSampler(header: NiftiHeader, bytes: Uint8Array): (ind
   const view = dataView(bytes);
   const { datatype, bytesPerVoxel, littleEndian, slope, intercept } = header;
   const scalar = scalars.get(datatype);
-  if (!scalar || scalar.bytes !== bytesPerVoxel || !bytes.length || bytes.length % bytesPerVoxel ||
-      bytes.length > header.info.totalBytes - header.info.offset) {
+  if (
+    !scalar ||
+    scalar.bytes !== bytesPerVoxel ||
+    !bytes.length ||
+    bytes.length % bytesPerVoxel ||
+    bytes.length > header.info.totalBytes - header.info.offset
+  ) {
     throw new RangeError("Expected a complete, voxel-aligned NIfTI data range");
   }
   const count = bytes.length / bytesPerVoxel;
@@ -195,9 +204,7 @@ export function createNiftiSampler(header: NiftiHeader, bytes: Uint8Array): (ind
 }
 
 /** Read a complete uncompressed .nii in place. Keep its bytes immutable. */
-export function decodeNifti(
-  bytes: Uint8Array, preference: "auto" | "sform" | "qform" = "auto"
-): NiftiGeometry {
+export function decodeNifti(bytes: Uint8Array, preference: "auto" | "sform" | "qform" = "auto"): NiftiGeometry {
   const header = parseNiftiHeader(bytes, bytes.byteLength);
   const read = createNiftiSampler(header, bytes.subarray(header.info.offset));
   return createSampledNiftiGeometry(header.nifti, header.info.frames, read, preference);

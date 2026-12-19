@@ -12,9 +12,7 @@ export interface MeasurementReport {
 }
 
 /** Report the sampled voxel centre. No notes, source metadata, graphics or viewer state. */
-export function measureVoxel(
-  image: ScalarImage, position: Position, frames: readonly number[]
-): MeasurementReport {
+export function measureVoxel(image: ScalarImage, position: Position, frames: readonly number[]): MeasurementReport {
   const nearest = image.locate(position).nearestStoredVoxel;
   if (!nearest) throw new RangeError("Measurement outside the image");
   if (!frames.length) throw new RangeError("Expected at least one frame");
@@ -29,7 +27,9 @@ export function measureVoxel(
     return Object.freeze({ frame, value: Number.isFinite(value) ? value : null });
   });
   return Object.freeze({
-    storedVoxel, worldMM: world, form: image.transform.selected,
+    storedVoxel,
+    worldMM: world,
+    form: image.transform.selected,
     diagnostics: Object.freeze([...new Set([...image.diagnostics, ...image.transform.diagnostics])]),
     samples: Object.freeze(samples)
   });

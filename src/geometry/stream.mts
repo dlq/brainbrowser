@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { abortReason, loadSequentialNifti, type CancellationSignal, type ProgressiveOptions, type RangeReader } from "./progressive.mjs";
+import {
+  abortReason,
+  loadSequentialNifti,
+  type CancellationSignal,
+  type ProgressiveOptions,
+  type RangeReader
+} from "./progressive.mjs";
 import { hostTurns } from "./host-turn.mjs";
 
 /** The subset of a fetch Response needed for checking a range before reading its body. */
@@ -24,16 +30,28 @@ export interface SnapshotOptions<S extends CancellationSignal = CancellationSign
 
 /** Pin every random range to the same representation. The host owns the
  * URL, credentials, timeout and request implementation. */
-export function createSnapshotReader<S extends CancellationSignal = CancellationSignal>(
-  { size, etag, request }: SnapshotOptions<S>
-): RangeReader<S> {
-  if (!Number.isSafeInteger(size) || size < 1 || typeof etag !== "string" ||
-      !/^"[\x21\x23-\x7e\x80-\xff]*"$/.test(etag)) {
+export function createSnapshotReader<S extends CancellationSignal = CancellationSignal>({
+  size,
+  etag,
+  request
+}: SnapshotOptions<S>): RangeReader<S> {
+  if (
+    !Number.isSafeInteger(size) ||
+    size < 1 ||
+    typeof etag !== "string" ||
+    !/^"[\x21\x23-\x7e\x80-\xff]*"$/.test(etag)
+  ) {
     throw new RangeError("Expected a snapshot size and strong ETag");
   }
   async function read(offset: number, length: number, signal: S) {
-    if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(length) ||
-        offset < 0 || length < 1 || offset > size - length) throw new RangeError("Invalid snapshot range");
+    if (
+      !Number.isSafeInteger(offset) ||
+      !Number.isSafeInteger(length) ||
+      offset < 0 ||
+      length < 1 ||
+      offset > size - length
+    )
+      throw new RangeError("Invalid snapshot range");
     if (signal.aborted) throw abortReason(signal);
     const span = offset + "-" + (offset + length - 1);
     // A provider can abort and then throw before returning a promise.
@@ -57,9 +75,11 @@ export function createSnapshotReader<S extends CancellationSignal = Cancellation
       }
       const encoding = headers.get("Content-Encoding");
       const declared = headers.get("Content-Length");
-      if (headers.get("Content-Range") !== "bytes " + span + "/" + size ||
-          (declared !== null && declared !== String(length)) ||
-          (encoding !== null && encoding.toLowerCase() !== "identity")) {
+      if (
+        headers.get("Content-Range") !== "bytes " + span + "/" + size ||
+        (declared !== null && declared !== String(length)) ||
+        (encoding !== null && encoding.toLowerCase() !== "identity")
+      ) {
         throw new Error("Unexpected snapshot range or encoding");
       }
       const bytes = new Uint8Array(length);
@@ -128,8 +148,12 @@ function checkChunk(bytes: unknown, limit: number, error: string): asserts bytes
 }
 
 function validBudget(maxBytes: number, chunkBytes: number, maxDecodedBytes: number) {
-  return [maxBytes, chunkBytes, maxDecodedBytes].every(Number.isSafeInteger) &&
-    chunkBytes > 0 && maxBytes > chunkBytes && maxDecodedBytes >= 352;
+  return (
+    [maxBytes, chunkBytes, maxDecodedBytes].every(Number.isSafeInteger) &&
+    chunkBytes > 0 &&
+    maxBytes > chunkBytes &&
+    maxDecodedBytes >= 352
+  );
 }
 
 // A pending cleanup promise must not retain the reader through a closure.
@@ -137,10 +161,12 @@ function ignoreCleanup() {}
 
 function openChunks(source: ByteStream | AsyncIterable<Uint8Array>) {
   const turns = hostTurns();
-  const chunks = "getReader" in source && typeof source.getReader === "function"
-    ? { reader: source.getReader() }
-    : { iterator: (source as AsyncIterable<Uint8Array>)[Symbol.asyncIterator]() };
-  let ended = false, closed = false;
+  const chunks =
+    "getReader" in source && typeof source.getReader === "function"
+      ? { reader: source.getReader() }
+      : { iterator: (source as AsyncIterable<Uint8Array>)[Symbol.asyncIterator]() };
+  let ended = false,
+    closed = false;
   let endRead: (() => void) | undefined;
   async function release() {
     if (chunks.iterator) return chunks.iterator.return?.();
@@ -151,7 +177,9 @@ function openChunks(source: ByteStream | AsyncIterable<Uint8Array>) {
     }
   }
   return {
-    get closed() { return closed; },
+    get closed() {
+      return closed;
+    },
     pause: turns.check,
     async next() {
       // Finishing our wait releases the caller's staging bytes even if the
@@ -180,11 +208,15 @@ function openChunks(source: ByteStream | AsyncIterable<Uint8Array>) {
 /** Read a single .nii.gz forward, even when its decoded size is unknown.
  * Do not publish a completed image until the decoder confirms clean EOF. */
 export async function loadGzipNifti<S extends CancellationSignal>(
-  source: AsyncIterable<Uint8Array>, options: GzipOptions<S>
+  source: AsyncIterable<Uint8Array>,
+  options: GzipOptions<S>
 ) {
   const { signal, maxBytes, chunkBytes, maxCompressedBytes, maxDecodedBytes } = options;
-  if (!validBudget(maxBytes, chunkBytes, maxDecodedBytes) ||
-      !Number.isSafeInteger(maxCompressedBytes) || maxCompressedBytes < 1) {
+  if (
+    !validBudget(maxBytes, chunkBytes, maxDecodedBytes) ||
+    !Number.isSafeInteger(maxCompressedBytes) ||
+    maxCompressedBytes < 1
+  ) {
     throw new RangeError("Invalid gzip input, output or memory limit");
   }
   if (signal.aborted) throw abortReason(signal);
@@ -220,7 +252,8 @@ export async function loadGzipNifti<S extends CancellationSignal>(
 /** Consume a forward-only uncompressed stream of chunks up to chunkBytes
  * each. No Content-Length is required. Verify exact EOF after the payload. */
 export async function loadNiftiStream<S extends CancellationSignal>(
-  source: AsyncIterable<Uint8Array>, options: StreamOptions<S>
+  source: AsyncIterable<Uint8Array>,
+  options: StreamOptions<S>
 ) {
   const { signal, maxBytes, chunkBytes, maxDecodedBytes } = options;
   if (!validBudget(maxBytes, chunkBytes, maxDecodedBytes)) {
@@ -233,7 +266,7 @@ export async function loadNiftiStream<S extends CancellationSignal>(
   async function read(offset: number, length: number) {
     if (offset !== received || length > maxDecodedBytes - offset) throw new RangeError("Invalid stream range");
     const bytes = new Uint8Array(length);
-    for (let n = 0; n < length;) {
+    for (let n = 0; n < length; ) {
       if (output.closed || signal.aborted) throw abortReason(signal);
       if (!pending) {
         const pause = output.pause();
@@ -241,7 +274,11 @@ export async function loadNiftiStream<S extends CancellationSignal>(
         if (output.closed || signal.aborted) throw abortReason(signal);
         const { done, value } = await output.next();
         if (done) throw new RangeError("Truncated image stream");
-        checkChunk(value, Math.min(chunkBytes, maxDecodedBytes - received), "Invalid or excessive decoded stream chunk");
+        checkChunk(
+          value,
+          Math.min(chunkBytes, maxDecodedBytes - received),
+          "Invalid or excessive decoded stream chunk"
+        );
         pending = value;
       }
       const take = Math.min(length - n, pending.length);
@@ -257,8 +294,11 @@ export async function loadNiftiStream<S extends CancellationSignal>(
   }
   try {
     // Reserve one decoded chunk alongside the sequential reader's staging range.
-    return await loadSequentialNifti({ size: maxDecodedBytes, read },
-      { ...options, maxBytes: maxBytes - chunkBytes }, finish);
+    return await loadSequentialNifti(
+      { size: maxDecodedBytes, read },
+      { ...options, maxBytes: maxBytes - chunkBytes },
+      finish
+    );
   } finally {
     // An uncooperative host may still have a pending next(). Never block
     // cancellation waiting for it to acknowledge iterator cleanup.

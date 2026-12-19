@@ -53,7 +53,9 @@ export interface Projection {
   readonly grid?: { affine: Matrix; nearest: Point; worldMM: Point };
 }
 export const projectionContext = Symbol.for("brainbrowser.geometry.projectionContext.v1");
-export interface ProjectionContext { projection?: Projection }
+export interface ProjectionContext {
+  projection?: Projection;
+}
 export type RegisteredPosition = Position & {
   readonly [registrationContext]?: RegistrationContext;
   readonly [projectionContext]?: ProjectionContext;
@@ -73,7 +75,9 @@ export function probeLocation(volume: VoxelGeometry, position: Position | null, 
     return "invalid-position";
   }
   try {
-    const request: RegisteredPosition = link ? { space: position.space, xyz: position.xyz, [projectionContext]: link } : position;
+    const request: RegisteredPosition = link
+      ? { space: position.space, xyz: position.xyz, [projectionContext]: link }
+      : position;
     return copyLocation(volume.locate(request));
   } catch (error) {
     if (!(error instanceof RangeError)) throw error;
@@ -84,7 +88,7 @@ export function probeLocation(volume: VoxelGeometry, position: Position | null, 
 const radius = 1e-10;
 
 export function nearHalf(value: number) {
-  return Math.abs(value - (Math.floor(value) + .5)) <= radius;
+  return Math.abs(value - (Math.floor(value) + 0.5)) <= radius;
 }
 
 // Scaling one column by a power of two introduces no product or sum
@@ -107,7 +111,8 @@ function sharedAxes({ origin }: Projection, affine: Matrix, registration?: Regis
   // Only translations preserve the three world axes independently.
   if (!matrix.every((row, i) => row.every((v, j) => j === 3 || v === Number(i === j)))) return;
   return origin.map((v, i) => {
-    const target = affine[i][3], shift = matrix[i][3];
+    const target = affine[i][3],
+      shift = matrix[i][3];
     return from === "a" ? v + shift === target : target + shift === v;
   });
 }
@@ -118,8 +123,9 @@ function registeredResidual({ point, matrix, inverse, from }: RegistrationContex
   const reverse = from === "b";
   // For A-to-B there is no exact inverse boundary. Use a nearby binary32
   // point only if its forward map reproduces the target boundary exactly.
-  const boundary = reverse ? project(matrix, projected) :
-    point.map(v => Math.abs(v - Math.fround(v)) <= radius ? Math.fround(v) : v);
+  const boundary = reverse
+    ? project(matrix, projected)
+    : point.map(v => (Math.abs(v - Math.fround(v)) <= radius ? Math.fround(v) : v));
   if (!reverse && project(matrix, boundary).some((v, i) => v !== projected[i])) return;
   return {
     residual: point.map((v, i) => v - boundary[i]),
@@ -132,7 +138,11 @@ function registeredResidual({ point, matrix, inverse, from }: RegistrationContex
 // ulps on several axes together. Project a nearby boundary using the same
 // evaluation order as locate(), including any other near centres or ties.
 export function recoverHalfTies(
-  stored: Point, world: Point, affine: Matrix, inverse: Matrix, registration?: RegistrationContext,
+  stored: Point,
+  world: Point,
+  affine: Matrix,
+  inverse: Matrix,
+  registration?: RegistrationContext,
   projection?: Projection
 ): Point {
   if (!stored.some(nearHalf)) return stored;
@@ -154,14 +164,16 @@ export function recoverHalfTies(
   let matching: boolean[] | undefined;
   if (projection && shared) {
     const { basis, correction, displacement } = projection;
-    if (grid) matching = shared.map((aligned, i) => aligned && !displacement?.[i] &&
-      grid.affine[i].every((v, j) => j === 3 || v === affine[i][j]));
+    if (grid)
+      matching = shared.map(
+        (aligned, i) => aligned && !displacement?.[i] && grid.affine[i].every((v, j) => j === 3 || v === affine[i][j])
+      );
     local = shared.map((aligned, i) => {
       if (!aligned) return null;
       const source = basis ? exactOffset(basis.rows[i], basis.position) : 0;
       const target = exactOffset(affine[i], boundaryVoxel);
       if (source === null || target === null) return null;
-      return (source + (displacement?.[i] ?? 0) - target) + (correction?.[i] ?? 0);
+      return source + (displacement?.[i] ?? 0) - target + (correction?.[i] ?? 0);
     });
   }
   function sample(i: number) {
@@ -176,7 +188,8 @@ export function recoverHalfTies(
     const differences = local?.every((v, j) => v !== null || inverse[i][j] === 0) ? local : residual;
     // Project the small displacement separately. Adding it back to the
     // half index could erase the distinction between adjacent world points.
-    let delta = 0, magnitude = 0;
+    let delta = 0,
+      magnitude = 0;
     for (let j = 0; j < 3; j++) {
       const difference = differences[j];
       if (difference === 0 || difference === null) continue;
@@ -184,8 +197,10 @@ export function recoverHalfTies(
       if (coefficient === 0) continue;
       // A freely varying companion coordinate can itself carry inverse
       // roundoff. Only a known grid reference can establish the side.
-      if (reference.some((v, k) => v === null &&
-          (mapped ? product(mapped.toSource, affine, j, k) : affine[j][k]) !== 0)) return value;
+      if (
+        reference.some((v, k) => v === null && (mapped ? product(mapped.toSource, affine, j, k) : affine[j][k]) !== 0)
+      )
+        return value;
       const part = coefficient * difference;
       delta += part;
       magnitude += Math.abs(part);
@@ -207,7 +222,9 @@ export function project(matrix: Matrix, [x, y, z]: readonly number[], translate 
 // Two oblique rotations can cancel exactly. A rounding residual in a zero
 // coefficient must not turn a move along one axis into a move on another.
 function product(left: Matrix, right: Matrix, r: number, column: number) {
-  const a = left[r][0] * right[0][column], b = left[r][1] * right[1][column], c = left[r][2] * right[2][column];
+  const a = left[r][0] * right[0][column],
+    b = left[r][1] * right[1][column],
+    c = left[r][2] * right[2][column];
   const sum = a + b + c;
   return Math.abs(sum) <= 4 * Number.EPSILON * (Math.abs(a) + Math.abs(b) + Math.abs(c)) ? 0 : sum;
 }

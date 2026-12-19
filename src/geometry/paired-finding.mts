@@ -58,9 +58,15 @@ const fields = recordFields("paired finding");
 
 function parseView(input: unknown): PairedFindingView {
   const { mode, tileSize, flickerSide, boundaries } = fields(input, ["mode", "tileSize", "flickerSide", "boundaries"]);
-  if ((mode !== "side-by-side" && mode !== "difference" && mode !== "checkerboard" && mode !== "flicker") ||
-      typeof tileSize !== "number" || !Number.isInteger(tileSize) || tileSize < 1 || tileSize > 4096 ||
-      (flickerSide !== "a" && flickerSide !== "b") || typeof boundaries !== "boolean") {
+  if (
+    (mode !== "side-by-side" && mode !== "difference" && mode !== "checkerboard" && mode !== "flicker") ||
+    typeof tileSize !== "number" ||
+    !Number.isInteger(tileSize) ||
+    tileSize < 1 ||
+    tileSize > 4096 ||
+    (flickerSide !== "a" && flickerSide !== "b") ||
+    typeof boundaries !== "boolean"
+  ) {
     throw new RangeError("Invalid paired finding view");
   }
   return Object.freeze({ mode, tileSize, flickerSide, boundaries });
@@ -87,9 +93,7 @@ function registrationRef(input: Registration): SavedRegistration {
 
 // Finding verification checks both sample values separately. Check their
 // spatial relationship even if the wrong partner has the same intensity.
-function checkAnchor(
-  pair: PairedFinding, registration: Registration, live?: { a: ScalarImage; b: ScalarImage }
-) {
+function checkAnchor(pair: PairedFinding, registration: Registration, live?: { a: ScalarImage; b: ScalarImage }) {
   const { from } = pair;
   const to = from === "a" ? "b" : "a";
   const anchor = pair[from].state;
@@ -115,8 +119,12 @@ export function parsePairedFinding(input: unknown): PairedFinding {
   if (input && typeof input === "object" && Object.hasOwn(input, "segmentation")) keys.push("segmentation");
   const raw = fields(input, keys);
   const { kind, version, from, commonUnits } = raw;
-  if (kind !== "brainbrowser.paired-finding" || version !== 1 ||
-      (from !== "a" && from !== "b") || typeof commonUnits !== "boolean") {
+  if (
+    kind !== "brainbrowser.paired-finding" ||
+    version !== 1 ||
+    (from !== "a" && from !== "b") ||
+    typeof commonUnits !== "boolean"
+  ) {
     throw new TypeError("Invalid paired finding settings");
   }
   const note = plainText(raw.note);
@@ -134,7 +142,16 @@ export function parsePairedFinding(input: unknown): PairedFinding {
     throw new RangeError("Difference view requires a finite difference in confirmed common units");
   }
   const pair: PairedFinding = Object.freeze({
-    kind, version, a, b, from, registration, commonUnits, view, ...labelSource, note
+    kind,
+    version,
+    a,
+    b,
+    from,
+    registration,
+    commonUnits,
+    view,
+    ...labelSource,
+    note
   });
   if (registration === "same-world" || "aToB" in registration) {
     checkAnchor(pair, registration);
@@ -143,12 +160,12 @@ export function parsePairedFinding(input: unknown): PairedFinding {
 }
 
 /** Capture a pair only when the supplied partner is the mapped nearest sample. */
-export function capturePairedFinding(
-  a: ScalarImage, b: ScalarImage, options: PairedFindingOptions
-): PairedFinding {
+export function capturePairedFinding(a: ScalarImage, b: ScalarImage, options: PairedFindingOptions): PairedFinding {
   const { note = "", registration, ...settings } = options;
   const pair = parsePairedFinding({
-    ...settings, kind: "brainbrowser.paired-finding", version: 1,
+    ...settings,
+    kind: "brainbrowser.paired-finding",
+    version: 1,
     registration: registrationRef(registration),
     a: captureFinding(a, options.a.source, options.a),
     b: captureFinding(b, options.b.source, options.b),
@@ -171,7 +188,10 @@ function sameRegistration(left: SavedRegistration, right: SavedRegistration): bo
 
 /** Check the host's registration and source revisions before reopening either side. */
 export function verifyPairedFinding(
-  a: ScalarImage, b: ScalarImage, expected: PairedFindingSources, input: unknown
+  a: ScalarImage,
+  b: ScalarImage,
+  expected: PairedFindingSources,
+  input: unknown
 ): PairedFinding {
   const pair = parsePairedFinding(input);
   if (!sameRegistration(pair.registration, registrationRef(expected.registration))) {

@@ -22,13 +22,20 @@ export function context2D(canvas: HTMLCanvasElement) {
 
 /** Copy all rasters in this task, before a frame change or a GPU buffer swap.
  * Only PNG encoding is asynchronous. Never read page text or host controls. */
-export async function composePNG(panels: readonly HTMLCanvasElement[], columns: number,
-                                 maxSize = 2048, caption: readonly string[] = []) {
+export async function composePNG(
+  panels: readonly HTMLCanvasElement[],
+  columns: number,
+  maxSize = 2048,
+  caption: readonly string[] = []
+) {
   if (!Number.isSafeInteger(maxSize) || maxSize < 1 || maxSize > 2048) {
     throw new RangeError("PNG size must be between 1 and 2048");
   }
-  if (!Array.isArray(caption) || caption.length > 2 || Array.from(caption).some(line =>
-    typeof line !== "string" || line.length > 256 || /[\r\n\u2028\u2029]/.test(line))) {
+  if (
+    !Array.isArray(caption) ||
+    caption.length > 2 ||
+    Array.from(caption).some(line => typeof line !== "string" || line.length > 256 || /[\r\n\u2028\u2029]/.test(line))
+  ) {
     throw new TypeError("Expected up to two caption lines of at most 256 characters each");
   }
   const footer = caption.length ? 12 + 22 * caption.length : 0;
@@ -38,7 +45,8 @@ export async function composePNG(panels: readonly HTMLCanvasElement[], columns: 
   const first = panels[0];
   const rows = Math.ceil(panels.length / columns);
   const scale = Math.min(1, maxSize / (columns * first.width), (maxSize - footer) / (rows * first.height));
-  const w = first.width * scale, h = first.height * scale;
+  const w = first.width * scale,
+    h = first.height * scale;
   const output = first.ownerDocument.createElement("canvas");
   output.width = Math.max(1, Math.round(columns * w));
   output.height = Math.max(1, Math.round(rows * h)) + footer;
@@ -49,9 +57,15 @@ export async function composePNG(panels: readonly HTMLCanvasElement[], columns: 
   panels.forEach((panel, index) => {
     // Letterbox a rectangular volume in a square slice grid without cropping.
     const fit = Math.min(w / panel.width, h / panel.height);
-    const width = panel.width * fit, height = panel.height * fit;
-    ctx.drawImage(panel, index % columns * w + (w - width) / 2,
-      Math.floor(index / columns) * h + (h - height) / 2, width, height);
+    const width = panel.width * fit,
+      height = panel.height * fit;
+    ctx.drawImage(
+      panel,
+      (index % columns) * w + (w - width) / 2,
+      Math.floor(index / columns) * h + (h - height) / 2,
+      width,
+      height
+    );
     // A lost context can silently contribute transparent pixels before
     // the loss event reaches the viewer. Never encode that blank panel.
     const slice = panel.getContext("2d");
@@ -77,6 +91,6 @@ export async function composePNG(panels: readonly HTMLCanvasElement[], columns: 
   }
   context2D(output);
   return new Promise<Blob>((resolve, reject) => {
-    output.toBlob(blob => blob ? resolve(blob) : reject(new Error("PNG encoding failed")), "image/png");
+    output.toBlob(blob => (blob ? resolve(blob) : reject(new Error("PNG encoding failed"))), "image/png");
   });
 }

@@ -3,16 +3,27 @@ import { decodeNifti } from "../geometry/nifti-codec.mjs";
 import { hostTurns } from "../geometry/viewer.mjs";
 import { decodeMgh, mghHeaderBytes, prepareMgh } from "../geometry/mgh.mjs";
 import type { MghImage, ScalarImage } from "../geometry/index.mjs";
-import { loadProgressiveNifti, openNiftiSeries,
-  type NiftiSeries, type ProgressiveHeader, type ProgressiveOptions, type RangeReader } from "../geometry/progressive.mjs";
+import {
+  loadProgressiveNifti,
+  openNiftiSeries,
+  type NiftiSeries,
+  type ProgressiveHeader,
+  type ProgressiveOptions,
+  type RangeReader
+} from "../geometry/progressive.mjs";
 import { loadGzipNifti, loadNiftiStream } from "../geometry/stream.mjs";
 import { gzipDecoder, ignoreCleanup, readerChunks, waitForInput } from "./byte-stream.mjs";
 
 type ByteStream = ReadableStream<Uint8Array>;
 /** A sequential host can open a fresh body with the viewer's abort signal.
  * The host owns transport policy, status checks and content decoding. */
-export type ImageSource = ScalarImage | Uint8Array | Blob | RangeReader<AbortSignal> | ByteStream |
-  ((signal: AbortSignal) => ByteStream | Promise<ByteStream>);
+export type ImageSource =
+  | ScalarImage
+  | Uint8Array
+  | Blob
+  | RangeReader<AbortSignal>
+  | ByteStream
+  | ((signal: AbortSignal) => ByteStream | Promise<ByteStream>);
 export interface LoadOptions {
   readonly signal?: AbortSignal;
   /** NIfTI by default. MGH and gzip-compressed MGZ are sequential only. */
@@ -32,13 +43,14 @@ export interface LoadedImage {
 }
 
 function fileReader(file: Blob | Uint8Array): RangeReader<AbortSignal> {
-  if (file instanceof Uint8Array) return {
-    size: file.length,
-    async read(offset, length, signal) {
-      signal.throwIfAborted();
-      return file.subarray(offset, offset + length);
-    }
-  };
+  if (file instanceof Uint8Array)
+    return {
+      size: file.length,
+      async read(offset, length, signal) {
+        signal.throwIfAborted();
+        return file.subarray(offset, offset + length);
+      }
+    };
   return {
     size: file.size,
     async read(offset, length, signal) {
@@ -58,8 +70,13 @@ function cancelLateBody(body: ByteStream) {
 
 /** A fetch body may have no Content-Length or yield arbitrarily large chunks.
  * A cancelled pending read must release the stream even if no more bytes arrive. */
-async function consumeBody(source: ReadableStream<Uint8Array>, gzip: boolean, config: ProgressiveOptions<AbortSignal>,
-  maxCompressedBytes: number, mgh: boolean) {
+async function consumeBody(
+  source: ReadableStream<Uint8Array>,
+  gzip: boolean,
+  config: ProgressiveOptions<AbortSignal>,
+  maxCompressedBytes: number,
+  mgh: boolean
+) {
   const { signal, chunkBytes, maxBytes } = config;
   const reader = source.getReader();
   let ended = false;
@@ -69,7 +86,10 @@ async function consumeBody(source: ReadableStream<Uint8Array>, gzip: boolean, co
       signal.throwIfAborted();
       const { done, value } = await reader.read();
       signal.throwIfAborted();
-      if (done) { ended = true; return; }
+      if (done) {
+        ended = true;
+        return;
+      }
       if (!(value instanceof Uint8Array) || !value.length) throw new RangeError("Expected a nonempty byte chunk");
       if (mgh && gzip && (remaining -= value.length) < 0) throw new RangeError("MGZ exceeds compressed limit");
       for (let start = 0; start < value.length; start += chunkBytes) yield value.subarray(start, start + chunkBytes);
@@ -110,7 +130,7 @@ async function loadMgh(source: AsyncIterable<Uint8Array>, gzip: boolean, config:
       signal.throwIfAborted();
       if (done) break;
       if (chunk.length > maxBytes - received) throw new RangeError("MGH exceeds decoded limit");
-      for (let i = 0; i < chunk.length;) {
+      for (let i = 0; i < chunk.length; ) {
         if (!target.length && parsed) {
           const left = parsed.info.totalBytes - received - i;
           if (left <= 0) break;
@@ -156,17 +176,33 @@ export async function readScalarImage(source: ImageSource, options: ReadOptions 
 }
 
 /** Decoded inputs are borrowed. The viewer owns only the series it opens. */
-export async function readImage(source: ImageSource, options: LoadOptions,
-  signal: AbortSignal, onPreview?: (image: ScalarImage) => void,
-  onHeader?: (header: ProgressiveHeader) => void): Promise<LoadedImage> {
+export async function readImage(
+  source: ImageSource,
+  options: LoadOptions,
+  signal: AbortSignal,
+  onPreview?: (image: ScalarImage) => void,
+  onHeader?: (header: ProgressiveHeader) => void
+): Promise<LoadedImage> {
   signal.throwIfAborted();
-  const { format = "nifti", mode = "sequential", maxBytes = 256 * 1024 ** 2, chunkBytes = 256 * 1024,
-    maxPreviewBytes = 16 * 1024 ** 2, maxCompressedBytes = maxBytes, compression, preference } = options;
+  const {
+    format = "nifti",
+    mode = "sequential",
+    maxBytes = 256 * 1024 ** 2,
+    chunkBytes = 256 * 1024,
+    maxPreviewBytes = 16 * 1024 ** 2,
+    maxCompressedBytes = maxBytes,
+    compression,
+    preference
+  } = options;
   if (mode !== "sequential" && mode !== "paged") throw new RangeError("Unknown loading mode");
   if (format !== "nifti" && format !== "mgh") throw new RangeError("Unknown input format");
   const mgh = format === "mgh";
-  if (mgh && (mode !== "sequential" || preference !== undefined ||
-      (options.maxPreviewBytes !== undefined && options.maxPreviewBytes !== 0))) {
+  if (
+    mgh &&
+    (mode !== "sequential" ||
+      preference !== undefined ||
+      (options.maxPreviewBytes !== undefined && options.maxPreviewBytes !== 0))
+  ) {
     throw new RangeError("MGH requires sequential loading without NIfTI transform or preview options");
   }
   if (compression !== undefined && compression !== "gzip" && compression !== "none") {
@@ -195,7 +231,14 @@ export async function readImage(source: ImageSource, options: LoadOptions,
     throw new RangeError("Insufficient MGH header and staging budget");
   }
   const config: ProgressiveOptions<AbortSignal> = {
-    maxBytes, chunkBytes, maxPreviewBytes, signal, preference, onPreview, onHeader, allowIndexOnly: true
+    maxBytes,
+    chunkBytes,
+    maxPreviewBytes,
+    signal,
+    preference,
+    onPreview,
+    onHeader,
+    allowIndexOnly: true
   };
   if (typeof source === "function" || "getReader" in source) {
     if (mode === "paged") throw new RangeError("Response body requires a sequential read");
@@ -234,7 +277,10 @@ export async function readImage(source: ImageSource, options: LoadOptions,
     const chunks = readerChunks(reader, chunkBytes, signal);
     if (mgh) return { image: await loadMgh(chunks, true, config) };
     const image = await loadGzipNifti(chunks, {
-      ...config, maxCompressedBytes, maxDecodedBytes: maxBytes, decompress: gzipDecoder(chunkBytes)
+      ...config,
+      maxCompressedBytes,
+      maxDecodedBytes: maxBytes,
+      decompress: gzipDecoder(chunkBytes)
     });
     return { image };
   }

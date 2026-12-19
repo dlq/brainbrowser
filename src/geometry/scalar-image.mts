@@ -39,8 +39,10 @@ const readers = new WeakMap<Sampler, Grid & { read(index: number): number | null
 
 /** @internal Both transforms must already be validated in the same world space. */
 export function identicalGrid(target: Point, affine: Matrix, dimensions: Point, other: MatrixInput) {
-  return target.every((v, i) => v === dimensions[i]) &&
-    affine.slice(0, 3).every((axis, r) => axis.every((v, c) => v === other[r][c]));
+  return (
+    target.every((v, i) => v === dimensions[i]) &&
+    affine.slice(0, 3).every((axis, r) => axis.every((v, c) => v === other[r][c]))
+  );
 }
 
 /** @internal Use only after checking the frame and the bounds of the traversal. */
@@ -59,22 +61,35 @@ export function nativeFrame(image: Grid & { sample: Sampler }, frame: number) {
 
 /** Adapt a host decoder. Stored index i varies fastest, followed by j,
  * k and frame. The caller owns the sample source and its lifetime. */
-export function createScalarImage(
-  { dimensions, affineMM, frames = 1, read }: {
-    dimensions: Point; affineMM: MatrixInput; frames?: number; read(index: number): number | null
-  }
-) {
+export function createScalarImage({
+  dimensions,
+  affineMM,
+  frames = 1,
+  read
+}: {
+  dimensions: Point;
+  affineMM: MatrixInput;
+  frames?: number;
+  read(index: number): number | null;
+}) {
   const checked = validateAffine(affineMM);
   if (!checked.valid) throw new RangeError("Invalid image affine: " + checked.reason);
   const transform: ImageAffine = Object.freeze({
-    selected: "affine", units: "mm", affine: checked.matrix, affineMM: checked.matrix,
-    inverseMM: checked.inverse, diagnostics: Object.freeze([])
+    selected: "affine",
+    units: "mm",
+    affine: checked.matrix,
+    affineMM: checked.matrix,
+    inverseMM: checked.inverse,
+    diagnostics: Object.freeze([])
   });
   return sampledImage(dimensions, transform, frames, null, read);
 }
 
 export function sampledImage<T extends ScalarImage["transform"]>(
-  dimensions: Point, transform: T, frames: number, timing: ScalarImage["timing"],
+  dimensions: Point,
+  transform: T,
+  frames: number,
+  timing: ScalarImage["timing"],
   read: (index: number) => number | null
 ): ScalarImage & { readonly transform: T } {
   const geometry = createVoxelGeometry(dimensions, transform);
@@ -90,13 +105,19 @@ export function sampledImage<T extends ScalarImage["transform"]>(
     }
     // Avoid constructing a coordinate snapshot for each integer reslicing tap.
     const point = position.xyz;
-    const integer = position.space === "storedVoxel" && point?.length === 3 &&
-      Number.isInteger(point[0]) && Number.isInteger(point[1]) && Number.isInteger(point[2]);
+    const integer =
+      position.space === "storedVoxel" &&
+      point?.length === 3 &&
+      Number.isInteger(point[0]) &&
+      Number.isInteger(point[1]) &&
+      Number.isInteger(point[2]);
     const voxel = integer ? point : geometry.locate(position).nearestStoredVoxel;
     if (!voxel) return null;
     // Native texture uploads mix mutable loop counters with frozen
     // selection coordinates. Avoid invoking the array iterator per voxel.
-    const i = voxel[0], j = voxel[1], k = voxel[2];
+    const i = voxel[0],
+      j = voxel[1],
+      k = voxel[2];
     if (i < 0 || i >= nx || j < 0 || j >= ny || k < 0 || k >= nz) return null;
     return read(i + nx * (j + ny * (k + nz * frame)));
   }

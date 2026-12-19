@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { validateAffine, type Matrix, type MatrixInput } from "./affine.mjs";
 import { checkedRegistration, registeredPosition, mapRegisteredPoint, type Registration } from "./comparison.mjs";
-import { nearHalf, recoverHalfTies, registrationContext, type Projection, type RegistrationContext } from "./sampling.mjs";
+import {
+  nearHalf,
+  recoverHalfTies,
+  registrationContext,
+  type Projection,
+  type RegistrationContext
+} from "./sampling.mjs";
 import { identicalGrid, nativeFrame } from "./scalar-image.mjs";
 import { nearestTransformed, type Point, type Position } from "./voxel-geometry.mjs";
 
@@ -44,8 +50,13 @@ export interface ResliceResult {
 
 function checkPlane({ origin, column, row, width, height }: ReslicePlane) {
   // Two output arrays use 9 bytes per pixel. Bound allocations to 36 MiB.
-  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) ||
-      width <= 0 || height <= 0 || width * height > 2048 * 2048) {
+  if (
+    !Number.isSafeInteger(width) ||
+    !Number.isSafeInteger(height) ||
+    width <= 0 ||
+    height <= 0 ||
+    width * height > 2048 * 2048
+  ) {
     throw new RangeError("Expected positive integer dimensions and at most 4194304 pixels");
   }
   for (const point of [origin, column, row]) {
@@ -85,13 +96,15 @@ function registeredSampler(image: ResliceVolume, basis: Basis, options: ResliceO
   const transform = validateAffine(image.transform?.affineMM);
   if (!transform.valid) throw new RangeError("Image world coordinates unavailable");
   const { inverse: inverseMM, matrix: affineMM } = transform;
-  const { origin, column, row, depth = [0,0,0] } = basis;
+  const { origin, column, row, depth = [0, 0, 0] } = basis;
   if (from !== "a" && from !== "b") throw new RangeError("Expected target side a or b");
   const mapping = checkedRegistration(registration);
   if (!mapping) throw new RangeError("Expected explicit target-to-image registration");
   function toStored(world: Point, projection?: Projection, context?: RegistrationContext) {
     const stored = unproject(affineMM, inverseMM, world);
-    return interpolation === "nearest" ? recoverHalfTies(stored, world, affineMM, inverseMM, context, projection) : stored;
+    return interpolation === "nearest"
+      ? recoverHalfTies(stored, world, affineMM, inverseMM, context, projection)
+      : stored;
   }
 
   const rows = [0, 1, 2].map(i => [column[i], row[i], depth[i]]);
@@ -105,7 +118,9 @@ function registeredSampler(image: ResliceVolume, basis: Basis, options: ResliceO
     const component = (i: number) => x * column[i] + y * row[i] + z * depth[i] + origin[i];
     const link = { projection: { origin, basis: { rows, position: [x, y, z] } } };
     const world = registeredPosition(mapping, from, [component(0), component(1), component(2)], link);
-    return typeof world === "string" ? NaN : sample(...toStored(world.xyz, link.projection, world[registrationContext]));
+    return typeof world === "string"
+      ? NaN
+      : sample(...toStored(world.xyz, link.projection, world[registrationContext]));
   };
   if (mapping !== "same-world" && "deformation" in mapping) {
     const field = from === "a" ? mapping.aToB : mapping.bToA;
@@ -117,13 +132,18 @@ function registeredSampler(image: ResliceVolume, basis: Basis, options: ResliceO
   // axis in world order once per index. Keep at most 2048 entries per
   // axis even for very wide planes and sparse volume probes.
   const axes = [column, row, depth];
-  if (interpolation === "nearest" && mapping === "same-world" &&
-      affineMM.every((r, i) => r.every((v, j) => i === j || j === 3 || v === 0)) &&
-      axes.every((r, i) => r.every((v, j) => i === j || v === 0))) {
+  if (
+    interpolation === "nearest" &&
+    mapping === "same-world" &&
+    affineMM.every((r, i) => r.every((v, j) => i === j || j === 3 || v === 0)) &&
+    axes.every((r, i) => r.every((v, j) => i === j || v === 0))
+  ) {
     function coordinate(i: number) {
       const cache: number[] = [];
-      const start = origin[i], step = axes[i][i];
-      const offset = affineMM[i][3], scale = inverseMM[i][i];
+      const start = origin[i],
+        step = axes[i][i];
+      const offset = affineMM[i][3],
+        scale = inverseMM[i][i];
       return (index: number) => {
         if (cache[index] !== undefined) return cache[index];
         const mm = index * step + start;
@@ -140,7 +160,9 @@ function registeredSampler(image: ResliceVolume, basis: Basis, options: ResliceO
         return value;
       };
     }
-    const i = coordinate(0), j = coordinate(1), k = coordinate(2);
+    const i = coordinate(0),
+      j = coordinate(1),
+      k = coordinate(2);
     return (x: number, y: number, z: number) => read(i(x), j(y), k(z));
   }
 
@@ -152,7 +174,9 @@ function registeredSampler(image: ResliceVolume, basis: Basis, options: ResliceO
   const matrix = mapping === "same-world" ? null : from === "a" ? mapping.matrix : mapping.inverse;
   const step = (v: Point) => projectVector(inverseMM, matrix ? projectVector(matrix, v) : v);
   const start = unproject(affineMM, inverseMM, world);
-  const dx = step(column), dy = step(row), dz = step(depth);
+  const dx = step(column),
+    dy = step(row),
+    dz = step(depth);
   return (x: number, y: number, z: number) => {
     const i = start[0] + z * dz[0] + y * dy[0] + x * dx[0];
     const j = start[1] + z * dz[1] + y * dy[1] + x * dx[1];
@@ -173,8 +197,7 @@ function centre(value: number) {
 
 function storedSampler(image: ResliceVolume, options: ResliceOptions) {
   const { frame, interpolation } = options;
-  if (image.dimensions?.length !== 3 ||
-      !Array.from(image.dimensions).every(n => Number.isSafeInteger(n) && n > 0)) {
+  if (image.dimensions?.length !== 3 || !Array.from(image.dimensions).every(n => Number.isSafeInteger(n) && n > 0)) {
     throw new RangeError("Expected three positive image dimensions");
   }
   if (!Number.isSafeInteger(image.frames) || !Number.isSafeInteger(frame) || frame < 0 || frame >= image.frames) {
@@ -198,8 +221,12 @@ function storedSampler(image: ResliceVolume, options: ResliceOptions) {
 
   function linear(x: number, y: number, z: number) {
     if (!(x >= 0 && x <= nx - 1 && y >= 0 && y <= ny - 1 && z >= 0 && z <= nz - 1)) return NaN;
-    const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z);
-    const dx = x - i, dy = y - j, dz = z - k;
+    const i = Math.floor(x),
+      j = Math.floor(y),
+      k = Math.floor(z);
+    const dx = x - i,
+      dy = y - j,
+      dz = z - k;
     function line(j: number, k: number) {
       const first = read(i, j, k);
       return dx === 0 ? first : first * (1 - dx) + read(i + 1, j, k) * dx;
@@ -212,15 +239,20 @@ function storedSampler(image: ResliceVolume, options: ResliceOptions) {
     return dz === 0 ? first : first * (1 - dz) + slice(k + 1) * dz;
   }
 
-  const sample = interpolation === "nearest" ? nearest :
-    (x: number, y: number, z: number) => linear(centre(x), centre(y), centre(z));
+  const sample =
+    interpolation === "nearest"
+      ? nearest
+      : (x: number, y: number, z: number) => linear(centre(x), centre(y), centre(z));
   return { sample, read };
 }
 
 /** Sample an image at stored voxel centres on a different registered grid.
  * Missing support returns null. No full target plane or volume is allocated. */
-export function createGridSampler(target: Pick<ResliceVolume, "dimensions" | "transform">,
-  image: ResliceVolume, options: ResliceOptions) {
+export function createGridSampler(
+  target: Pick<ResliceVolume, "dimensions" | "transform">,
+  image: ResliceVolume,
+  options: ResliceOptions
+) {
   const grid = validateAffine(target.transform?.affineMM);
   if (!grid.valid) throw new RangeError("Target world coordinates unavailable");
   const [nx, ny, nz] = target.dimensions;
@@ -229,22 +261,41 @@ export function createGridSampler(target: Pick<ResliceVolume, "dimensions" | "tr
   }
   const m = grid.matrix;
   const axis = (i: number): Point => [m[0][i], m[1][i], m[2][i]];
-  const sample = registeredSampler(image, {
-    origin: axis(3), column: axis(0), row: axis(1), depth: axis(2)
-  }, options);
+  const sample = registeredSampler(
+    image,
+    {
+      origin: axis(3),
+      column: axis(0),
+      row: axis(1),
+      depth: axis(2)
+    },
+    options
+  );
   // Common for native segmentations. Keep exact centres exact, avoid
   // computing another affine and nearest neighbours at every voxel.
-  const aligned = options.registration === "same-world" &&
+  const aligned =
+    options.registration === "same-world" &&
     identicalGrid(target.dimensions, m, image.dimensions, image.transform.affineMM!);
   function supported(p: Point) {
-    return p?.length === 3 && Number.isInteger(p[0]) && Number.isInteger(p[1]) && Number.isInteger(p[2]) &&
-      p[0] >= 0 && p[0] < nx && p[1] >= 0 && p[1] < ny && p[2] >= 0 && p[2] < nz;
+    return (
+      p?.length === 3 &&
+      Number.isInteger(p[0]) &&
+      Number.isInteger(p[1]) &&
+      Number.isInteger(p[2]) &&
+      p[0] >= 0 &&
+      p[0] < nx &&
+      p[1] >= 0 &&
+      p[1] < ny &&
+      p[2] >= 0 &&
+      p[2] < nz
+    );
   }
   const frame = options.frame;
   return (point: Point): number | null => {
     if (!supported(point)) return null;
-    const value = aligned ? image.sample({ space: "storedVoxel", xyz: point }, frame) :
-      sample(point[0], point[1], point[2]);
+    const value = aligned
+      ? image.sample({ space: "storedVoxel", xyz: point }, frame)
+      : sample(point[0], point[1], point[2]);
     return Number.isFinite(value) ? value : null;
   };
 }

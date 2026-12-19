@@ -23,8 +23,11 @@ export interface VolumeFrame {
 function textureUploader(gl: GL) {
   const limit = 4 * 1024 * 1024;
   let buffer: ArrayBuffer;
-  return function transfer(dimensions: ScalarImage["dimensions"], internal: number,
-    fill: (buffer: ArrayBuffer, start: number, count: number) => void) {
+  return function transfer(
+    dimensions: ScalarImage["dimensions"],
+    internal: number,
+    fill: (buffer: ArrayBuffer, start: number, count: number) => void
+  ) {
     const [nx, ny, nz] = dimensions;
     const format = internal === gl.RGBA8 ? gl.RGBA : gl.RED;
     const floating = internal === gl.R32F;
@@ -82,15 +85,18 @@ function upload(gl: GL, transfer: Transfer, image: ScalarImage, frame: number): 
   }
   const limit = Math.min(2048, gl.getParameter(gl.MAX_3D_TEXTURE_SIZE));
   const count = nx * ny * nz;
-  if (![nx, ny, nz].every(n => Number.isSafeInteger(n) && n > 0 && n <= limit) ||
-      count > 128 * 1024 * 1024 / Float32Array.BYTES_PER_ELEMENT) {
+  if (
+    ![nx, ny, nz].every(n => Number.isSafeInteger(n) && n > 0 && n <= limit) ||
+    count > (128 * 1024 * 1024) / Float32Array.BYTES_PER_ELEMENT
+  ) {
     throw new RangeError("Frame exceeds the 3D texture dimension or 128 MiB frame limit. Use slices.");
   }
   // R32F with nearest sampling is core WebGL2. No float filtering or float
   // framebuffer extensions are required. Measurement APIs retain source precision.
   const xyz = coordinates(image);
   const direct = nativeFrame(image, frame);
-  let min = Infinity, max = -Infinity;
+  let min = Infinity,
+    max = -Infinity;
   transfer(image.dimensions, gl.R32F, (buffer, start, length) => {
     const data = new Float32Array(buffer);
     for (let i = 0; i < length; i++) {
@@ -152,9 +158,14 @@ function bindTexture(gl: GL, texture: WebGLTexture) {
 // A label's opacity, colour and slice outlines do not change its R8 mask.
 function sameMask(active: VolumeTint | undefined, tint: VolumeTint) {
   if (!tint.label || !active?.label || active.index !== tint.index) return false;
-  const prior = active.binding, next = tint.binding;
-  return prior.image === next.image && prior.registration === next.registration &&
-    prior.source.id === next.source.id && prior.source.revision === next.source.revision;
+  const prior = active.binding,
+    next = tint.binding;
+  return (
+    prior.image === next.image &&
+    prior.registration === next.registration &&
+    prior.source.id === next.source.id &&
+    prior.source.revision === next.source.revision
+  );
 }
 
 export function createVolumeRenderer(gl: GL) {
@@ -204,7 +215,11 @@ export function createVolumeRenderer(gl: GL) {
     if (tint) {
       if (!sameMask(activeTint, tint)) replaceTint(image, tint);
       gl.uniform1i(uniform("isLabel"), Number(!!tint.label));
-      if (tint.label) gl.uniform3fv(uniform("labelColor"), tint.label.map(v => v / 255));
+      if (tint.label)
+        gl.uniform3fv(
+          uniform("labelColor"),
+          tint.label.map(v => v / 255)
+        );
     } else releaseTint();
     gl.uniform1i(uniform("tintMap"), tint ? 1 : 0);
     gl.uniform1f(uniform("tintOpacity"), tint?.opacity ?? 0);
@@ -214,14 +229,23 @@ export function createVolumeRenderer(gl: GL) {
   let activeMap: ColorMap | undefined;
   function draw({ image, position, frame, display, colorMap, tint }: VolumeFrame) {
     if (activeMap !== colorMap) {
-      if (typeof colorMap !== "string" || !Object.hasOwn(palettes, colorMap)) throw new RangeError("Unknown colour map");
+      if (typeof colorMap !== "string" || !Object.hasOwn(palettes, colorMap))
+        throw new RangeError("Unknown colour map");
       const stops = palettes[colorMap];
       gl.uniform1i(uniform("segments"), colorMap === "gray" ? 0 : stops.length - 1);
-      if (colorMap !== "gray") gl.uniform3fv(uniform("stops[0]"), stops.flat().map(v => v / 255));
+      if (colorMap !== "gray")
+        gl.uniform3fv(
+          uniform("stops[0]"),
+          stops.flat().map(v => v / 255)
+        );
       activeMap = colorMap;
     }
-    const { width, height, centre, nativeCuts, signs, across, up, direction, storedBasis, faces } =
-      project(gl, image, position, display);
+    const { width, height, centre, nativeCuts, signs, across, up, direction, storedBasis, faces } = project(
+      gl,
+      image,
+      position,
+      display
+    );
     if (cached?.image !== image || cached.frame !== frame) {
       cached = undefined;
       cached = { image, frame, range: upload(gl, transfer, image, frame) };
@@ -229,8 +253,13 @@ export function createVolumeRenderer(gl: GL) {
     updateTint(image, tint);
     const [lo, hi] = display.window ?? image.presentation?.window ?? cached.range;
     const threshold = display.window === null && image.presentation && lo === hi;
-    if (!Number.isFinite(lo) || !Number.isFinite(hi) || !Number.isFinite(Math.fround(lo)) ||
-        !Number.isFinite(Math.fround(hi - lo)) || (!threshold && Math.fround(hi) <= Math.fround(lo))) {
+    if (
+      !Number.isFinite(lo) ||
+      !Number.isFinite(hi) ||
+      !Number.isFinite(Math.fround(lo)) ||
+      !Number.isFinite(Math.fround(hi - lo)) ||
+      (!threshold && Math.fround(hi) <= Math.fround(lo))
+    ) {
       throw new RangeError("Expected an increasing float32 intensity window");
     }
     gl.viewport(0, 0, width, height);
@@ -278,7 +307,8 @@ export function createVolumeRenderer(gl: GL) {
     return { space: "storedVoxel", xyz: [index % nx, Math.floor(index / nx) % ny, Math.floor(index / (nx * ny))] };
   }
   return {
-    draw, pick,
+    draw,
+    pick,
     dispose() {
       cached = undefined;
       releaseTint();

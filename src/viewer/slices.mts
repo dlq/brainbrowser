@@ -4,7 +4,14 @@ import { activeCanvas, createStatus, describeOverlay, describeVoxel } from "./re
 import { composePNG, context2D, PendingSliceContext } from "./png.mjs";
 import { colorIndex, lookup } from "./palette.mjs";
 import type { OverlayFrame } from "./overlay.mjs";
-import { layoutSlices, sampleTile, normalizeSliceDisplay, pageIndex, type SliceDisplay, type SliceTile } from "./slice-layout.mjs";
+import {
+  layoutSlices,
+  sampleTile,
+  normalizeSliceDisplay,
+  pageIndex,
+  type SliceDisplay,
+  type SliceTile
+} from "./slice-layout.mjs";
 export { defaultSliceDisplay, normalizeSliceDisplay, type SliceDisplay, type SlicePlane } from "./slice-layout.mjs";
 
 export interface SliceView {
@@ -26,9 +33,15 @@ function sample(image: ScalarImage, frame: number, tile: SliceTile, range: numbe
   });
 }
 
-function paint(canvas: HTMLCanvasElement, tile: SliceTile, values: Float64Array,
-               [low, high]: readonly number[], colors: number[][], inverted: boolean | undefined,
-               layer?: OverlayFrame["tiles"][number]) {
+function paint(
+  canvas: HTMLCanvasElement,
+  tile: SliceTile,
+  values: Float64Array,
+  [low, high]: readonly number[],
+  colors: number[][],
+  inverted: boolean | undefined,
+  layer?: OverlayFrame["tiles"][number]
+) {
   const { size, inset, labels, cursor, rows } = tile;
   const span = size - 2 * inset;
   if (canvas.width !== size) canvas.width = canvas.height = size;
@@ -38,7 +51,8 @@ function paint(canvas: HTMLCanvasElement, tile: SliceTile, values: Float64Array,
   const ctx = context2D(canvas);
   const pixels = ctx.createImageData(span, span);
   const data = pixels.data;
-  const background = [6, 12, 21], missing = [54, 43, 70];
+  const background = [6, 12, 21],
+    missing = [54, 43, 70];
   const overlay = layer && new Float64Array(span * span).fill(NaN);
   const stride = span * 4;
   for (let row = 0, index = 0; row < rows.length - 1; row++) {
@@ -104,14 +118,33 @@ function attribute(node: HTMLElement, key: string, value: string | null) {
 
 // Keep the panel name stable as time and values change. Descriptions are
 // available on focus even when the visual cursor is switched off.
-function describe(canvas: HTMLCanvasElement, tile: SliceTile, readout: string,
-                  lightbox: boolean, index: number, count: number) {
+function describe(
+  canvas: HTMLCanvasElement,
+  tile: SliceTile,
+  readout: string,
+  lightbox: boolean,
+  index: number,
+  count: number
+) {
   const [left, right, top, bottom] = tile.labels;
   const panel = tile.name === tile.plane ? tile.name + " slice " : tile.name + " ";
-  const name = (lightbox ? "Lightbox " + (index + 1) + " of " + count + ". " : "") +
-    panel + tile.slice + ". Left " + left + ", right " + right + ", top " + top + ", bottom " + bottom + ".";
-  const instructions = " Arrow keys move within the plane. Page Up and Page Down change slices. " +
-    "Home and End go to the first and last." + (lightbox ? " Enter or Space selects this slice." : "");
+  const name =
+    (lightbox ? "Lightbox " + (index + 1) + " of " + count + ". " : "") +
+    panel +
+    tile.slice +
+    ". Left " +
+    left +
+    ", right " +
+    right +
+    ", top " +
+    top +
+    ", bottom " +
+    bottom +
+    ".";
+  const instructions =
+    " Arrow keys move within the plane. Page Up and Page Down change slices. " +
+    "Home and End go to the first and last." +
+    (lightbox ? " Enter or Space selects this slice." : "");
   attribute(canvas, "aria-label", name);
   attribute(canvas, "aria-description", readout + instructions);
   attribute(canvas, "aria-keyshortcuts", shortcuts + (lightbox ? " Enter Space" : ""));
@@ -120,8 +153,12 @@ function describe(canvas: HTMLCanvasElement, tile: SliceTile, readout: string,
 
 /** After canvas restoration, redraw requests a fresh draw from the owner.
  * PNG export stays unavailable until the owner successfully repaints the grid. */
-export function createSliceView(element: HTMLElement, select: (position: Position) => void,
-                                pendingPosition?: () => Position | undefined, redraw?: () => void): SliceView {
+export function createSliceView(
+  element: HTMLElement,
+  select: (position: Position) => void,
+  pendingPosition?: () => Position | undefined,
+  redraw?: () => void
+): SliceView {
   const doc = element.ownerDocument;
   const grid = doc.createElement("div");
   grid.className = "brainbrowser-slices";
@@ -147,8 +184,8 @@ export function createSliceView(element: HTMLElement, select: (position: Positio
     if (!tile) return;
     const box = canvas.getBoundingClientRect();
     if (!box.width || !box.height) return;
-    const x = Math.floor((event.clientX - box.left) * tile.size / box.width);
-    const y = Math.floor((event.clientY - box.top) * tile.size / box.height);
+    const x = Math.floor(((event.clientX - box.left) * tile.size) / box.width);
+    const y = Math.floor(((event.clientY - box.top) * tile.size) / box.height);
     const index = tile.indexAt(x + 0.5, y + 0.5);
     if (index >= 0) select(tile.position(index));
   }
@@ -162,8 +199,16 @@ export function createSliceView(element: HTMLElement, select: (position: Positio
     if (!painted) return;
     const index = canvases.indexOf(event.target as HTMLCanvasElement);
     const key = event.key;
-    if (index < 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
-        event.isComposing || event.defaultPrevented) return;
+    if (
+      index < 0 ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      event.isComposing ||
+      event.defaultPrevented
+    )
+      return;
     const arrow = arrows.includes(key);
     if (!arrow && !paging.includes(key) && !(lightbox && (key === "Enter" || key === " "))) return;
     event.preventDefault();
@@ -218,8 +263,11 @@ export function createSliceView(element: HTMLElement, select: (position: Positio
     const range = [Infinity, -Infinity];
     const values = next.map(tile => sample(image, frame, tile, range));
     // Finish all decoder calls before changing the grid or any canvas.
-    const readouts = next.map((tile, index) => describeVoxel(image, tile.anchor, frame) +
-      (layer ? describeOverlay(layer.index, layer.tiles[index].anchor) : ""));
+    const readouts = next.map(
+      (tile, index) =>
+        describeVoxel(image, tile.anchor, frame) +
+        (layer ? describeOverlay(layer.index, layer.tiles[index].anchor) : "")
+    );
     const presentation = image.presentation;
     const window = settings.window ?? presentation?.window ?? range;
     const inverted = presentation?.inverted;
@@ -238,7 +286,13 @@ export function createSliceView(element: HTMLElement, select: (position: Positio
     const focused = active ? canvases.indexOf(active) : -1;
     const report = announce || (focused >= 0 && position === deferred);
     deferred = undefined;
-    const entry = focused >= 0 && focused < tiles.length ? focused : Math.max(0, tiles.findIndex(t => t.selected));
+    const entry =
+      focused >= 0 && focused < tiles.length
+        ? focused
+        : Math.max(
+            0,
+            tiles.findIndex(t => t.selected)
+          );
     lightbox = settings.layout === "lightbox";
     columns = lightbox ? Math.ceil(Math.sqrt(tiles.length)) : tiles.length;
     attribute(grid, "aria-label", lightbox ? "Lightbox" : "Volume slices");

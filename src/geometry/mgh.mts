@@ -50,23 +50,33 @@ export function prepareMgh(bytes: Uint8Array, blocks: DataView[], blockBytes: nu
     const axis = [0, 1, 2].map(c => view.getFloat32(42 + 12 * c + 4 * r));
     const centre = view.getFloat32(78 + 4 * r);
     const row = axis.map((value, c) => value * spacing[c]);
-    affineMM.push([...row, centre - row.reduce((sum, v, i) => sum + v * dimensions[i] / 2, 0)]);
+    affineMM.push([...row, centre - row.reduce((sum, v, i) => sum + (v * dimensions[i]) / 2, 0)]);
     // vox2ras * inverse(vox2ras_tkr). In tkregister, stored axes
     // point left, inferior and anterior about that same volume centre.
     surface.push([-axis[0], axis[2], -axis[1], centre]);
   }
   const registration = validateAffine(surface);
   if (!registration.valid) throw new RangeError("Invalid MGH scanner geometry");
-  const image = createScalarImage({ dimensions, frames, affineMM, read(index) {
-    const byte = index * width;
-    const block = blocks[Math.floor(byte / blockBytes)];
-    const at = byte % blockBytes;
-    if (type === 0) return block.getUint8(at);
-    if (type === 4) return block.getInt16(at);
-    if (type === 1) return block.getInt32(at);
-    return block.getFloat32(at);
-  } });
-  const info = Object.freeze({ dimensions: image.dimensions, frames, offset, frameBytes: length / frames,
-    totalBytes: offset + length });
+  const image = createScalarImage({
+    dimensions,
+    frames,
+    affineMM,
+    read(index) {
+      const byte = index * width;
+      const block = blocks[Math.floor(byte / blockBytes)];
+      const at = byte % blockBytes;
+      if (type === 0) return block.getUint8(at);
+      if (type === 4) return block.getInt16(at);
+      if (type === 1) return block.getInt32(at);
+      return block.getFloat32(at);
+    }
+  });
+  const info = Object.freeze({
+    dimensions: image.dimensions,
+    frames,
+    offset,
+    frameBytes: length / frames,
+    totalBytes: offset + length
+  });
   return { info, image: Object.freeze({ ...image, surfaceToWorld: registration.matrix }) };
 }

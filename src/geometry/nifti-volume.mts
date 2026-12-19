@@ -33,8 +33,10 @@ export interface NiftiTiming {
   readonly offsetSeconds: number;
 }
 
-function frameTiming({ xyztUnits, frameStep, timeOffset }: NiftiVolume["header"]["nifti"],
-  frames: number): NiftiTiming | null {
+function frameTiming(
+  { xyztUnits, frameStep, timeOffset }: NiftiVolume["header"]["nifti"],
+  frames: number
+): NiftiTiming | null {
   // Bits 3 through 5 can also name frequency, ppm or angular velocity.
   const unit = xyztUnits & 56;
   const divisor = unit === 8 ? 1 : unit === 16 ? 1000 : unit === 24 ? 1_000_000 : 0;
@@ -42,8 +44,12 @@ function frameTiming({ xyztUnits, frameStep, timeOffset }: NiftiVolume["header"]
   const stepSeconds = frameStep / divisor;
   const offsetSeconds = timeOffset / divisor;
   const last = offsetSeconds + stepSeconds * (frames - 1);
-  if (!(stepSeconds > 0) || !Number.isFinite(last) ||
-      (frames > 1 && (offsetSeconds + stepSeconds <= offsetSeconds || last - stepSeconds >= last))) return null;
+  if (
+    !(stepSeconds > 0) ||
+    !Number.isFinite(last) ||
+    (frames > 1 && (offsetSeconds + stepSeconds <= offsetSeconds || last - stepSeconds >= last))
+  )
+    return null;
   return Object.freeze({ stepSeconds, offsetSeconds });
 }
 
@@ -73,7 +79,9 @@ export function createNiftiGeometry(
 
 /** Map a scalar source in file order. A missing page is distinct from zero. */
 export function createSampledNiftiGeometry(
-  nifti: NiftiVolume["header"]["nifti"], frames: number, read: (index: number) => number | null,
+  nifti: NiftiVolume["header"]["nifti"],
+  frames: number,
+  read: (index: number) => number | null,
   preference: "auto" | "sform" | "qform" = "auto"
 ): NiftiGeometry {
   const transform = selectNiftiAffine(nifti, preference);
