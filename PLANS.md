@@ -108,6 +108,29 @@ and installed examples in step with every private build.
 - **Before distribution** — Recheck the [release decisions](docs/guides/migration.md#release-decisions-still-required).
   Compare actual onboarding results before making public usability claims.
 
+### Deferred error handling and troubleshooting
+
+Schedule a separate review after the private release rehearsal. The
+[code audit](docs/audit.md) covered individual failures. Trace each failure
+from the typed and classic loaders, workers and renderers through the public
+API to the controls, readouts and announcements in the examples.
+
+- Record which calls throw, reject, emit an event or fall back to slices.
+  Check cancellation, duplicate reports and failures after a preview or
+  successful load. Specify which measurements remain valid and when to
+  clear them. Keep raw causes, file names and private URLs out of messages.
+- Start with three cases reproduced on dev.51. A truncated file gets advice
+  to try a smaller scan. A simulated loss of a slice canvas stops the playback
+  example without an explanation. A custom clock that throws while scheduling
+  playback can leave `viewer.playing` true.
+- Test one actionable, accessible message per failure, quiet replacement
+  of superseded requests, accurate controls and successful retry. Include
+  keyboard and [screen reader trials](#accessibility-before-release).
+- Expand [Troubleshooting](docs/guides/troubleshooting.md) by symptom.
+  Show how to diagnose failed imports, incomplete reads, memory limits,
+  playback, 3D fallback and failed exports. Include a tested host example
+  that handles both events and rejected operations without reporting twice.
+
 ## npm release strategy
 
 Keep previews private and prepare a reproducible release candidate on the
