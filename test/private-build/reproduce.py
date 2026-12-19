@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Verify the dev.42 evaluation ZIP from a clean, built checkout of the pin."""
+"""Verify the dev.43 evaluation ZIP from a clean, built checkout of the pin."""
 import argparse
 import hashlib
 import io
@@ -11,9 +11,9 @@ import zipfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-REVISION = "c8a60953eb0c81d85a543e519e8558906778d61d"
-INVENTORY = "22859ae19f5cbbb4cee6c75458011eb1fa685e2ba0a5982e0280bc5903eed49b"
-ARCHIVE = "7a0a4307de748617fcfedc922f150d53143aa59d25e09b891780eacec7c25a6c"
+REVISION = "7b02c3b6d4fa727818a26e9236eb9269eb69973a"
+INVENTORY = "2e851862b4850316c747e175a7d0a16e731fbba6f1a22efd5c4a0d6418515b2b"
+ARCHIVE = "4d60ffce6392265fb6c81aff11b63b98a0e957b324717bfa00133e3ce9f54e91"
 
 
 def digest(data):

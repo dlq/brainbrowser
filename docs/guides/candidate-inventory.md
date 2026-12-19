@@ -34,7 +34,7 @@ extracts archives or contacts a registry.
 
 ## Reproduce the private ZIP
 
-The [dev.42 recipe](../../test/private-build/reproduce.py) checks the
+The [dev.43 recipe](../../test/private-build/reproduce.py) checks the
 complete 21-file evaluation archive, including the [original evaluation
 note](../../test/private-build/evaluation.md), license, workers, checksums
 and inventory. It reads the packages from a second checkout so the
@@ -44,26 +44,26 @@ choose a new directory and output path.
 
 ```sh
 git clone --no-checkout . ../brainbrowser-baseline
-git -C ../brainbrowser-baseline checkout --detach c8a60953eb0c81d85a543e519e8558906778d61d
+git -C ../brainbrowser-baseline checkout --detach 7b02c3b6d4fa727818a26e9236eb9269eb69973a
 npm --prefix ../brainbrowser-baseline run setup
 npm --prefix ../brainbrowser-baseline run test:candidate
-python3 -I test/private-build/reproduce.py ../brainbrowser-baseline ../brainbrowser-private-c8a6095.zip --check-consumers
+python3 -I test/private-build/reproduce.py ../brainbrowser-baseline ../brainbrowser-private-7b02c3b.zip --check-consumers
 ```
 
 Omit the output path to skip saving the ZIP. The script writes only
 to a new file after verifying SHA-256
-`7a0a4307de748617fcfedc922f150d53143aa59d25e09b891780eacec7c25a6c`.
+`4d60ffce6392265fb6c81aff11b63b98a0e957b324717bfa00133e3ce9f54e91`.
 To compare a copy you already have, use `shasum -a 256` on macOS,
 `sha256sum` on Linux or `Get-FileHash` in PowerShell.
 
-For rollback, use the [dev.41 recipe](https://github.com/dlq/brainbrowser/tree/fac816a4f0c62dcf85c896f30410d2c5be8e3531/test/private-build)
-with [`a3e563a`](https://github.com/dlq/brainbrowser/tree/a3e563a513b9c25f0171b7b401709dc44cc2daee).
+For rollback use the [dev.42 recipe](https://github.com/dlq/brainbrowser/tree/9a2a922cc99fa74fa1db343b9ea5dfa6da1f2218/test/private-build)
+with [`c8a6095`](https://github.com/dlq/brainbrowser/tree/c8a60953eb0c81d85a543e519e8558906778d61d).
 Its ZIP has SHA-256
-`93b0dd9ec3944927686b305a3165cf7f7ffae381f3806ec2a3edb84aed79aa6e`.
-The classic scripts, workers and geometry package are unchanged. When
-running dev.41, avoid 3D picks during slice recovery. Its [inventory
-guide](https://github.com/dlq/brainbrowser/blob/fac816a4f0c62dcf85c896f30410d2c5be8e3531/docs/guides/candidate-inventory.md#reproduce-the-private-zip)
-also records the earlier classic and dev.40 rollback builds.
+`7a0a4307de748617fcfedc922f150d53143aa59d25e09b891780eacec7c25a6c`.
+The geometry package and classic files are identical. On dev.42, check
+the exported image for blank panels and hide annotation objects directly.
+The [previous inventory guide](https://github.com/dlq/brainbrowser/blob/9a2a922cc99fa74fa1db343b9ea5dfa6da1f2218/docs/guides/candidate-inventory.md#reproduce-the-private-zip)
+also records the dev.41 rollback build.
 
 After the ZIP hash matches, `--check-consumers` extracts it in a temporary
 directory and verifies every file against `SHA256SUMS`. It installs each
