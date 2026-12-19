@@ -14,7 +14,8 @@ export function installViewer(temp) {
     mkdirSync(dirname(join(temp, file)), { recursive: true });
     copyFileSync(join(root, file), join(temp, file));
   };
-  for (const file of ["LICENSE", "scripts/prepare-viewer.mjs", "src/viewer/package.json", "src/viewer/README.md"]) copy(file);
+  for (const file of ["LICENSE", "scripts/prepare-viewer.mjs", "scripts/api-reference.mjs",
+    "scripts/api-guide.mjs", "src/viewer/package.json", "src/viewer/README.md"]) copy(file);
   for (const dir of ["src/geometry", "src/viewer"]) {
     for (const name of readdirSync(join(root, dir))) {
       if (name.endsWith(".mts") || name === "tsconfig.json") copy(join(dir, name));

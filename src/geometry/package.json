@@ -1,6 +1,6 @@
 {
   "name": "@brainbrowser/geometry",
-  "version": "0.0.0-dev.33",
+  "version": "0.0.0-dev.34",
   "description": "Experimental BrainBrowser geometry, portable findings and linked comparison",
   "private": true,
   "packageManager": "npm@11.21.3",
@@ -37,7 +37,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "node scripts/prepare-dist.mjs && tsc -p . --outDir dist",
+    "build": "node scripts/prepare-dist.mjs && tsc -p . --outDir dist && node ../../scripts/api-reference.mjs geometry",
     "prepack": "npm run build",
     "pack:local": "npm pack --pack-destination ../../build/geometry",
     "test": "node scripts/check-package.mjs"

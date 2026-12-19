@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Both the raw archive inspector and the offline installation tests use
 // the same file list. Derive it from sources, never from generated dist.
+import { writeReference } from "./api-reference.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
@@ -21,7 +22,7 @@ export function packageFiles(root, id, manifest) {
   }
   const dir = "src/" + id;
   const expected = new Map([["LICENSE", "LICENSE"], ["README.md", dir + "/README.md"],
-    ["package.json", dir + "/package.json"]]);
+    ["package.json", dir + "/package.json"], ["dist/api.html", dir + "/dist/api.html"]]);
   const viewer = id === "viewer";
   for (const group of viewer ? ["geometry", "viewer"] : ["geometry"]) {
     const input = viewer ? "dist/source/" + group + "/" : "";
@@ -68,6 +69,7 @@ export function verifyBuild(root, id, expected) {
     const args = [compiler, "-p", ".", "--outDir", "dist"];
     if (viewer) args.push("--sourceRoot", "../source");
     execFileSync(process.execPath, args, { cwd: join(scratch, project), stdio: ["ignore", "inherit", "inherit"] });
+    writeReference(scratch, id);
     for (const [file, source] of expected) {
       if (!source.startsWith(project + "/dist/")) continue;
       const output = readFileSync(join(scratch, source));

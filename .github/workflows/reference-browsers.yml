@@ -10,6 +10,7 @@ on:
       - .nvmrc
       - package.json
       - .github/actions/ubuntu-archive/**
+      - scripts/api-*.mjs
       - test/embedding/**
       - test/portal/**
       - test/explorer/**

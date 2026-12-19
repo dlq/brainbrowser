@@ -10,6 +10,7 @@ on:
       - .github/actions/ubuntu-archive/**
       - LICENSE
       - scripts/prepare-viewer.mjs
+      - scripts/api-*.mjs
       - test/package*.json
       - test/embedding/**
       - test/verify-accessibility.mjs

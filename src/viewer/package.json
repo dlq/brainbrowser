@@ -1,6 +1,6 @@
 {
   "name": "@brainbrowser/viewer",
-  "version": "0.0.0-dev.47",
+  "version": "0.0.0-dev.48",
   "description": "Embeddable linked slice and WebGL2 volume viewer",
   "private": true,
   "type": "module",
@@ -16,7 +16,7 @@
   },
   "files": ["dist", "LICENSE"],
   "scripts": {
-    "build": "node ../../scripts/prepare-viewer.mjs",
+    "build": "node ../../scripts/prepare-viewer.mjs && node ../../scripts/api-reference.mjs viewer",
     "prepack": "npm run build",
     "pack:local": "npm pack --pack-destination ../../build/viewer",
     "test": "node ../../scripts/check-viewer-package.mjs"

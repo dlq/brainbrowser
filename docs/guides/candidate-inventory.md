@@ -18,16 +18,14 @@ runs this check on Linux and Windows. Its `compare-builds` job requires
 both platforms to report the same 64-character `contentSha256`. To verify
 a local rebuild, compare that value with the digest from the same revision.
 
-To read the API offline, run `node scripts/api-reference.mjs` after
-`npm run test:candidate` in the same checkout. Open `build/viewer/api.html`
-and check the two package versions in the navigation. This separate file
-uses the declarations just packed. Packing alone leaves any previous
-copy of the reference in place.
+Each package includes `dist/api.html` generated from its own declarations.
+The root `npm run pack:local` also refreshes the combined reference at
+`build/viewer/api.html`. Open it to check the two package versions.
 
 The `--check` step also runs the installed TypeScript compiler in a clean
 temporary directory for each package. It copies the source files and
 configuration from the checkout, then compares every emitted JavaScript
-module, declaration and source map byte for byte with the corresponding
+module, declaration, source map and package reference byte for byte with the corresponding
 `dist` file. This catches stale generated files even if the same bytes
 also appear in the archive. To check existing local builds and archives
 without repacking, run `node scripts/candidate-inventory.mjs --check`.

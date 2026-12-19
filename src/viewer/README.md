@@ -6,59 +6,50 @@ closes. No runtime dependencies, global scripts, CDNs or worker setup are
 required. The library leaves file selection, authentication and persistence
 to your application.
 
-## Try it in this repository
+## Your first viewer
 
-Run `npm run setup` and `npm run review` from the repository root with Node 24
-and npm 11. Open [the example](http://127.0.0.1:8011/viewer/). At stored
-voxel **56, 36, 36** the moving sphere has value **240** at frame zero,
-at **16, −12, 0 mm**. Change the display convention and compare the same point.
-Use the coordinate menu to enter stored indices, oriented RAS indices or
-world millimetres. Unavailable spaces are disabled. The current selection
-is rounded to the nearest voxel. Playback leaves unfinished entries alone.
-Open **Voxel signal** and click the plot or use its arrow, Home and End keys.
-The example samples up to 512 frames and shows the original frame numbers
-on the slider, starting at 1. The API uses zero-based indices.
-Advance to frame 11. Its location stays fixed and its intensity changes.
-
-Open **Segmentation** and select **Moving sphere** to follow a label across
-frames. Switch between **Fill** and **Outline**, adjust opacity or export a
-PNG. Enable **Tint 3D** with the linked volume and choose a cutaway to see
-the interior. **Open labels** accepts a single-frame NIfTI, MGH or MGZ label map
-after you confirm that it shares the base image’s RAS space in millimetres.
-This example limits local maps to 64 MiB and 256³ voxels.
-
-`npm run pack:local` produces two tarballs. Install the viewer alone in a host.
+[Open the examples](https://github.com/dlq/brainbrowser/blob/dev/docs/guides/getting-started.md)
+to try a synthetic scan. If you already have the archive, install it
+from the directory containing your application's `package.json`.
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.47.tgz
+npm install --offline --ignore-scripts ./brainbrowser-viewer-0.0.0-dev.48.tgz
 ```
 
+The viewer includes geometry. Open `node_modules/@brainbrowser/viewer/dist/api.html`
+in a browser to search the reference for the installed version.
+
 ## Mount and unmount
+
+Pass an empty element with a stable accessible name, a NIfTI `File`
+and a separate `<output>` for the value. The viewer draws three linked
+slices. Your app provides the file picker and other controls.
 
 ```ts
 import { createViewer } from "@brainbrowser/viewer";
 
-export async function mount(element: HTMLElement, file: File, signal: AbortSignal) {
+export function mount(element: HTMLElement, file: File, output: HTMLOutputElement) {
   const viewer = createViewer(element);
-  const off = viewer.on("selection", point => {
-    // Both zero and a missing value are meaningful.
-    element.setAttribute("aria-label", "Value " + (point.value ?? "unavailable"));
+  output.value = "Loading…";
+  viewer.on("selection", point => {
+    output.value = "Value " + (point.value ?? "unavailable");
   });
-  function unmount() {
-    off();
+  viewer.load(file).catch(() => {
+    if (!viewer.disposed) output.value = "Could not open this scan.";
+  });
+  return () => {
     viewer.dispose();
-    element.removeAttribute("aria-label");
-  }
-  try {
-    await viewer.load(file, { signal });
-    await viewer.setVolume("alongside", { cutaway: [1, -1, 1] });
-    return { viewer, unmount };
-  } catch (error) {
-    unmount();
-    throw error;
-  }
+    output.value = "";
+  };
 }
 ```
+
+Use `const close = mount(element, file, output)` and call `close()` before
+removing the element, even while loading. Disposal removes subscriptions.
+For complete [JavaScript, TypeScript, React and Vue examples](https://github.com/dlq/brainbrowser/blob/dev/docs/guides/integrations.md)
+or [troubleshooting](https://github.com/dlq/brainbrowser/blob/dev/docs/guides/troubleshooting.md),
+see the consumer guides. To try 3D after a successful load, call
+`await viewer.setVolume("alongside")` inside your mount.
 
 The viewer owns a child `.brainbrowser-viewer` with `.brainbrowser-planes`
 and `.brainbrowser-volume` containers. Size them with host CSS. Apply a
@@ -88,6 +79,27 @@ This choice affects the initial position and `reset()`. Explicit positions,
 session restore, world coordinates and the display convention keep their
 existing meaning. Without a reliable orientation the viewer uses storage
 order and reports `selection.rasVoxel` as null.
+
+## Try it in this repository
+
+Run `npm run setup` and `npm run review` from the repository root with Node 24
+and npm 11. Open [the example](http://127.0.0.1:8011/viewer/). At stored
+voxel **56, 36, 36** the moving sphere has value **240** at frame zero,
+at **16, −12, 0 mm**. Change the display convention and compare the same point.
+Use the coordinate menu to enter stored indices, oriented RAS indices or
+world millimetres. Unavailable spaces are disabled. The current selection
+is rounded to the nearest voxel. Playback leaves unfinished entries alone.
+Open **Voxel signal** and click the plot or use its arrow, Home and End keys.
+The example samples up to 512 frames and shows the original frame numbers
+on the slider, starting at 1. The API uses zero-based indices.
+Advance to frame 11. Its location stays fixed and its intensity changes.
+
+Open **Segmentation** and select **Moving sphere** to follow a label across
+frames. Switch between **Fill** and **Outline**, adjust opacity or export a
+PNG. Enable **Tint 3D** with the linked volume and choose a cutaway to see
+the interior. **Open labels** accepts a single-frame NIfTI, MGH or MGZ label map
+after you confirm that it shares the base image’s RAS space in millimetres.
+This example limits local maps to 64 MiB and 256³ voxels.
 
 ## Input and ownership
 

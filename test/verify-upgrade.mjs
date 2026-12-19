@@ -47,7 +47,8 @@ const references = [
   ["7b02c3b6d4fa727818a26e9236eb9269eb69973a", "34dbe7c4f777f2edbeeb56be1eb6c01f75f39e3f9d76cd4a545d5df680a8bf50"],
   ["dc6eb0fe2ed009c4a17534e603761cdb9463e045", "8999dd76a6d84bfbde47ddec6f292a2b2b5dca704d2df8444c5d92209a7134c4"],
   ["d9767acb23a9597835080fe5203182da3e090282", "82dfcfb034808b6927b548feac2b72aecd83a43e10007f4e9199d762a54cb4ae"],
-  ["9e987c6daa21e32b1636dd3106b5e49ff0759964", "916cf6414a4ca6198f454cecb17d7490b128f63b7a4d0f88256188f61f75f566"]
+  ["9e987c6daa21e32b1636dd3106b5e49ff0759964", "916cf6414a4ca6198f454cecb17d7490b128f63b7a4d0f88256188f61f75f566"],
+  ["f52ad1ad189e4eaa63e89425e71fc2f64c85d392", "6721e278ea32c0dfb3b82b986fc905a89908fc115c8be40717e8a967dc0c8330"]
 ];
 const root = resolve(import.meta.dirname, "..");
 const engines = process.argv.slice(2);
@@ -66,8 +67,8 @@ const scratch = mkdtempSync(join(tmpdir(), "bb-upgrade-"));
 function rebuild(revision, expected) {
   const base = join(scratch, revision);
   mkdirSync(base);
-  const input = execFileSync("git", ["archive", revision, "LICENSE", "scripts/prepare-viewer.mjs",
-    "src/geometry", "src/viewer"], { cwd: root });
+  const input = execFileSync("git", ["archive", revision, "LICENSE", "scripts",
+    "src/geometry", "src/viewer"], { cwd: root, maxBuffer: 8 * 1024 * 1024 });
   execFileSync("tar", ["-xf", "-"], { cwd: base, input });
   // Reuse local build tools. A different compiler or npm must still
   // reproduce the trusted archive byte-for-byte before either test runs.

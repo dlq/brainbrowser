@@ -5,6 +5,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
+import { writeReference } from "../scripts/api-reference.mjs";
 import { verifyInstalled } from "../scripts/check-tarball.mjs";
 import { packageFiles, verifyBuild } from "../scripts/package-contents.mjs";
 
@@ -51,6 +52,7 @@ test("installed bytes, source files and an independent TypeScript build must agr
   writeFileSync(join(project, "package.json"), JSON.stringify(manifest));
   execFileSync(process.execPath, [join(import.meta.dirname, "node_modules/typescript/bin/tsc"),
     "-p", ".", "--outDir", "dist", "--sourceRoot", "../source"], { cwd: project });
+  writeReference(root, "viewer");
   const files = packageFiles(root, "viewer", manifest);
   for (const [file, source] of files) {
     mkdirSync(dirname(join(installed, file)), { recursive: true });
@@ -62,7 +64,7 @@ test("installed bytes, source files and an independent TypeScript build must agr
   for (const dir of [project, installed]) writeFileSync(join(dir, "README.md"), "[terms](../../LICENSE)");
   assert.throws(() => verifyInstalled(root, installed, files), /outside documentation root/);
   for (const dir of [project, installed]) writeFileSync(join(dir, "README.md"), readme);
-  for (const file of ["LICENSE", "README.md", "package.json", "dist/source/geometry/index.mts",
+  for (const file of ["LICENSE", "README.md", "package.json", "dist/source/geometry/index.mts", "dist/api.html",
     "dist/viewer/index.mjs", "dist/viewer/index.mjs.map", "dist/geometry/index.d.mts", "dist/geometry/index.d.mts.map"]) {
     const target = join(installed, file);
     const original = readFileSync(target);

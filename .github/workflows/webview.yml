@@ -8,6 +8,7 @@ on:
       - .nvmrc
       - package.json
       - scripts/prepare-viewer.mjs
+      - scripts/api-*.mjs
       - src/geometry/**
       - src/viewer/**
       - test/embedding/**
