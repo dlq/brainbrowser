@@ -25,7 +25,21 @@ export function copyLocation({ storedVoxel, nearestStoredVoxel, rasVoxel, worldM
 // lets separately installed geometry and viewer modules share this context
 // through locate(position) without interpreting extra JSON fields as input.
 export const registrationContext = Symbol.for("brainbrowser.geometry.registrationContext.v1");
-export type RegisteredPosition = Position & { readonly [registrationContext]?: RegistrationContext };
+// Keep the offset separate when both grids have the same physical origin.
+// Adding even a modest scanner origin can erase the last bit of a voxel.
+export interface Projection {
+  readonly origin: Point;
+  readonly basis?: { rows: readonly (readonly number[])[]; position: readonly number[] };
+  readonly correction?: Point;
+  readonly displacement?: Point;
+  readonly grid?: { affine: Matrix; nearest: Point; worldMM: Point };
+}
+export const projectionContext = Symbol.for("brainbrowser.geometry.projectionContext.v1");
+export interface ProjectionContext { projection?: Projection }
+export type RegisteredPosition = Position & {
+  readonly [registrationContext]?: RegistrationContext;
+  readonly [projectionContext]?: ProjectionContext;
+};
 export interface RegistrationContext {
   readonly point: Point;
   readonly from: "a" | "b";
@@ -39,11 +53,38 @@ export function nearHalf(value: number) {
   return Math.abs(value - (Math.floor(value) + .5)) <= radius;
 }
 
+// Scaling one column by a power of two introduces no product or sum
+// roundoff. With mixed columns or decimal products, preserve the existing
+// world tie instead of treating an arithmetic residual as a cursor move.
+function exactOffset(row: readonly number[], position: readonly number[]) {
+  let result = 0;
+  for (let i = 0; i < 3; i++) {
+    if (!row[i] || !position[i]) continue;
+    const magnitude = Math.abs(position[i]);
+    if (result !== 0 || 2 ** Math.round(Math.log2(magnitude)) !== magnitude) return null;
+    result = row[i] * position[i];
+  }
+  return result;
+}
+
+function sharedOrigin({ origin }: Projection, affine: Matrix, registration?: RegistrationContext) {
+  if (!registration) return origin.every((v, i) => v === affine[i][3]);
+  const { matrix, from } = registration;
+  // Leave rotations and scales to the general affine check below.
+  return origin.every((v, i) => {
+    const row = matrix[i];
+    const target = affine[i][3];
+    return row.every((x, j) => j === 3 || x === Number(i === j)) &&
+      (from === "a" ? v + row[3] === target : target + row[3] === v);
+  });
+}
+
 // Only for nearest sampling. On oblique grids the inverse can lose a few
 // ulps on several axes together. Project a nearby boundary using the same
 // evaluation order as locate(), including any other near centres or ties.
 export function recoverHalfTies(
-  stored: Point, world: Point, affine: Matrix, inverse: Matrix, registration?: RegistrationContext
+  stored: Point, world: Point, affine: Matrix, inverse: Matrix, registration?: RegistrationContext,
+  projection?: Projection
 ): Point {
   if (!stored.some(nearHalf)) return stored;
   const reference = stored.map(value => {
@@ -54,12 +95,25 @@ export function recoverHalfTies(
     const fraction = Math.fround(value);
     return Math.abs(fraction - value) <= radius ? fraction : null;
   });
-  const projected = project(affine, reference.map((value, i) => value ?? stored[i]));
+  const boundaryVoxel = reference.map((value, i) => value ?? stored[i]);
+  const projected = project(affine, boundaryVoxel);
   let residual = projected.map((v, i) => world[i] - v);
   let toSource: Matrix | undefined, toTarget: Matrix | undefined;
-  // Subtract in the original cursor space before applying the two linear
-  // transforms. Otherwise the mapped point can already have lost a bit.
-  if (registration) {
+  if (projection && sharedOrigin(projection, affine, registration)) {
+    // The source already rounded the exact input, including a reflected
+    // RAS cursor. Avoid inverting a matching oblique grid a second time.
+    const { grid, basis, correction, displacement } = projection;
+    if (grid && !displacement?.some(Boolean) && grid.affine.slice(0, 3).every((row, i) =>
+        row.every((v, j) => j === 3 || v === affine[i][j]))) return grid.nearest;
+    for (let i = 0; i < 3; i++) {
+      const source = basis ? exactOffset(basis.rows[i], basis.position) : 0;
+      const target = exactOffset(affine[i], boundaryVoxel);
+      if (source === null || target === null) continue;
+      residual[i] = (source + (displacement?.[i] ?? 0) - target) + (correction?.[i] ?? 0);
+    }
+  } else if (registration) {
+    // Subtract in the original cursor space before applying the two linear
+    // transforms. Otherwise the mapped point can already have lost a bit.
     const { point, matrix, inverse: back, from } = registration;
     if (from === "b") {
       const boundary = project(matrix, projected);

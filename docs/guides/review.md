@@ -211,10 +211,12 @@ Otherwise inspect `differenceReason`.
 Capture the anchor first. Map its **snapped centre** to the other grid.
 Map in the opposite direction when the observation starts in B. The
 library supports independent frame numbers. The example links both frames.
-For affine registrations, keep the probe's `nearestStoredVoxel` for the
-partner. Rounding the mapped world point again can change a boundary
-sample. Adapters wrapping `locate` should pass the original position
-through unchanged so it retains the source coordinates for tie breaking.
+Keep the probe's `nearestStoredVoxel` for the partner, including when the
+images share a world frame. Two voxel positions just either side of a
+boundary can round to the same world point. Adapters wrapping `locate`
+should pass the original position through unchanged so the sampler
+can use the original coordinates to resolve the tie. If a host changes
+the returned world point, that point takes precedence.
 
 ```js
 import { captureViewerState, capturePairedFinding, verifyPairedFinding } from "@brainbrowser/geometry";

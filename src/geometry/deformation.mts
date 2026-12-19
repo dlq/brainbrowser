@@ -28,7 +28,18 @@ export type DeformationRegistration = {
   { readonly aToB?: DisplacementField; readonly bToA: DisplacementField }
 );
 
-const fields = new WeakSet<DisplacementField>();
+const fields = new WeakMap<DisplacementField, (point: Point) => Point | null>();
+
+// Nearest sampling needs the vector before addition to the world point.
+export function displacement(field: DisplacementField, point: Point) {
+  return fields.get(field)?.(point) ?? null;
+}
+
+export function displacedPoint(point: Point, offset: Point | null): Point | null {
+  if (!offset) return null;
+  const result: Point = [point[0] + offset[0], point[1] + offset[1], point[2] + offset[2]];
+  return result.every(Number.isFinite) ? result : null;
+}
 
 /** Take one immutable snapshot. No nearest-node fallback or field extrapolation. */
 export function createDisplacementField(input: DisplacementFieldInput): DisplacementField {
@@ -57,7 +68,7 @@ export function createDisplacementField(input: DisplacementFieldInput): Displace
     if (!Number.isFinite(vectors[i])) throw new RangeError("Expected finite displacement vectors");
   }
 
-  function map(point: Point): Point | null {
+  function interpolate(point: Point): Point | null {
     if (!point || point.length !== 3) return null;
     const [x, y, z] = point;
     if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return null;
@@ -87,12 +98,12 @@ export function createDisplacementField(input: DisplacementFieldInput): Displace
         }
       }
     }
-    const result: Point = [x + dx, y + dy, z + dz];
-    return result.every(Number.isFinite) ? result : null;
+    return [dx, dy, dz];
   }
 
-  const field = Object.freeze({ dimensions: Object.freeze([nx, ny, nz] as const), affineMM: matrix, map });
-  fields.add(field);
+  const field = Object.freeze({ dimensions: Object.freeze([nx, ny, nz] as const), affineMM: matrix,
+    map: (point: Point) => displacedPoint(point, interpolate(point)) });
+  fields.set(field, interpolate);
   return field;
 }
 

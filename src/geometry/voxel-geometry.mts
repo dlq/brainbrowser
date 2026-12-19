@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { toMillimeters, validateAffine } from "./affine.mjs";
 import type { Matrix, MatrixInput, SpatialUnits } from "./affine.mjs";
-import { project, recoverHalfTies, registrationContext, type RegisteredPosition } from "./sampling.mjs";
+import { nearHalf, project, projectionContext, recoverHalfTies, registrationContext,
+  type RegisteredPosition } from "./sampling.mjs";
 
 export type Point = readonly [number, number, number];
 export interface Position {
@@ -87,7 +88,7 @@ export function createVoxelGeometry(
     return reversed ? size[axis] - 1 - value : value;
   }
 
-  function locate({ space, xyz, [registrationContext]: context }: RegisteredPosition): Location {
+  function locate({ space, xyz, [registrationContext]: context, [projectionContext]: link }: RegisteredPosition): Location {
     const input = triplet(xyz);
     let stored: Point;
     let nearest: number[];
@@ -118,7 +119,7 @@ export function createVoxelGeometry(
         if (!world?.valid) throw new RangeError("World coordinates unavailable");
         // Subtract the origin first to avoid cancellation at sampling boundaries.
         stored = triplet(project(world.inverse, input.map((v, i) => v - world.matrix[i][3]), false));
-        nearest = recoverHalfTies(stored, input, world.matrix, world.inverse, context).map(nearestTransformed);
+        nearest = recoverHalfTies(stored, input, world.matrix, world.inverse, context, link?.projection).map(nearestTransformed);
         break;
       default:
         throw new RangeError("Expected storedVoxel, rasVoxel or worldMM");
@@ -134,6 +135,16 @@ export function createVoxelGeometry(
         const shift = project(world.matrix, residual, false);
         worldMM = triplet(mm.map((value, i) => value + shift[i]));
       } else worldMM = triplet(mm);
+      if (link) {
+        // A comparison can use the original offset even when its rounded
+        // world coordinate is indistinguishable from an exact half tie.
+        const reference = stored.map(v => nearHalf(v) ? Math.floor(v) + .5 : v);
+        const delta = stored.map((v, i) => v - reference[i] + (residual?.[i] ?? 0));
+        const m = world.matrix;
+        link.projection = { origin: [m[0][3], m[1][3], m[2][3]], basis: { rows: m, position: reference },
+          grid: { affine: m, nearest: triplet(nearest), worldMM },
+          correction: delta.some(Boolean) ? project(m, delta, false) : undefined };
+      }
     }
     const inside = nearest.every((value, i) => value >= 0 && value < size[i]);
     return Object.freeze({

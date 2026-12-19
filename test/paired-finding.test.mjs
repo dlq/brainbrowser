@@ -88,6 +88,96 @@ test("paired record, probe and overlay agree at a half voxel with equal and diff
   checkTranslatedTie(99.3, 3);
 });
 
+// Adding 100 mm rounds all three offsets to the same world point. The
+// stored grid and the field still distinguish the lower neighbour.
+for (const kind of ["same-world", "translated", "displaced"]) {
+  test(`probes, labels and replay retain sub-voxel offsets on ${kind} grids`, () => {
+    const affine = (step, x) => [[step, 0, 0, x], [0, 1, 0, 0], [0, 0, 1, 0]];
+    const grid = (step, x) => createScalarImage({ dimensions: [4, 1, 1], affineMM: affine(step, x), read: i => i + 10 });
+    for (const from of ["a", "b"]) for (const step of [.5 - 2 ** -54, .5, .5 + 2 ** -53]) {
+      const to = from === "a" ? "b" : "a";
+      const x = kind === "displaced" ? 0 : 1;
+      const source = grid(step, 100);
+      const target = grid(1, kind === "translated" ? 130 : 100);
+      const volumes = { [from]: source, [to]: target };
+      let registration = "same-world";
+      if (kind === "translated") registration = { aToB: affine(1, from === "a" ? 30 : -30) };
+      if (kind === "displaced") {
+        const field = createDisplacementField({
+          dimensions: [1, 1, 1], affineMM: affine(1, 100), vectorsMM: new Float64Array([step, 0, 0])
+        });
+        registration = { deformation: { id: "offset", revision: "1" }, aToB: field, bToA: field };
+      }
+      const position = { space: "storedVoxel", xyz: [x, 0, 0] };
+      const nearest = { registration, from, frame: 0, interpolation: "nearest" };
+      const plane = { origin: [100, 0, 0], column: [step, 0, 0], row: [0, 1, 0], width: 2, height: 1 };
+      const probe = createComparison(volumes.a, volumes.b, { registration }).probe({ from, position, frameA: 0, frameB: 0 });
+      const partner = Number(step >= .5);
+      assert.equal(probe[to].value, 10 + partner);
+      assert.equal(createGridSampler(source, target, nearest)(position.xyz), 10 + partner);
+      assert.equal(reslice(target, plane, nearest).data[x], 10 + partner);
+      const pair = capturePairedFinding(volumes.a, volumes.b, { ...options, registration, from,
+        [from]: state(source, expected[from], x, 0), [to]: state(target, expected[to], partner, 0) });
+      const saved = JSON.parse(JSON.stringify(pair));
+      const verify = () => verifyPairedFinding(volumes.a, volumes.b, { ...expected, registration }, saved);
+      assert.equal(verify()[to].value, 10 + partner);
+      saved[to].state = state(target, expected[to], 1 - partner, 0);
+      saved[to].value = 11 - partner;
+      assert.throws(verify, /anchor/);
+    }
+  });
+}
+
+test("unrelated row and slice indices cannot change a translated label boundary", () => {
+  const step = .5 - 2 ** -54;
+  const grid = dx => createScalarImage({ dimensions: [4, 4, 4],
+    affineMM: [[dx, 0, 0, 100], [0, 1, 0, 0], [0, 0, 1, 0]], read: i => i });
+  const a = grid(step), b = grid(1);
+  const request = { registration: "same-world", frame: 0, interpolation: "nearest" };
+  const sample = createGridSampler(a, b, request);
+  const probe = createComparison(a, b, request);
+  const plane = { origin: [100, 0, 0], column: [step, 0, 0], row: [0, 1, 0], width: 2, height: 4 };
+  const { data } = reslice(b, plane, request);
+  for (const y of [0, 1, 2, 3]) {
+    assert.equal(data[2 * y + 1], 4 * y);
+    for (const z of [0, 3]) {
+      const position = { space: "storedVoxel", xyz: [1, y, z] };
+      assert.equal(sample(position.xyz), 4 * y + 16 * z);
+      assert.equal(probe.probe({ from: "a", position, frameA: 0, frameB: 0 }).b.value, 4 * y + 16 * z);
+    }
+  }
+});
+
+test("decimal spacing, permuted sums and displacement addition keep exact half ties", () => {
+  const diagonal = step => [[step, 0, 0, 100], [0, 1, 0, 0], [0, 0, 1, 0]];
+  function check(first, second, xyz, voxel, dx) {
+    const dimensions = [4, 4, 4];
+    const grid = affineMM => createScalarImage({ dimensions, affineMM, read: i => i });
+    const a = grid(first), b = grid(second);
+    const registration = dx == null ? "same-world" : {
+      deformation: { id: "shift", revision: "1" },
+      aToB: createDisplacementField({ dimensions, affineMM: first,
+        vectorsMM: Float64Array.from({ length: 3 * 64 }, (_, i) => i % 3 ? 0 : dx) })
+    };
+    const position = { space: "storedVoxel", xyz };
+    const probe = createComparison(a, b, { registration }).probe({ from: "a", position, frameA: 0, frameB: 0 });
+    assert.deepEqual(probe.b.location.nearestStoredVoxel, voxel);
+    const label = voxel[0] + 4 * voxel[1] + 16 * voxel[2];
+    assert.equal(createGridSampler(a, b, { registration, interpolation: "nearest", frame: 0 })(xyz), label);
+    const pair = capturePairedFinding(a, b, { ...options, registration,
+      a: captureViewerState(a, { source: sourceA, position }),
+      b: captureViewerState(b, { source: sourceB, position: { ...position, xyz: voxel } }) });
+    assert.equal(verifyPairedFinding(a, b, { ...expected, registration }, JSON.parse(JSON.stringify(pair))).b.value, label);
+  }
+  check(diagonal(1.2), diagonal(.8), [1, 0, 0], [2, 0, 0]);
+  check(diagonal(.6), diagonal(1), [1, 0, 0], [1, 0, 0], -.1);
+  check(diagonal(.4), diagonal(.8), [2, 0, 0], [2, 0, 0], .4);
+  // Half the same columns in a different order. Both X sums mean the
+  // same thing, but .35 + .1 + .05 and .35 + .05 + .1 round differently.
+  check([[.35, .1, .05, 100], [0, 0, .5, 0], [0, .5, 0, 0]],
+    [[.7, .1, .2, 100], [0, 1, 0, 0], [0, 0, 1, 0]], [1, 1, 1], [1, 1, 1]);
+});
+
 test("inverse registration preserves the original cursor at oblique ties and adjacent world points", () => {
   const grid = (x, y, z) => createScalarImage({ dimensions: [16, 16, 2], read: i => 1 + i,
     affineMM: [[1, 0, 0, x], [0, 1, 0, y], [0, 0, 1, z]] });
@@ -203,16 +293,16 @@ test("oblique nearest samples agree from preview through paired replay on a resi
   }
 });
 
-test("capture checks the live partner even within the portable world-coordinate tolerance", () => {
+for (const delta of [1e-7, 1e-12]) test(`capture checks a live partner shifted by ${delta} mm`, () => {
   const host = {
     ...a,
     locate(position) {
       const result = a.locate(position);
       const [x, y, z] = result.worldMM;
-      return { ...result, worldMM: [x - 1e-7, y, z] };
+      return { ...result, worldMM: [x - delta, y, z] };
     }
   };
-  // The canonical 3 mm rounds up to B(2). The live 2.9999999 mm selects B(1).
+  // The canonical 3 mm rounds up to B(2). The live point selects B(1).
   const anchor = state(host, sourceA, 3, 1);
   assert.deepEqual(anchor.worldMM, [3, 0, 0]);
   for (const registration of ["same-world", { aToB: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]] }]) {

@@ -35,6 +35,44 @@ test("matching dimensions do not imply registration, in either direction", () =>
   }
 });
 
+test("identical translated grids agree on both sides of a reflected or permuted half voxel", () => {
+  const orders = [[0,1,2], [0,2,1], [1,0,2], [1,2,0], [2,0,1], [2,1,0]];
+  for (const order of orders) for (let mask = 0; mask < 8; mask++) {
+    const affine = order.map((axis, i) => {
+      const row = [0, 0, 0, 100 * (i + 1)];
+      row[axis] = (mask & (1 << i) ? -1 : 1) * (i + 1);
+      return row;
+    });
+    const pair = createComparison(image(affine), image(affine), shared);
+    for (const from of ["a", "b"]) for (const space of ["rasVoxel", "storedVoxel"]) {
+      for (const x of [.5 - 2 ** -54, .5, .5 + 2 ** -53]) {
+        const position = { space, xyz: [x, x, x] };
+        const result = pair.probe({ ...cursor, from, position });
+        const expected = [0, 0, 0];
+        for (let i = 0; i < 3; i++) {
+          const axis = space === "storedVoxel" ? i : order[i];
+          expected[axis] = space === "rasVoxel" && (mask & (1 << i)) ?
+            [4, 6, 7][axis] - Number(x > .5) : Number(x >= .5);
+        }
+        assert.deepEqual(result.a.location.nearestStoredVoxel, expected);
+        assert.deepEqual(result.b.location.nearestStoredVoxel, expected);
+        assert.equal(result.difference, 0);
+      }
+    }
+  }
+});
+
+test("a freely varying oblique coordinate cannot move a matching grid across a boundary", () => {
+  const affine = [[.7, .1, .3, 100], [.2, 1.1, .1, -22], [.4, .2, .9, 70]];
+  const pair = createComparison(image(affine), image(affine), shared);
+  for (const x of [.5 - 2 ** -54, .5, .5 + 2 ** -53]) for (const y of [1/3, 1.234, 5.7]) {
+    const position = { space: "storedVoxel", xyz: [x, y, 1] };
+    const result = pair.probe({ ...cursor, position });
+    assert.deepEqual(result.b.location.nearestStoredVoxel, [Number(x >= .5), Math.round(y), 1]);
+    assert.equal(result.difference, 0);
+  }
+});
+
 test("one physical point on anisotropic reflected and permuted grids", () => {
   const a = image([[2, 0, 0, 10], [0, 3, 0, 20], [0, 0, 4, 30]], 4);
   const b = image([[0, -2, 0, 20], [3, 0, 0, 20], [0, 0, 2, 30]], 2);

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { validateAffine, type MatrixInput } from "./affine.mjs";
-import { checkedDeformation, type DeformationRegistration } from "./deformation.mjs";
-import { copyLocation, project, registrationContext, type RegisteredPosition } from "./sampling.mjs";
+import { checkedDeformation, displacedPoint, displacement, type DeformationRegistration } from "./deformation.mjs";
+import { copyLocation, project, projectionContext, registrationContext,
+  type ProjectionContext, type RegisteredPosition } from "./sampling.mjs";
 import type { Location, Point, Position, VoxelGeometry } from "./voxel-geometry.mjs";
 
 export interface ComparisonVolume extends VoxelGeometry {
@@ -64,14 +65,18 @@ export interface Comparison {
 
 /** Map one continuous world point without reading image samples. */
 export function mapRegisteredPoint(
-  mapping: NonNullable<ReturnType<typeof checkedRegistration>>, from: "a" | "b", point: Point
+  mapping: NonNullable<ReturnType<typeof checkedRegistration>>, from: "a" | "b", point: Point, link?: ProjectionContext
 ): Point | "missing-direction" | "outside-deformation" {
   if (mapping === "same-world") return point;
   const reverse = from === "b";
   if ("deformation" in mapping) {
     const field = reverse ? mapping.bToA : mapping.aToB;
     if (!field) return "missing-direction";
-    return field.map(point) ?? "outside-deformation";
+    if (!link) return field.map(point) ?? "outside-deformation";
+    const vector = displacement(field, point);
+    if (!vector) return "outside-deformation";
+    link.projection = { ...(link.projection ?? { origin: point }), displacement: vector };
+    return displacedPoint(point, vector) ?? "outside-deformation";
   }
   const { matrix, inverse } = mapping;
   return reverse ? project(inverse, point.map((v, i) => v - matrix[i][3]), false) : project(matrix, point);
@@ -80,29 +85,34 @@ export function mapRegisteredPoint(
 // Applying an affine can lose which side of a half voxel a point
 // occupied. Only nearest sampling needs the original cursor.
 export function registeredPosition(
-  mapping: NonNullable<ReturnType<typeof checkedRegistration>>, from: "a" | "b", point: Point
+  mapping: NonNullable<ReturnType<typeof checkedRegistration>>, from: "a" | "b", point: Point, link: ProjectionContext
 ): RegisteredPosition | "missing-direction" | "outside-deformation" {
-  const xyz = mapRegisteredPoint(mapping, from, point);
+  // A host wrapper may adjust the location after delegating to locate().
+  // Never reuse the inner projection for a different world point.
+  if (link.projection?.grid?.worldMM.some((v, i) => v !== point[i])) link.projection = undefined;
+  const xyz = mapRegisteredPoint(mapping, from, point, link);
   if (typeof xyz === "string") return xyz;
+  const position = { space: "worldMM", xyz, [projectionContext]: link } as const;
   if (mapping !== "same-world" && "matrix" in mapping) {
     const { matrix, inverse } = mapping;
-    return { space: "worldMM", xyz, [registrationContext]: { point, from, matrix, inverse } };
+    return { ...position, [registrationContext]: { point, from, matrix, inverse } };
   }
-  return { space: "worldMM", xyz };
+  return position;
 }
 
 function unavailable(frame: number, reason: LinkIssue, location: Location | null = null): ComparisonReadout {
   return { frame, location, value: null, reason };
 }
 
-function locate(volume: ComparisonVolume | null, position: Position, frame: number): ComparisonReadout {
+function locate(volume: ComparisonVolume | null, position: Position, frame: number, link?: ProjectionContext): ComparisonReadout {
   if (!volume) return unavailable(frame, "missing-volume");
   if (!position?.xyz || position.xyz.length !== 3 || !Array.from(position.xyz).every(Number.isFinite)) {
     return unavailable(frame, "invalid-position");
   }
   let location;
   try {
-    location = copyLocation(volume.locate(position));
+    const request: RegisteredPosition = link ? { space: position.space, xyz: position.xyz, [projectionContext]: link } : position;
+    location = copyLocation(volume.locate(request));
   } catch (error) {
     if (!(error instanceof RangeError)) throw error;
     return unavailable(frame, position.space === "worldMM" ? "missing-world" : "invalid-position");
@@ -146,7 +156,8 @@ export function createComparison(
   function probe({ from, position, frameA, frameB }: ComparisonProbe): ComparisonResult {
     if (from !== "a" && from !== "b") throw new RangeError("Expected a or b");
     const reverse = from === "b";
-    const source = locate(reverse ? b : a, position, reverse ? frameB : frameA);
+    const link: ProjectionContext = {};
+    const source = locate(reverse ? b : a, position, reverse ? frameB : frameA, link);
     const targetFrame = reverse ? frameA : frameB;
     const blocked = spatialIssue(source);
     let target: ComparisonReadout;
@@ -156,7 +167,7 @@ export function createComparison(
     } else if (!mapping) {
       target = unavailable(targetFrame, registration == null ? "missing-registration" : "invalid-registration");
     } else {
-      const mapped = registeredPosition(mapping, from, mm);
+      const mapped = registeredPosition(mapping, from, mm, link);
       target = typeof mapped === "string" ? unavailable(targetFrame, mapped) :
         locate(reverse ? a : b, mapped, targetFrame);
     }

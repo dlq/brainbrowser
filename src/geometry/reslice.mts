@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { validateAffine, type Matrix, type MatrixInput } from "./affine.mjs";
 import { checkedRegistration, registeredPosition, mapRegisteredPoint, type Registration } from "./comparison.mjs";
-import { nearHalf, recoverHalfTies, registrationContext, type RegistrationContext } from "./sampling.mjs";
+import { nearHalf, recoverHalfTies, registrationContext, type Projection, type RegistrationContext } from "./sampling.mjs";
 import { identicalGrid, nativeFrame } from "./scalar-image.mjs";
 import { nearestTransformed, type Point, type Position } from "./voxel-geometry.mjs";
 
@@ -89,19 +89,23 @@ function registeredSampler(image: ResliceVolume, basis: Basis, options: ResliceO
   if (from !== "a" && from !== "b") throw new RangeError("Expected target side a or b");
   const mapping = checkedRegistration(registration);
   if (!mapping) throw new RangeError("Expected explicit target-to-image registration");
-  function toStored(world: Point, context?: RegistrationContext) {
+  function toStored(world: Point, projection?: Projection, context?: RegistrationContext) {
     const stored = unproject(affineMM, inverseMM, world);
-    return interpolation === "nearest" ? recoverHalfTies(stored, world, affineMM, inverseMM, context) : stored;
+    return interpolation === "nearest" ? recoverHalfTies(stored, world, affineMM, inverseMM, context, projection) : stored;
   }
 
+  const rows = [0, 1, 2].map(i => [column[i], row[i], depth[i]]);
   // Match the probe's evaluation order, including adding the world origin last.
   const viaWorld = (x: number, y: number, z: number) => {
-    function component(i: number) {
-      if (interpolation === "linear") return origin[i] + z * depth[i] + y * row[i] + x * column[i];
-      return x * column[i] + y * row[i] + z * depth[i] + origin[i];
+    if (interpolation === "linear") {
+      const component = (i: number) => origin[i] + z * depth[i] + y * row[i] + x * column[i];
+      const world = mapRegisteredPoint(mapping, from, [component(0), component(1), component(2)]);
+      return typeof world === "string" ? NaN : sample(...toStored(world));
     }
-    const world = registeredPosition(mapping, from, [component(0), component(1), component(2)]);
-    return typeof world === "string" ? NaN : sample(...toStored(world.xyz, world[registrationContext]));
+    const component = (i: number) => x * column[i] + y * row[i] + z * depth[i] + origin[i];
+    const link = { projection: { origin, basis: { rows, position: [x, y, z] } } };
+    const world = registeredPosition(mapping, from, [component(0), component(1), component(2)], link);
+    return typeof world === "string" ? NaN : sample(...toStored(world.xyz, link.projection, world[registrationContext]));
   };
   if (mapping !== "same-world" && "deformation" in mapping) {
     const field = from === "a" ? mapping.aToB : mapping.bToA;
@@ -127,7 +131,9 @@ function registeredSampler(image: ResliceVolume, basis: Basis, options: ResliceO
         if (nearHalf(value)) {
           const world: [number, number, number] = [...origin];
           world[i] = mm;
-          value = toStored(world)[i];
+          const position = [0, 0, 0];
+          position[i] = index;
+          value = toStored(world, { origin, basis: { rows, position } })[i];
         }
         value = nearestTransformed(value);
         if (index < 2048) cache[index] = value;
