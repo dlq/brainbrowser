@@ -40,6 +40,8 @@ export async function verifyVolumeStartup(page) {
       viewer.on("selection", point => events.push(point.value));
       const slice = host.querySelector("canvas"), pixels = slice.toDataURL();
       slice.focus();
+      const invalid = await viewer.setVolume("invalid").catch(error => error.name);
+      if (invalid !== "RangeError" || slice.toDataURL() !== pixels) throw Error("Invalid mode disturbed the slice");
       const starting = viewer.setVolume("only");
       const seek = viewer.setFrame(1);
       await Promise.race([evicted.promise, seek]);

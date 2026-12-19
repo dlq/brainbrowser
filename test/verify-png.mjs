@@ -84,6 +84,7 @@ export async function verifyPNG(page) {
     try {
       await viewer.load(source);
       viewer.setDisplay({ window: [0,255], colorMap: "viridis", cursor: false });
+      for (const invalid of [null, [], "222"]) await reject(invalid, "TypeError");
       await reject({ panels: "all" }, "RangeError");
       await reject({ caption: ["a","b","c"] }, "TypeError");
       await reject({ caption: ["x".repeat(257)] }, "TypeError");

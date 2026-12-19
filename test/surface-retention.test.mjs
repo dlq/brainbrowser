@@ -74,6 +74,11 @@ if (process.argv[2] === "--probe") {
       }
       detach();
       assert.equal(shape.pick(hits).scalar, 92);
+      // A partial or stale host hit must not mask the next valid intersection.
+      const hit = hits.find(entry => entry.object === shape.object);
+      const invalid = line ? [undefined, -1, 0.5, 1, 2].map(index => ({ ...hit, index })) : [{ ...hit, face: null }];
+      assert.equal(shape.pick(invalid), null);
+      assert.equal(shape.pick([...invalid, hit]).scalar, 92);
       const fail = () => { throw new Error("Host rejected marker"); };
       root.addEventListener("added", fail);
       assert.throws(() => shape.annotate(0, root), /Host rejected marker/);
