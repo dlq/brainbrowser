@@ -44,19 +44,27 @@ choose a new directory and output path.
 
 ```sh
 git clone --no-checkout . ../brainbrowser-baseline
-git -C ../brainbrowser-baseline checkout --detach 8ae0c458b60d817b2bc9666beeeff2d71a8d8a82
+git -C ../brainbrowser-baseline checkout --detach a3e563a513b9c25f0171b7b401709dc44cc2daee
 npm --prefix ../brainbrowser-baseline run setup
 npm --prefix ../brainbrowser-baseline run test:candidate
-python3 -I test/private-build/reproduce.py ../brainbrowser-baseline ../brainbrowser-private-8ae0c45.zip --check-consumers
+python3 -I test/private-build/reproduce.py ../brainbrowser-baseline ../brainbrowser-private-a3e563a.zip --check-consumers
 ```
 
 Omit the output path to skip saving the ZIP. The script writes only
 to a new file after verifying SHA-256
-`e3093f71883eff56cf9974d35397e4c93e91465964f74ecf6fbf869f2b2d2c59`.
+`93b0dd9ec3944927686b305a3165cf7f7ffae381f3806ec2a3edb84aed79aa6e`.
 To compare a copy you already have, use `shasum -a 256` on macOS,
 `sha256sum` on Linux or `Get-FileHash` in PowerShell.
 
-For rollback, use the [previous recipe](https://github.com/dlq/brainbrowser/tree/8ae0c458b60d817b2bc9666beeeff2d71a8d8a82/test/private-build)
+For the previous classic scripts and workers, use the
+[earlier dev.41 recipe](https://github.com/dlq/brainbrowser/tree/1c878f83c9c92ecc6d154f7f4a9d58fa430327ff/test/private-build)
+with [`8ae0c45`](https://github.com/dlq/brainbrowser/tree/8ae0c458b60d817b2bc9666beeeff2d71a8d8a82).
+Its ZIP has SHA-256
+`e3093f71883eff56cf9974d35397e4c93e91465964f74ecf6fbf869f2b2d2c59`.
+The two npm archives are unchanged. The earlier classic viewer can show
+incorrect colours for sparse GIFTI labels.
+
+For a viewer package rollback, use the [dev.40 recipe](https://github.com/dlq/brainbrowser/tree/8ae0c458b60d817b2bc9666beeeff2d71a8d8a82/test/private-build)
 with the [dev.40 checkout](https://github.com/dlq/brainbrowser/tree/11a70b2c005ebb9e019950cacf81eddea2351b7b).
 Its ZIP has SHA-256
 `da1afe6cb713478e381b3c5bc33457da2a9c65a0a02aabf944e6288670532eb4`.

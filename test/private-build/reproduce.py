@@ -11,9 +11,9 @@ import zipfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-REVISION = "8ae0c458b60d817b2bc9666beeeff2d71a8d8a82"
-INVENTORY = "cf4b423a4dc695fc2a92c9585f6c56a6c1d3c306436c3c02fe591126cfb5318c"
-ARCHIVE = "e3093f71883eff56cf9974d35397e4c93e91465964f74ecf6fbf869f2b2d2c59"
+REVISION = "a3e563a513b9c25f0171b7b401709dc44cc2daee"
+INVENTORY = "9af68d77e23435c9f4a02fa364084d46f724b478a9e092999fded5265cbd5c62"
+ARCHIVE = "93b0dd9ec3944927686b305a3165cf7f7ffae381f3806ec2a3edb84aed79aa6e"
 
 
 def digest(data):

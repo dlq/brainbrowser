@@ -30,7 +30,7 @@ jobs:
         with:
           path: baseline
           persist-credentials: false
-          ref: 8ae0c458b60d817b2bc9666beeeff2d71a8d8a82
+          ref: a3e563a513b9c25f0171b7b401709dc44cc2daee
       - uses: actions/setup-node@v7
         with:
           node-version-file: baseline/test/.nvmrc
