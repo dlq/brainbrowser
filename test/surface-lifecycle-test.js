@@ -625,7 +625,8 @@
     groups[0].centroid = { x: 2, y: 1, z: 0 };
     groups[1].centroid = { x: 5, y: -2, z: 0 };
     groups[0].unindexed = { position: source.slice(0, 9), color: new Float32Array(12) };
-    groups[1].unindexed = { position: Float32Array.of(1,0,0, 1,-4,0, 9,0,0), color: new Float32Array(12) };
+    groups[1].unindexed = { position: Float32Array.of(1,0,0, 1,-4,0, 9,0,0),
+      color: Float32Array.of(1,1,0,1, 0,1,1,1, 1,0,1,1) };
     workers[1].onmessage({ data: Object.assign(workers[1].message, { deindexed: true }) });
     return groups;
   }
@@ -1454,6 +1455,52 @@
     assert.deepEqual(Array.from(colors.slice(12, 16)), [0.5, 0, 0.5, 1]);
   });
 
+  QUnit.test("unloading overlays restores indexed group colours and retires pending work", async function(assert) {
+    var v = mount();
+    BrainBrowser.WEBGL_UINT_INDEX_ENABLED = true;
+    v.loadModelFromURL("scan.obj");
+    respond(requests[0]);
+    workers[0].onmessage({ data: {
+      vertices: Float32Array.of(-4,0,0, -2,0,0, -4,1,0, 2,0,0, 4,0,0, 4,1,0),
+      shapes: [
+        { indices: Uint32Array.of(0,1,2), color: [1,1,0,1] },
+        { indices: Uint32Array.of(5,4,3), color: [0,1,1,1, 1,0,1,1, 0,1,0,1] }
+      ]
+    } });
+    v.color_map = BrainBrowser.createColorMap("1 0 0\n0 0 1");
+    var colors = v.model.children[0].geometry.attributes.color.array;
+    var original = colors.slice();
+    v.annotations.add(0, "retain across overlay removal");
+    var note = v.annotations.get(0);
+    intensity(v)(1);
+    await nextTurn();
+    assert.notDeepEqual(colors, original);
+    var layer = v.model_data.getDefaultIntensityData();
+    var completions = 0;
+    v.model_data.add("points", { vertices: new Float32Array(9) });
+    intensity(v, { model_name: "points" })(1);
+    v.setIntensity(layer, 0, 0, { complete: function() { completions++; } });
+    var late = intensity(v), parser = workers[workers.length - 1];
+    v.loadIntensityDataFromURL("pending.txt");
+    var pending = requests[requests.length - 1];
+    v.clearIntensityData();
+    assert.ok(pending.aborted);
+    assert.strictEqual(parser.stops, 1);
+    late(1);
+    v.setIntensity(layer, 0, 1);
+    await nextTurn();
+    assert.strictEqual(completions, 0, "discarded edits cannot notify the host");
+    assert.strictEqual(v.model_data.getDefaultIntensityData(), null);
+    assert.deepEqual(v.model_data.get("points").intensity_data, [], "vertex-only data also clears");
+    assert.strictEqual(layer.values[0], 0, "stale edits are ignored");
+    assert.strictEqual(v.annotations.get(0), note, "the annotation survives overlay removal");
+    assert.strictEqual(note.marker.parent, v.model, "its marker stays in the scene");
+    assert.deepEqual(colors, original, "uniform and per-corner palettes are restored");
+    intensity(v)(0);
+    await nextTurn();
+    assert.deepEqual(Array.from(colors.slice(0, 4)), [1,0,0,1], "the next overlay can repaint");
+  });
+
   QUnit.test("a shared vertex takes its own overlay colour in each group and wireframe", async function(assert) {
     var v = mount();
     var groups = loadSharedGroups(v);
@@ -1483,6 +1530,15 @@
       assert.deepEqual(Array.from(shape.children[0].geometry.attributes.color.array), triangle.concat(triangle));
       assert.strictEqual(shape.children[0].material.opacity, i ? 0.2 : 1);
       assert.strictEqual(shape.children[0].material.transparent, i === 1);
+    });
+    v.clearIntensityData();
+    v.model.children.forEach(function(shape, i) {
+      var original = groups[i].unindexed.color;
+      assert.deepEqual(shape.geometry.attributes.color.array, original);
+      var edges = [0,1,1,2,2,0].flatMap(function(vertex) {
+        return Array.from(original.subarray(vertex * 4, vertex * 4 + 4));
+      });
+      assert.deepEqual(Array.from(shape.children[0].geometry.attributes.color.array), edges);
     });
   });
 

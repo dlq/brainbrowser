@@ -265,6 +265,25 @@ boundaries. Conflicting per-item colours at a shared vertex cannot be
 represented by a single vertex colour and are rejected. Keep original
 vertex IDs when [linking to a volume](surface-link.md).
 
+### Unload per-vertex data
+
+In the [BigBrain demo](../../examples/bigbrain-viewer-demo.html), select
+the mesh tab before loading per-vertex data. **Unload All** under **Per
+vertex data** removes the scalar overlays from every mesh. The meshes,
+annotations, camera and rotation centre stay in place. Select a data
+file again to apply a new overlay. **Unload All** under **Model File**
+removes the entire scene.
+
+Pressing **Load** again for the current model selects its existing tab.
+If you browse to a file with a name already in use, the demo asks you to
+unload the models first. This also applies when reselecting the same
+path. Save any annotations before clearing the scene.
+
+In an embedded classic surface viewer, call `viewer.clearIntensityData()`
+to cancel pending overlay reads and colour updates and restore the original
+surface and wireframe colours. Discard any handles to the removed layers.
+Call `viewer.clearScreen()` when the models should also be removed.
+
 ## Read MINC values
 
 For paired JSON and raw files, list each spatial axis exactly once in

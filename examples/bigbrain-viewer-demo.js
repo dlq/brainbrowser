@@ -41,11 +41,6 @@ $(function() {
 
   var THREE = BrainBrowser.SurfaceViewer.THREE;
 
-  // Request variables used to cancel the current request
-  // if another request is started.
-  var current_request = 0;
-  var current_request_name = "";
-
   // Hide or display loading icon.
   var loading_div = $("#loading");
   function showLoading() { loading_div.show(); }
@@ -92,6 +87,7 @@ $(function() {
     var m_selected = 0;
     var m1_model_data_get;
     var m2_model_data_get;
+    var model_files = new WeakMap();
     var m1_offset = 0;
     var grid_backup;
     var grid_length = 100;
@@ -157,11 +153,9 @@ $(function() {
           "</div></div>");
         select_div.appendTo("#views");
         m_selected = 1;
-        m1_model_data_get = viewer.model_data.get();
+        m1_model_data_get = event.model_data;
+        $("<ul class=\"tabs\"><br><div id=\"shape-tab-titles\"></div></ul><div id=\"shape-wrap\"></div>").appendTo("#select");
       }
-
-      var shapes_header_div = $("<ul class=\"tabs\"><br><div id=\"shape-tab-titles\"></div></ul><div id=\"shape-wrap\"></div>");
-      shapes_header_div.appendTo("#select");
 
       m = m + 1;
 
@@ -171,32 +165,25 @@ $(function() {
         two_models_toggle = 1;
         clearShape("marker");
         m_selected = m;
-        m2_model_data_get = viewer.model_data.get();
+        m2_model_data_get = event.model_data;
       }
 
-      var file = document.getElementById("objfile").files[0];
       var tab_div = $('<li class="tab-link current"></li>').attr("id", "tabid-" + m)
-        .attr("data-tab", "shapes-" + m).text(file ? file.name : "Model " + m);
+        .attr("data-tab", "shapes-" + m).data("model", event.model_data).text(event.model_data.name);
       tab_div.appendTo("#shape-tab-titles");
 
       var shapes_div = $("<div id=\"shapes-" + m + "\" class=\"tab-content current\"></div>");
       shapes_div.appendTo("#shape-wrap");
 
-      $(document).ready(function(){
-
-        $("ul.tabs li").click(function(){
-          var tab_id = $(this).attr("data-tab");
-          $("ul.tabs li").removeClass("current");
-          $(".tab-content").removeClass("current");
-
-          $(this).addClass("current");
-          $("#"+tab_id).addClass("current");
-
-          m_selected = parseInt((tab_id.slice(-1)),10);
-        });
+      tab_div.click(function(){
+        var tab_id = $(this).attr("data-tab");
+        $("ul.tabs li").removeClass("current");
+        $(".tab-content").removeClass("current");
+        $(this).addClass("current");
+        $("#"+tab_id).addClass("current");
+        m_selected = parseInt(tab_id.slice("shapes-".length), 10);
+        showVertexRanges();
       });
-
-      shapes_header_div.appendTo("#select");
 
       var slider_div, slider_div_end;
       var children = event.model_data.shapes;
@@ -222,6 +209,7 @@ $(function() {
             "<div style=\"clear: both;\">" +
             "Name: <span class='shape-name'></span><br />" +
             "<p class=\"alignleft\"> Opacity: </p></div>");
+          shape.name = shape.name || viewer.model.children[j].name;
           slider_div.find(".shape-name").text(shape.name);
           shape.name += "-" + j;
           var slider = $('<div class="opacity-slider aligncenter slider"></div>').attr("id", "opacity-slider-" + j)
@@ -777,6 +765,13 @@ $(function() {
     // When the screen is cleared, remove all UI related
     // to the displayed models.
     viewer.addEventListener("clearscreen", function() {
+      m = total_children = two_models_toggle = m_selected = 0;
+      m1_model_data_get = m2_model_data_get = null;
+      autoshapes = [];
+      autoshapes_long = [];
+      autoshapes_norepeats = [];
+      $(".select-cell, .per_vertex_class").remove();
+      $("#objfile").val("");
       $("#data-range-box").hide();
       $("#color-map-box").hide();
       $("#vertex-data-wrapper").hide();
@@ -808,46 +803,54 @@ $(function() {
       $( ".grid_class" ).remove();
     });
 
-    // When the intensity range changes, adjust the displayed spectrum.
-    viewer.addEventListener("changeintensityrange", function(event) {
-      var intensity_data = event.intensity_data;
+    function selectedModel() {
+      return $("#tabid-" + m_selected).data("model");
+    }
+
+    function showSpectrum(intensity_data) {
+      if (!intensity_data || !viewer.color_map) return;
       var canvas = viewer.color_map.createElement(intensity_data.range_min, intensity_data.range_max);
       canvas.id = "spectrum-canvas";
       $("#color-bar").html(canvas);
+    }
+
+    viewer.addEventListener("changeintensityrange", function(event) {
+      if (event.model_data === selectedModel()) showSpectrum(event.intensity_data);
+    });
+    viewer.addEventListener("updatecolors", function(event) {
+      if (event.model_data === selectedModel()) showSpectrum(event.model_data.intensity_data[0]);
+    });
+    viewer.addEventListener("loadintensitydata", function(event) {
+      if (event.model_data === selectedModel()) showVertexRanges();
     });
 
-    // When new intensity data is loaded, create all UI related to
-    // controlling the relationship between the intensity data and
-    // the color mapping (range, flip colors, clamp colors, fix range).
-
-    viewer.addEventListener("loadintensitydata", function(event) {
-      var model_data = event.model_data;
-      var intensity_data = event.intensity_data;
+    // Each model tab owns its ranges. Rebuild the controls for its layers.
+    function showVertexRanges() {
+      var model_data = selectedModel();
+      var data_set = model_data.intensity_data;
+      $(".data-range-class").toggle(data_set.length > 0);
+      if (!data_set.length) return;
+      if (!$(".data-range-class").length) setupVertexRange();
       var container = $("#data-range");
       var controls = "";
       var i, count;
-      var data_set = model_data.intensity_data;
 
       for(i = 0, count = data_set.length; i < count; i++) {
         controls += '<div id="data-file' + i + '" class="box range-controls"><div style=\"clear: both;\"><p class=\"alignleft\">';
-        controls += 'Min: <input class="range-box" id="data-range-min" type="text" name="range_min" size="3" ></p></div><p class=\"alignright\">';
-        controls += 'Max: <input class="range-box" id="data-range-max" type="text" name="range_max" size="3"></p>';
+        controls += '<label>Min: <input class="range-box" type="text" name="range_min" size="3"></label></p></div><p class="alignright">';
+        controls += '<label>Max: <input class="range-box" type="text" name="range_max" size="3"></label></p>';
         controls += '<div id="range-slider' + i + '" data-blend-index="' + i + '" class="aligncenter slider"></div>';
-        controls += '<input type="checkbox" class="button" id="fix_range"' +
-                    (viewer.getAttribute("fix_color_range") ? ' checked="true"' : '') +
-                    '><label for="fix_range">Fix Range</label>';
-        controls += '<input type="checkbox" class="button" id="clamp_range"' +
-                    (viewer.color_map && viewer.color_map.clamp ? ' checked="true"' : '') +
-                    '><label for="clamp_range">Clamp range</label>';
-        controls += '<input type="checkbox" class="button" id="flip_range"' +
-                    (viewer.color_map && viewer.color_map.flip ? ' checked="true"' : '') +
-                    '><label for="flip_range">Flip Colors</label>';
+        controls += '<label><input type="checkbox" class="button" name="fix_range">Fix Range</label>';
+        controls += '<label><input type="checkbox" class="button" name="clamp">Clamp range</label>';
+        controls += '<label><input type="checkbox" class="button" name="flip">Flip Colors</label>';
         controls += '</div>';
       }
       window.SurfaceDemoUI.intensityTabs(container, data_set, controls);
       $("#data-range-box").show();
-      $("#color-map-box").show();
       container.find("#data-range-multiple").tabs();
+      container.find("[name=fix_range]").prop("checked", !!viewer.getAttribute("fix_color_range"));
+      container.find("[name=clamp]").prop("checked", !!(viewer.color_map && viewer.color_map.clamp));
+      container.find("[name=flip]").prop("checked", !!(viewer.color_map && viewer.color_map.flip));
 
       container.find(".range-controls").each(function(index) {
         var controls = $(this);
@@ -857,8 +860,8 @@ $(function() {
         var data_max = intensity_data.max;
         var range_min = intensity_data.range_min;
         var range_max = intensity_data.range_max;
-        var min_input = controls.find("#data-range-min");
-        var max_input = controls.find("#data-range-max");
+        var min_input = controls.find("[name=range_min]").val(range_min);
+        var max_input = controls.find("[name=range_max]").val(range_max);
         var slider = controls.find(".slider");
 
         slider.slider({
@@ -872,113 +875,34 @@ $(function() {
             var max = ui.values[1];
             min_input.val(min);
             max_input.val(max);
-            intensity_data.range_min = min;
-            intensity_data.range_max = max;
-
             viewer.setIntensityRange(intensity_data, min, max);
           }
         });
 
-        slider.slider("values", 0, parseFloat(range_min));
-        slider.slider("values", 1, parseFloat(range_max));
-        min_input.val(range_min);
-        max_input.val(range_max);
-
-        function inputRangeChange() {
+        controls.find(".range-box").change(function() {
           var min = parseFloat(min_input.val());
           var max = parseFloat(max_input.val());
 
           slider.slider("values", 0, min);
           slider.slider("values", 1, max);
           viewer.setIntensityRange(intensity_data, min, max);
-        }
-
-        $("#data-range-min").change(inputRangeChange);
-        $("#data-range-max").change(inputRangeChange);
-
-        $("#fix_range").click(function() {
-          viewer.setAttribute("fix_color_range", $(this).is(":checked"));
         });
 
-        $("#clamp_range").change(function() {
-          var min = parseFloat(min_input.val());
-          var max = parseFloat(max_input.val());
-
-          if (viewer.color_map) {
-            viewer.color_map.clamp = $(this).is(":checked");
+        controls.find(":checkbox").change(function() {
+          // Palette options apply to all layers, unlike the numeric range.
+          container.find("[name=" + this.name + "]").prop("checked", this.checked);
+          if (this.name === "fix_range") {
+            viewer.setAttribute("fix_color_range", this.checked);
+          } else if (viewer.color_map) {
+            viewer.color_map[this.name] = this.checked;
+            viewer.setIntensityRange(intensity_data, intensity_data.range_min, intensity_data.range_max);
           }
-
-          viewer.setIntensityRange(intensity_data, min, max);
-        });
-
-
-        $("#flip_range").change(function() {
-          var min = parseFloat(min_input.val());
-          var max = parseFloat(max_input.val());
-
-          if (viewer.color_map) {
-            viewer.color_map.flip = $(this).is(":checked");
-          }
-
-          viewer.setIntensityRange(intensity_data, min, max);
         });
       });
 
-
-      $("#paint-value").val(intensity_data.values[0]);
-      $("#paint-color").css("background-color", "#" + viewer.color_map.colorFromValue(intensity_data.values[0], {
-        hex: true,
-        min: intensity_data.range_min,
-        max: intensity_data.range_max
-      }));
-
-      blendUI(data_set.length > 1);
-
-    }); // end loadintensitydata listener
-
-    viewer.addEventListener("updatecolors", function(event) {
-      var model_data = event.model_data;
-      var intensity_data = model_data.intensity_data[0];
-      var value = parseFloat($("#pick-value").val());
-      var spectrum_div = document.getElementById("color-bar");
-      var min, max;
-      var canvas;
-
-      if (BrainBrowser.utils.isNumeric(value)) {
-        $("#pick-color").css("background-color", "#" + viewer.color_map.colorFromValue(value, {
-          hex: true,
-          min: intensity_data.range_min,
-          max: intensity_data.range_max
-        }));
-      }
-
-      value = parseFloat($("#paint-value").val());
-
-      if (BrainBrowser.utils.isNumeric(value)) {
-        $("#paint-color").css("background-color", "#" + viewer.color_map.colorFromValue(value, {
-          hex: true,
-          min: intensity_data.range_min,
-          max: intensity_data.range_max
-        }));
-      }
-
-      if (model_data && intensity_data) {
-        min = intensity_data.range_min;
-        max = intensity_data.range_max;
-      } else {
-        min = 0;
-        max = 100;
-      }
-
-      canvas = viewer.color_map.createElement(min, max);
-      canvas.id = "spectrum-canvas";
-      if (!spectrum_div) {
-        $("<div id=\"color-bar\"></div>").html(canvas).appendTo("#data-range-box");
-      } else {
-        $(spectrum_div).html(canvas);
-      }
-
-    });
+      blendUI(data_set.length > 1, model_data.name);
+      showSpectrum(data_set[0]);
+    }
 
     viewer.addEventListener("updateintensitydata", function(event) {
       var intensity_data = event.intensity_data;
@@ -1282,12 +1206,7 @@ $(function() {
     // Remove currently loaded models.
     $("#clearshapes").click(function() {
       viewer.clearScreen();
-      current_request = 0;
-      current_request_name = "";
-      loading_div.hide();
-      $( ".select-cell" ).empty();
-      m=0;
-      $( ".per_vertex_class" ).remove();
+      hideLoading();
     });
 
     $("#brainbrowser").click(function(event) {
@@ -1383,19 +1302,43 @@ $(function() {
       }
     });
 
-    function loadSelectedModel(format) {
-      viewer.loadModelFromFile(document.getElementById("objfile"), {
+    function loadSelectedModel(format, auto_load) {
+      var input = document.getElementById("objfile");
+      var file = input.files[0];
+      if (!file) return;
+      // The mesh loader replaces same-named models. This demo owns one
+      // tab per file, so repeat submissions select the existing tab.
+      var existing = viewer.model_data.get(file.name);
+      if (existing) {
+        if (model_files.get(existing) !== file) {
+          window.alert("A model named " + file.name + " is already loaded. Use Unload All under Model File before replacing it.");
+          input.value = "";
+          return;
+        }
+        $("#shape-tab-titles li").filter(function() {
+          return $(this).data("model") === existing;
+        }).trigger("click");
+        return;
+      }
+
+      $(".per_vertex_class").remove();
+      if (format === "unknown") return;
+      viewer.model.userData.model_center_offset = undefined;
+      showLoading();
+      viewer.loadModelFromFile(input, {
+        name: file.name,
         format: format,
         complete: function() {
+          model_files.set(viewer.model_data.get(file.name), file);
           hideLoading();
           viewer.modelCentric();
           picked_coords = viewer.model.userData.model_center;
         }
       });
+      setupVertexData(format, auto_load);
     }
 
-    function loadVertexData() {
-      var file = document.getElementById("datafile");
+    function setupVertexRange() {
       var data_range_div = $("<div class=\"data-range-class\"><div id=\"data-range-box\"><br><div id=\"data-range\"></div><div id=\"blend-box\"></div></div></div>");
 
       data_range_div.appendTo("#data-submit");
@@ -1408,12 +1351,20 @@ $(function() {
         "</select></div>");
 
       color_div.appendTo("#data-range-box");
+      $('<div id="color-bar"></div>').appendTo("#data-range-box");
       viewer.loadColorMapFromURL("color-maps/spectral.txt");
       $("#color-map-select").change(function() {
         viewer.loadColorMapFromURL($(this).val());
       });
+    }
 
+    function loadVertexData() {
+      var file = document.getElementById("datafile");
+      var model = selectedModel();
+      if (!model || !file.files.length) return;
+      if (!$(".data-range-class").length) setupVertexRange();
       viewer.loadIntensityDataFromFile(file, {
+        model_name: model.name,
         format: document.getElementById("data-file-format").value,
         blend: true
       });
@@ -1429,8 +1380,8 @@ $(function() {
           "<option value=\"text\">Text</option>" +
           "<option value=\"freesurferasc\">Freesurfer ASC</option>" +
           "</select></div>" +
-          "<div id=\"data-submit\" class=\"file-submit-div\"><span id=\"data_submit_load\" class=\"button file-submit\">Load</span> " +
-          "<span id=\"data_submit_clear\" class=\"button\">Unload All</span>" +
+          "<div id=\"data-submit\" class=\"file-submit-div\"><button type=\"button\" id=\"data_submit_load\" class=\"button file-submit\">Load</button> " +
+          "<button type=\"button\" id=\"data_submit_clear\" class=\"button\">Unload All</button>" +
           "</div>");
         per_vertex_div.appendTo("#surface_choice");
         if (format === "freesurferasc") {
@@ -1451,32 +1402,22 @@ $(function() {
       });
       $("#data_submit_load").click(loadVertexData);
       $("#data_submit_clear").click(function() {
-        viewer.clearScreen2();
-        showLoading();
-        viewer.model.userData.model_center_offset = undefined;
-        loadSelectedModel(format);
+        viewer.clearIntensityData();
+        $("#datafile").val("");
         $(".data-range-class").remove();
       });
     }
 
     $("#obj_file_submit").click(function() {
-      $(".per_vertex_class").remove();
       if (document.getElementById("objfile").value === "") {
         window.alert("Please select a file!");
         return;
       }
-      var format = $(this).closest(".file-select").find("option:selected").val();
-      if (format !== "unknown") {
-        viewer.model.userData.model_center_offset = undefined;
-        showLoading();
-        loadSelectedModel(format);
-      }
-      setupVertexData(format, true);
+      loadSelectedModel($("#obj_file_format").val(), true);
       return false;
     });
 
     $("#browse_obj_file").change(function() {
-      $(".per_vertex_class").remove();
       var filename = document.getElementById("objfile").value;
       var selector = document.getElementById("obj_file_format");
       // MNI and Wavefront share the .obj extension. Let the user choose.
@@ -1488,13 +1429,7 @@ $(function() {
         selector.value = "unknown";
       }
 
-      var format = $(this).closest(".file-select").find("option:selected").val();
-      if (format !== "unknown") {
-        showLoading();
-        viewer.model.userData.model_center_offset = undefined;
-        loadSelectedModel(format);
-      }
-      setupVertexData(format, false);
+      loadSelectedModel(selector.value, false);
       return false;
     });
 
@@ -2119,7 +2054,7 @@ $(function() {
 
     // If two color maps are loaded to be blended, create
     // slider to control the blending ratios.
-    function blendUI(show){
+    function blendUI(show, model_name){
       var div = $("#blend-box");
 
       div.html("");
@@ -2139,7 +2074,7 @@ $(function() {
         step: 0.01,
         slide: function() {
           var value = $(this).slider("value");
-          viewer.blend(value);
+          viewer.blend(model_name, value);
           blend_text.html(value);
         }
       }).appendTo(div);

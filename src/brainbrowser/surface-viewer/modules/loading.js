@@ -365,6 +365,32 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
     viewer.triggerEvent("clearscreen");
   };
 
+  // Drop overlays without replacing the meshes, their annotations or the view.
+  viewer.clearIntensityData = function() {
+    if (viewer.disposed) return;
+    Object.keys(intensity_loads).forEach(cancelIntensityLoads);
+    var originals = new Map();
+    model_data_store.forEach(function(model) {
+      if (!model.intensity_data.length) return;
+      model.intensity_data.length = 0;
+      // model_data.add() also accepts vertices without a displayed mesh.
+      if (!model.shapes) return;
+      // Indexed groups share one palette, including any shape overrides.
+      // Expanded groups retain their original colors in triangle order.
+      var colors = model.colors;
+      if (!model.deindexed && model.shapes.some(function(group) { return group.color; })) {
+        colors = new Float32Array(colors);
+        model.shapes.forEach(function(group) {
+          setShapeColors(colors, group.color, group.indices);
+        });
+      }
+      model.shapes.forEach(function(group) {
+        if (group.indices.length) originals.set(group.indices, model.deindexed ? group.unindexed.color : colors);
+      });
+    });
+    viewer.triggerEvent("clearintensitydata", { originals: originals });
+  };
+
 
   ////////////////////////////////////
   // PRIVATE FUNCTIONS

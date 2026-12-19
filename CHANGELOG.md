@@ -9,6 +9,9 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- In the classic BigBrain demo, **Unload All** under **Per vertex data**
+  clears overlays on all meshes, restores their original colours and
+  preserves the view. The model-file button still clears the whole scene.
 - Viewer dev.44 and geometry dev.30 keep the dev.43 viewer and dev.29
   geometry APIs, coordinate conventions and saved records. Install the
   complete [viewer archive](src/viewer/README.md) when updating a host.

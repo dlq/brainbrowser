@@ -60,6 +60,10 @@ BrainBrowser.SurfaceViewer.modules.color = function(viewer) {
   }
   viewer.addEventListener("clearscreen", cancelUpdates);
   viewer.addEventListener("eventmodelcleanup", cancelUpdates);
+  viewer.addEventListener("clearintensitydata", function(event) {
+    cancelUpdates();
+    colorModel(null, viewer.model.children, true, event.originals);
+  });
 
   viewer.updateColors = function(options) {
     if (viewer.disposed) return;
@@ -307,11 +311,13 @@ BrainBrowser.SurfaceViewer.modules.color = function(viewer) {
   ///////////////////////////
 
   // Apply a color array to a model.
-  function colorModel(color_array, shapes, all) {
+  function colorModel(color_array, shapes, all, originals) {
     // Indexed shapes in one model share their color buffer.
     var colored = new Set();
     shapes.forEach(function(shape) {
       var original = shape.userData.original_data;
+      var colors = originals ? original && originals.get(original.indices) : color_array;
+      if (!colors) return;
       var wire = shape.getObjectByName("__WIREFRAME__");
       var overlay = shape.geometry.attributes.color;
       var values = overlay.array;
@@ -322,13 +328,13 @@ BrainBrowser.SurfaceViewer.modules.color = function(viewer) {
         if (colored.has(overlay)) return;
         colored.add(overlay);
         // Indexed wireframes share the surface color attribute.
-        values.set(color_array);
+        values.set(colors);
       } else {
         var indices = original.indices;
         for (i = 0; i < indices.length; i++) {
-          var source = indices[i] * 4;
+          var source = (originals ? i : indices[i]) * 4;
           var target = original.deindexed ? i * 4 : source;
-          for (c = 0; c < 4; c++) values[target + c] = color_array[source + c];
+          for (c = 0; c < 4; c++) values[target + c] = colors[source + c];
           if (original.deindexed && edges) {
             // Triangle A,B,C expands to the edges AB, BC, CA.
             var first = Math.floor(i / 3) * 6;

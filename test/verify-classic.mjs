@@ -182,6 +182,89 @@ async function editAnnotations(page) {
     "the picked mesh keeps its own colour without borrowing the demo's atlas name");
 }
 
+async function bigBrainOverlays(page) {
+  const file = (id, name, text) => page.locator(id).setInputFiles({
+    name, mimeType: "text/plain", buffer: Buffer.from(text)
+  });
+  const left = async () => {
+    await file("#objfile", "left.asc",
+      "#!ascii\n4 2\n-40 -40 0 0\n0 -40 0 0\n0 0 0 0\n-40 0 0 0\n0 1 2 0\n0 2 3 0\n");
+    await page.waitForFunction(() => viewer.model_data.get("left.asc") !== null);
+  };
+  const right = async () => {
+    await file("#objfile", "right.obj", "P 0.3 0.3 0.4 10 1 4 0 0 0 40 0 0 40 40 0 0 40 0 " +
+      "0 0 1 0 0 1 0 0 1 0 0 1 2 0 1 0 0 1 3 6 0 1 2 0 2 3");
+    await page.locator("#obj_file_format").selectOption("mniobj");
+    await page.locator("#obj_file_submit").click();
+    await page.waitForFunction(() => viewer.model_data.get("right.obj") !== null);
+  };
+  const layers = () => page.evaluate(() => ["left.asc", "right.obj"].map(name =>
+    viewer.model_data.get(name).intensity_data.map(layer => layer.name)));
+  const view = () => page.evaluate(() => [viewer.getCameraPosition().toArray(), viewer.zoom,
+    viewer.model.userData.model_center_offset.toArray(), viewer.model.children.map(shape => shape.position.toArray())]);
+  const data = name => file("#datafile", name, "1\n2\n3\n4\n");
+  await page.locator("#clearshapes").click();
+  await left();
+  await page.evaluate(() => { window.base = [viewer.model.children[0].geometry.attributes.color.array.slice()]; });
+  for (const name of ["one.txt", "two.txt"]) {
+    await data(name);
+    await page.locator("#data_submit_load").press("Enter");
+    await page.waitForFunction(name => viewer.model_data.get().intensity_data.some(d => d.name === name), name);
+  }
+  assert.equal(await page.locator(".data-range-class").count(), 1);
+  assert.equal(await page.locator(".range-controls").count(), 2);
+  await page.locator('#data-range a[href="#data-file1"]').click();
+  const min = page.locator("#data-file1 [name=range_min]");
+  await min.fill("2");
+  await min.press("Tab");
+  assert.deepEqual(await page.evaluate(() => viewer.model_data.get().intensity_data.map(d => d.range_min)),
+    [1, 2], "editing a blended layer leaves the first range unchanged");
+  await right();
+  await page.evaluate(() => {
+    window.meshes = viewer.model.children.slice();
+    base.push(meshes[1].geometry.attributes.color.array.slice());
+    viewer.changeCenterRotation({ x: 7, y: 3, z: 1 });
+    viewer.zoom = 1.5;
+  });
+  await data("right.txt"); // Explicit model submission enables automatic overlay loading.
+  await page.waitForFunction(() => meshes.every((shape, i) =>
+    shape.geometry.attributes.color.array.some((value, j) => value !== base[i][j])));
+  assert.deepEqual(await layers(), [["one.txt", "two.txt"], ["right.txt"]]);
+  const before = await view();
+  await page.locator("#tabid-1").click();
+  await page.locator("#obj_file_submit").click();
+  assert.equal(await page.locator("#shape-tab-titles li.current").textContent(), "right.obj");
+  let warning;
+  page.once("dialog", async dialog => { warning = dialog.message(); await dialog.accept(); });
+  await file("#objfile", "left.asc", "#!ascii\n3 1\n1 2 3 0\n1 3 4 0\n4 5 6 0\n0 1 2 0\n");
+  assert.match(warning, /left\.asc.*Unload All/);
+  assert.equal(await page.locator("#shape-tab-titles li").count(), 2);
+  assert.deepEqual(await layers(), [["one.txt", "two.txt"], ["right.txt"]]);
+  await page.locator("#data_submit_clear").press("Space");
+  assert.deepEqual(await layers(), [[], []]);
+  assert.deepEqual(await view(), before, "overlay removal preserves the camera and rotation center");
+  assert.ok(await page.evaluate(() => meshes.every((shape, i) => viewer.model.children[i] === shape &&
+    shape.geometry.attributes.color.array.every((value, j) => value === base[i][j]))));
+  assert.equal(await page.locator("#datafile").inputValue(), "");
+  assert.equal(await page.locator(".data-range-class, #spectrum-canvas, #blend-box").count(), 0);
+  await data("right.txt");
+  await page.waitForFunction(() => !!viewer.model_data.getDefaultIntensityData("right.obj"));
+  await page.locator("#tabid-1").click();
+  await data("again.txt");
+  await page.waitForFunction(() => !!viewer.model_data.getDefaultIntensityData("left.asc"));
+  assert.deepEqual(await layers(), [["again.txt"], ["right.txt"]]);
+  assert.equal(await page.locator("#data-range a").textContent(), "again.txt");
+  await page.locator("#tabid-2").click();
+  assert.equal(await page.locator("#data-range a").textContent(), "right.txt");
+  await page.locator("#clearshapes").click();
+  assert.equal(await page.locator("#objfile").inputValue(), "");
+  assert.equal(await page.locator(".select-cell, .per_vertex_class").count(), 0);
+  assert.deepEqual(await page.evaluate(() => [viewer.model_data.count(), viewer.model.children.length]), [0, 0]);
+  await right();
+  await left();
+  assert.equal(await page.locator(".shape-name").count(), 2, "full reload resets shape indices");
+}
+
 async function surface(page, demo) {
   const name = "a & b ' <b>quoted</b>";
   await page.evaluate(name => {
@@ -219,6 +302,7 @@ async function surface(page, demo) {
   assert.equal(await toggle.textContent(), "Off");
   await toggle.press("Enter");
   assert.equal(await page.evaluate(() => viewer.model.children[0].material.opacity), 0.47);
+  await bigBrainOverlays(page);
 }
 
 export async function verifyClassic(browser) {
