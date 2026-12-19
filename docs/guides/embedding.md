@@ -192,26 +192,10 @@ WKWebView. It covers panel focus, registered values, slider notifications
 and disposal while the host window is inactive. The test requires existing
 accessibility permission. It leaves system settings unchanged.
 
-For a physical screen reader trial, open the [viewer demo](http://127.0.0.1:8011/viewer/)
-with the synthetic sample and record the browser, operating system and
-assistive software versions.
-
-1. Tab to the axial plane. Check that its name, directions and controls are
-   readable. The initial zero-based stored voxel is 40, 48, 36 with value
-   136. Press Right once and check that only the focus view reports the
-   new voxel, 41, 48, 36.
-2. Tab across the remaining planes. If 3D is available, press Enter on the
-   volume, move the ring with arrows, press Escape and check that Tab exits.
-3. Change to Lightbox and confirm one Tab stop. Use Page Down to reach the
-   next tile. Play several frames and check for unwanted announcements.
-   Confirm the frame slider still reports the displayed frame on focus.
-4. Open Voxel signal, focus its slider and press Home, Right and End.
-   Compare the frame number with the native range after each change.
-   Both controls count from one. The underlying viewer API counts from zero.
-
-Record what was actually spoken, including missing or duplicate messages.
-The automated checks cannot establish that a particular screen reader
-speaks every update or passes each shortcut to the canvas.
+For the [manual screen reader trial](../../test/accessibility/README.md#manual-screen-reader-trial),
+run `npm run review` after setup and open the [viewer demo](http://127.0.0.1:8011/viewer/).
+The trial includes expected readings and a record for actual speech,
+keyboard focus and shortcuts intercepted by assistive software.
 
 Run the [browser tests](../../test/README.md#command-line) for Chromium,
 Firefox or WebKit. To check a specific browser and graphics device
