@@ -1189,6 +1189,61 @@
     };
   }
 
+  function labelTable(viewer, name) {
+    viewer.loadIntensityDataFromURL("patch.label.gii", { format: "gifti", model_name: name });
+    respond(requests[requests.length - 1]);
+    var reply = workers[workers.length - 1].onmessage;
+    return function(color) {
+      reply({ data: { is_label: true, values: new Int32Array(6).fill(7), min: 7, max: 7,
+        colors: "0 0 0 1 1\n7 " + color + "\n42 0 0 0 1" } });
+    };
+  }
+
+  QUnit.test("a label table cannot finish another model's pending scalar load", async function(assert) {
+    var v = mount(), paints = 0;
+    loadSurface(v, "thickness", 0, false);
+    loadSurface(v, "labels", 50, false);
+    v.loadColorMapFromURL("ramp.txt");
+    var ramp = requests[requests.length - 1];
+    intensity(v, { model_name: "thickness", complete: function() { paints++; } })(0.75);
+    labelTable(v, "labels")("1 0 0 1");
+    await nextTurn();
+    assert.strictEqual(paints, 0, "the label table is local");
+    respond(ramp, "0 0 0\n1 1 1");
+    await nextTurn();
+    assert.strictEqual(paints, 1, "the earlier scalar request can still complete");
+    assert.deepEqual(Array.from(v.model.children[1].geometry.attributes.color.array.slice(0, 4)), [1,0,0,1]);
+  });
+
+  QUnit.test("embedded label tables keep their own IDs when models share a viewer", async function(assert) {
+    var v = mount();
+    loadSurface(v, "thickness", 0, false);
+    loadSurface(v, "left", 50, false);
+    loadSurface(v, "right", 100, false);
+    v.color_map = BrainBrowser.createColorMap("0 0 0\n1 1 1");
+    intensity(v, { model_name: "thickness" })(0.75);
+    function firstVertex(index) {
+      return Array.from(v.model.children[index].geometry.attributes.color.array.slice(0, 4));
+    }
+    var left = labelTable(v, "left"), right = labelTable(v, "right");
+    right("1 0 0 1");
+    left("0 1 0 0.5");
+    await nextTurn();
+    assert.deepEqual(firstVertex(0), [1,1,1,1], "a continuous measurement keeps its original ramp");
+    assert.deepEqual(firstVertex(1), [0,1,0,0.5], "the late reply retains its table");
+    assert.deepEqual(firstVertex(2), [1,0,0,1], "same ID, different table");
+    assert.strictEqual(v.color_map.colorFromValue(7, { hex: true }), "ff0000", "newest request stays active");
+    var legend = v.color_map.createElement(7, 7).getContext("2d");
+    assert.deepEqual(Array.from(legend.getImageData(128, 5, 1, 1).data), [255,0,0,255], "constant legend");
+    assert.strictEqual(v.color_map.colorFromValue(0, { flip: true, hex: true }), "000000", "reverse defined keys");
+    // An explicit replacement is still a viewer-wide choice.
+    v.loadColorMapFromURL("ramp.txt");
+    respond(requests[requests.length - 1], "1 0 1\n1 0 1");
+    await nextTurn();
+    assert.deepEqual(firstVertex(1), [1,0,1,1]);
+    assert.deepEqual(firstVertex(2), [1,0,1,1]);
+  });
+
   QUnit.test("a local label file stays with its registered model across edits", async function(assert) {
     var v = mount(), paints = [];
     v.model_data.add("first", { vertices: new Float32Array(9) });

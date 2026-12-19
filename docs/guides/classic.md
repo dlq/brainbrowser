@@ -81,7 +81,7 @@ an error callback, the panel emits an `error` event. It clears the canvas
 and ignores picks and arrow keys until a successful redraw. Moving a
 linked cursor on the same plane can retry a failed panel.
 
-Classic colour maps accept RGB or RGBA rows, or an integer label followed
+Standalone colour maps accept RGB or RGBA rows, or an integer label followed
 by RGBA. Labels are nonnegative array indices. Blank lines and `#` comments
 are ignored. An empty map or a nonfinite channel fails before replacing
 the active map. When the minimum and maximum coincide, the matching value
@@ -231,9 +231,19 @@ column-major arrays and big-endian samples. Compression requires native
 `DecompressionStream` with gzip or zlib framing. Output must match the
 declared dimensions and the decoder must finish cleanly.
 
+For `NIFTI_INTENT_LABEL`, the worker sets `is_label` on the intensity
+data. An embedded table uses the stored signed ID directly. Label 7
+keeps its colour even if the mesh contains only 7 or omits the largest
+ID in the table. Unknown IDs retain the original vertex colour. The table
+belongs to its layer, so two meshes can assign different colours to 7.
+For a picked layer, use `(layer.color_map || viewer.color_map).colorFromValue(id)`
+after painting. A missing key returns transparent RGBA. A file without
+colours uses the scalar map. Loading a new standalone map explicitly
+overrides the existing layers.
+
 Keep `gifti.worker.js` and `gifti-reader.js` together from the same build.
 The latter now supplies the locked SAX parser. Its internal global changed
-from `gifti` to `sax`. The worker message and transfer formats stay the same.
+from `gifti` to `sax`. The typed arrays and transfer list stay the same.
 The parser skips metadata and coordinate matrices. Supply any registration
 explicitly. The conventional external DOCTYPE is accepted without fetching
 a DTD. Internal subsets, custom entities, nested data, a mismatched array

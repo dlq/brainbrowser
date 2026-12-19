@@ -287,6 +287,7 @@
     }
     var colors = Array.from(labels.keys()).sort((a, b) => a - b).map(key => labels.get(key)).join("");
     if (colors) result.colors = colors;
+    if (arrays[0].attributes.Intent === "NIFTI_INTENT_LABEL") result.is_label = true;
     return result;
   }
 })();

@@ -144,6 +144,18 @@ $(function() {
       $("#annotation-wrapper").hide();
     }
 
+    function colorMapFor(layer) {
+      return viewer.color_map && viewer.color_map.is_label && layer ? layer.color_map : viewer.color_map;
+    }
+
+    function showSwatch(element, layer, value) {
+      var map = colorMapFor(layer);
+      var color = map && map.colorFromValue(value, {
+        hex: true, min: layer.range_min, max: layer.range_max
+      });
+      element.css("background-color", color ? "#" + color : "transparent");
+    }
+
     function showPickedValue() {
       var intensity_data = picked_model && picked_model.intensity_data[0];
       $("#pick-value").prop("disabled", !intensity_data);
@@ -156,18 +168,17 @@ $(function() {
       var value = intensity_data.values[parseInt($("#pick-index").text(), 10)];
       // A queued colour update can finish before the next edit is committed.
       if (!$("#pick-value").is(":focus")) $("#pick-value").val(value);
-      $("#pick-color").css("background-color", "#" + viewer.color_map.colorFromValue(value, {
-        hex: true,
-        min: intensity_data.range_min,
-        max: intensity_data.range_max
-      }));
-      window.SurfaceDemoUI.showLabel(atlas_labels[value]);
+      showSwatch($("#pick-color"), intensity_data, value);
+      // A GIFTI key can identify a different region in every file.
+      window.SurfaceDemoUI.showLabel(intensity_data.is_label ? null : atlas_labels[value]);
     }
 
     // When the intensity range changes, adjust the displayed spectrum.
     viewer.addEventListener("changeintensityrange", function(event) {
       var intensity_data = event.intensity_data;
-      var canvas = viewer.color_map.createElement(intensity_data.range_min, intensity_data.range_max);
+      var map = colorMapFor(intensity_data);
+      if (!map) return;
+      var canvas = map.createElement(intensity_data.range_min, intensity_data.range_max);
       canvas.id = "spectrum-canvas";
       $("#color-bar").html(canvas);
     });
@@ -184,6 +195,7 @@ $(function() {
       var data_set = model_data.intensity_data;
 
       for(i = 0, count = data_set.length; i < count; i++) {
+        var map = colorMapFor(data_set[i]);
         controls += '<div id="data-file' + i + '" class="box range-controls">';
         controls += 'Min: <input class="range-box" id="data-range-min" type="text" name="range_min" size="5" >';
         controls += '<div id="range-slider' + i + '" data-blend-index="' + i + '" class="slider"></div>';
@@ -192,10 +204,10 @@ $(function() {
                     (viewer.getAttribute("fix_color_range") ? ' checked="true"' : '') +
                     '><label for="fix_range">Fix Range</label>';
         controls += '<input type="checkbox" class="button" id="clamp_range"' +
-                    (viewer.color_map && viewer.color_map.clamp ? ' checked="true"' : '') +
+                    (map && map.clamp ? ' checked="true"' : '') +
                     '><label for="clamp_range">Clamp range</label>';
         controls += '<input type="checkbox" class="button" id="flip_range"' +
-                    (viewer.color_map && viewer.color_map.flip ? ' checked="true"' : '') +
+                    (map && map.flip ? ' checked="true"' : '') +
                     '><label for="flip_range">Flip Colors</label>';
         controls += '</div>';
       }
@@ -259,8 +271,9 @@ $(function() {
           var min = parseFloat(min_input.val());
           var max = parseFloat(max_input.val());
 
-          if (viewer.color_map) {
-            viewer.color_map.clamp = $(this).is(":checked");
+          var map = colorMapFor(intensity_data);
+          if (map) {
+            map.clamp = $(this).is(":checked");
           }
 
           viewer.setIntensityRange(intensity_data, min, max);
@@ -271,8 +284,9 @@ $(function() {
           var min = parseFloat(min_input.val());
           var max = parseFloat(max_input.val());
 
-          if (viewer.color_map) {
-            viewer.color_map.flip = $(this).is(":checked");
+          var map = colorMapFor(intensity_data);
+          if (map) {
+            map.flip = $(this).is(":checked");
           }
 
           viewer.setIntensityRange(intensity_data, min, max);
@@ -280,11 +294,7 @@ $(function() {
       });
 
       $("#paint-value").val(intensity_data.values[0]);
-      $("#paint-color").css("background-color", "#" + viewer.color_map.colorFromValue(intensity_data.values[0], {
-        hex: true,
-        min: intensity_data.range_min,
-        max: intensity_data.range_max
-      }));
+      showSwatch($("#paint-color"), intensity_data, intensity_data.values[0]);
 
       blendUI(data_set.length > 1);
 
@@ -301,11 +311,7 @@ $(function() {
       if (model_data === picked_model) showPickedValue();
 
       if (BrainBrowser.utils.isNumeric(value)) {
-        $("#paint-color").css("background-color", "#" + viewer.color_map.colorFromValue(value, {
-          hex: true,
-          min: intensity_data.range_min,
-          max: intensity_data.range_max
-        }));
+        showSwatch($("#paint-color"), intensity_data, value);
       }
 
       if (model_data && intensity_data) {
@@ -316,7 +322,7 @@ $(function() {
         max = 100;
       }
 
-      canvas = viewer.color_map.createElement(min, max);
+      canvas = colorMapFor(intensity_data).createElement(min, max);
       canvas.id = "spectrum-canvas";
       if (!spectrum_div) {
         $("<div id=\"color-bar\"></div>").html(canvas).appendTo("#data-range-box");
@@ -600,11 +606,7 @@ $(function() {
       var intensity_data = viewer.model_data.getDefaultIntensityData(picked_model && picked_model.name);
 
       if (intensity_data && BrainBrowser.utils.isNumeric(value)) {
-        $("#paint-color").css("background-color", "#" + viewer.color_map.colorFromValue(value, {
-          hex: true,
-          min: intensity_data.range_min,
-          max: intensity_data.range_max
-        }));
+        showSwatch($("#paint-color"), intensity_data, value);
       }
     });
 

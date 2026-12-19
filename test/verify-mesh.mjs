@@ -13,6 +13,7 @@ export async function verifyMesh(page) {
     ...["annotations", "color", "loading", "rendering", "views"].map(name => "surface-viewer/modules/" + name)
   ].map(name => name + ".js");
   const files = new Set([...scripts, "workers/freesurferasc.worker.js",
+    "workers/gifti.worker.js", "workers/gifti-reader.js",
     "workers/freesurferasc.intensity.worker.js", "workers/deindex.worker.js", "workers/wireframe.worker.js"]);
   const route = "**/mesh-test/**";
   await page.route(route, async handler => {
@@ -70,7 +71,7 @@ export async function verifyMesh(page) {
       function wait(start) {
         return new Promise((resolve, reject) => {
           const stop = viewer.addEventListener("error", event => finish(new Error(event.message)));
-          const timer = setTimeout(() => finish(new Error("Timed out loading FreeSurfer data")), 20000);
+          const timer = setTimeout(() => finish(new Error("Timed out loading surface data")), 20000);
           function finish(error) {
             clearTimeout(timer);
             stop();
@@ -86,6 +87,39 @@ export async function verifyMesh(page) {
           });
           viewer.updated = true;
         });
+      }
+      async function checkLabels(mesh, wire, fallback) {
+        const sparse = new Map([[0, [0,0,1,1]], [7, [1,0,0,0.5]], [42, [0,1,0,1]]]);
+        const signed = new Map([[-2147483648, [1,1,0,1]], [-1, [0,1,1,1]], [2147483647, [1,0,1,1]]]);
+        // Unused palette endpoints and constant labels must not rescale IDs.
+        for (const [table, keys] of [
+          [sparse, [7,42,7,7]], [sparse, [0,7,7,0]], [sparse, [7,7,7,7]],
+          [sparse, [7,8,99,42]], [signed, [-2147483648,-1,2147483647,-1]]
+        ]) {
+          const labels = Array.from(table, ([key, [r,g,b,a]]) =>
+            `<Label Key="${key}" Red="${r}" Green="${g}" Blue="${b}" Alpha="${a}">${key}</Label>`).join("");
+          const xml = `<GIFTI Version="1.0" NumberOfDataArrays="1"><LabelTable>${labels}</LabelTable>
+            <DataArray Intent="NIFTI_INTENT_LABEL" DataType="NIFTI_TYPE_INT32" Dimensionality="1"
+              Dim0="4" Encoding="ASCII"><Data>${keys.join(" ")}</Data></DataArray></GIFTI>`;
+          const files = [new File([xml], "patch.label.gii")];
+          await wait(complete => viewer.loadIntensityDataFromFile({ files }, { format: "gifti", complete }));
+          const layer = viewer.model_data.getDefaultIntensityData("patch.asc");
+          check(layer.values.join() === keys.join(), "GIFTI vertex labels " + keys);
+          for (const key of new Set(keys)) {
+            const swatch = viewer.color_map.colorFromValue(key, { min: layer.range_min, max: layer.range_max });
+            check(swatch.join() === (table.get(key) ?? [0,0,0,0]).join(), "GIFTI swatch for " + key);
+          }
+          function colors(name, attrs, vertices) {
+            vertices.forEach((vertex, i) => {
+              const offset = 4 * (attrs.index?.array[i] ?? i);
+              const rgba = attrs.color.array.subarray(offset, offset + 4);
+              const expected = table.get(keys[vertex]) ?? fallback;
+              check(rgba.join() === expected.join(), "GIFTI " + name + " vertex " + vertex + " for " + keys);
+            });
+          }
+          colors("mesh", mesh, [0,1,2,2,3,0]);
+          colors("wire", wire, [0,1,1,2,2,0,2,3,3,0,0,2]);
+        }
       }
       // Explicit test registration into a synthetic scalar volume, unrelated
       // to the actual scan that generated this cortical surface.
@@ -161,6 +195,7 @@ export async function verifyMesh(page) {
             format: "freesurferasc", complete
           }));
           const patch = viewer.model.children[0];
+          const fallback = patch.geometry.attributes.color.array.slice(0, 4);
           BrainBrowser.WEBGL_UINT_INDEX_ENABLED = !indexed;
           viewer.setWireframe(true, { keep_surface: true });
           await draw(() => !!patch.getObjectByName("__WIREFRAME__"));
@@ -170,6 +205,7 @@ export async function verifyMesh(page) {
           }));
           const actual = Array.from({ length: 12 }, (_, i) => lines.color.array[4 * (lines.index?.array[i] ?? i)] * 8);
           check(actual.join() === "1,2,2,3,3,1,3,4,4,1,1,3", "Both endpoints of each edge follow vertex colors");
+          await checkLabels(patch.geometry.attributes, lines, fallback);
           viewer.annotations.add(2, { note: "centre" });
           await draw();
           const marker = viewer.pick(128, 128);
@@ -220,7 +256,7 @@ export async function verifyMesh(page) {
     await Promise.all(active().map(worker => once(worker, "close", { signal: AbortSignal.timeout(5000) })));
     assert.ok(seen.has("/mesh-test/held.worker.js"), "Browser observed the held worker");
     assert.equal(active().length, 0, "No live surface workers after disposal");
-    console.log("FreeSurfer indexed and expanded picks, thickness, registration and disposal passed on the " + result);
+    console.log("FreeSurfer picks, thickness, registration, GIFTI labels and disposal passed indexed and expanded on the " + result);
   } finally {
     page.off("worker", observe);
     await page.unroute(route);

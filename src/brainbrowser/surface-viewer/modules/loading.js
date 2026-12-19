@@ -39,11 +39,14 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
   var overlay_order = new WeakMap();
   var sequence = 0;
   var color_map_order = 0;
+  var scalar_map_order = 0;
+  var scalar_map;
   var model_loads = new window.AbortController();
   viewer.model_signal = model_loads.signal;
   viewer.addEventListener("eventmodelcleanup", function() {
     model_loads.abort();
     viewer.model_data.clear();
+    scalar_map = null;
     viewer.color_map = null;
   });
 
@@ -426,15 +429,15 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
         return;
       }
 
+      var palette;
       if (intensity_data.colors) {
-        var palette;
         try {
-          palette = BrainBrowser.createColorMap(intensity_data.colors);
+          palette = BrainBrowser.createColorMap(intensity_data.colors, { is_label: intensity_data.is_label });
         } catch (error) {
           viewer.triggerEvent("error", { message: "Invalid embedded surface colour map." });
           return;
         }
-        loadColorMap(palette, filename, options);
+        loadColorMap(palette, filename, options, intensity_data.is_label);
         if (options.signal.aborted || options.order < loads.applied) return;
       }
 
@@ -449,6 +452,7 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
       intensity_data.range_min = previous ? previous.range_min : options.min === undefined ? intensity_data.min : options.min;
       intensity_data.range_max = previous ? previous.range_max : options.max === undefined ? intensity_data.max : options.max;
       overlay_order.set(intensity_data, options.order);
+      assignPalette(intensity_data, palette);
       if (blend) {
         layers.splice(slot, 0, intensity_data);
       } else {
@@ -475,10 +479,39 @@ BrainBrowser.SurfaceViewer.modules.loading = function(viewer) {
     }, viewer, options.signal);
   }
 
-  function loadColorMap(color_map, filename, options) {
-    if (options.order < color_map_order) return;
-    color_map_order = options.order;
-    viewer.color_map = color_map;
+  // A late reply can supply a different label table for another mesh.
+  // An explicit ramp still overrides every older palette.
+  function assignPalette(layer, palette) {
+    if (!viewer.color_map || !viewer.color_map.is_label) {
+      delete layer.color_map;
+    } else if (layer.is_label && layer.colors && overlay_order.get(layer) > scalar_map_order) {
+      layer.color_map = palette;
+    } else {
+      layer.color_map = scalar_map;
+    }
+  }
+
+  function loadColorMap(color_map, filename, options, is_label) {
+    // A ramp requested before an embedded label table can still finish
+    // after it. It belongs to the scalar layers waiting for that ramp.
+    if (is_label) {
+      if (options.order < color_map_order) return;
+      if (!viewer.color_map || !viewer.color_map.is_label) scalar_map = viewer.color_map;
+      color_map.is_label = true;
+    } else {
+      if (options.order < scalar_map_order) return;
+      scalar_map_order = options.order;
+      scalar_map = color_map;
+    }
+    if (options.order >= color_map_order) {
+      color_map_order = options.order;
+      viewer.color_map = color_map;
+    }
+    viewer.model_data.forEach(function(model) {
+      model.intensity_data.forEach(function(layer) {
+        assignPalette(layer, layer.color_map);
+      });
+    });
 
     viewer.triggerEvent("loadcolormap", {
       color_map: color_map

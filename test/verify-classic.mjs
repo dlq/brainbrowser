@@ -159,6 +159,27 @@ async function editAnnotations(page) {
   await text.fill("Unsaved");
   await canvas.click({ modifiers: ["Shift"] });
   assert.equal(await text.inputValue(), "Edited note");
+
+  // Both GIFTI files use 27. Neither is the demo's anatomical atlas.
+  await page.evaluate(async () => {
+    for (const [model_name, red] of [["front.json", 1], ["rear.json", 0]]) {
+      const xml = `<GIFTI Version="1.0" NumberOfDataArrays="1"><LabelTable>
+        <Label Key="0" Red="0" Green="0" Blue="0" Alpha="0">Background</Label>
+        <Label Key="27" Red="${red}" Green="${1 - red}" Blue="0" Alpha="1">Local</Label></LabelTable>
+        <DataArray Intent="NIFTI_INTENT_LABEL" DataType="NIFTI_TYPE_INT32" Dimensionality="1"
+        Dim0="5" Encoding="ASCII"><Data>27 27 27 27 27</Data></DataArray></GIFTI>`;
+      const files = [new File([xml], model_name + ".label.gii")];
+      await new Promise((resolve, reject) => {
+        const stop = viewer.addEventListener("error", e => reject(new Error(e.message)));
+        viewer.loadIntensityDataFromFile({ files }, {
+          format: "gifti", model_name, complete() { stop(); resolve(); }
+        });
+      });
+    }
+  });
+  await canvas.click({ modifiers: ["Shift"] });
+  assert.deepEqual(await picked(), ["27", "rgb(255, 0, 0)", "None"],
+    "the picked mesh keeps its own colour without borrowing the demo's atlas name");
 }
 
 async function surface(page, demo) {

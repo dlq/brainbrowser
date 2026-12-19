@@ -68,7 +68,14 @@ test("GIFTI labels preserve sparse numeric IDs and RGBA entries", async () => {
     <DataArray Intent="NIFTI_INTENT_LABEL" DataType="NIFTI_TYPE_UINT8" Dimensionality="1"
      Dim0="4" Encoding="ASCII"><Data>7 0 0 7</Data></DataArray></GIFTI>`);
   assert.deepEqual(labels.values, Uint8Array.of(7, 0, 0, 7));
+  assert.equal(labels.is_label, true);
   assert.equal(labels.colors, "7 1 0 0.5 1\n");
+  const uncoloured = await gifti('<LabelTable><Label Key="-1">Unknown</Label></LabelTable>' +
+    '<DataArray Intent="NIFTI_INTENT_LABEL" DataType="NIFTI_TYPE_INT32" Dimensionality="1" ' +
+    'Dim0="1" Encoding="ASCII"><Data>-1</Data></DataArray>');
+  assert.equal(uncoloured.is_label, true);
+  assert.equal(uncoloured.colors, undefined);
+  assert.deepEqual(uncoloured.values, Int32Array.of(-1));
 });
 
 test("NiBabel GIFTI files preserve winding, scalars, sparse labels and RGBA", async () => {
@@ -77,7 +84,7 @@ test("NiBabel GIFTI files preserve winding, scalars, sparse labels and RGBA", as
   assert.deepEqual(mesh.vertices, Float32Array.of(-2.5, -1, .25, 4, -1, .25, 4, 3, 1.25, -2.5, 3, 1.25));
   assert.deepEqual(mesh.shapes[0].indices, Int32Array.of(2, 0, 1, 2, 3, 0));
   assert.deepEqual(await load("shape"), { values: Float32Array.of(-2.5, 0, .125, 12.25), min: -2.5, max: 12.25 });
-  assert.deepEqual(await load("label"), { values: Int32Array.of(7, 0, 42, 7), min: 0, max: 42,
+  assert.deepEqual(await load("label"), { values: Int32Array.of(7, 0, 42, 7), min: 0, max: 42, is_label: true,
     colors: "0 0 0 0 0\n7 1 0 0.5 1\n42 0.25 0.75 1 0.5\n" });
 });
 

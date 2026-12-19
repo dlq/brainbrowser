@@ -9,6 +9,10 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- The classic surface viewer now looks up embedded GIFTI label colours
+  by signed ID. Subsets and constant labels retain their colours, and
+  a second mesh can use a different table. Replace the viewer and
+  [GIFTI worker](docs/guides/classic.md) together.
 - Viewer dev.41 preserves the loaded scan when a frame or overlay edit
   encounters a slice panel awaiting context restoration. Retry the edit
   after the panels repaint. PNG export stays blocked until then.

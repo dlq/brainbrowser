@@ -62,14 +62,18 @@
     // Check the entire table before replacing a working map. Keep sparse
     // label IDs, optional names after RGBA and short legacy header lines.
     var color_map_colors = [];
+    // Embedded GIFTI labels use signed keys. Store just the supplied rows,
+    // even when two adjacent entries span the full Int32 range.
+    var label_offsets = options.is_label ? new Map() : null;
     var offset = 0;
     (data || "").split("\n").forEach(function(line) {
       var color = line.replace(/#.*/, "").trim().split(/\s+/, 5);
       if (color.length < 3) return;
       if (color.length === 5) {
         var label = Number(color.shift());
-        if (!Number.isInteger(label) || label < 0) throw new Error("Invalid colour map label.");
-        offset = label * 4;
+        if (!Number.isSafeInteger(label) || (label < 0 && !label_offsets)) throw new Error("Invalid colour map label.");
+        if (label_offsets) label_offsets.set(label, offset);
+        else offset = label * 4;
       }
       // All four channels must fit within JavaScript array indices.
       if (offset + 3 >= 0xFFFFFFFF) throw new Error("Colour map label out of range.");
@@ -233,7 +237,7 @@
         var context;
         var range = max - min;
 
-        canvas = createCanvas(20, 40);
+        canvas = createCanvas(20, 40, min, max);
         context = canvas.getContext("2d");
 
         context.fillStyle = "#FFA000";
@@ -267,6 +271,11 @@
     function getColorMapIndex(value, min, max, increment, clamp, flip, color_map_length) {
       if (!Number.isFinite(value)) return -2;
       if ((value < min || value > max) && !clamp) return -1;
+      if (label_offsets) {
+        var offset = label_offsets.get(value);
+        if (offset === undefined) return -2;
+        return flip ? 4 * (color_map_length - 1) - offset : offset;
+      }
       var position;
       if (min === max) {
         // A constant acquisition uses the middle colour at its only value.
@@ -287,7 +296,7 @@
     // from low(left) to high(right) values
     //   color_height: height of the color bar
     //   full_height: height of the canvas
-    function createCanvas(color_height, full_height) {
+    function createCanvas(color_height, full_height, min, max) {
       var canvas = document.createElement("canvas");
       var value_array  = new Array(256);
       var i;
@@ -297,10 +306,10 @@
       canvas.height = full_height;
 
       for (i = 0; i < 256; i++) {
-        value_array[i] = i;
+        value_array[i] = label_offsets ? Math.round(min + (max - min) * i / 255) : i;
       }
 
-      var colors = color_map.mapColors(value_array, { scale: 255 });
+      var colors = color_map.mapColors(value_array, label_offsets ? { scale: 255, min: min, max: max } : { scale: 255 });
 
       context = canvas.getContext("2d");
       for (i = 0; i < 256; i++) {

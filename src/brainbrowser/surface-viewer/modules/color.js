@@ -88,6 +88,7 @@ BrainBrowser.SurfaceViewer.modules.color = function(viewer) {
     // If the scalar file arrives first, loadColorMap will schedule the
     // pending work. A retired overlay cannot keep a waiting callback alive.
     if (!viewer.color_map || job.timeout !== undefined) return;
+    if (viewer.color_map.is_label && layers.some(function(layer) { return !layer.color_map; })) return;
     job.timeout = setTimeout(update, 0);
     timers.add(job.timeout);
 
@@ -366,7 +367,8 @@ BrainBrowser.SurfaceViewer.modules.color = function(viewer) {
       layers.reduce(function(sum, layer) { return sum + layer.alpha; }, 0);
     var blended;
     for (var layer of layers) {
-      var colors = viewer.color_map.mapColors(layer.values, {
+      var palette = viewer.color_map.is_label ? layer.color_map : viewer.color_map;
+      var colors = palette.mapColors(layer.values, {
         min: layer.range_min,
         max: layer.range_max,
         default_colors: model_data.colors
