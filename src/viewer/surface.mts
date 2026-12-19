@@ -325,6 +325,19 @@ function checkOpacityThreshold(minimumOpacity: number) {
   }
 }
 
+// Three raycasts hidden materials. Only check the marker face it hit.
+// Wireframe picks intentionally use the shape's hidden fill geometry.
+function hiddenMarkerMaterial({ object, face }: Intersection) {
+  if (!("material" in object)) return false;
+  let material = object.material;
+  if (Array.isArray(material)) {
+    const index = face && "materialIndex" in face ? face.materialIndex : undefined;
+    if (typeof index !== "number") return false;
+    material = material[index];
+  }
+  return typeof material === "object" && material !== null && "visible" in material && material.visible === false;
+}
+
 /** Each consecutive pair of indices defines one segment, including inside polylines. */
 export function createLineSegments<A extends Attribute, M extends Material, O extends Renderable<A>>(three: {
   BufferAttribute: AttributeConstructor<A>;
@@ -500,7 +513,7 @@ function bindShape<A extends Attribute, O extends Renderable<A>>(BufferAttribute
         for (let node: Node | null = hit.object; node?.visible; node = node.parent) {
           if (node.parent !== object) continue;
           const anchor = markers.get(node);
-          if (anchor) return { ...vertex(anchor.index)!, annotation: true };
+          if (anchor && !hiddenMarkerMaterial(hit)) return { ...vertex(anchor.index)!, annotation: true };
           break;
         }
         continue;

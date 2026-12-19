@@ -67,7 +67,7 @@ if (process.argv[2] === "--probe") {
       origin.z += 3;
       const hits = new THREE.Raycaster(origin, new THREE.Vector3(0,0,-1)).intersectObject(shape.object, true);
       assert.deepEqual(shape.pick(hits), { index: 0, point: [0,0,0], scalar: 71, annotation: true });
-      for (const node of [marker, label, root]) {
+      for (const node of [marker, marker.material, label, root]) {
         node.visible = false;
         assert.equal(shape.pick(hits).scalar, 92);
         node.visible = true;
@@ -83,6 +83,35 @@ if (process.argv[2] === "--probe") {
     }
     marker.geometry.dispose();
     marker.material.dispose();
+  });
+
+  test("only visible marker faces intercept picks over a wireframe", () => {
+    const surface = createSurface(THREE, {
+      vertices: new Float32Array([0,0,0, 10,0,0, 0,10,0]), indices: new Uint16Array([0,1,2])
+    });
+    const geometry = new THREE.PlaneGeometry(2, 2).translate(6, 1, 2);
+    geometry.addGroup(0, 3, 0);
+    geometry.addGroup(3, 3, 1);
+    const materials = [new THREE.MeshBasicMaterial(), new THREE.MeshBasicMaterial()];
+    const marker = new THREE.Mesh(geometry, materials);
+    surface.annotate(0, marker);
+    surface.setWireframe(true);
+    surface.object.updateMatrixWorld(true);
+    // Both marker triangles cover positions nearest to original vertex 1.
+    for (const [x, y, slot] of [[5.75, 1.5, 0], [6.25, 0.5, 1]]) {
+      materials[slot].visible = false;
+      const ray = new THREE.Raycaster(new THREE.Vector3(x,y,5), new THREE.Vector3(0,0,-1));
+      const hits = ray.intersectObject(surface.object, true);
+      assert.equal(hits[0].object, marker);
+      assert.equal(hits[0].face.materialIndex, slot);
+      assert.equal(surface.pick(hits).index, 1);
+      materials[slot].visible = true;
+      materials[1 - slot].visible = false;
+      assert.equal(surface.pick(hits).index, 0);
+    }
+    surface.dispose();
+    geometry.dispose();
+    for (const material of materials) material.dispose();
   });
 
   test("a throwing host listener still releases both hemispheres and reports the first error", () => {

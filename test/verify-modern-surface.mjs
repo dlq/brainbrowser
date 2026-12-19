@@ -779,6 +779,7 @@ export async function verifyModernSurface(page) {
     // GPU-enabled runners. Only the native pass may satisfy the WebGL2 gate.
     const mode = process.env.BB_REQUIRE_WEBGL2 === "1" ? "required" : "auto";
     const { rendered, paired } = await page.evaluate(exercise, mode);
+    if (mode === "required" && !paired) throw Error("Missing classic and modern surface pixel comparison");
     console.log(paired ? "r69 and r187 checked layer order, vertex alpha, scalar updates, wireframe and annotation anchors" :
       "Paired surface raster checks skipped. Both classic WebGL and modern WebGL2 viewers are required.");
     await verifySurfaceControls(page, mode);

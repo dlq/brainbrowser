@@ -115,8 +115,9 @@ including ambiguous nearest vertices. The [slice checks](slice-layout.test.mjs)
 cover half-voxel picks in all 48 signed permutations. [Browser tests](verify-slices.mjs)
 also check the rendered intensity, segmentation label and readout.
 The [surface tests](verify-modern-surface.mjs) always exercise CPU-only picks
-and controls. Set `BB_REQUIRE_WEBGL2=1` to require stereo and projected
-pixels as well. The [viewer benchmark](../docs/guides/benchmark-viewer.md) is opt-in.
+and controls. Set `BB_REQUIRE_WEBGL2=1` to require stereo, projected pixels
+and the comparison between classic WebGL and modern WebGL2 surfaces.
+The [viewer benchmark](../docs/guides/benchmark-viewer.md) is opt-in.
 
 The default command also runs the correctness cases from the
 [HTTP benchmark](../docs/guides/benchmark-remote.md). A real loopback

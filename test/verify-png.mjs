@@ -113,6 +113,17 @@ export async function verifyPNG(page) {
       const markedPixels = marked.getImageData(0, 0, 222, 222).data;
       check(markedPixels.every((v, i) => v === basePixels[i]), "glyphs cannot overlap the scan");
       viewer.setDisplay({ layout: "three" });
+      // Reset a single bitmap without delivering contextlost. The canvas
+      // still has its original size and a usable 2D context.
+      const middle = host.querySelector('canvas[data-plane="coronal"]');
+      const selected = viewer.selection;
+      middle.width = middle.width;
+      check(!middle.getContext("2d").isContextLost?.(), "Silent bitmap reset");
+      await reject(1536, "Error");
+      await reject(visible, "Error");
+      check(viewer.selection === selected, "Failed export changed selection");
+      viewer.setDisplay({});
+      pixel(await png(viewer.exportPNG()), 768, 256, [253, 231, 37], "Repainted coronal slice");
       const captioned = await png(viewer.exportPNG({ ...visible, caption, maxSize: 512 }));
       check(captioned.canvas.width === 512 && captioned.canvas.height === 227, "caption dimensions");
       check(!host.querySelector("img"), "No markup from captions");

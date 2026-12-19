@@ -9,6 +9,10 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Viewer dev.43 rejects a PNG with a cleared slice panel even if the
+  browser reported no context loss. Repaint with `viewer.setDisplay({})`
+  before retrying. Hidden annotation materials no longer intercept
+  surface picks.
 - Viewer dev.42 keeps the selected voxel when a linked 3D pick needs
   a slice that is recovering. Keyboard and pointer picks can be retried
   after the grid repaints. The viewer no longer throws a page error or

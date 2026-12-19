@@ -270,9 +270,15 @@ linked slice was unavailable. In dev.42 the selection stays in place
 and the live region reports the rejected pick. Pick again once the
 slices repaint. On rollback, avoid picking during slice recovery.
 
+Viewer dev.43 rejects a PNG export if a slice bitmap has been cleared
+without a context loss event. Call `viewer.setDisplay({})` to repaint
+the current slices and check the image before retrying. Surface picks
+skip annotations hidden through material visibility. With dev.42,
+check the exported panels and hide the marker object itself.
+
 After setup in a full checkout of the fork, compare the candidate with
-all 34 previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
-through [dev.41](https://github.com/dlq/brainbrowser/commit/a3e563a513b9c25f0171b7b401709dc44cc2daee).
+all 35 previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
+through [dev.42](https://github.com/dlq/brainbrowser/commit/c8a60953eb0c81d85a543e519e8558906778d61d).
 The [upgrade script](../../test/verify-upgrade.mjs) rebuilds each revision
 from local Git objects in a temporary directory, verifies its archive
 SHA-256 and packs the current viewer. This requires `tar` and the installed
@@ -287,8 +293,8 @@ inventory before running the [rollback test](../../test/verify-rollback.mjs).
 
 ```sh
 node test/verify-rollback.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.41.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.42.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.42.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.43.tgz
 ```
 
 The check installs each archive offline, runs three isolated pages in
@@ -303,14 +309,22 @@ reject a tint setting without changing the view. Dev.9 and later must restore it
 Use `BROWSER_ENGINE=webkit`
 for a second engine. Repeat in the real host before switching any default.
 
+The [paired finding check](../../test/verify-paired-rollback.mjs) also
+exchanges JSON in both directions using each installation's geometry
+module in Node. It covers the translated half voxel corrected in dev.10
+and the cropped grids corrected in dev.40. The receiver must reject a
+different partner voxel even if its intensity matches. Keep the original
+record and review the registration and both stored indices before taking
+a new measurement. Never silently replace the partner.
+
 To compare a renderer change, also run the [raster check](../../test/verify-raster.mjs)
 with the same two trusted tarballs. It uses the system `tar` command to
 read individual modules from each archive.
 
 ```sh
 node test/verify-raster.mjs \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.41.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.42.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.42.tgz \
+  build/viewer/brainbrowser-viewer-0.0.0-dev.43.tgz
 ```
 
 Both versions draw in the same browser with identical fonts, inputs

@@ -149,6 +149,9 @@ recovery. With dev.40 an edit during recovery can also clear the scan.
 From dev.42 a [linked 3D pick](../../test/verify-embedding.mjs) that
 needs a lost panel keeps the existing selection and reports a retry
 in the 3D status region. Direct calls to `setPosition` still throw.
+Dev.43 also detects a cleared slice bitmap at export when the browser
+has sent no loss event. Repaint with `viewer.setDisplay({})` and inspect
+the grid before retrying.
 On a `load` error, reload the scan before retrying.
 
 ## Size the 3D panel

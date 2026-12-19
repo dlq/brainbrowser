@@ -30,7 +30,7 @@ This example limits local maps to 64 MiB and 256³ voxels.
 `npm run pack:local` produces two tarballs. Install the viewer alone in a host.
 
 ```sh
-npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.42.tgz
+npm install --offline --ignore-scripts /path/to/brainbrowser/build/viewer/brainbrowser-viewer-0.0.0-dev.43.tgz
 ```
 
 ## Mount and unmount
@@ -463,6 +463,9 @@ keeps its own dimensions up to the chosen bound. The viewer copies all
 pixels before returning the promise, so a later seek cannot change the file.
 If the graphics context is lost during the copy, export rejects. Wait for
 the fallback to finish before exporting the remaining slices.
+If a browser clears a slice bitmap without reporting a lost context,
+export rejects when it detects the missing margin. Repaint the current
+view with `viewer.setDisplay({})`, check the panels and retry.
 
 ```ts
 const image = await viewer.exportPNG({
@@ -534,6 +537,7 @@ native line support. The host owns the renderer, scene, lights, camera,
 transforms and marker geometry and materials. `annotate(index, marker)`
 returns a detach function. A hit on a visible child of a grouped marker
 selects its anchor vertex. Hidden or detached markers are ignored.
+This includes hits on a marker material with `visible` set to `false`.
 Each adapter releases its own geometry and
 materials on disposal, including the wireframe for triangles. Retaining a
 disposed handle or detach callback is safe. It no longer keeps the vertex,

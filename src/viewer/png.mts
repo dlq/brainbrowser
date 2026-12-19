@@ -54,8 +54,12 @@ export async function composePNG(panels: readonly HTMLCanvasElement[], columns: 
       Math.floor(index / columns) * h + (h - height) / 2, width, height);
     // A lost context can silently contribute transparent pixels before
     // the loss event reaches the viewer. Never encode that blank panel.
-    const source = panel.getContext("2d") ?? panel.getContext("webgl2");
+    const slice = panel.getContext("2d");
+    const source = slice ?? panel.getContext("webgl2");
     if (!source || source.isContextLost?.()) throw new Error("Lost panel image during PNG export");
+    // A bitmap can be cleared without a loss event. Slice margins are
+    // always opaque, even when the scan contains transparent padding.
+    if (slice && !slice.getImageData(0, 0, 1, 1).data[3]) throw new Error("Blank slice during PNG export");
   });
   if (footer) {
     ctx.fillStyle = "white";
