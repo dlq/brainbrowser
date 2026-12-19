@@ -13,7 +13,10 @@ node scripts/candidate-inventory.mjs > /tmp/brainbrowser-candidate.json
 
 From a clean committed revision, `npm run test:candidate` repeats the
 classic and pack steps and requires all covered inputs to match Git HEAD.
-It prints the content digest and both archive hashes. CI runs the same check.
+It prints the content digest and both archive hashes. The [package workflow](../../.github/workflows/geometry-package.yml)
+runs this check on Linux and Windows. Its `compare-builds` job requires
+both platforms to report the same 64-character `contentSha256`. To verify
+a local rebuild, compare that value with the digest from the same revision.
 
 The `--check` step also runs the installed TypeScript compiler in a clean
 temporary directory for each package. It copies the source files and

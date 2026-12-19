@@ -27,6 +27,9 @@ jobs:
           exit "$status"
 
   install-and-test:
+    outputs:
+      linux: ${{ steps.inventory.outputs.Linux }}
+      windows: ${{ steps.inventory.outputs.Windows }}
     strategy:
       fail-fast: false
       matrix:
@@ -54,6 +57,26 @@ jobs:
       - run: npm test --prefix ../viewer
       - run: node ../../scripts/api-reference.mjs
       - run: npm run test:candidate --prefix ../..
+      - name: Record the verified content digest
+        id: inventory
+        shell: bash
+        run: |
+          node ../../scripts/candidate-inventory.mjs > inventory.json
+          node -p "process.env.RUNNER_OS + '=' + require('./inventory.json').contentSha256" >> "$GITHUB_OUTPUT"
+
+  compare-builds:
+    needs: install-and-test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require matching Linux and Windows inventories
+        env:
+          LINUX_DIGEST: ${{ needs.install-and-test.outputs.linux }}
+          WINDOWS_DIGEST: ${{ needs.install-and-test.outputs.windows }}
+        run: |
+          printf 'Linux %s\nWindows %s\n' "$LINUX_DIGEST" "$WINDOWS_DIGEST"
+          [[ "$LINUX_DIGEST" =~ ^[0-9a-f]{64}$ && "$LINUX_DIGEST" == "$WINDOWS_DIGEST" ]]
+
   minc-converters:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
