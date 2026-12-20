@@ -43,12 +43,22 @@ Then `npm run test:registry` checks named installs and rollback on loopback.
 See [release evidence](../docs/guides/candidate-inventory.md#collect-the-release-report)
 to combine the results for a specific revision.
 
+After `npm run setup`, use `node scripts/docs.mjs status` to locate
+changed sections. Run `node scripts/docs.mjs check` before publication.
+For changed prose, [compare both languages](../docs/design/localization.md#update-a-translation)
+and update only the sections you reviewed. For a [fact mismatch](../scripts/docs/facts.mjs),
+compare the guide with the source declaration, for example the decoded
+size limit in MiB (English) and Mio (French). Accepting a section cannot
+resolve a mismatch. [Human review](../docs/design/localization.md#review-before-a-major-release)
+assesses scientific meaning and language.
+
 After setup and Chromium installation, `npm run test:pages` builds and
 checks the [public site](../docs/design/pages.md) under a project path.
 It checks the published files, links, both API searches, the gallery and
 the examples. The [language tests](locales.mjs) pair every Canadian English
 page with its Canadian French translation, compare bookmarks, code and
-signatures, and exercise keyboard navigation, search and sample handoffs. Use `node test/pages.mjs https://dlq.ca/brainbrowser/`
+signatures, and exercise keyboard navigation, search and sample handoffs.
+Use `node test/pages.mjs https://dlq.ca/brainbrowser/`
 to repeat the browser checks against the deployed fork. Set `BROWSER_ENGINE`
 to `firefox` or `webkit` to check the same build in those engines. The
 [accessibility checks](consumer-access.mjs) cover contrast, keyboard focus

@@ -16,6 +16,10 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
       - run: npm run setup
+      - name: Check Canadian English and French before publication
+        run: |
+          node --test test/docs-*.test.mjs
+          node scripts/docs.mjs check
       - uses: ./.github/actions/ubuntu-archive
       - run: npm run browsers -- --with-deps chromium firefox webkit
       - name: Test guides and examples in Chromium, Firefox and WebKit

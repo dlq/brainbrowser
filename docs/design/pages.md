@@ -61,22 +61,35 @@ The URL selects the language. Shared section IDs keep bookmarks working, and
 no language preference is stored on the device. A language change loads a new
 page. Save your work before leaving a local scan.
 
+After setup, run `node scripts/docs.mjs status` to find changed sections.
+Use the [shared glossary](localization.md#shared-glossary) for controls,
+measurements and API descriptions.
+
 1. Edit the English guide and its [French template](../fr-CA) together.
    Templates use the page key, such as `index.md.in` for the overview.
+   The [format guides](../formats/) and the [viewer](../../src/viewer/README.md)
+   and [geometry](../../src/geometry/README.md) package READMEs also have templates.
    Keep the heading levels, order, explicit anchors, links and preview markers
    aligned. Write `<!-- code -->` on a line by itself for each fenced block.
    The builder inserts the tested English source verbatim.
 2. Keep the [French catalogues](../../scripts/docs/fr-CA) in sync. Use `ui.json`
-   for labels and accessible names and `messages.json` for complete JavaScript
-   string literals, including significant spaces. Use stable values for controls.
-   Never derive an API argument from translated text.
+   for labels and accessible names and `messages.json` for JavaScript messages.
+   Keep spaces around expressions in template literals. The [script checker](../../scripts/docs/script-messages.mjs)
+   follows common DOM assignments, attributes and local helpers. When you add
+   a new way to display messages, add a [test](../../test/docs-script-messages.test.mjs)
+   that shows how to find the text. Keep control values independent of labels.
 3. For generated references, match the English text between tags with
    whitespace collapsed. Translate descriptions in `api.json` and
    `classic-api.json`. Keep identifiers and code unchanged. Include search terms such
    as `réticule` in the [search index](../../scripts/docs/search.mjs) as needed.
-4. Run `npm run test:pages` and `npm run test:consumer`. These check language
+4. [Review each changed section](localization.md#update-a-translation) and
+   accept its baseline only after checking both versions. Resolve failures
+   from `node scripts/docs.mjs check` before publication.
+5. Run `npm run test:pages` and `npm run test:consumer`. These check language
    links, bookmarks, copied code, example state and search across editions.
    Review both renderings on a small screen with larger text.
+   Record [human sign-off](localization.md#review-before-a-major-release)
+   separately before a major release.
 
 ## Refresh the example gallery
 

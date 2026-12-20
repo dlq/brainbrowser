@@ -76,6 +76,11 @@ records the exact revision, hashes, results and open reviews. Keep it private.
   retry a truncated scan and close and reopen during loading. Record
   help, time, stale values, duplicate views and lost focus. Five minutes
   to a correct first image is a target.
+- [ ] **Francophone reviewers** — Check the AI-assisted Canadian French
+  documentation in the public and offline editions. Verify measurements,
+  terminology and instructions in context. Record [scientific and linguistic
+  sign-off](docs/design/localization.md#review-record) against the reviewed
+  revision before each major release. Both reviews remain open.
 - [ ] **Accessibility reviewers** — Run the [manual trials](#accessibility-before-release)
   with VoiceOver and Safari on macOS and NVDA and Firefox on Windows.
   Capture actual speech, focus and shortcut conflicts. Check playback,
@@ -240,8 +245,10 @@ and installed examples in step with every private build.
   viewer and docs use the frozen dev.53 archive. These site changes do
   not establish a new package candidate.
 - Keep [Canadian English and French](docs/design/pages.md#maintain-both-languages)
-  aligned for both public and offline guides. Include a francophone reviewer
-  in the usability checks. In a future viewer version, let hosts localize
+  aligned with the [shared glossary](docs/design/localization.md#shared-glossary)
+  and review changed sections before updating the translation baseline.
+  Include a francophone participant in the usability checks.
+  In a future viewer version, let hosts localize
   the canvas labels and spoken keyboard instructions that dev.53 supplies
   in English. Test with screen readers in both languages.
 - **Now** — Require a successful [installed consumer check](test/README.md#library-consumers)

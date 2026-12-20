@@ -80,6 +80,7 @@ Check for existing coverage before proposing a similar change.
 | DOM, canvas or WebGL | [src/viewer](src/viewer/) owns rendering. Keep optional renderers separate. Exercise cancellation, failures and disposal. |
 | Classic scripts or workers | [src/brainbrowser](src/brainbrowser/) preserves script globals and callbacks. Run `npm run build:classic` and inspect the [bundle changes](test/README.md#classic-volume-bundle) separately. |
 | Optional format support | [src/plugins](src/plugins/) holds plugins such as DICOM. |
+| Guides, example labels or API descriptions | Update [both language editions](docs/design/pages.md#maintain-both-languages). Check terms against the [Canadian English and French glossary](docs/design/localization.md#shared-glossary). |
 | Host applications | Keep [BIDS Explorer and CBRAIN](PLANS.md#compatibility-with-host-applications) read-only here. Use isolated fixtures to reproduce library issues through the public API. Hosts own navigation, deployment and backend selection. |
 
 See the [architecture](docs/design/architecture.md#ownership-and-dependencies)
@@ -96,6 +97,7 @@ editing minified files by hand.
 | Check style and lint | `npm run format:check` and `npm run lint` |
 | Apply formatting and review the changes | `npm run format` followed by `git diff` |
 | Check documentation links | `npm run test:docs` |
+| Find and check [translation changes](docs/design/localization.md#update-a-translation) | `node scripts/docs.mjs status` then `node scripts/docs.mjs check` |
 | Exercise [the installed guides and recipes](test/README.md#library-consumers) | `npm run test:consumer` |
 | Run the compiler and Node tests | `npm run test:unit` |
 | Exercise viewer interactions in Chromium | `npm run test:browser` |
@@ -119,7 +121,10 @@ Converter checks also use Python 3 and a POSIX shell. See the
 2. Keep identifiers, private notes, image paths and clinical data out of
    fixtures and logs. Confirm provenance before adding redistributable data.
 3. Update the relevant [guide](docs/README.md) for API changes. Test public
-   exports in a consumer. Check `git diff --check` and review generated files.
+   exports in a consumer. For documentation changes, list the sections
+   reviewed in both languages and any AI assistance. Include only the
+   [baseline updates](docs/design/localization.md#update-a-translation)
+   for those sections. Check `git diff --check` and review generated files.
 4. Push the topic branch to a fork you can write to. Open a pull request
    with **base repository `dlq/brainbrowser` and base branch `dev`**.
    Describe the problem, expected behaviour, evidence and any skipped checks.

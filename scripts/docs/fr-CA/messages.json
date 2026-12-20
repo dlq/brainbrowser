@@ -1,7 +1,6 @@
 {
   "Missing T1 reference": "Référence T1 manquante",
   "Unexpected reference grid": "Grille de référence inattendue",
-  "Cut corner": "Coin à retirer",
   "Right": "Droite",
   "Left": "Gauche",
   "Front": "Avant",
@@ -9,8 +8,6 @@
   "Top": "Haut",
   "Bottom": "Bas",
   "3D needs WebGL2. You can still explore the linked slices.": "Le rendu 3D nécessite WebGL2. Vous pouvez toujours explorer les coupes liées.",
-  "Layout": "Disposition",
-  "Colour map": "Palette",
   "Could not reset the view. Reload to retry.": "Impossible de réinitialiser la vue. Rechargez la page pour réessayer.",
   "Try fMRI playback": "Essayer la lecture d’une IRMf",
   " · Frame ": " · Image ",

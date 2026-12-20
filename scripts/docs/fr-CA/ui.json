@@ -202,9 +202,6 @@
   "On this page": "Sur cette page",
   "Download the viewer": "Télécharger la visionneuse",
   "Copy code": "Copier le code",
-  "Search API": "Rechercher dans l’API",
-  "Reference sections": "Sections de la référence",
-  "Back to top": "Haut de page",
   "Three planes": "Trois plans",
   "Layout": "Disposition",
   "Colour map": "Palette",
@@ -219,5 +216,8 @@
   "Retry 3D": "Réessayer en 3D",
   "Cutaway": "Coupe 3D",
   "Cut corner": "Coin à retirer",
-  "Close second viewer": "Fermer la seconde visionneuse"
+  "Close second viewer": "Fermer la seconde visionneuse",
+  "Window width and colour map": "Fenêtre et palette de couleurs",
+  "Overlay image B": "Superposer l’image B",
+  "Echo times and flip angles": "Temps d’écho et angles de bascule"
 }

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { localizeScript } from "./locales.mjs";
 import { wordmark } from "./wordmark.mjs";
 
 // Words people use when they don't know the API name, and messages they can
@@ -63,13 +62,6 @@ const frenchHints = {
   "troubleshooting.html#the-viewer-is-blank": "écran noir vide affichage",
   "troubleshooting.html#ask-for-help": "aide bogue erreur problème"
 };
-const frenchContext = {
-  "controls.html#adjust-image-contrast": "Fenêtre et palette de couleurs",
-  "inspection.html#compare-registered-contrasts": "Temps d’écho et angles de bascule",
-  "viewer.html#controls-and-state": "viewer.setDisplay()",
-  "controls.html#compare-scans": "Superposer l’image B"
-};
-
 // Only adapt the two copies generated for the site. The standalone reference
 // bundled in each private package keeps its own embedded search and stylesheet.
 function addReference(output, file, label, index, fr) {
@@ -95,7 +87,7 @@ function addReference(output, file, label, index, fr) {
   writeFileSync(path, html.slice(0, start) + '<script src="search.js"></script>\n<script>\n' + html.slice(end));
 }
 
-export function buildSearch(output, guides, fr) {
+export function buildSearch(output, guides, fr, { localizeScript, label }) {
   const index = guides.map(row => [...row]);
   addReference(output, "api.html", "API", index, fr);
   addReference(output, "classic-api.html", fr ? "API classique" : "Classic API", index, fr);
@@ -104,9 +96,8 @@ export function buildSearch(output, guides, fr) {
     if (!entry) throw Error("Missing search destination " + url);
     const hints = fr && frenchHints[url] ? words + " " + frenchHints[url] : words;
     entry.push(hints.toLowerCase().split(" "));
-    const detail = (fr ? frenchContext : context)[url];
-    if (detail) entry.push(detail);
+    if (context[url]) entry.push(label(context[url], fr, "scripts/docs/search.mjs"));
   }
   const script = readFileSync(new URL("./search.js", import.meta.url), "utf8");
-  return localizeScript(script, fr) + "\nsearchDocumentation(" + JSON.stringify(index) + ");\n";
+  return localizeScript(script, fr, "scripts/docs/search.js") + "\nsearchDocumentation(" + JSON.stringify(index) + ");\n";
 }
