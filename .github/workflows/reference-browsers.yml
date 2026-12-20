@@ -6,6 +6,10 @@ on:
   push:
     paths:
       - .github/workflows/reference-browsers.yml
+      - .github/workflows/private-build.yml
+      - test/private-build/**
+      - scripts/check-private-*.mjs
+      - scripts/release-report.mjs
       - .github/actions/toolchain/**
       - .nvmrc
       - package.json
@@ -24,6 +28,7 @@ on:
       - test/verify-paired-rollback.mjs
       - test/verify-raster.mjs
       - src/viewer/package.json
+      - src/geometry/package.json
   workflow_dispatch:
 
 permissions:

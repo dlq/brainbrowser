@@ -4,6 +4,10 @@ on:
   push:
     paths: &inputs
       - .github/workflows/atlas.yml
+      - .github/workflows/private-build.yml
+      - test/private-build/**
+      - scripts/check-private-*.mjs
+      - scripts/release-report.mjs
       - .github/actions/toolchain/**
       - .nvmrc
       - package*.json

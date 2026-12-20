@@ -40,7 +40,7 @@ function prepare() {
       copyFileSync(path, join(temp, file));
     }
   }
-  copy("--", "examples", "docs/research/baseline.json");
+  copy("--", ".nvmrc", "examples", "docs/research/baseline.json");
   copy("--others", "--exclude-standard", "--", "LICENSE", "license-header.txt",
     "package.json", "package-lock.json", "src", "scripts", "test");
   for (const path of ["node_modules", "test/node_modules"]) {
