@@ -16,8 +16,14 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
       - run: npm run setup
-      - run: npm run browsers -- --with-deps chromium
-      - run: npm run test:pages
+      - uses: ./.github/actions/ubuntu-archive
+      - run: npm run browsers -- --with-deps chromium firefox webkit
+      - name: Test guides and examples in Chromium, Firefox and WebKit
+        run: |
+          npm run docs:pages
+          for engine in chromium firefox webkit; do
+            BROWSER_ENGINE="$engine" node test/pages.mjs
+          done
       - run: npm run build:viewer --prefix test
       - run: node --test test/api-reference.test.mjs test/classic-api.test.mjs
       - uses: actions/upload-pages-artifact@v4

@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { chromium } from "playwright";
+import { chromium, firefox, webkit } from "playwright";
+import { checkSearchAccess } from "./consumer-access.mjs";
 import { checkExamples, checkGuideLinks } from "./consumer-examples.mjs";
 
 const repository = "https://github.com/" + (process.env.GITHUB_REPOSITORY ?? "dlq/brainbrowser");
@@ -31,7 +32,8 @@ async function preview(page) {
   });
 }
 
-const browser = await chromium.launch();
+const engine = process.env.BROWSER_ENGINE ?? "chromium";
+const browser = await { chromium, firefox, webkit }[engine].launch();
 try {
   const page = await browser.newPage();
   page.setDefaultTimeout(live ? 30000 : 8000);
@@ -83,9 +85,10 @@ try {
   await page.setViewportSize({ width: 375, height: 810 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.setViewportSize({ width: 1280, height: 800 });
+  await checkSearchAccess(page, base);
   await checkExamples(page, base);
   assert.deepEqual(errors, []);
-  console.log("Pages links, both API searches, mobile layout and three examples passed at " + base);
+  console.log(engine, "passed Pages links, searches, contrast, reflow, keyboard focus and three examples at", base);
 } finally {
   await browser.close();
 }

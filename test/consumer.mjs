@@ -8,6 +8,7 @@ import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 import { serveDocs } from "../build/docs/serve.mjs";
 import { checkExamples, checkGuideLinks } from "./consumer-examples.mjs";
+import { checkSearchAccess } from "./consumer-access.mjs";
 import { policy } from "./embedding/assets.mjs";
 import { sample } from "../examples/consumer/sample.mjs";
 
@@ -165,6 +166,7 @@ try {
   page.on("request", req => { if (!req.url().startsWith(url)) errors.push(req.url()); });
   await checkSite(page, url);
   await install(page, dir);
+  await checkSearchAccess(page, url);
   await checkExamples(page, url);
   await checkRecipes(page, url, dir);
   assert.deepEqual(errors, []);

@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import assert from "node:assert/strict";
+
+// These pages use opaque sRGB text and backgrounds. Do not silently accept a
+// new colour model or blended background that the calculation cannot measure.
+export async function checkContrast(page, selector = "header *, main *, footer *") {
+  const failures = await page.evaluate(selector => {
+    function luminance(color) {
+      if (!/^rgb\(\d+, \d+, \d+\)$/.test(color)) throw Error("Unexpected colour " + color);
+      const [r, g, b] = color.match(/\d+/g).map(value => value / 255)
+        .map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    }
+    function background(el) {
+      const color = getComputedStyle(el).backgroundColor;
+      return color === "rgba(0, 0, 0, 0)" ? background(el.parentElement) : color;
+    }
+    const errors = [];
+    for (const el of document.querySelectorAll(selector)) {
+      if (!el.getClientRects().length || el.matches(":disabled")) continue;
+      const style = getComputedStyle(el);
+      if (style.clipPath === "inset(50%)") continue; // Viewer announcement for screen readers.
+      function check(kind, color, surface, minimum) {
+        const a = luminance(color), b = luminance(background(surface));
+        const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+        if (ratio < minimum) errors.push([el.id || el.localName, kind, ratio, minimum]);
+      }
+      if (el.matches("input[type=search]") || [...el.childNodes].some(n => n.nodeType === 3 && n.data.trim())) {
+        check("text", style.color, el, 4.5);
+      }
+      if (el.matches("button,.primary,input[type=search]")) check("border", style.borderColor, el.parentElement, 3);
+      if (el.matches(":focus-visible")) check("focus", style.outlineColor, el.parentElement, 3);
+    }
+    return errors;
+  }, selector);
+  assert.deepEqual(failures, [], "Insufficient contrast on " + page.url());
+}
+
+export async function enlargedText(page) {
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+    "200% text must reflow on " + page.url());
+}
+
+export async function tabTo(target, reverse = false, results) {
+  const page = target.page();
+  // The macOS WebKit default uses Option+Tab to include links and buttons.
+  const option = process.platform === "darwin" && page.context().browser().browserType().name() === "webkit";
+  const key = (option ? "Alt+" : "") + (reverse ? "Shift+Tab" : "Tab");
+  await page.keyboard.press(key);
+  // Firefox may focus the scrolling list itself before its first link.
+  if (results && await results.evaluate(el => el === document.activeElement)) await page.keyboard.press(key);
+  // A sticky readout or header can hide a focused element. Sample more than
+  // one point so a partially visible control can still pass. Do not scroll it.
+  await page.waitForFunction(el => {
+    const style = getComputedStyle(el);
+    if (!el.matches(":focus-visible") || style.outlineStyle === "none" || !parseFloat(style.outlineWidth)) return false;
+    const box = el.getBoundingClientRect();
+    return [0.25, 0.5, 0.75].some(f => el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height * f)));
+  }, await target.elementHandle(), { timeout: 2000 }).catch(error => {
+    throw Error("Keyboard focus obscured or missing on " + target + " at " + page.url(), { cause: error });
+  });
+}
+
+export async function checkSearchAccess(page, base) {
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ width: 320, height: 740 });
+  for (const [path, term] of [["", "React"], ["api.html", "viewer.load"], ["classic-api.html", "SurfaceViewer.start"]]) {
+    await page.goto(base + path);
+    const input = page.getByRole("searchbox");
+    const results = page.locator("#matches, #results");
+    await input.fill(term);
+    await enlargedText(page);
+    await tabTo(results.locator("a").first(), false, results);
+    await checkContrast(page, "header *");
+    await tabTo(input, true, results);
+    await input.fill("nosuchbrainbrowserterm");
+    assert.match(await page.locator(path ? "#status" : "#matches").textContent(), /No (guide )?matches/);
+    await checkContrast(page, "header *");
+  }
+  await page.setViewportSize(viewport);
+}

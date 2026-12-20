@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
 import niftiFixture from "./nifti1-fixture.js";
+import { checkContrast, enlargedText, tabTo } from "./consumer-access.mjs";
 
 // Drive the same HTML, modules and package files that a reader receives.
 export async function checkExamples(page, base) {
@@ -22,13 +23,17 @@ export async function checkExamples(page, base) {
       matchMedia("(prefers-reduced-motion: reduce)").matches,
       document.getAnimations().length
     ]), [true, true, 0]);
-    if (forced) assert.ok(await page.evaluate(() => matchMedia("(forced-colors: active)").matches));
-    await page.locator(lastControl).focus();
-    await page.keyboard.press("Tab");
-    assert.ok(await canvases.first().evaluate(canvas => {
-      const style = getComputedStyle(canvas);
-      return canvas.matches(":focus-visible") && style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0;
-    }), "Tab reaches the first slice with a focus outline");
+    await enlargedText(page);
+    const control = page.locator(lastControl);
+    await control.focus();
+    for (const index of [0, 1, 2]) await tabTo(canvases.nth(index));
+    await checkContrast(page);
+    if (forced) {
+      await page.emulateMedia({ forcedColors: "active" });
+      assert.ok(await page.evaluate(() => matchMedia("(forced-colors: active)").matches));
+    }
+    for (const target of [canvases.nth(1), canvases.first(), control]) await tabTo(target, true);
+    if (forced) await page.emulateMedia({ forcedColors: "none" });
   }
   // A transient loss preserves the last selection. If repainting fails too,
   // the scan is revoked and the host must remove its stale measurements.
@@ -39,6 +44,7 @@ export async function checkExamples(page, base) {
       canvas.dispatchEvent(new Event("contextrestored"));
     });
     await status.filter({ hasText: "display was lost" }).waitFor();
+    await checkContrast(page);
     assert.doesNotMatch(await status.textContent(), /private-id/);
     assert.equal(await canvases.count(), 0);
     assert.equal(await readout.textContent(), "");
@@ -65,7 +71,7 @@ export async function checkExamples(page, base) {
   await axial.press("ArrowLeft");
   assert.equal(await readout.textContent(), "Voxel 23, 24, 24 · Value 144");
   await page.setViewportSize({ width: 320, height: 700 });
-  await page.emulateMedia({ reducedMotion: "reduce", forcedColors: forced ? "active" : null });
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await checkAccess("#close");
   await page.locator("#close").press("Enter");
   assert.equal(await canvases.count(), 0);
@@ -74,6 +80,7 @@ export async function checkExamples(page, base) {
 
   await openFile("private-id.nii", Buffer.from("incomplete"));
   await status.filter({ hasText: "Could not open" }).waitFor();
+  await checkContrast(page);
   assert.match(await status.textContent(), /complete scalar/);
   assert.doesNotMatch(await status.textContent(), /smaller|private-id/);
   assert.equal(await canvases.count(), 0);
@@ -98,6 +105,7 @@ export async function checkExamples(page, base) {
   await axial.evaluate(canvas => canvas.dispatchEvent(new Event("contextlost")));
   await play.press("Enter");
   await status.filter({ hasText: "Playback stopped" }).waitFor();
+  await checkContrast(page);
   assert.match(await status.textContent(), /Frame 4.*Try Play/);
   assert.ok(await play.isEnabled());
   assert.equal(await page.locator("#frame").getAttribute("aria-valuetext"), "Frame 4 of 4");
@@ -119,6 +127,9 @@ export async function checkExamples(page, base) {
   await checkAccess("#save");
   await axial.press("ArrowRight");
   await page.locator("#save").click();
+  await page.locator("summary").press("Enter");
+  await tabTo(page.locator("#record"));
+  await checkContrast(page);
   const finding = JSON.parse(await page.locator("#record").textContent());
   assert.deepEqual(finding.state.storedVoxel, [25, 24, 24]);
   assert.equal(finding.value, 144);
@@ -132,6 +143,7 @@ export async function checkExamples(page, base) {
   await page.locator("#record").evaluate((record, changed) => { record.textContent = JSON.stringify(changed); }, finding);
   await page.locator("#restore").press("Enter");
   await status.filter({ hasText: "Could not verify" }).waitFor();
+  await checkContrast(page);
   assert.equal(await readout.textContent(), centre);
   await page.locator("#save").press("Enter");
   await page.locator("#restore").press("Enter");

@@ -61,6 +61,7 @@ footer { border-top: 1px solid var(--line); margin-top: 2rem; padding: 1.2rem 0;
   h1 { margin-top: 1.15rem; }
   button, .primary { padding-inline: .65rem; }
   .brainbrowser-slices { grid-template-columns: 1fr !important; }
-  canvas { scroll-margin-bottom: 4rem; }
-  #readout { font-size: .9rem; position: sticky; bottom: 0; }
+  /* Leave room for focus in both directions and the wrapped sticky readout. */
+  :root { scroll-padding-block: min(4rem, 20dvh) min(10rem, 45dvh); }
+  #readout { font-size: .9rem; padding-block: .4rem; position: sticky; bottom: 0; }
 }
