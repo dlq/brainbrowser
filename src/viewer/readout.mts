@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { Position, ScalarImage } from "../geometry/index.mjs";
+import type { Point, Position, ScalarImage } from "../geometry/index.mjs";
+import type { ViewerLanguage } from "./language.mjs";
 
 // An embedded webview can retain its keyboard target while the containing
 // window is inactive. In that state no canvas necessarily matches :focus.
@@ -10,24 +11,27 @@ export function activeCanvas(panel: HTMLElement) {
 }
 
 // Read from the source sampler, never the colour map or WebGL texture.
-export function describeVoxel(image: ScalarImage, position: Position, frame: number) {
-  const xyz = image.locate(position).nearestStoredVoxel;
-  if (!xyz) return "Outside the image.";
-  const coordinates = xyz.join(", ");
-  const value = image.sample(position, frame);
-  return (
-    "Stored voxel " +
-    coordinates +
-    ". Frame " +
-    frame +
-    ". Value " +
-    (Number.isFinite(value) ? value : "unavailable") +
-    "."
-  );
+// Retain only the numbers. A locale change can arrive after frame eviction.
+export interface Measurement {
+  xyz: Point | null;
+  frame: number;
+  value: number | null;
+  overlay?: { frame: number; value: number | null };
 }
 
-export function describeOverlay(index: number, value: number | null) {
-  return " Overlay frame " + index + ". Value " + (value ?? "unavailable") + ".";
+export function readVoxelMeasurement(image: ScalarImage, position: Position, frame: number): Measurement {
+  const xyz = image.locate(position).nearestStoredVoxel;
+  if (!xyz) return { xyz: null, frame, value: null };
+  return { xyz: [xyz[0], xyz[1], xyz[2]], frame, value: image.sample(position, frame) };
+}
+
+export function describeVoxel({ xyz, frame, value, overlay }: Measurement, lang: ViewerLanguage) {
+  if (!xyz) return lang.text("outsideImage");
+  const format = (v: number | null) => (v !== null && Number.isFinite(v) ? v : lang.text("unavailable"));
+  const base = lang.text("storedVoxel", { coordinates: lang.list(xyz), frame, value: format(value) });
+  return overlay
+    ? base + " " + lang.text("overlayVoxel", { frame: overlay.frame, value: format(overlay.value) })
+    : base;
 }
 
 export function createStatus(parent: HTMLElement) {

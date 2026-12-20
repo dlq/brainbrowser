@@ -4,6 +4,7 @@ import {
 } from "./vendor/geometry/index.mjs";
 import { scan, segmentation, size } from "./phantom.mjs";
 import { drawPanels, pick, position } from "./panels.mjs";
+import { language } from "./viewer.mjs";
 
 const byId = id => document.getElementById(id);
 const candidate = byId("case"), mode = byId("mode"), tile = byId("tile"), boundaries = byId("boundaries");
@@ -34,7 +35,7 @@ function review(reference, labels, cases) {
     const registration = other.registration ?? "same-world";
     const t = frame.valueAsNumber;
     drawPanels({ a: reference, b: other }, { a: cursor, b: cursor }, { a: t, b: t }, labels,
-      { ...view(), registration, zoom: 1, mirrored: false });
+      { ...view(), registration, zoom: 1, mirrored: false }, language);
     byId("swap").textContent = side === "a" ? "Show B" : "Show A";
   }
   function update() {
@@ -47,8 +48,8 @@ function review(reference, labels, cases) {
     });
     const t = frame.valueAsNumber;
     const { a, b, difference } = pair.probe({ from: "a", position: selection, frameA: t, frameB: t });
-    byId("probe").value = "A at RAS (" + selection.xyz.join(", ") + ") mm · A = " + a.value +
-      " · B = " + b.value + " · B − A = " + difference;
+    byId("probe").value = "A at RAS (" + language.list(selection.xyz) + ") mm · A = " + language.number(a.value) +
+      " · B = " + language.number(b.value) + " · B − A = " + language.number(difference);
     byId("tiles").hidden = mode.value !== "checkerboard";
     byId("blink").hidden = mode.value !== "flicker";
     byId("legend").textContent = legends[mode.value] +

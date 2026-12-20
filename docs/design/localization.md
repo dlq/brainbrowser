@@ -48,6 +48,48 @@ and try the changed task in both languages. A passing check establishes
 consistency with the baseline. Only people can approve the scientific
 meaning and the language.
 
+## Add a viewer language
+
+The [private viewer](../../src/viewer/README.md#change-the-viewer-language)
+uses a catalogue per mount. The public-site language links reload the page.
+A host can switch an open image in place with `viewer.setLocale`. The
+[examples](../../examples/consumer/viewer.mjs) load French only on a French
+page. Keep private image names, paths and metadata out of catalogues.
+
+1. In a project with the viewer installed, save the English template to
+   a new file. Run this once before translating.
+
+```sh
+node --input-type=module -e 'import { enCA } from "@brainbrowser/viewer/locales"; console.log(JSON.stringify(enCA, null, 2))' > messages.json
+```
+
+2. Translate values, including instructions, recovery messages and the
+   seconds unit. Keep each key and its named placeholders. For example,
+   `storedVoxel` takes `{coordinates}`, `{frame}` and `{value}`. Position them
+   where the language needs them. Keep sentences in plain text. Do not
+   translate anatomical axis identifiers, keys in stored findings or API names.
+3. For a TypeScript object use `satisfies ViewerMessages`. For JSON,
+   validate the loaded object with `createViewerLanguage(tag, messages)`.
+   It also checks placeholders at runtime. Load only the selected language,
+   then call `viewer.setLocale(tag, messages)`. Test that invalid input
+   leaves the current viewer usable. Language review is still necessary
+   when the keys and placeholders match.
+4. Verify the selected voxel and overlay values on an asymmetric image in
+   slices, Lightbox and 3D. Check keyboard focus during playback. For
+   right-to-left scripts verify the **visual** order of coordinates, minus
+   signs and exponents. Confirm that a new display language leaves the
+   serialized finding unchanged.
+5. Use `duration` for a relative offset in seconds. Use `dateTime` only
+   for an absolute instant provided by the host. Supply a time zone and
+   check instants on both sides of local midnight. Displaying a date from
+   a scan can reveal personal information. Use synthetic times for review.
+
+To change the built-in catalogues, edit [English](../../src/viewer/english.mts)
+and [French](../../src/viewer/french.mts) together and include [error text](errors.md#localized-error-events).
+Run `npm run test:unit` for [catalogue and formatting checks](../../test/viewer-language.test.mjs)
+and `npm run test:browser` for [live switching](../../test/verify-localization.mjs).
+The dev.54 French viewer messages were prepared with AI assistance.
+
 ## Shared glossary
 
 Write directly to the reader. Use **vous** in French instructions and an
@@ -105,8 +147,9 @@ of translation tools and review records.
 - **Canadian French language reviewer** — Compare both renderings in context.
   Check idiom, terminology, numbers, links, search terms, accessible names,
   errors and recovery instructions. Exercise the public and offline editions.
-  Record the English canvas announcements supplied by dev.53 separately
-  from the translated surroundings. Use the [manual accessibility trials](../../test/accessibility/README.md#manual-release-checklist)
+  Record the English-only canvas announcements of frozen dev.53 separately.
+  In dev.54, check the French announcements and verify the spoken order
+  of coordinates, image numbers and decimal values. Use the [manual accessibility trials](../../test/accessibility/README.md#manual-release-checklist)
   to evaluate actual speech.
 
 ### Review record

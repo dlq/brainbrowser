@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { fixed, separator } from "./viewer.mjs";
 export function setup({ viewer, controls, host, guide, signal }) {
   controls.innerHTML = `
     <button type="button" value="neurological" aria-pressed="true">Neurological</button>
@@ -14,7 +15,7 @@ export function setup({ viewer, controls, host, guide, signal }) {
   coords.setAttribute("aria-live", "off");
   host.after(coords);
   function update({ worldMM }) {
-    const format = xyz => xyz.map(n => n.toFixed(2)).join(", ") + " mm";
+    const format = xyz => xyz.map(n => fixed(n, 2)).join(separator) + " mm";
     coords.value = "RAS " + format(worldMM);
     if (guide === "dicom") {
       const [r, a, s] = worldMM;

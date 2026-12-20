@@ -2,6 +2,11 @@
 // User tasks and examples complement signatures extracted from the installed types.
 // Keep examples in JavaScript so the same code works in a browser module.
 export const viewer = {
+  createViewerLanguage: "Validate a message catalogue and prepare number, coordinate and text formatting for one locale. Pass the result to a standalone slice or volume view.",
+  enCA: "Complete Canadian English messages. Use the keys and named placeholders as a template for another language.",
+  frCA: "Complete Canadian French messages. Supply them with locale fr-CA when mounting or changing languages.",
+  viewerErrorCode: "Classify a standalone readScalarImage rejection. Handle cancellation first.",
+  viewerErrorMessage: "Return a recovery message without exposing the original exception.",
   createViewer: {
     text: "Mount linked slice canvases in an HTMLElement. The host supplies sizing, file selection, buttons and storage. Pass display settings or choose a centre in stored or RAS voxel space with ViewerOptions.",
     returns: "An independent Viewer. Load another scan on the same mount or call dispose when removing it.",
@@ -74,6 +79,8 @@ function mountTriangle(scene) {
 };
 
 export const methods = {
+  locale: "Read the current language tag for this viewer. The default is en-CA.",
+  setLocale: "Change captions, number formatting, keyboard instructions and announcements in place. Supply a complete catalogue for any language other than English. Invalid tags or messages leave the previous language in place.",
   load: {
     text: "Replace the image. Pass a File, bytes, decoded image, stream or range reader. The default is sequential NIfTI. Use paged mode for an uncompressed, seekable NIfTI source. Keep borrowed bytes immutable.",
     returns: "A promise for the ready Selection. A preview event may arrive first. The supplied signal controls the lifetime of this image.",
@@ -289,6 +296,9 @@ async function readFirst(reader, signal) {
 
 // Supply context where the generated declaration has no leading documentation.
 export const typeNotes = {
+  ViewerLanguage: "Format text, numbers and coordinate lists for one viewer. Direction applies to text and leaves anatomical order intact.",
+  ViewerMessages: "A complete set of plain text messages with the same named placeholders as enCA. Translate whole sentences and keep the keys unchanged.",
+  ViewerErrorCode: "Stable categories for application recovery and translation.",
   CheckedAffine: "Check valid before using the transform and its inverse. Invalid transforms carry a reason.",
   ClassicVolume: "A decoded scalar volume from a classic loader. Confirm millimetre units and preserve the header’s axis order when adapting it.",
   ColorMap: "Choose a palette by name. The keys of palettes below are the accepted colour map names.",

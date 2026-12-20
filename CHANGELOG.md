@@ -18,6 +18,13 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- In private viewer dev.54, [change languages](src/viewer/README.md#change-the-viewer-language)
+  without reopening a scan. Canadian English is the default. Import Canadian
+  French on demand or supply your own translations. Format measurements,
+  elapsed acquisition time and time-zone-specific dates for each mount.
+  Error events now include a stable code and a localized recovery message.
+  The frozen dev.53 evaluation and geometry dev.37 are unchanged.
+
 - Explore [T1 MRI and resting-state fMRI](docs/guides/examples.md) directly
   on the overview and Examples pages. Try [3D cutaways](docs/guides/cutaway.md),
   [linked cortex](docs/guides/surface-link.md) and [voxel plots](docs/guides/inspection.md)

@@ -15,6 +15,11 @@ test("typed sources follow the package policy and have no import cycles", () => 
     }
   }
   const graph = checkModules(files);
+  const reachable = new Set(["viewer/index.mjs"]);
+  for (const file of reachable) for (const dependency of graph.get(file)) reachable.add(dependency);
+  for (const name of ["locales", "french", "error-fr"]) {
+    assert.ok(!reachable.has("viewer/" + name + ".mjs"), name + " must stay optional for English hosts");
+  }
   for (const [module, callers] of Object.entries(policy.privateGeometry)) {
     assert.ok(!Object.values(geometry.exports).includes("./dist/" + module), module + " must stay private");
     for (const caller of callers) {

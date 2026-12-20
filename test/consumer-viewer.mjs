@@ -13,9 +13,9 @@ export async function checkViewerExamples(dir, browser) {
   const readme = readFileSync(join(pkg, "README.md"), "utf8");
   const blocks = [...readme.matchAll(/^```(js|ts)\n([\s\S]*?)\n```$/gm)];
   const code = lang => blocks.filter(match => match[1] === lang).map(match => match[2]);
-  assert.deepEqual([code("ts").length, code("js").length], [5, 6], "Review new viewer examples");
+  assert.deepEqual([code("ts").length, code("js").length], [5, 7], "Review new viewer examples");
   const [mount, centre, playback, mask, png] = code("ts");
-  const [load, measure, finding, mesh, lines, split] = code("js");
+  const [language, load, measure, finding, mesh, lines, split] = code("js");
 
   // The first block also supplies createViewer. The mask block imports Viewer.
   writeFileSync(join(dir, "readme.mts"), `
@@ -34,6 +34,12 @@ export { viewer, attachPlayback, showMask, save };
     "--strict", "--module", "nodenext", "--target", "es2022", "readme.mts"], { cwd: dir, stdio: "inherit" });
 
   const scripts = {
+    "language.mjs": `
+${language}
+const english = viewer.locale;
+viewer.setLocale("fr-CA", frCA);
+export const result = [english, viewer.locale, offset, stamp];
+viewer.dispose();`,
     "scan.mjs": `
 import { createViewer } from "@brainbrowser/viewer";
 import { viewer, attachPlayback, showMask, save } from "./readme.mjs";
@@ -115,6 +121,9 @@ result.push(scene.children.length);`
     });
     await page.goto(base);
     const run = file => page.evaluate(async file => (await import("./" + file)).result, file);
+    const [en, fr, offset, stamp] = await run("language.mjs");
+    assert.deepEqual([en, fr, offset], ["en-CA", "fr-CA", "2,5\u00a0s"]);
+    assert.match(stamp, /2024/);
     // Intensity = 20 + i + 2j + 3k + 4t. At (15,20,12), frame 3
     // measures 123 and the fixed frame-zero overlay measures 111.
     assert.deepEqual(await run("scan.mjs"), [15, 16, -62, [111], ["Play", "Pause", "Play"],

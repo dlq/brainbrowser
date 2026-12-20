@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { language } from "./viewer.mjs";
 import { readScalarImage } from "./vendor/viewer/index.mjs";
 import { setup as showCutaway } from "./cutaway.mjs";
 import { showSignal } from "./signal.mjs";
@@ -38,7 +39,7 @@ export function attachTools({ viewer, host, scan, signal, feedback, cutaway }) {
       const finding = viewer.captureFinding(scan.source);
       record.textContent = JSON.stringify(finding, null, 2);
       el("restore").disabled = saved.hidden = false;
-      report("Saved voxel " + finding.state.storedVoxel.join(", ") + " at frame " + (finding.state.frame + 1) + " in this tab.");
+      report("Saved voxel " + language.list(finding.state.storedVoxel) + " at frame " + (finding.state.frame + 1) + " in this tab.");
     } catch {
       report("Select a voxel with a value to save a finding.");
     }
@@ -52,7 +53,7 @@ export function attachTools({ viewer, host, scan, signal, feedback, cutaway }) {
       if (view) toggle3D();
       if (el("compare-panel").hidden) changes?.();
       else compare();
-      report("Verified and restored voxel " + result.state.storedVoxel.join(", ") + " at frame " + (result.state.frame + 1) + ".");
+      report("Verified and restored voxel " + language.list(result.state.storedVoxel) + " at frame " + (result.state.frame + 1) + ".");
     } catch (error) {
       if (error.name !== "AbortError") report("Could not verify this finding. Save a new point.");
     }
@@ -97,7 +98,7 @@ function playback(viewer, scan, signal, on, report, feedback) {
     frame.valueAsNumber = point.frame + 1;
     frame.setAttribute("aria-valuetext", "Frame " + frame.value + " of " + count + ", frame index " + point.frame);
     el("counter").value = frame.value + " / " + count;
-    el("time").textContent = point.timeSeconds === null ? "" : Number(point.timeSeconds.toFixed(4)) + " s";
+    el("time").textContent = point.timeSeconds === null ? "" : language.duration(point.timeSeconds);
   }
   update(viewer.selection);
   viewer.on("selection", update);

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { createViewer } from "./vendor/viewer/index.mjs";
-import { example, followSample, loadSample, measurement, sampleHash, sampleRoute } from "./scans.mjs";
+import { createViewer, measurement } from "./viewer.mjs";
+import { example, followSample, loadSample, sampleHash, sampleRoute } from "./scans.mjs";
 
 const host = document.querySelector("#viewer");
 const viewer = createViewer(host);
@@ -26,7 +26,7 @@ viewer.on("selection", point => {
   frame.valueAsNumber = point.frame + 1;
   frame.setAttribute("aria-valuetext", "Frame " + frame.value + " of " + point.frames);
   counter.value = frame.value + " / " + point.frames;
-  readout.value = measurement(point, true);
+  readout.value = measurement(point);
   if (panel && !point.provisional && point.origin !== "overlay") {
     const moved = point.origin === "position" || point.origin === "frame";
     const guide = panel.dataset.demo;

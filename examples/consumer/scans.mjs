@@ -69,14 +69,3 @@ export function example(kind) {
     description: "Select a voxel, then press Play or pick a frame on the plot. The eight fMRI frames were recorded two seconds apart."
   };
 }
-
-export function formatSignal(value) {
-  return (value !== 0 && Math.abs(value) < 0.001) || Math.abs(value) >= 1e7
-    ? value.toExponential(3) : value.toFixed(3);
-}
-
-export function measurement(point, round = false) {
-  const value = point.value;
-  const label = round && Number.isFinite(value) && !Number.isInteger(value) ? formatSignal(value) : value ?? "unavailable";
-  return "Voxel " + point.storedVoxel.join(", ") + " · Value " + label;
-}

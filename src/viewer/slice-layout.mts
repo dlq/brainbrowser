@@ -251,13 +251,15 @@ function tile(
         ["k−", "k+"]
       ];
   const labels = [ends[i][Number(flip)], ends[i][Number(!flip)], ends[j][1], ends[j][0]];
-  const name = grid.oriented ? plane : "Stored " + "ijk"[k];
+  const storedAxis = grid.oriented ? undefined : "ijk"[k];
+  const name = storedAxis ? "Stored " + storedAxis : plane;
   const selected = grid.cursor[k] === slice;
   const cursor = display.cursor && selected ? [cx + x0, cy + y0] : null;
   return {
     plane,
     slice,
     name,
+    storedAxis,
     size,
     inset,
     cursor,

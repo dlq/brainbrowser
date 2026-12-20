@@ -298,12 +298,24 @@ Viewer dev.53 keeps geometry dev.37. If a custom clock throws at startup,
 during playback, listen for an `error` with stage `playback`. Refresh the
 button from `viewer.playing`. No import or saved record changes are needed.
 
+Viewer dev.54 is a private development preview with geometry dev.37.
+Canadian English remains the default. To switch an existing viewer to
+Canadian French, import `frCA` from `@brainbrowser/viewer/locales` and call
+`viewer.setLocale("fr-CA", frCA)`. Return to English with
+`viewer.setLocale("en-CA")`. Verify that the selected voxel, frame and
+measurement stay the same. Keep the language preference in the host.
+
+The `error` event adds a stable `code` and a localized `message`. Use the
+code for recovery decisions and the message for readers. Keep `cause`
+private. When rolling back to dev.53, remove the locale import and calls,
+and use the host’s existing messages for each `stage`.
+
 Keep viewer dev.43 with geometry dev.29 as the stable reference. Compare
-the candidate with dev.52 and geometry dev.37 to isolate the playback fix.
+dev.54 with the frozen dev.53 evaluation to isolate the viewer changes.
 
 After setup in a full checkout of the fork, compare the candidate with
-all 45 previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
-through [dev.52](https://github.com/dlq/brainbrowser/commit/18d7e49f19d6e9b8a1c773ad69956cc8dab67ee5).
+all 46 previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
+through [dev.53](https://github.com/dlq/brainbrowser/commit/3888a226a79d40d6482b5cde644ae32f7650822b).
 The [upgrade script](../../test/verify-upgrade.mjs) rebuilds each revision
 from local Git objects in a temporary directory, verifies its archive
 SHA-256 and packs the current viewer. This requires `tar` and the installed
@@ -315,12 +327,12 @@ node test/verify-upgrade.mjs chromium firefox webkit
 
 To use retained archives instead, check each SHA-256 against its saved
 inventory before running the [rollback test](../../test/verify-rollback.mjs).
-Run both commands below again using dev.52 as the first argument.
+Run both commands below again using dev.53 as the first argument.
 
 ```sh
 node test/verify-rollback.mjs \
   build/viewer/brainbrowser-viewer-0.0.0-dev.43.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.53.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.54.tgz
 ```
 
 The check installs each archive offline, runs three isolated pages in
@@ -350,7 +362,7 @@ read individual modules from each archive.
 ```sh
 node test/verify-raster.mjs \
   build/viewer/brainbrowser-viewer-0.0.0-dev.43.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.53.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.54.tgz
 ```
 
 Each build uses its own geometry and slice renderer in the same browser

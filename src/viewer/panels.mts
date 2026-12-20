@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Position, ScalarImage } from "../geometry/index.mjs";
+import type { ViewerLanguage } from "./language.mjs";
 import type { PreparedOverlay } from "./overlay.mjs";
 import { composePNG, PendingSliceContext, type PNGOptions } from "./png.mjs";
 import { activeCanvas } from "./readout.mjs";
@@ -23,7 +24,7 @@ interface PanelHost {
   fallback(cause: unknown): boolean;
 }
 
-export function mountPanels(element: HTMLElement, host: PanelHost) {
+export function mountPanels(element: HTMLElement, host: PanelHost, lang: ViewerLanguage) {
   const doc = element.ownerDocument;
   const { setPosition, frameResident, draw, redrawSlices, fallback } = host;
   const root = doc.createElement("div");
@@ -44,6 +45,16 @@ export function mountPanels(element: HTMLElement, host: PanelHost) {
   let mode: VolumeMode = "off";
   let waiting: HTMLElement | undefined;
   let priorSlice: HTMLCanvasElement | null = null;
+
+  function setLanguage(next: ViewerLanguage) {
+    lang = next;
+    root.lang = lang.locale;
+    root.dir = lang.direction;
+    if (waiting) waiting.textContent = lang.text("waitingForFrame");
+    slices?.setLanguage(lang);
+    volume?.setLanguage(lang);
+  }
+  setLanguage(lang);
 
   function showSlices(focus: boolean) {
     if (waiting) {
@@ -75,7 +86,7 @@ export function mountPanels(element: HTMLElement, host: PanelHost) {
       waiting = root.appendChild(doc.createElement("div"));
       waiting.setAttribute("role", "status");
       waiting.tabIndex = -1;
-      waiting.textContent = "Waiting for the image frame";
+      waiting.textContent = lang.text("waitingForFrame");
       if (returnFocus) waiting.focus({ preventScroll: true });
     } else if (!waiting || !host.hasImage) showSlices(!!returnFocus);
   }
@@ -93,7 +104,8 @@ export function mountPanels(element: HTMLElement, host: PanelHost) {
       () => host.pendingPosition,
       () => {
         if (mode !== "only") redrawSlices();
-      }
+      },
+      lang
     );
     slices.draw(image, position, frame, display, layer?.prepare(position, display, frame));
     if (waiting) showSlices(false);
@@ -155,7 +167,8 @@ export function mountPanels(element: HTMLElement, host: PanelHost) {
           if (volumeDisplay) volumeDisplay = { ...volumeDisplay, camera };
         },
         fallback,
-        frameResident
+        frameResident,
+        lang
       );
       // Keep keyboard focus in this mount only if its focused plane is
       // disappearing. A host toolbar or another viewer keeps its own focus.
@@ -199,6 +212,7 @@ export function mountPanels(element: HTMLElement, host: PanelHost) {
 
   return {
     root,
+    setLanguage,
     drawSlices,
     drawVolume,
     capture,

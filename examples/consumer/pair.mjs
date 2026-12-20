@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { createViewer } from "./vendor/viewer/index.mjs";
+import { createViewer, language } from "./viewer.mjs";
 import { createDisplacementField } from "./vendor/geometry/index.mjs";
 
 export async function setup({ viewer, host, guide, controls, signal, status }) {
@@ -61,7 +61,7 @@ export async function setup({ viewer, host, guide, controls, signal, status }) {
     }
     second.setDisplay({ cursor: true });
     second.setPosition({ space: "worldMM", xyz: target });
-    status.textContent = "Mapped voxel " + second.selection.storedVoxel.join(", ") + " · Value " + sample;
+    status.textContent = "Mapped voxel " + language.list(second.selection.storedVoxel) + " · Value " + language.number(sample);
   }
   function update() {
     const dx = slider.valueAsNumber;

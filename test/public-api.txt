@@ -20,6 +20,7 @@
 @brainbrowser/geometry/voxel-geometry -> ./dist/voxel-geometry.mjs
 @brainbrowser/viewer -> ./dist/viewer/index.mjs
 @brainbrowser/viewer/geometry -> ./dist/geometry/index.mjs
+@brainbrowser/viewer/locales -> ./dist/viewer/locales.mjs
 @brainbrowser/viewer/slices -> ./dist/viewer/slices.mjs
 @brainbrowser/viewer/surface -> ./dist/viewer/surface.mjs
 @brainbrowser/viewer/volume3d -> ./dist/viewer/volume3d.mjs
@@ -185,6 +186,7 @@ viewer.disposed dead5677896119ee
 viewer.exportPNG c1d84e1875cf8696
 viewer.image 145170765262325f
 viewer.load 6ab0edf7f23430b4
+viewer.locale 020e3acf2920e206
 viewer.on ca5ba445f2140a7c
 viewer.pause c4a14d961c16deea
 viewer.play 9b6d48688158c569
@@ -196,17 +198,23 @@ viewer.sampleSeries 11d936b936c98077
 viewer.selection 24accba212b3beef
 viewer.setDisplay 613688cfefa81a64
 viewer.setFrame 1c109909d7df27b2
+viewer.setLocale 0a8cde489e197ea7
 viewer.setOverlay 42305629aae469f9
 viewer.setPosition 7c66acf62cd0655a
 viewer.setVolume 65cf18e452822e1a
 viewer.sliceCounts 9d78205f47000566
 viewer.timing 8f26c7e10415a9dc
 viewer.volumeMode f5fbac13cd086565
+viewer/english english 8d7d4ad521a478f9 support
+viewer/error-en enErrors 65df968bd90ed619 support
+viewer/errors ViewerErrorCode 5c59513709902e76 type viewer
+viewer/errors viewerErrorCode 7c04692eeb9479da function viewer
+viewer/errors viewerErrorMessage a10403033d21c7d6 function viewer
 viewer/index Selection 761dd1fdf521079d type viewer
 viewer/index Viewer 415820e15e30d5bd type viewer
-viewer/index ViewerEvents ce4cfa8ef82622a9 type viewer
-viewer/index ViewerOptions caf7d8ae60f3d2fa type viewer
-viewer/index createViewer a097176990f0ce74 function viewer
+viewer/index ViewerEvents b7113a48376b511a type viewer
+viewer/index ViewerOptions bd022a451803c6a6 type viewer
+viewer/index createViewer 22b7f0d3cf3c1485 function viewer
 viewer/indexed-gzip GzipMember 90dd696d65a3aa76 type viewer
 viewer/indexed-gzip IndexedGzipOptions a94698f2137448a7 type viewer
 viewer/indexed-gzip createIndexedGzipReader 4268d63d158b39a0 function viewer
@@ -215,6 +223,11 @@ viewer/input ImageSource a77a9749acf8392f type viewer
 viewer/input LoadOptions 8f4fad38be7b09b3 type viewer
 viewer/input ReadOptions 71c646c58cdb02ab support
 viewer/input readScalarImage 13011ffbf762c7b7 function viewer
+viewer/language ViewerLanguage 7fc967b578b071c8 type viewer
+viewer/language ViewerMessages 2c590dab73c8583e type viewer
+viewer/language createViewerLanguage 48abb001873f9992 function viewer
+viewer/language enCA 0ab4e247eeabe88f object viewer/locales
+viewer/locales frCA 13ffc4af1848c717 object viewer/locales
 viewer/overlay OverlayFrame cbe9d9f359f2be0b support
 viewer/overlay OverlaySample d4ad182d830cd68d type viewer
 viewer/overlay OverlaySettings c2b96f1ef63208af support
@@ -234,8 +247,8 @@ viewer/slice-layout SliceDisplay 191b97bbb9e52275 type viewer viewer/slices
 viewer/slice-layout SlicePlane dfe796f5a4dbbed7 type viewer viewer/slices
 viewer/slice-layout defaultSliceDisplay e0a8349dd6f438e9 object viewer viewer/slices
 viewer/slice-layout normalizeSliceDisplay 887c2d9e3b80cbf7 function viewer/slices
-viewer/slices SliceView 5e0b8e4cbbd30a8c type viewer/slices
-viewer/slices createSliceView 37116549aa92f6d8 function viewer/slices
+viewer/slices SliceView 2e37765ae1409bd7 type viewer/slices
+viewer/slices createSliceView 958e7d6d579822f3 function viewer/slices
 viewer/state Octant 44175f9265b1694e type viewer viewer/volume3d
 viewer/state SessionState aa3b1654efbb014e type viewer
 viewer/state VolumeCamera 1680d6ffe621f7fc type viewer viewer/volume3d
@@ -266,6 +279,6 @@ viewer/surface Vector d7c2baca2fb402fe support
 viewer/surface createLineSegments 43a4773e238e6eb2 function viewer/surface
 viewer/surface createSurface fccb377231ca7368 function viewer/surface
 viewer/surface createSurfaceModel ad28422aff387fa5 function viewer/surface
-viewer/volume3d createVolumeView d532a809becf8bab function viewer/volume3d
+viewer/volume3d createVolumeView eb1e08103dd541fb function viewer/volume3d
 viewer/volume3d defaultVolumeDisplay bc3651c8c9f44560 object viewer/volume3d
 viewer/volume3d faceOctant 98fc0ce8cfce6e11 function viewer/volume3d

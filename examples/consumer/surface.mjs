@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { fixed } from "./viewer.mjs";
 import { createSurfaceLink } from "./vendor/geometry/surface-link.mjs";
 
 // Project into a 200 mm field centred on this left hemisphere. Only this
@@ -113,7 +114,7 @@ export async function setup({ viewer, controls, status, host, signal }) {
     current = hit;
     view.mark(hit.linked ? hit.vertex : null);
     status.textContent = hit.linked
-      ? "Left cortex · Vertex " + original[hit.vertex] + " · " + hit.distanceMM.toFixed(2) + " mm from voxel centre"
+      ? "Left cortex · Vertex " + original[hit.vertex] + " · " + fixed(hit.distanceMM, 2) + " mm from voxel centre"
       : "No surface vertex within 4 mm. Pick a point on the left cortex.";
   }
   // Keep the exact picked ID when several vertices map to one voxel.

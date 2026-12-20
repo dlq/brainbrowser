@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Compile against the installed viewer with no third-party type packages.
+import { enCA, frCA } from "@brainbrowser/viewer/locales";
+import { createViewerLanguage, viewerErrorCode, viewerErrorMessage, type ViewerMessages } from "@brainbrowser/viewer";
 import { createViewer, createIndexedGzipReader, readScalarImage, type MghImage,
   type Finding, type Viewer, type GzipMember, type PlaybackMode, type PNGOptions } from "@brainbrowser/viewer";
 import { decodeNifti, createGridSampler, measureVoxel, type RangeReader } from "@brainbrowser/viewer/geometry";
@@ -24,7 +26,17 @@ export function open(instance: Viewer, url: URL) {
   }, { compression: "gzip" });
 }
 export async function mount(element: HTMLElement, bytes: Uint8Array) {
-  const instance: Viewer = createViewer(element, { centerSpace: "rasVoxel" });
+  const custom: ViewerMessages = { ...enCA, volume: "3D rendering" };
+  const language = createViewerLanguage("en-CA", custom);
+  language.duration(1.75);
+  language.dateTime(0, { timeZone: "UTC", timeStyle: "short" });
+  const instance: Viewer = createViewer(element, { centerSpace: "rasVoxel", locale: "fr-CA", messages: frCA });
+  instance.setLocale("en-CA", custom);
+  instance.on("error", event => {
+    viewerErrorMessage(event.code, custom);
+    viewerErrorCode(event.cause);
+    event.message.toString();
+  });
   instance.on("selection", point => point.storedVoxel);
   instance.on("playback", ({ id, playing }) => {
     const active: boolean = playing;

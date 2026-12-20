@@ -13,6 +13,7 @@ const features = {
 export function exampleCode(demo, markup, files, escape, standalone = false) {
   const names = new Set(features[demo] ?? [demo]);
   if (!standalone && demo !== "preview") names.add("guide");
+  names.add("viewer");
   if (demo !== "qc") {
     names.add("scans");
     names.add("sample");

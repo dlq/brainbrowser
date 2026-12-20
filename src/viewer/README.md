@@ -13,7 +13,7 @@ to try a synthetic scan. If you already have the archive, install it
 from the directory containing your application's `package.json`.
 
 ```sh
-npm install --offline --ignore-scripts ./brainbrowser-viewer-0.0.0-dev.53.tgz
+npm install --offline --ignore-scripts ./brainbrowser-viewer-0.0.0-dev.54.tgz
 ```
 
 The viewer includes geometry. Open `node_modules/@brainbrowser/viewer/dist/api.html`
@@ -62,6 +62,53 @@ modules in place. The browser tests use a nested path and a same-origin CSP.
 The host must permit those modules including dynamic imports. This build
 uses ES2022, AbortSignal.any, Canvas 2D, and native DecompressionStream
 for gzip. WebGL2 and ResizeObserver are needed for the optional 3D view.
+
+### Change the viewer language
+
+Each mount starts in Canadian English unless you choose another language.
+Supply the matching messages when you mount the viewer or switch languages.
+For example, start in French and let the host switch to English while
+the scan stays open.
+
+```js
+import { createViewer, createViewerLanguage } from "@brainbrowser/viewer";
+import { frCA } from "@brainbrowser/viewer/locales";
+
+const viewer = createViewer(document.querySelector("main"), {
+  locale: "fr-CA", messages: frCA
+});
+const french = createViewerLanguage("fr-CA", frCA);
+const offset = french.duration(2.5);
+const stamp = french.dateTime(new Date("2025-01-01T00:15:00Z"), {
+  timeZone: "America/Toronto", dateStyle: "medium", timeStyle: "short"
+});
+
+viewer.setLocale("en-CA");
+```
+
+Call `viewer.setLocale("fr-CA", frCA)` to return to French. Read `viewer.locale`
+to update your own controls. Changing languages preserves the scan, focus,
+crosshair, playback and 3D camera. The viewer updates its captions, keyboard
+instructions, screen reader announcements and recovery messages. The host
+owns menus and buttons. English-only applications can omit the locales import.
+
+Use `french.duration(point.timeSeconds)` for a known offset from the start of
+the acquisition. Keep a missing offset distinct from zero. The example shows
+2.5 seconds with a decimal comma. Use `french.dateTime` for a host-supplied
+instant, given as a `Date` or Unix milliseconds. Always choose a time zone.
+This example falls on 31 December in Toronto and 1 January in UTC. Request
+only `timeStyle` for a clock or only `dateStyle` for a calendar date. Keep a
+date without a time or zone separate from an instant. No timestamp is inferred
+from the scan. Display formatting never changes numbers in a finding.
+
+For another language, copy the keys of `enCA` into a plain object typed as
+`ViewerMessages`. Translate the sentences, keep placeholders such as
+`{coordinates}` and `{value}`, and reorder them as needed. Validate with
+`createViewerLanguage(locale, messages)`. Missing keys, extra keys, blank
+text and incorrect placeholders fail before a switch. Test both text
+directions with an asymmetric image. The order of the axes stays fixed.
+Use `number` and `list` on the returned formatter for your own measurements.
+Pass it to `setLanguage` on a standalone slice or volume view.
 
 ### Choose a centre on load and reset
 
@@ -157,7 +204,10 @@ This example limits local maps to 64 MiB and 256³ voxels.
   `ready`, later listeners and the load result reflect the latest selection.
   Streamed inputs emit a `header` with the expected frame count before
   preview. Selection `origin` distinguishes load, frame, position, reset,
-  restore and overlay. Error events report a stage and cause. Treat host errors as private.
+  restore and overlay. Error events include `stage`, `code`, a localized
+  `message` and the original `cause`. Show the message as plain text.
+  Keep the cause private. For `readScalarImage`, handle cancellation first,
+  then use `viewerErrorMessage(viewerErrorCode(error), frCA)` for French.
   Handle rejected operations, including AbortError on supersession.
   Call `dispose()` on removal, even after a failed load. Repeated disposal is safe.
 

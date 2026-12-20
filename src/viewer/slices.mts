@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Position, ScalarImage } from "../geometry/index.mjs";
-import { activeCanvas, createStatus, describeOverlay, describeVoxel } from "./readout.mjs";
+import { activeCanvas, createStatus, describeVoxel, readVoxelMeasurement, type Measurement } from "./readout.mjs";
+import { createViewerLanguage, type ViewerLanguage } from "./language.mjs";
 import { composePNG, context2D, PendingSliceContext } from "./png.mjs";
 import { colorIndex, lookup } from "./palette.mjs";
 import type { OverlayFrame } from "./overlay.mjs";
@@ -16,6 +17,7 @@ export { defaultSliceDisplay, normalizeSliceDisplay, type SliceDisplay, type Sli
 
 export interface SliceView {
   draw(image: ScalarImage, position: Position, frame: number, display: SliceDisplay, layer?: OverlayFrame): void;
+  setLanguage(next: ViewerLanguage): void;
   exportPNG(maxSize?: number, caption?: readonly string[], extraPanel?: HTMLCanvasElement): Promise<Blob>;
   dispose(): void;
 }
@@ -40,6 +42,7 @@ function paint(
   [low, high]: readonly number[],
   colors: number[][],
   inverted: boolean | undefined,
+  lang: ViewerLanguage,
   layer?: OverlayFrame["tiles"][number]
 ) {
   const { size, inset, labels, cursor, rows } = tile;
@@ -47,7 +50,6 @@ function paint(
   if (canvas.width !== size) canvas.width = canvas.height = size;
   canvas.dataset.plane = tile.name;
   canvas.dataset.slice = String(tile.slice);
-  const caption = tile.name + " " + tile.slice;
   const ctx = context2D(canvas);
   const pixels = ctx.createImageData(span, span);
   const data = pixels.data;
@@ -93,6 +95,7 @@ function paint(
     ctx.stroke();
   }
   const half = inset / 2;
+  ctx.direction = "ltr";
   ctx.textBaseline = "middle";
   ctx.textAlign = "center";
   ctx.font = "600 " + Math.round(inset * 0.6) + "px system-ui";
@@ -101,9 +104,25 @@ function paint(
   ctx.fillText(labels[1], size - half, size / 2, inset);
   ctx.fillText(labels[2], size / 2, half);
   ctx.fillText(labels[3], size / 2, size - half);
+  caption(ctx, tile, lang);
+}
+
+// Repaint only the caption margin when the language changes. Keep the
+// anatomical letters in their original positions and reading direction.
+function caption(
+  ctx: CanvasRenderingContext2D,
+  { plane, storedAxis, slice, inset, size }: SliceTile,
+  lang: ViewerLanguage
+) {
+  const text = storedAxis
+    ? lang.text("storedCaption", { axis: storedAxis, slice })
+    : lang.text(`${plane}Caption`, { slice });
+  ctx.fillStyle = "#060c15";
+  ctx.fillRect(0, 0, size / 2 - inset / 2, inset);
+  ctx.direction = lang.direction;
   ctx.textAlign = "left";
   ctx.fillStyle = "#e1e8f3";
-  ctx.fillText(caption, half, half);
+  ctx.fillText(text, inset / 2, inset / 2, size / 2 - inset);
 }
 
 const arrows = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"];
@@ -124,29 +143,23 @@ function describe(
   readout: string,
   lightbox: boolean,
   index: number,
-  count: number
+  count: number,
+  lang: ViewerLanguage
 ) {
   const [left, right, top, bottom] = tile.labels;
-  const panel = tile.name === tile.plane ? tile.name + " slice " : tile.name + " ";
+  const { storedAxis, plane, slice } = tile;
+  const panel = storedAxis
+    ? lang.text("storedSlice", { axis: storedAxis, slice })
+    : lang.text(`${plane}Slice`, { slice });
   const name =
-    (lightbox ? "Lightbox " + (index + 1) + " of " + count + ". " : "") +
+    (lightbox ? lang.text("lightboxTile", { index: index + 1, count }) + " " : "") +
     panel +
-    tile.slice +
-    ". Left " +
-    left +
-    ", right " +
-    right +
-    ", top " +
-    top +
-    ", bottom " +
-    bottom +
-    ".";
-  const instructions =
-    " Arrow keys move within the plane. Page Up and Page Down change slices. " +
-    "Home and End go to the first and last." +
-    (lightbox ? " Enter or Space selects this slice." : "");
+    " " +
+    lang.text("orientation", { left, right, top, bottom });
+  const instructions = lang.text("sliceInstructions") + (lightbox ? " " + lang.text("lightboxInstructions") : "");
+  attribute(canvas, "dir", lang.direction);
   attribute(canvas, "aria-label", name);
-  attribute(canvas, "aria-description", readout + instructions);
+  attribute(canvas, "aria-description", readout + " " + instructions);
   attribute(canvas, "aria-keyshortcuts", shortcuts + (lightbox ? " Enter Space" : ""));
   attribute(canvas, "aria-current", lightbox && tile.selected ? "true" : null);
 }
@@ -157,12 +170,15 @@ export function createSliceView(
   element: HTMLElement,
   select: (position: Position) => void,
   pendingPosition?: () => Position | undefined,
-  redraw?: () => void
+  redraw?: () => void,
+  lang: ViewerLanguage = createViewerLanguage()
 ): SliceView {
   const doc = element.ownerDocument;
   const grid = doc.createElement("div");
   grid.className = "brainbrowser-slices";
   grid.setAttribute("role", "group");
+  // The sequence of planes and lightbox tiles must never be mirrored.
+  grid.style.direction = "ltr";
   grid.style.display = "grid";
   grid.style.gap = "2px";
   const status = createStatus(grid);
@@ -171,6 +187,7 @@ export function createSliceView(
   const lost = new Set<HTMLCanvasElement>();
   let painted = false;
   let tiles: SliceTile[] = [];
+  let measurements: Measurement[] = [];
   let columns = 1;
   let disposed = false;
   let lightbox = false;
@@ -179,6 +196,32 @@ export function createSliceView(
 
   let mouseClick: HTMLCanvasElement | undefined;
   let drag: { id: number; canvas: HTMLCanvasElement; last: number; pending?: number; frame?: number } | undefined;
+
+  function updateText(report: boolean) {
+    attribute(grid, "aria-label", lang.text(lightbox ? "lightbox" : "volumeSlices"));
+    let message = "";
+    canvases.forEach((canvas, index) => {
+      const tile = tiles[index];
+      const text = describeVoxel(measurements[index], lang);
+      describe(canvas, tile, text, lightbox, index, tiles.length, lang);
+      if (report && tile.selected) message = text;
+    });
+    if (status.textContent !== message) status.textContent = message;
+  }
+
+  function setLanguage(next: ViewerLanguage) {
+    if (disposed) return;
+    lang = next;
+    grid.lang = lang.locale;
+    status.dir = lang.direction;
+    updateText(!!status.textContent);
+    if (!painted) return;
+    tiles.forEach((tile, index) => {
+      const ctx = canvases[index].getContext("2d");
+      if (ctx && !ctx.isContextLost?.()) caption(ctx, tile, lang);
+    });
+  }
+  setLanguage(lang);
 
   function hit(canvas: HTMLCanvasElement, event: MouseEvent) {
     const tile = tiles[canvases.indexOf(canvas)];
@@ -328,11 +371,11 @@ export function createSliceView(
     const range = [Infinity, -Infinity];
     const values = next.map(tile => sample(image, frame, tile, range));
     // Finish all decoder calls before changing the grid or any canvas.
-    const readouts = next.map(
-      (tile, index) =>
-        describeVoxel(image, tile.anchor, frame) +
-        (layer ? describeOverlay(layer.index, layer.tiles[index].anchor) : "")
-    );
+    const readouts = next.map((tile, index) => {
+      const measurement = readVoxelMeasurement(image, tile.anchor, frame);
+      if (layer) measurement.overlay = { frame: layer.index, value: layer.tiles[index].anchor };
+      return measurement;
+    });
     const presentation = image.presentation;
     const window = settings.window ?? presentation?.window ?? range;
     const inverted = presentation?.inverted;
@@ -351,6 +394,7 @@ export function createSliceView(
     }
     painted = false;
     tiles = next;
+    measurements = readouts;
     const active = activeCanvas(grid);
     const focused = active ? canvases.indexOf(active) : -1;
     const report = announce || (focused >= 0 && position === deferred);
@@ -364,10 +408,8 @@ export function createSliceView(
           );
     lightbox = settings.layout === "lightbox";
     columns = lightbox ? Math.ceil(Math.sqrt(tiles.length)) : tiles.length;
-    attribute(grid, "aria-label", lightbox ? "Lightbox" : "Volume slices");
     grid.style.gridTemplateColumns = "repeat(" + columns + ", minmax(0, 1fr))";
     trim(tiles.length);
-    let message = "";
     tiles.forEach((tile, index) => {
       if (!canvases[index]) {
         const canvas = doc.createElement("canvas");
@@ -382,14 +424,12 @@ export function createSliceView(
       }
       const canvas = canvases[index];
       canvas.tabIndex = !lightbox || index === entry ? 0 : -1;
-      describe(canvas, tile, readouts[index], lightbox, index, tiles.length);
-      if (report && tile.selected) message = readouts[index];
-      paint(canvas, tile, values[index], window, colors, inverted, layer?.tiles[index]);
+      paint(canvas, tile, values[index], window, colors, inverted, lang, layer?.tiles[index]);
     });
     if (lost.size) throw new Error("Canvas 2D unavailable");
     canvases.forEach(context2D);
     painted = true;
-    if (status.textContent !== message) status.textContent = message;
+    updateText(report);
     if (focused >= tiles.length) canvases[entry].focus({ preventScroll: true });
   }
 
@@ -407,9 +447,10 @@ export function createSliceView(
     stopDrag();
     mouseClick = undefined;
     tiles = [];
+    measurements = [];
     trim(0);
     grid.remove();
   }
 
-  return { draw, exportPNG, dispose };
+  return { draw, setLanguage, exportPNG, dispose };
 }

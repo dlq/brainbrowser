@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { createViewer } from "./vendor/viewer/index.mjs";
-import { example, measurement, sampleHash } from "./scans.mjs";
+import { createViewer, measurement } from "./viewer.mjs";
+import { example, sampleHash } from "./scans.mjs";
 
 const panel = document.querySelector("[data-demo]");
 const { demo, guide, source } = panel.dataset;
@@ -33,7 +33,7 @@ viewer.on("error", ({ stage }) => {
   if (stage === "load") failed();
 });
 viewer.on("selection", point => {
-  readout.value = measurement(point, true);
+  readout.value = measurement(point);
   if (point.provisional) return;
   expand.href = "examples/index.html" + sampleHash(demo === "cutaway" ? "cutaway" : source, point);
   expand.hidden = false;

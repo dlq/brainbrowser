@@ -1,5 +1,17 @@
 # Check keyboard and screen reader access
 
+## Language changes in the private dev.54 preview
+
+With `npm run docs:serve`, open the French playback example at
+[localhost](http://127.0.0.1:8012/fr/examples/playback.html). Focus each
+canvas and check the spoken plane, voxel, frame and value. Compare the same
+point in English. Use the [host example](../../src/viewer/README.md#change-the-viewer-language)
+to switch languages while a slice or the 3D target has focus. Confirm focus
+remains on the same element and the next announcement uses the new language.
+Check one negative value, a decimal fraction, an overlay and a loading
+error. Record the chosen voices and whether automatic language switching
+was enabled. Keep results separate from the English-only dev.53 viewer.
+
 ## Manual screen reader trial
 
 Use a clean checkout and the [test toolchain](../README.md#command-line).

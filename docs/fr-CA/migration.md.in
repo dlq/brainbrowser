@@ -326,13 +326,29 @@ Après un saut en attente ou pendant la lecture, écoutez l’événement `error
 à l’étape `playback`. Actualisez le bouton selon `viewer.playing`. Aucun
 changement aux imports ni aux enregistrements n’est requis.
 
+La visionneuse dev.54 est une version de développement privée avec la
+géométrie dev.37. L’anglais canadien reste la langue par défaut. Pour
+passer au français canadien dans une visionneuse déjà ouverte, importez
+`frCA` de `@brainbrowser/viewer/locales` et appelez
+`viewer.setLocale("fr-CA", frCA)`. Revenez à l’anglais avec
+`viewer.setLocale("en-CA")`. Vérifiez que le voxel sélectionné, l’image
+de la série et la mesure restent les mêmes. Conservez la préférence
+linguistique dans l’application hôte.
+
+L’événement `error` fournit aussi un code stable (`code`) et un message
+dans la langue choisie (`message`). Utilisez le code pour déterminer
+comment réagir et affichez le message à l’écran. Gardez `cause`
+confidentiel. Pour revenir à dev.53, retirez l’importation du catalogue et
+les appels de changement de langue. Réutilisez les messages de l’application
+hôte pour chaque étape (`stage`).
+
 Gardez la visionneuse dev.43 et la géométrie dev.29 comme référence stable.
-Comparez la version candidate à dev.52 avec la géométrie dev.37 pour isoler
-la correction de la lecture.
+Comparez dev.54 à la version d’évaluation figée dev.53 pour isoler les
+changements apportés à la visionneuse.
 
 Après configuration dans une copie complète du dépôt dérivé, comparez la
-version candidate aux 45 versions précédentes, de [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
-à [dev.52](https://github.com/dlq/brainbrowser/commit/18d7e49f19d6e9b8a1c773ad69956cc8dab67ee5).
+version candidate aux 46 versions précédentes, de [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
+à [dev.53](https://github.com/dlq/brainbrowser/commit/3888a226a79d40d6482b5cde644ae32f7650822b).
 Le [script de mise à niveau](../../test/verify-upgrade.mjs) recompile chaque
 révision à partir des objets Git locaux dans un répertoire temporaire,
 vérifie l’empreinte SHA-256 de l’archive et prépare le paquet courant.
@@ -343,7 +359,7 @@ limité peut ne pas contenir la révision de référence.
 
 Pour utiliser des archives conservées, vérifiez chaque empreinte SHA-256
 dans l’inventaire correspondant avant le [test de retour en arrière](../../test/verify-rollback.mjs).
-Répétez les deux commandes ci-dessous avec dev.52 en premier argument.
+Répétez les deux commandes ci-dessous avec dev.53 en premier argument.
 
 <!-- code -->
 

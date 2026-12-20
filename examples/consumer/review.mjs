@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { fixed, language } from "./viewer.mjs";
 export async function setup({ viewer, controls, status, scan, signal }) {
   const save = document.createElement("button");
   const restore = document.createElement("button");
@@ -17,11 +18,11 @@ export async function setup({ viewer, controls, status, scan, signal }) {
     if (!saved) return;
     const origin = saved.state.worldMM;
     const offset = origin && point.worldMM
-      ? Math.hypot(...point.worldMM.map((value, i) => value - origin[i])).toFixed(1) + " mm from saved voxel"
+      ? fixed(Math.hypot(...point.worldMM.map((value, i) => value - origin[i])), 1) + " mm from saved voxel"
       : "Distance unavailable";
     const difference = Number((point.value - saved.value).toFixed(3));
     const change = Number.isFinite(point.value)
-      ? "Value change " + (difference > 0 ? "+" : "") + difference
+      ? "Value change " + (difference > 0 ? "+" : "") + language.number(difference)
       : "Value unavailable";
     comparison.value = offset + " · " + change;
   }
@@ -31,8 +32,8 @@ export async function setup({ viewer, controls, status, scan, signal }) {
       saved = viewer.captureFinding(scan.source);
       compare(viewer.selection);
       restore.disabled = false;
-      status.textContent = "Saved voxel " + saved.state.storedVoxel.join(", ") +
-        " with value " + saved.value + ". Move the crosshair to compare.";
+      status.textContent = "Saved voxel " + language.list(saved.state.storedVoxel) +
+        " with value " + language.number(saved.value) + ". Move the crosshair to compare.";
     } catch {
       status.textContent = "Could not save this point. Select a voxel with a value.";
     }
@@ -43,8 +44,8 @@ export async function setup({ viewer, controls, status, scan, signal }) {
       const finding = saved;
       const result = await viewer.restoreFinding(scan.source, finding, { signal });
       if (signal.aborted || saved !== finding) return;
-      status.textContent = "Verified and restored voxel " + result.state.storedVoxel.join(", ") +
-        " with value " + result.value + ".";
+      status.textContent = "Verified and restored voxel " + language.list(result.state.storedVoxel) +
+        " with value " + language.number(result.value) + ".";
     } catch (error) {
       if (signal.aborted || error.name === "AbortError" || !viewer.selection) return;
       status.textContent = "Could not verify this point. Save a new finding and try again.";

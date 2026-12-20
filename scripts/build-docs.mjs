@@ -35,7 +35,7 @@ const packages = ["viewer", "geometry"].map(id => {
   const { version } = JSON.parse(read("src/" + id + "/package.json"));
   return { id, version, file: `brainbrowser-${id}-${version}.tgz` };
 });
-const samples = ["index.html", "index.mjs", "sample.mjs", "scans.mjs", "playback.html", "playback.mjs",
+const samples = ["index.html", "index.mjs", "sample.mjs", "scans.mjs", "viewer.mjs", "playback.html", "playback.mjs",
   "findings.html", "findings.mjs", "examples.css", "cutaway.mjs", "signal.mjs", "workspace.mjs",
   "review.html", "qc.mjs", "qc.css"];
 function installExamples({ output, publishing, write }) {

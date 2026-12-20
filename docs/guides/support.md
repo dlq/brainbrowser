@@ -12,6 +12,7 @@ the library is in preview. The following decisions describe this fork.
 | --- | --- |
 | `@brainbrowser/viewer` | Start here for loading, linked slices, navigation, playback, overlays, saved findings, PNG export and disposal. |
 | `@brainbrowser/viewer/geometry` | Use for coordinates, measurements, comparisons and registration in a viewer app. |
+| `@brainbrowser/viewer/locales` | Use the [English and French messages](../../src/viewer/README.md#change-the-viewer-language) or translate a catalogue for your app. |
 | `@brainbrowser/viewer/slices` | Advanced use when your app manages drawing and disposal directly. |
 | `@brainbrowser/viewer/surface` | Advanced use with decoded meshes and a [host-supplied Three.js engine](../../src/viewer/README.md#optional-surface-adapter). |
 | `@brainbrowser/viewer/volume3d` | Experimental, including 3D controls on the main viewer. Keep slices available on devices where WebGL2 fails. |

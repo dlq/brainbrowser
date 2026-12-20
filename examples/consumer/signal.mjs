@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { formatSignal } from "./scans.mjs";
+import { formatSignal, signalList } from "./viewer.mjs";
 
 // Thresholds apply only to the public eight-frame excerpt.
 const threshold = 5;
@@ -153,7 +153,7 @@ export function showSignal({ viewer, scan, anchor, status, signal, seek }) {
       stats.textContent = (samples.length < frames ? "Sample mean " : "Mean ") +
         formatSignal(average) + " · Δ " + (delta > 0 ? "+" : "") + formatSignal(delta);
       plot.setAttribute("aria-label", frames <= 20
-        ? "Voxel signal by frame. " + values.map(v => Number(formatSignal(v))).join(", ")
+        ? "Voxel signal by frame. " + signalList(values)
         : "Voxel signal over " + frames + " frames. Use the frame slider to inspect values.");
     } catch {
       if (signal.aborted || viewer.selection !== point) return;

@@ -13,6 +13,7 @@ qui suivent concernent cette version dérivée du projet.
 | --- | --- |
 | `@brainbrowser/viewer` | Point de départ pour le chargement, les coupes liées, la navigation, la lecture, les superpositions, les mesures enregistrées, l’exportation en PNG et la libération des ressources. |
 | `@brainbrowser/viewer/geometry` | Coordonnées, mesures, comparaisons et recalage dans une application de visualisation. |
+| `@brainbrowser/viewer/locales` | Utilisez les [messages en anglais et en français](../../src/viewer/README.md#change-the-viewer-language) ou traduisez un catalogue pour votre application. |
 | `@brainbrowser/viewer/slices` | Usage avancé lorsque votre application gère directement le rendu et la libération des ressources. |
 | `@brainbrowser/viewer/surface` | Usage avancé avec des maillages décodés et un [moteur Three.js fourni par l’application hôte](../../src/viewer/README.md#optional-surface-adapter). |
 | `@brainbrowser/viewer/volume3d` | Expérimental, y compris les commandes 3D de la visionneuse principale. Gardez les coupes accessibles sur les appareils où WebGL2 échoue. |

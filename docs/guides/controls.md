@@ -4,6 +4,10 @@
 Click or tap a slice to move the crosshair. Drag with the mouse to follow
 a structure. The three slices meet at the selected point.
 
+In the examples, focus a slice with the keyboard to hear its position,
+voxel value and controls with a screen reader. Changing the language
+of this page reloads the example.
+
 ## Adjust image contrast
 
 In the public T1 example, pick a voxel and watch its value as you move

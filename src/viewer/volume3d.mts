@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Position, ScalarImage } from "../geometry/index.mjs";
-import { createStatus, describeOverlay, describeVoxel } from "./readout.mjs";
+import { createViewerLanguage, type ViewerLanguage } from "./language.mjs";
+import { createStatus, describeVoxel, readVoxelMeasurement, type Measurement } from "./readout.mjs";
 import type { VolumeTint } from "./overlay.mjs";
 import type { ColorMap } from "./palette.mjs";
 import type { Octant, VolumeCamera, VolumeDisplay } from "./state.mjs";
@@ -23,7 +24,7 @@ export function faceOctant([x, y, z]: Octant, zoom = 1): VolumeCamera {
 
 interface Scene extends VolumeFrame {
   // Keep the measurement with the texture when a paged seek evicts its samples.
-  measurement?: string;
+  measurement?: Measurement;
 }
 
 /** Orthographic RAS volume projection. Pointer and keyboard picks select the
@@ -34,7 +35,8 @@ export function createVolumeView(
   select: (position: Position) => void,
   onCamera?: (camera: VolumeCamera) => void,
   onError?: (error: Error) => void,
-  frameResident: () => boolean = () => true
+  frameResident: () => boolean = () => true,
+  lang: ViewerLanguage = createViewerLanguage()
 ) {
   const doc = element.ownerDocument;
   const panel = doc.createElement("div");
@@ -42,7 +44,6 @@ export function createVolumeView(
   const canvas = panel.appendChild(doc.createElement("canvas"));
   canvas.tabIndex = 0;
   canvas.setAttribute("role", "application");
-  canvas.setAttribute("aria-label", "3D volume");
   canvas.style.display = "block";
   canvas.style.outlineOffset = "-3px";
   canvas.style.width = canvas.style.height = "100%";
@@ -92,46 +93,75 @@ export function createVolumeView(
   const arrows = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"];
   const baseKeys = arrows.join(" ") + " Enter Space ";
   const aimKeys = "Home Escape " + arrows.map(key => "Shift+" + key).join(" ");
-  const controls = "Arrow keys rotate. Plus and minus zoom. Enter or Space starts aiming.";
-  const aiming =
-    "Arrow keys move one pixel. Hold Shift for larger steps. Home centres the target. " +
-    "Enter or Space selects. Escape cancels.";
   function readout({ image, frame, tint }: Scene, point: Position) {
-    const voxel = describeVoxel(image, point, frame);
-    const xyz = tint && image.locate(point).nearestStoredVoxel;
-    return voxel + (tint && xyz ? describeOverlay(tint.index, tint.selected(xyz)) : "");
+    const sample = readVoxelMeasurement(image, point, frame);
+    if (tint && sample.xyz) sample.overlay = { frame: tint.index, value: tint.selected(sample.xyz) };
+    return sample;
   }
-  function cameraInfo(camera: VolumeCamera) {
-    return (
-      "Yaw " +
-      Math.round(camera.yaw) +
-      " degrees, pitch " +
-      Math.round(camera.pitch) +
-      " degrees, zoom " +
-      Math.round(100 * camera.zoom) +
-      " percent."
-    );
+  function location() {
+    if (aim) {
+      return lang.text("target", { column: aim.x + 1, width: canvas.width, row: aim.y + 1, height: canvas.height });
+    }
+    if (!scene) return "";
+    const { camera } = scene.display;
+    return lang.text("camera", {
+      yaw: Math.round(camera.yaw),
+      pitch: Math.round(camera.pitch),
+      zoom: Math.round(100 * camera.zoom)
+    });
   }
   function describe() {
-    if (!scene?.measurement) return "";
+    if (!scene?.measurement || !gpu) return;
     const {
       measurement,
-      display: { camera, cutaway, cutawaySpace }
+      display: { cutaway, cutawaySpace }
     } = scene;
-    const basis = cutawaySpace === "rasVoxel" ? "Native slice cutaway " : "Cutaway ";
     const corner = cutaway
-      ? basis +
-        (cutaway[0] > 0 ? "right" : "left") +
-        (cutaway[1] > 0 ? " anterior" : " posterior") +
-        (cutaway[2] > 0 ? " superior." : " inferior.")
-      : "No cutaway.";
-    const location = aim
-      ? "Column " + (aim.x + 1) + " of " + canvas.width + ", row " + (aim.y + 1) + " of " + canvas.height + "."
-      : cameraInfo(camera);
-    const info = [measurement, corner, location, aim ? aiming : controls].join(" ");
+      ? lang.text(cutawaySpace === "rasVoxel" ? "nativeCutaway" : "cutaway", {
+          side: lang.text(cutaway[0] > 0 ? "right" : "left"),
+          front: lang.text(cutaway[1] > 0 ? "anterior" : "posterior"),
+          height: lang.text(cutaway[2] > 0 ? "superior" : "inferior")
+        })
+      : lang.text("noCutaway");
+    const info = [
+      describeVoxel(measurement, lang),
+      corner,
+      location(),
+      lang.text(aim ? "aiming" : "volumeControls")
+    ].join(" ");
     if (canvas.getAttribute("aria-description") !== info) canvas.setAttribute("aria-description", info);
-    return location;
   }
+
+  // Remember the meaning of the last keyboard response, never an old
+  // translated string or a reference to an evicted image.
+  type Response =
+    | Measurement
+    | "selectionUnchanged"
+    | "noVisibleSample"
+    | "waitingForFrame"
+    | "volumeControls"
+    | "aiming"
+    | "location";
+  let response: Response | undefined;
+  function announce(next?: Response) {
+    response = next;
+    let message = "";
+    if (typeof next === "object") message = describeVoxel(next, lang);
+    else if (next === "aiming") message = location() + " " + lang.text("aiming");
+    else if (next === "location") message = location();
+    else if (next) message = lang.text(next);
+    if (status.textContent !== message) status.textContent = message;
+  }
+  function setLanguage(next: ViewerLanguage) {
+    if (disposed) return;
+    lang = next;
+    panel.lang = lang.locale;
+    panel.dir = lang.direction;
+    canvas.setAttribute("aria-label", lang.text("volume"));
+    describe();
+    announce(response);
+  }
+  setLanguage(lang);
   function setTarget(next?: typeof aim) {
     if (!next || !aim) {
       marker.hidden = !next;
@@ -142,7 +172,7 @@ export function createVolumeView(
       marker.style.left = ((aim.x + 0.5) * 100) / canvas.width + "%";
       marker.style.top = ((aim.y + 0.5) * 100) / canvas.height + "%";
     }
-    return describe();
+    describe();
   }
   setTarget();
 
@@ -201,7 +231,7 @@ export function createVolumeView(
     tint?: VolumeTint
   ) {
     if (disposed) return;
-    if (status.textContent) status.textContent = "";
+    announce();
     const next = { image, position, frame, display, colorMap, tint };
     if (!gpu || gl.isContextLost()) {
       scene = next;
@@ -259,21 +289,21 @@ export function createVolumeView(
         // A linked slice can reject an otherwise valid GPU pick before
         // changing the selection. Keep the scene and let the user retry.
         if (!(error instanceof PendingSliceContext)) throw error;
-        status.textContent = "Selection unchanged. Retry after the slices return.";
+        announce("selectionUnchanged");
         return;
       }
     }
     if (keyboard && scene?.image === picked.image && scene.frame === picked.frame) {
       // Standalone callers can handle the pick without redrawing. The
       // embedded viewer redraws synchronously or queues it for a later frame.
-      if (!point) status.textContent = "No visible sample.";
-      else if (!frameResident()) status.textContent = "Waiting for the image frame";
-      else status.textContent = scene === picked ? readout(scene, point) : (scene.measurement ?? "");
+      if (!point) announce("noVisibleSample");
+      else if (!frameResident()) announce("waitingForFrame");
+      else announce(scene === picked ? readout(scene, point) : scene.measurement);
     }
   }
   function stopAiming() {
     if (aim) setTarget();
-    if (status.textContent) status.textContent = "";
+    announce();
   }
   canvas.addEventListener("blur", stopAiming, listener);
   canvas.addEventListener(
@@ -299,25 +329,26 @@ export function createVolumeView(
           setTarget();
           pick(x, y, true);
         } else {
-          status.textContent =
-            setTarget({ x: Math.floor(canvas.width / 2), y: Math.floor(canvas.height / 2) }) + " " + aiming;
+          setTarget({ x: Math.floor(canvas.width / 2), y: Math.floor(canvas.height / 2) });
+          announce("aiming");
         }
         return;
       }
       if (aim) {
         if (key === "Escape") {
           setTarget();
-          status.textContent = controls;
+          announce("volumeControls");
         } else if (key === "Home" || arrows.includes(key)) {
           const move = (n: number, size: number, delta: number) => {
             if (key === "Home") return Math.floor(size / 2);
             const step = event.shiftKey ? Math.max(1, Math.round(size / 10)) : 1;
             return Math.max(0, Math.min(size - 1, n + delta * step));
           };
-          status.textContent = setTarget({
+          setTarget({
             x: move(aim.x, canvas.width, Number(key === "ArrowRight") - Number(key === "ArrowLeft")),
             y: move(aim.y, canvas.height, Number(key === "ArrowDown") - Number(key === "ArrowUp"))
           });
+          announce("location");
         } else return;
         event.preventDefault();
         return;
@@ -346,7 +377,7 @@ export function createVolumeView(
         default:
           return;
       }
-      if (scene) status.textContent = cameraInfo(scene.display.camera);
+      if (scene) announce("location");
       event.preventDefault();
     },
     listener
@@ -435,6 +466,7 @@ export function createVolumeView(
   resize.observe(element);
   return {
     draw,
+    setLanguage,
     /** Refresh at the current panel size and copy in the same task. */
     captureCanvas() {
       if (!scene || !gpu || disposed || gl.isContextLost()) throw new Error("No volume image to export");
@@ -448,6 +480,7 @@ export function createVolumeView(
       lifetime.abort();
       resize.disconnect();
       scene = undefined;
+      response = undefined;
       gpu?.dispose();
       gpu = undefined;
       gl.getExtension("WEBGL_lose_context")?.loseContext();

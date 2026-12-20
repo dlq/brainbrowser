@@ -13,6 +13,7 @@ import { verifyMaskDemo } from "./verify-mask-demo.mjs";
 import { verifyFindings, verifyFindingFiles } from "./verify-findings.mjs";
 import { verifyPlayback } from "./verify-playback.mjs";
 import { verifyLoadLifecycle } from "./verify-load-lifecycle.mjs";
+import { verifyLocalization } from "./verify-localization.mjs";
 import { verifyViewerSignals } from "./verify-navigation.mjs";
 import { verifyPlaybackControls } from "./verify-playback-controls.mjs";
 import { verifyDeferredKeys } from "./verify-deferred-keys.mjs";
@@ -464,6 +465,7 @@ async function verifyScale(browser, url, deviceScaleFactor) {
     await verifyPNG(page);
     await verifyOverlay(page);
     if (deviceScaleFactor === 1) {
+      await verifyLocalization(page);
       await verifyMesh(page);
       await verifyModernSurface(page);
       await demo(page, url);

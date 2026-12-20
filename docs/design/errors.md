@@ -7,6 +7,30 @@ to the current load and display a measurement only while it remains valid.
 The [troubleshooting guide](../guides/troubleshooting.md) explains each
 recovery from the user's point of view.
 
+## Localized error events
+
+Starting with private dev.54, a typed viewer error event includes the
+original `id`, `stage` and `cause` plus a stable `code` and a localized
+`message`. Show the message as plain text. Never display or send the
+exception automatically. Use the code to choose a recovery action.
+
+| Code | Check first |
+| --- | --- |
+| `invalid-options` | Format, compression, loading mode and limits in the host request. |
+| `input-limit` | A limit the reader knows was exceeded. |
+| `image-read` | Completeness, format and configured limits. A decoder can report the same failure for a truncated or oversized image. |
+| `load-failed` | Other load or display failures, including exceptions from the host. |
+| `playback-failed` | The current selection and whether playback stopped. |
+| `volume-failed` | Whether a valid slice view is still available. |
+
+For a standalone `readScalarImage` rejection, handle cancellation first.
+Use `viewerErrorCode(cause)` from the same module instance. For a known
+code, `viewerErrorMessage(code, messages)` uses the host’s chosen catalogue,
+including after a language change. Keep ordinary thrown exceptions for
+developer diagnostics. See the [English](../../src/viewer/error-en.mts)
+and [French](../../src/viewer/error-fr.mts) recovery text and
+[error tests](../../test/viewer-errors.test.mjs).
+
 ## Typed viewer
 
 | Operation | Failure signal | What the host can rely on |

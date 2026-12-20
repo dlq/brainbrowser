@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { createViewer } from "./vendor/viewer/index.mjs";
-import { example, loadSample, measurement, sampleRoute } from "./scans.mjs";
+import { createViewer, language, measurement } from "./viewer.mjs";
+import { example, loadSample, sampleRoute } from "./scans.mjs";
 import { attachTools } from "./workspace.mjs";
 
 const byId = id => document.getElementById(id);
@@ -31,11 +31,11 @@ async function openScan(file, { kind, selection, cutaway } = {}) {
 
   viewer.on("selection", point => {
     const second = point.overlay?.source.id === "comparison" && point.overlay;
-    byId("readout").value = measurement(point, true) +
-      (second ? " · B " + (Number.isFinite(second.value) ? Number(second.value.toPrecision(6)) : "unavailable") : "");
-    byId("precision").textContent = "Stored voxel " + point.storedVoxel.join(", ") +
-      " · Frame index " + point.frame + " · Value " + (point.value ?? "unavailable") +
-      (point.worldMM ? " · RAS " + point.worldMM.map(n => Number(n.toFixed(3))).join(", ") + " mm" : " · Storage coordinates only");
+    byId("readout").value = measurement(point) +
+      (second ? " · B " + (Number.isFinite(second.value) ? language.number(Number(second.value.toPrecision(6))) : "unavailable") : "");
+    byId("precision").textContent = "Stored voxel " + language.list(point.storedVoxel) +
+      " · Frame index " + point.frame + " · Value " + language.number(point.value) +
+      (point.worldMM ? " · RAS " + language.list(point.worldMM.map(n => Number(n.toFixed(3)))) + " mm" : " · Storage coordinates only");
   });
   viewer.on("preview", () => {
     feedback.textContent = "First frame ready. Reading the rest of the scan…";

@@ -15,6 +15,7 @@ them. Package names and release authority remain provisional.
 | --- | --- |
 | `@brainbrowser/viewer` | Support the documented types, functions and viewer members, subject to the 3D exception below. Include disposal, ownership, cancellation, coordinate conventions and saved records in compatibility reviews. |
 | `@brainbrowser/viewer/geometry` | Support the whole root, including its 45 functions and 77 exported types. Use this instance for live fields passed to the viewer. |
+| `@brainbrowser/viewer/locales` | Support complete enCA and frCA catalogues for the typed viewer. Keep message keys and placeholder names stable across translations. |
 | `@brainbrowser/viewer/slices` | Support direct slice drawing for hosts that manage rendering and disposal. Use `viewer.setOverlay` for overlay preparation. |
 | `@brainbrowser/viewer/surface` | Support the indexed mesh adapter with the [tested Three.js r187 host](../../src/viewer/README.md#optional-surface-adapter). No general Three.js version guarantee. |
 | `@brainbrowser/viewer/volume3d` | Experimental. This also applies to `viewer.setVolume`, `viewer.volumeMode`, 3D camera, cutaway and tint settings. Keep testing saved scenes and slice fallback while [device validation](../../PLANS.md#milestone-status) is pending. |

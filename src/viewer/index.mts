@@ -8,6 +8,8 @@ import { readImage, type ImageSource, type LoadedImage, type LoadOptions } from 
 import { playback, type PlaybackClock, type PlaybackMode } from "./playback.mjs";
 import { PendingSliceContext, type PNGOptions } from "./png.mjs";
 import { mountPanels } from "./panels.mjs";
+import { createViewerLanguage, type ViewerMessages } from "./language.mjs";
+import { viewerError, type ViewerErrorCode } from "./errors.mjs";
 import {
   prepareOverlay,
   type PreparedOverlay,
@@ -19,6 +21,9 @@ import { restoreViewerState, type SourceRef } from "../geometry/viewer-state.mjs
 import { captureFinding, parseFinding, verifyFinding, type Finding } from "../geometry/finding.mjs";
 import { captureSelection, captureSession, restoreSession, type VolumeDisplay, type VolumeMode } from "./state.mjs";
 export type { Finding, SourceRef };
+export { createViewerLanguage, type ViewerMessages, type ViewerErrorCode };
+export type { ViewerLanguage } from "./language.mjs";
+export { viewerErrorCode, viewerErrorMessage } from "./errors.mjs";
 export type { Octant, SessionState, VolumeCamera, VolumeDisplay, VolumeMode } from "./state.mjs";
 export type { OverlaySample, OverlaySource, OverlayState, OverlayStyle, SliceOverlay } from "./overlay.mjs";
 export { createIndexedGzipReader, type GzipMember, type IndexedGzipOptions } from "./indexed-gzip.mjs";
@@ -48,9 +53,11 @@ export interface ViewerEvents {
   ready: Selection;
   /** Settled Play/Pause state, including visibility changes and the end of a series. */
   playback: { readonly id: number; readonly playing: boolean };
-  error: { id: number; stage: "load" | "playback" | "volume"; cause: unknown };
+  error: { id: number; stage: "load" | "playback" | "volume"; cause: unknown; code: ViewerErrorCode; message: string };
 }
 export interface ViewerOptions {
+  locale?: string;
+  messages?: ViewerMessages;
   display?: Partial<SliceDisplay>;
   clock?: PlaybackClock;
   /** Axis order for the initial and reset centre. Unoriented images use storage order. */
@@ -83,6 +90,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   const doc = element.ownerDocument;
   const win = doc.defaultView;
   if (!win) throw new Error("A window is required to display images");
+  let language = createViewerLanguage(options.locale, options.messages);
   const initial = normalizeSliceDisplay(options.display);
   const { centerSpace = "storedVoxel" } = options;
   if (centerSpace !== "storedVoxel" && centerSpace !== "rasVoxel") throw new RangeError("Invalid centre space");
@@ -101,23 +109,27 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     id = 0,
     navigation = 0;
   let layer: PreparedOverlay | undefined;
-  const panels = mountPanels(element, {
-    requireImage: loaded,
-    setPosition,
-    frameResident,
-    draw,
-    redrawSlices,
-    fallback,
-    get hasImage() {
-      return !!current;
+  const panels = mountPanels(
+    element,
+    {
+      requireImage: loaded,
+      setPosition,
+      frameResident,
+      draw,
+      redrawSlices,
+      fallback,
+      get hasImage() {
+        return !!current;
+      },
+      get display() {
+        return display;
+      },
+      get pendingPosition() {
+        return pendingPosition;
+      }
     },
-    get display() {
-      return display;
-    },
-    get pendingPosition() {
-      return pendingPosition;
-    }
-  });
+    language
+  );
 
   function assertLive() {
     if (lifetime.signal.aborted) throw new Error("Viewer disposed");
@@ -215,7 +227,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     // from its focus handler as soon as the first canvas becomes active.
     if (!redrawSlices()) return false;
     panels.releaseVolume();
-    emit("error", { id: ticket, stage: "volume", cause });
+    emit("error", { id: ticket, stage: "volume", cause, ...viewerError("volume", cause, language) });
     return true;
   }
   // A one-frame cache may reuse some visible pages during navigation.
@@ -439,7 +451,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       cancel: handle => win.cancelAnimationFrame(handle)
     },
     move,
-    cause => emit("error", { id, stage: "playback", cause }),
+    cause => emit("error", { id, stage: "playback", cause, ...viewerError("playback", cause, language) }),
     playing => emit("playback", Object.freeze({ id, playing }))
   );
   function pause() {
@@ -489,7 +501,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     // A fatal draw can happen while a preview still awaits its tail.
     // Aborting clears the view and prevents that load publishing ready.
     request?.abort(cause);
-    emit("error", { id: failed, stage: "load", cause });
+    emit("error", { id: failed, stage: "load", cause, ...viewerError("load", cause, language) });
   }
 
   async function load(source: ImageSource, config: LoadOptions = {}) {
@@ -596,6 +608,15 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     pause,
     sampleSeries,
     setVolume,
+    get locale() {
+      return language.locale;
+    },
+    setLocale(locale: string, messages?: ViewerMessages) {
+      assertLive();
+      const next = createViewerLanguage(locale, messages);
+      panels.setLanguage(next);
+      language = next;
+    },
     /** Synchronous, read-only sampling of resident data. Preview promotion, replacement,
      * failure and disposal revoke this view. Acquire it again on each new load event. */
     get image() {

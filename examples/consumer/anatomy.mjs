@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { language } from "./viewer.mjs";
 import { readScalarImage } from "./vendor/viewer/index.mjs";
 import { createSliceView, normalizeSliceDisplay } from "./vendor/viewer/slices.mjs";
 
@@ -25,7 +26,7 @@ export async function showAnatomy(viewer, signal, unavailable) {
   host.inert = true;
   host.setAttribute("aria-hidden", "true");
   const settings = normalizeSliceDisplay({ window: [25, 245] });
-  const slices = createSliceView(host, () => {});
+  const slices = createSliceView(host, () => {}, undefined, undefined, language);
   let point;
   function update(selection) {
     if (host.hidden || selection.storedVoxel.join(",") === point) return;

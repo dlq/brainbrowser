@@ -4,7 +4,8 @@ import test from "node:test";
 import { createScalarImage } from "../build/geometry/scalar-image.mjs";
 import { layoutSlices, normalizeSliceDisplay } from "../build/viewer/slice-layout.mjs";
 import { colorIndex } from "../build/viewer/palette.mjs";
-import { describeVoxel } from "../build/viewer/readout.mjs";
+import { describeVoxel, readVoxelMeasurement } from "../build/viewer/readout.mjs";
+import { createViewerLanguage } from "../build/viewer/language.mjs";
 
 function pick(tile, x, y) {
   const index = tile.indexAt(x, y);
@@ -58,7 +59,7 @@ test("a reversed slice includes the low stored edge and excludes the high edge",
   assert.equal(pick(tile, 144, 144), null);
   assert.deepEqual(pick(tile, 144.001, 144.001), [1, 1, 0]);
   const outside = { space: "storedVoxel", xyz: [1.5, 0, 0] };
-  assert.equal(describeVoxel(image, outside, 0), "Outside the image.");
+  assert.equal(describeVoxel(readVoxelMeasurement(image, outside, 0), createViewerLanguage()), "Outside the image.");
   assert.throws(() => layoutSlices(image, outside, normalizeSliceDisplay({})), /outside the image/);
 });
 

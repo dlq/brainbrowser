@@ -76,7 +76,9 @@ function paint(canvas, samples, differences, mask, mirrored) {
   canvas.style.transform = mirrored ? "scaleX(-1)" : "";
 }
 
-export function drawPanels(scans, cursor, frames, labels, view) {
+const plain = { number: String, list: values => values.join(", ") };
+
+export function drawPanels(scans, cursor, frames, labels, view, format = plain) {
   const { mode, tileSize, flickerSide, boundaries, zoom, mirrored } = view;
   const planes = {};
   for (const side of ["a", "b"]) {
@@ -111,9 +113,9 @@ export function drawPanels(scans, cursor, frames, labels, view) {
     panel.querySelector(".horizontal").style.top = percent((size - 1 - y - top) * zoom);
     panel.querySelector(".left").textContent = mirrored ? "R" : "L";
     panel.querySelector(".right").textContent = mirrored ? "L" : "R";
-    panel.querySelector(".meta").textContent = "z = " + z + " / 8\nt = " + t + " / 4\n" + 1 / zoom + " mm/px";
+    panel.querySelector(".meta").textContent = "z = " + z + " / 8\nt = " + t + " / 4\n" + format.number(1 / zoom) + " mm/px";
     const [value, voxel] = panel.querySelector(".reading").children;
-    value.textContent = side.toUpperCase() + " = " + image.sample(native, t);
-    voxel.textContent = "i, j, k = (" + location.nearestStoredVoxel.join(", ") + ")";
+    value.textContent = side.toUpperCase() + " = " + format.number(image.sample(native, t));
+    voxel.textContent = "i, j, k = (" + format.list(location.nearestStoredVoxel) + ")";
   }
 }

@@ -126,8 +126,6 @@ export function createLocalizer({ read = catalogue, report = issue => { throw Er
       if (chunk === "<dt>") term = true;
       if (chunk === "</dt>") term = false;
       if (skip) return chunk;
-      // dev.53 announces the current slice, value and 3D camera in English.
-      if (fr && /^<(?:div|section) id="viewer"/.test(chunk)) chunk = chunk.replace(">", ' lang="en-CA">');
       return chunk.replace(/(\s(?:title|aria-label|aria-description|aria-valuetext|placeholder|alt|data-category)\s*=\s*)(["'])([\s\S]*?)\2/g,
         (_, attr, quote, text) => {
           const translated = textNode(text);

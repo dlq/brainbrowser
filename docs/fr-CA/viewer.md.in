@@ -51,6 +51,44 @@ les imports dynamiques. Cette version utilise ES2022, AbortSignal.any,
 Canvas 2D et DecompressionStream natif pour gzip. La vue 3D facultative
 exige WebGL2 et ResizeObserver.
 
+### Changer la langue de la visionneuse
+
+Chaque visionneuse utilise l’anglais canadien par défaut. Fournissez les
+messages correspondant à la langue choisie au montage ou au changement de
+langue. Par exemple, ouvrez une visionneuse en français et passez à
+l’anglais sans fermer l’image.
+
+<!-- code -->
+
+Appelez `viewer.setLocale("fr-CA", frCA)` pour revenir au français.
+Consultez `viewer.locale` pour mettre à jour vos propres commandes. Le
+changement de langue préserve l’image, le focus, le réticule, la lecture
+et la caméra 3D. La visionneuse actualise les légendes, les consignes au
+clavier, les annonces du lecteur d’écran et les conseils de dépannage.
+L’application hôte gère les menus et les boutons. Une application
+unilingue anglaise peut omettre l’importation des traductions.
+
+Utilisez `french.duration(point.timeSeconds)` si le temps écoulé depuis
+le début de l’acquisition est connu. Distinguez une durée inconnue d’une
+durée nulle. L’exemple affiche 2,5 secondes avec une virgule décimale.
+Utilisez `french.dateTime` pour un instant fourni par l’application hôte
+sous forme de `Date` ou de millisecondes depuis l’époque Unix. Précisez
+toujours le fuseau horaire. Dans l’exemple, il est encore le 31 décembre
+à Toronto, mais déjà le 1er janvier en UTC. Demandez uniquement `timeStyle`
+pour l’heure ou `dateStyle` pour la date. Traitez séparément une date sans
+heure ni fuseau horaire. La visionneuse ne déduit aucun horodatage de
+l’image. Le format d’affichage préserve les nombres des mesures enregistrées.
+
+Pour ajouter une langue, copiez les clés de `enCA` dans un objet simple
+de type `ViewerMessages`. Traduisez les phrases en conservant les paramètres
+comme `{coordinates}` et `{value}`. Changez leur ordre au besoin. Validez
+le catalogue avec `createViewerLanguage(locale, messages)`. Toute clé
+manquante ou superflue, tout message vide ou tout paramètre incorrect
+empêche le changement de langue. Testez les deux sens de lecture avec une
+image asymétrique. L’ordre des axes reste fixe. Utilisez les méthodes
+`number` et `list` de l’objet obtenu pour afficher vos propres mesures.
+Transmettez cet objet à `setLanguage` pour une vue autonome de coupes ou de volume.
+
 ### Choisir le centre au chargement et à la réinitialisation
 
 Par défaut, la visionneuse choisit `floor(length / 2)` sur chaque axe
@@ -157,8 +195,11 @@ limite les cartes locales à 64 Mio et à 256³ voxels.
   suivants et le résultat du chargement voient la dernière sélection.
   Les flux émettent un `header` indiquant le nombre d’images prévu avant
   l’aperçu. Le champ `origin` distingue chargement, image, position,
-  réinitialisation, rétablissement et superposition. Les erreurs précisent
-  l’étape et la cause. Traitez les erreurs de l’application comme privées.
+  réinitialisation, rétablissement et superposition. Les événements d’erreur
+  comprennent l’étape (`stage`), le `code`, un `message` traduit et la
+  `cause` d’origine. Affichez le message en texte brut et gardez la cause
+  confidentielle. Avec `readScalarImage`, traitez d’abord l’annulation,
+  puis utilisez `viewerErrorMessage(viewerErrorCode(error), frCA)` en français.
   Gérez les rejets, y compris AbortError lors d’un remplacement. Appelez
   `dispose()` au retrait, même après un échec de chargement. Les appels
   répétés sont sans danger.
