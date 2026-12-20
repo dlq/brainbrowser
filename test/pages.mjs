@@ -34,6 +34,41 @@ async function preview(page) {
   });
 }
 
+// Switch from playback through both anatomy demos without leaving the page.
+async function checkAnatomyViews(page) {
+  const panel = page.locator(".preview");
+  const status = panel.locator("#status");
+  const readout = panel.locator("#readout");
+  async function select(name, href) {
+    await panel.getByRole("button", { name, exact: true }).press("Enter");
+    assert.equal(await panel.locator('[data-scan][aria-pressed="true"]').textContent(), name);
+    assert.equal(await panel.locator("#expand").getAttribute("href"), href);
+  }
+
+  await select("3D cutaway", "cutaway.html");
+  const volume = panel.locator('canvas[aria-description*="cutaway right anterior superior"]');
+  await volume.or(status.filter({ hasText: "WebGL2" })).waitFor();
+  assert.ok(await panel.locator("#frame").isHidden());
+  assert.equal(await panel.locator(".signal-plot").count(), 0);
+  await panel.locator('canvas[data-plane="axial"]').press("ArrowRight");
+  await readout.filter({ hasText: "Voxel 89, 96, 88 · Value 39" }).waitFor();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+
+  await select("Linked cortical surfaces", "surface-link.html");
+  await status.filter({ hasText: "Vertex 70364 " }).waitFor();
+  assert.equal(await panel.locator('canvas[aria-label="3D volume"]').count(), 0);
+  await panel.getByRole("button", { name: "Next point" }).click();
+  await readout.filter({ hasText: "Voxel 33, 130, 112 · Value 77" }).waitFor();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+
+  await select("T1 MRI", "examples/index.html");
+  await panel.locator("#reset:enabled").waitFor();
+  await readout.filter({ hasText: "Voxel 88, 96, 88 · Value 48" }).waitFor();
+  assert.equal(await panel.locator("#viewer canvas").count(), 3);
+  assert.equal(await panel.locator("canvas.cortex").count(), 0);
+  assert.equal(await status.textContent(), "");
+}
+
 // Exercise the real samples independently of the offline synthetic checks.
 async function checkMRI(page) {
   const readout = page.locator("#readout");
@@ -45,7 +80,7 @@ async function checkMRI(page) {
   const select = name => page.locator('[data-scan="' + name + '"]').click();
   const requests = [];
   const collect = request => {
-    if (request.url().endsWith(".nii.gz")) requests.push(request.url());
+    if (/\.(nii\.gz|bin)$/.test(request.url())) requests.push(request.url());
   };
   page.on("request", collect);
   await page.goto(base + "examples.html");
@@ -73,18 +108,27 @@ async function checkMRI(page) {
 
   if (!live) {
     // A slow transfer must not replace a more recent selection.
-    let release;
-    const hold = new Promise(resolve => { release = resolve; });
-    await page.route("**/bold.nii.gz", async route => {
-      await hold;
-      await route.fallback();
-    }, { times: 1 });
-    const request = page.waitForRequest(base + "examples/bold.nii.gz");
-    await select("bold");
-    await request;
-    await select("t1");
-    release();
-    await expectValue(centre);
+    for (const [kind, file] of [["bold", "bold.nii.gz"], ["surface", "cortex.bin"]]) {
+      let release;
+      const hold = new Promise(resolve => { release = resolve; });
+      await page.route("**/" + file, async route => {
+        await hold;
+        await route.fallback();
+      }, { times: 1 });
+      const request = page.waitForRequest(base + "examples/" + file);
+      await select(kind);
+      await request;
+      await select("t1");
+      release();
+      await expectValue(centre);
+      assert.equal(await page.locator("canvas.cortex").count(), 0);
+    }
+    // A missing mesh leaves the linked T1 slices usable.
+    await page.route("**/cortex.bin", route => route.abort(), { times: 1 });
+    await select("surface");
+    await page.locator("#status").filter({ hasText: "Showing the T1 slices" }).waitFor();
+    await axial.press("ArrowRight");
+    await expectValue("Voxel 89, 96, 88 · Value 39");
     // A failed request must clear the stale measurement and permit retry.
     await page.route("**/bold.nii.gz", route => route.abort(), { times: 1 });
     await select("bold");
@@ -125,11 +169,8 @@ async function checkMRI(page) {
   await page.setViewportSize({ width: 320, height: 700 });
   await checkContrast(page, ".preview *");
   await enlargedText(page);
-  await select("t1");
-  await expectValue(centre);
+  await checkAnatomyViews(page);
   assert.equal(page.url(), base + "examples.html");
-  assert.ok(await page.locator("#frame").isHidden());
-  assert.equal(await plot.count(), 0);
   await page.setViewportSize({ width: 1280, height: 800 });
 
   await page.locator("#expand").click();
@@ -178,6 +219,7 @@ try {
   await page.locator('[data-scan="bold"]').click();
   await page.locator("#frame:enabled").press("End");
   await page.locator("#readout").filter({ hasText: "Value 173.868" }).waitFor();
+  await checkAnatomyViews(page);
   assert.equal(page.url(), base);
   assert.equal(await page.locator(".links a").last().getAttribute("href"), repository);
   const { version } = JSON.parse(readFileSync(new URL("../src/viewer/package.json", import.meta.url), "utf8"));

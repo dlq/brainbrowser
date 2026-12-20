@@ -5,8 +5,9 @@ follow the same point. Page Up and Page Down step through slices.
 
 <!-- MRI preview -->
 
-Try a [3D cutaway](cutaway.md), [pick a point on the cortex](surface-link.md)
-or [plot a voxel’s signal](inspection.md).
+On the public site, choose **3D cutaway** to [rotate the brain and move the cut planes](cutaway.md)
+or **Linked cortical surfaces** to [rotate the cortex and pick a point](surface-link.md).
+Choose **Resting-state fMRI** to [plot a voxel’s signal](inspection.md).
 
 ## First image
 
@@ -50,7 +51,9 @@ inspect the source revision, coordinates and measured value.
 
 The public examples use [two CC0 scans and a cortical mesh](../../examples/scans/README.md)
 from the same participant. The T1 and fMRI use different grids and
-coordinate spaces. Switching scans starts at the centre of each one.
+coordinate spaces. T1 MRI, the cutaway and fMRI start at the centre of
+the selected scan. The surface view starts at a point on the left cortex
+and shows the matching T1 slice.
 
 For a [synthetic check](getting-started.md#run-the-examples) online, open
 [the viewer](../../examples/consumer/index.html#synthetic),

@@ -1,7 +1,16 @@
 # Match a cutaway to the displayed slices
 
-In a second terminal, run `npm run review` from the BrainBrowser checkout
-to start the demo on port 8011. Leave the documentation server running.
+On the public site, choose **3D cutaway** in [Examples](examples.md).
+Drag to rotate the brain. Move a crosshair in any slice to move the cut,
+or choose another corner to expose it from a different angle. **Cutaway**
+toggles the cut without changing the camera. **Reset view** restores the
+starting position. If WebGL2 is unavailable, you can still use the slices.
+
+## Compare cut planes locally
+
+The public example follows the displayed slices. To compare both plane
+settings, start the separate developer demo with `npm run review` from
+[a configured checkout](../../CONTRIBUTING.md#set-up-a-checkout).
 
 In the [volume demo](http://127.0.0.1:8011/viewer/) select a corner in
 **Cutaway**, then change **Cut planes** between **World axes** and **Slice

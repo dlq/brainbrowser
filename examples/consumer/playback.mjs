@@ -2,7 +2,10 @@
 import { createViewer } from "./vendor/viewer/index.mjs";
 import { example, measurement } from "./scans.mjs";
 
-const viewer = createViewer(document.querySelector("#viewer"));
+const host = document.querySelector("#viewer");
+const viewer = createViewer(host);
+const panel = host.closest(".preview");
+const controls = panel?.querySelector(".view-tools .scans");
 const play = document.querySelector("#play");
 const frame = document.querySelector("#frame");
 const status = document.querySelector("#status");
@@ -12,6 +15,10 @@ const reset = document.querySelector("#reset");
 const choices = document.querySelectorAll("[data-scan]");
 let active, lifetime, restoreLayer;
 
+// Loading clears the previous volume and overlay, but retains the slice layout.
+viewer.on("loading", () => {
+  if (viewer.display.layout === "sagittal") viewer.setDisplay({ layout: "three" });
+});
 viewer.on("selection", point => {
   frame.max = String(point.frames);
   frame.valueAsNumber = point.frame + 1;
@@ -57,6 +64,7 @@ window.addEventListener("pagehide", event => {
 
 function clear(message) {
   lifetime?.abort();
+  controls?.replaceChildren();
   restoreLayer = undefined;
   play.disabled = frame.disabled = true;
   if (reset) reset.disabled = true;
@@ -71,22 +79,41 @@ viewer.on("error", ({ stage }) => {
   if (stage === "load") clear("The display was lost. Reload the page to retry.");
 });
 
+const guides = {
+  cutaway: { href: "cutaway.html", hint: "Drag to rotate. Move a crosshair to shift the cut planes." },
+  surface: { href: "surface-link.html", hint: "Drag the cortex or use the arrow keys to rotate. Click a point to move the slice." }
+};
+
 async function openScan(kind) {
-  const scan = example(kind);
+  const guide = guides[kind];
+  const scan = example(guide ? "t1" : kind);
   active = scan;
   clear("Opening " + scan.title + "…");
   lifetime = new AbortController();
   const { signal } = lifetime;
-  if (reset) {
+  if (panel) {
     for (const button of choices) button.setAttribute("aria-pressed", button.dataset.scan === kind);
-    document.querySelector(".timeline").hidden = kind !== "bold";
-    document.querySelector("#expand").href = kind === "bold" ? "examples/playback.html" : "examples/index.html";
+    if (guide) panel.dataset.demo = kind;
+    else delete panel.dataset.demo;
+    panel.querySelector(".view-tools").hidden = !guide;
+    panel.querySelector(".hint").textContent = guide?.hint ?? "";
+    panel.querySelector(".planes").hidden = reset.hidden = !!guide;
+    panel.querySelector(".timeline").hidden = kind !== "bold";
+    const link = panel.querySelector("#expand");
+    link.href = guide?.href ?? (kind === "bold" ? "examples/playback.html" : "examples/index.html");
+    link.textContent = guide ? "Open guide" : "Open full viewer";
   } else {
     document.querySelector("#description").textContent = scan.description;
   }
   try {
     const { frames } = await scan.load(viewer);
     if (signal.aborted) return;
+    if (guide) {
+      status.textContent = kind === "surface" ? "Opening the left cortex…" : "Preparing the cutaway…";
+      const { setup } = await import("./" + kind + ".mjs");
+      if (!signal.aborted) await setup({ viewer, controls, host, status, signal });
+      return;
+    }
     status.textContent = "";
     if (scan.showSignal) {
       try {
@@ -105,7 +132,16 @@ async function openScan(kind) {
     play.disabled = frame.disabled = frames < 2;
   } catch {
     if (active !== scan || viewer.disposed) return;
-    clear(reset ? "Could not open this scan. Select a scan to retry." : "Could not load the sample. Reload the page to retry.");
+    if (guide && viewer.selection) {
+      lifetime.abort();
+      controls.replaceChildren();
+      panel.querySelector(".view-tools").hidden = true;
+      panel.querySelector(".planes").hidden = false;
+      viewer.setDisplay({ layout: "three" });
+      status.textContent = "Could not open this view. Showing the T1 slices. Select the view again to retry.";
+      return;
+    }
+    clear(reset ? "Could not open this scan. Select a view to retry." : "Could not load the sample. Reload the page to retry.");
   }
 }
 

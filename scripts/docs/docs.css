@@ -134,6 +134,16 @@ footer { margin-top:3rem; padding:1.25rem 0; border-top:1px solid var(--line); c
 .preview button:hover { background:var(--surface); color:var(--accent) }
 .preview button[aria-pressed="true"] { background:var(--accent); color:white; border-color:var(--accent) }
 .preview #reset { margin-left:auto }
+.preview .view-tools { margin-top:.75rem }
+.preview .hint { display:block; margin-top:.45rem; font-size:.94rem; color:var(--muted) }
+@container (max-width:43rem) {
+  .preview .views { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:stretch }
+  .preview .views button { padding:.42rem .5rem; font-size:.94rem }
+  .preview #reset { grid-column:1/-1 }
+}
+@container (max-width:19rem) {
+  .preview .views { grid-template-columns:minmax(0,1fr) }
+}
 .preview .scan { margin-top:.8rem; border-radius:.55rem; background:#060c15; color:white; padding:.8rem }
 .preview .planes { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); color:#cbd2df; font-size:.9rem; text-align:center }
 .preview #viewer { aspect-ratio:3/1; margin:.25rem 0 }
@@ -161,9 +171,9 @@ footer { margin-top:3rem; padding:1.25rem 0; border-top:1px solid var(--line); c
 .preview :disabled { opacity:.65; cursor:default }
 .preview button:disabled { color:#3a4859; background:var(--surface) }
 .preview [aria-pressed="true"] { font-weight:650 }
-.preview[data-guide] #viewer { aspect-ratio:auto }
+.preview[data-demo] #viewer { aspect-ratio:auto }
 .preview[data-guide] #viewer:empty { min-height:clamp(5rem,26cqw,12rem) }
-.preview[data-guide] #status:not(:empty) { margin:.4rem auto .15rem; color:#cbd2df; font-size:.93rem }
+.preview[data-demo] #status:not(:empty) { margin:.4rem auto .15rem; color:#cbd2df; font-size:.93rem }
 .preview .coordinates { display:block; font:500 .95rem/1.55 ui-monospace,monospace; color:#a5cdff; text-align:center }
 .preview #viewer.single { max-width:24rem; margin:auto }
 .preview .finding-comparison { color:var(--muted); font-variant-numeric:tabular-nums }
@@ -172,7 +182,8 @@ footer { margin-top:3rem; padding:1.25rem 0; border-top:1px solid var(--line); c
 .preview #viewer > :only-child { grid-column:1/-1 }
 .preview[data-demo="pair"] #viewer:has(> [hidden]) { grid-template-columns:1fr }
 .preview[data-demo="pair"] #viewer:has(> [hidden]) > :first-child { max-width:24rem; width:100%; margin:auto }
-.preview .cortex { width:100%; height:auto; cursor:crosshair }
+.preview .cortex { width:100%; height:auto; cursor:grab; touch-action:none; user-select:none }
+.preview .cortex:active { cursor:grabbing }
 .preview .cutaway-active .brainbrowser-viewer { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,3fr); gap:.6rem; align-items:center }
 .preview .cutaway-active .brainbrowser-slices { grid-template-columns:1fr !important }
 .preview .cutaway-active .brainbrowser-volume { width:100%; min-width:0; aspect-ratio:1 }

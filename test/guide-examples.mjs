@@ -79,13 +79,45 @@ export async function checkGuideExamples(page, base, live) {
   await open("surface-link");
   assert.match(await status.textContent(), /Vertex 70364 /);
   await button("Next point").press("Enter");
-  assert.match(await status.textContent(), /Vertex 134598 /);
-  assert.equal(await readout.textContent(), "Voxel 33, 130, 112 · Value 77");
-  await button("Medial").click();
-  await panel.locator("canvas.cortex").click();
+  const cortex = panel.locator("canvas.cortex");
+  const selection = async () => {
+    assert.match(await status.textContent(), /Vertex 134598 /);
+    assert.equal(await readout.textContent(), "Voxel 33, 130, 112 · Value 77");
+  };
+  // Compare against this browser's own rendering after the next scheduled draw.
+  const snapshot = () => cortex.evaluateHandle(canvas => {
+    const image = canvas.toDataURL();
+    return () => canvas.toDataURL() === image;
+  });
+  await selection();
+  const lateral = await snapshot();
+  await cortex.scrollIntoViewIfNeeded();
+  const box = await cortex.boundingBox();
+  await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.5);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.6, { steps: 4 });
+  await page.mouse.up();
+  await page.waitForFunction(matches => !matches(), lateral);
+  await selection();
+  await button("Lateral").click();
+  await page.waitForFunction(matches => matches(), lateral);
+  await cortex.press("ArrowRight");
+  await page.waitForFunction(matches => !matches(), lateral);
+  const turned = await snapshot();
+  await cortex.press("ArrowUp");
+  await page.waitForFunction(matches => !matches(), turned);
+  await Promise.all([lateral.dispose(), turned.dispose()]);
+  await selection();
+  await cortex.click();
   assert.match(await status.textContent(), /Left cortex · Vertex /);
   assert.notEqual(await readout.textContent(), "Voxel 33, 130, 112 · Value 77");
+  await button("Medial").click();
+  await cortex.click();
+  assert.match(await status.textContent(), /Left cortex · Vertex /);
+  assert.notEqual(await readout.textContent(), "Voxel 33, 130, 112 · Value 77");
+  const beforeMove = await readout.textContent();
   await slices.press("ArrowUp");
+  assert.notEqual(await readout.textContent(), beforeMove);
   assert.match(await status.textContent(), /Left cortex · Vertex /);
 
   await open("cutaway");

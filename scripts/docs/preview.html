@@ -1,8 +1,14 @@
 <section class="preview" aria-label="Interactive MRI viewer">
-  <div class="scans" role="group" aria-label="Select a scan">
+  <div class="scans views" role="group" aria-label="Select a view">
     <button type="button" data-scan="t1" aria-pressed="true">T1 MRI</button>
     <button type="button" data-scan="bold" aria-pressed="false">Resting-state fMRI</button>
+    <button type="button" data-scan="cutaway" aria-pressed="false">3D cutaway</button>
+    <button type="button" data-scan="surface" aria-pressed="false">Linked cortical surfaces</button>
     <button type="button" id="reset" disabled>Reset</button>
+  </div>
+  <div class="view-tools" hidden>
+    <div class="scans" role="group" aria-label="Viewer controls"></div>
+    <span class="hint"></span>
   </div>
   <div class="scan">
     <div class="planes" aria-hidden="true"><span>Axial</span><span>Coronal</span><span>Sagittal</span></div>

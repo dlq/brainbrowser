@@ -1,5 +1,16 @@
 # Inspect a surface vertex and its corresponding volume sample
 
+In the public example, drag the left cortex or focus it and use the arrow
+keys to rotate. **Lateral** and **Medial** restore the two standard views.
+Rotation keeps the selected vertex and slice fixed. A dashed ring means
+another part of the cortex hides the selected vertex.
+
+Click a point or choose **Next point** to move the sagittal crosshair.
+Move the crosshair to highlight the nearest vertex within 4 mm. The
+[example renderer](../../examples/consumer/surface.mjs) projects the
+same mesh into a new view on each turn. It uses the frontmost triangle
+at the pointer position to pick a vertex.
+
 Use [createSurfaceLink](../../src/geometry/surface-link.mts) when a host can establish the relationship between a mesh and a volume. A picked cortical vertex can report its original index, label, scalar, registered position, nearest stored voxel and value at a chosen frame. A slice cursor can also find a nearby registered vertex.
 
 The [optional Three.js adapter](../../src/viewer/README.md#optional-surface-adapter)
