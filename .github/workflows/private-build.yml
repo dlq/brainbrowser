@@ -2,11 +2,7 @@ name: Reproduce the private ZIP
 
 on:
   push:
-    paths: &recipe
-      - .github/workflows/private-build.yml
-      - test/private-build/**
   pull_request:
-    paths: *recipe
   workflow_dispatch:
 
 permissions:
@@ -42,7 +38,8 @@ jobs:
         working-directory: baseline
       - run: npm run test:candidate
         working-directory: baseline
-      - run: python -I recipe/test/private-build/reproduce.py baseline --check-consumers
+      - name: Reproduce the stable ZIP and check both consumers
+        run: python -I recipe/test/private-build/reproduce.py baseline --check-consumers
 
   candidate:
     strategy:
@@ -50,7 +47,7 @@ jobs:
       matrix:
         os: [ubuntu-24.04, windows-2025, macos-15]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 8
+    timeout-minutes: 12
     outputs:
       linux: ${{ steps.kit.outputs.Linux }}
       windows: ${{ steps.kit.outputs.Windows }}
@@ -65,6 +62,10 @@ jobs:
           python-version: '3.14'
       - run: npm run setup
       - run: npm run test:release
+      - name: Reject invalid source archives
+        run: python -I test/private-build/test_source.py
+      - name: Rehearse npm installs on loopback
+        run: npm run test:registry
       - name: Rebuild the local evaluation ZIP and share only its digest
         id: kit
         shell: bash
@@ -75,12 +76,34 @@ jobs:
           python -I test/private-build/candidate.py --verify "$KIT"
           node -p "process.env.RUNNER_OS + '=' + require('node:crypto').hash('sha256', require('node:fs').readFileSync(process.env.KIT))" >> "$GITHUB_OUTPUT"
       - name: Rebuild the packages from the public source download
-        if: runner.os == 'Linux' && github.event_name == 'push' && !github.event.repository.private
+        if: runner.os == 'Linux' && github.event_name != 'pull_request' && !github.event.repository.private
         run: |
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
             --max-time 150 --retry 2 --output "$RUNNER_TEMP/source.zip" \
             "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/archive/$GITHUB_SHA.zip"
           python -I test/private-build/source.py "$RUNNER_TEMP/source.zip"
+      - name: Read the frozen evaluation pin
+        if: runner.os == 'Linux'
+        id: frozen
+        run: |
+          node -e 'const pin = require("./test/private-build/references.json").frozen;
+            console.log("commit=" + pin.commit); console.log("digest=" + pin.kitSha256)' >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        if: runner.os == 'Linux'
+        with:
+          persist-credentials: false
+          ref: ${{ steps.frozen.outputs.commit }}
+          path: frozen
+      - name: Reproduce the frozen evaluation ZIP
+        if: runner.os == 'Linux'
+        working-directory: frozen
+        env:
+          FROZEN_SHA256: ${{ steps.frozen.outputs.digest }}
+        run: |
+          npm run setup
+          npm run test:release
+          python -I test/private-build/candidate.py "$RUNNER_TEMP/frozen.zip"
+          echo "$FROZEN_SHA256  $RUNNER_TEMP/frozen.zip" | sha256sum --check
 
   compare-kits:
     needs: candidate

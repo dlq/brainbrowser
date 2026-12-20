@@ -6,9 +6,17 @@ on:
       - .github/workflows/atlas.yml
       - .github/actions/toolchain/**
       - .nvmrc
-      - package.json
+      - package*.json
       - .github/actions/ubuntu-archive/**
       - LICENSE
+      - license-header.txt
+      - docs/research/baseline.json
+      - scripts/candidate-inventory.mjs
+      - scripts/archive-contents.mjs
+      - scripts/package-contents.mjs
+      - scripts/locked-dependencies.mjs
+      - scripts/build-classic.mjs
+      - scripts/classic-notices.mjs
       - scripts/prepare-viewer.mjs
       - scripts/api-*.mjs
       - test/package*.json
@@ -17,18 +25,19 @@ on:
       - test/nifti1-fixture.js
       - test/nifti-reference/nibabel.json
       - test/registration/**
+      - test/registration-samples.test.mjs
       - test/graphics-browser.mjs
       - src/viewer/**
+      - examples/css/ui-darkness/**
+      - examples/js/jquery*
       - examples/models/functional.nii
       - examples/models/structural.nii
       - examples/review/viewer-demo.mjs
       - examples/review/viewer.html
       - test/parse-worker.mjs
       - src/geometry/**
-      - src/brainbrowser/workers/gifti*
-      - build/brainbrowser-2.5.6/workers/gifti*
-      - src/brainbrowser/workers/freesurferbin*
-      - build/brainbrowser-2.5.6/workers/freesurferbin*
+      - src/brainbrowser/**
+      - build/brainbrowser-*/**
   pull_request:
     paths: *inputs
   workflow_dispatch:
@@ -48,7 +57,12 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.14'
-      - run: npm ci --ignore-scripts --prefix test
+      - run: node --test test/registration-samples.test.mjs
+      - run: npm run setup
+      - name: Build and verify the candidate from this commit
+        run: |
+          npm run test:candidate
+          node scripts/candidate-inventory.mjs > "$RUNNER_TEMP/inventory.json"
       - run: npm run build:viewer --prefix test
       - run: 'python -m pip install --only-binary=:all: -r test/registration/requirements.txt'
       - name: Generate independent references from pinned public templates
@@ -58,10 +72,10 @@ jobs:
         run: |
           python -I test/registration/cortex.py "$RUNNER_TEMP/cortex" --download
           node test/registration/check-cortex.mjs "$RUNNER_TEMP/cortex"
-      - name: Verify every scalar in stored and closest RAS order
+      - name: Verify every scalar in stored and closest RAS order through the installed viewer
         run: |
           python -I test/registration/samples.py "$RUNNER_TEMP"
-          node test/registration/check-samples.mjs "$RUNNER_TEMP" > "$RUNNER_TEMP/verified-samples.json"
+          npm run --silent test:samples -- "$RUNNER_TEMP" "$RUNNER_TEMP/inventory.json" > "$RUNNER_TEMP/verified-samples.json"
       - uses: actions/upload-artifact@v7
         with:
           name: verified-samples-${{ github.sha }}

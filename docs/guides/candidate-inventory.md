@@ -83,6 +83,21 @@ fresh install, relocated clean reinstall, five imports, reflected voxel
 check and TypeScript client. The temporary archive is discarded. Standalone
 geometry remains a private development package.
 
+### Rehearse a named installation
+
+After `npm run test:release`, run `npm run test:registry` on a machine
+that permits loopback connections. The [local registry](../../scripts/check-private-registry.mjs)
+serves only metadata and temporary private viewer archives. It accepts
+no writes. npm runs in isolated directories with install scripts disabled.
+
+Check `@brainbrowser/viewer@next`, withdraw the first tag, install by
+exact version, switch `next` to a second beta, and reinstall from the
+first lockfile with an empty cache. Restoring `next` must reproduce the
+original manifest and lockfile. An invalid integrity value must stop
+installation. Each successful install checks the public imports and a
+reflected 4D image. Nothing is published. Real scope access, authentication
+and trusted publishing still need release owners.
+
 ### Verify the source download
 
 After setup and `npm run test:release`, download the source ZIP for the
@@ -96,12 +111,24 @@ cache on the same platform. A different commit or a missing input fails.
 
 ```sh
 python3 -I test/private-build/source.py /path/to/source.zip
+python3 -I test/private-build/test_source.py
 ```
+
+The second command checks rejection of a changed checkout, a missing or
+duplicate entry, a wrong size and a wrong digest before npm starts. Every
+push and pull request runs the private build checks. A public repository
+push or manual run also downloads the matching GitHub source ZIP on Linux.
+PR and private repository runs skip that network step.
 
 ### Assemble the dev.53 evaluation kit
 
-Keep the [stable dev.43 ZIP](#reproduce-the-private-zip) intact. Compare
-the candidate with both dev.43 and dev.52 using the [migration checks](migration.md#rehearse-an-upgrade-and-rollback).
+Use the [frozen source](https://github.com/dlq/brainbrowser/tree/3888a226a79d40d6482b5cde644ae32f7650822b)
+in a separate checkout for the exact evaluation ZIP. Compare its SHA-256
+with `48b011fcb7ddcc4896e0cb0c128da71a380973eb20510e6fd15f88f43bc4a71d`.
+Keep the [stable dev.43 ZIP](#reproduce-the-private-zip) intact.
+Later guide and test changes produce a different working ZIP. Label it
+with its own commit. The [reference hashes](../../test/private-build/references.json)
+guard against reusing a frozen npm version with different package bytes.
 After `npm run test:release`, use Python 3.9 or later from a clean
 checkout of the candidate. Choose a new output path outside the checkout.
 
@@ -122,6 +149,35 @@ Use `inventory.json` to identify the exact source commit. The inventory
 also describes classic build files that are outside this kit. Keep
 independent anatomy, screen-reader, onboarding and physical GPU trials
 separate from automated build results.
+
+### Collect the release report
+
+From a clean checkout after `npm run test:release`, run this after the
+workflows finish. Use a new file outside the checkout. Keep the JSON
+with the inventory, kit checksum and tested revision.
+
+```sh
+npm run report:release --silent -- --github dlq/brainbrowser > ../release-report.json
+```
+
+The [report generator](../../scripts/release-report.mjs) uses the GitHub
+CLI for read-only queries. It selects the latest push or manual run
+for each workflow at the current commit and checks the installed viewer's
+[whole-image results](../../test/registration/README.md#verify-every-sample).
+Save the report before CI artifacts expire. To supply retained results,
+add `--samples /path/to/verified-samples.json`. Include a separate replay
+from the original dev.53 archive with `--frozen-samples /path/to/frozen.json`.
+That evidence can never substitute for current results. Omit `--github` for an
+offline report. Missing CI records then leave automation incomplete.
+
+Check `tested` for the checkout and package hashes. `references` identifies
+the stable and frozen kits separately. `ci` retains job links, results and
+non-successful steps, including expected platform skips. `checks` distinguishes
+a missing or skipped source download from a successful rebuild. `science`
+holds verified tools, inputs and digests. A failed check or a requested
+GitHub report with incomplete automation returns a nonzero exit code.
+Inspect the JSON even on failure. The `open` list requires separate
+evidence. A passing automated report grants no publication authority.
 
 ### Before a future public beta
 

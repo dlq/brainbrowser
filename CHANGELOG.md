@@ -9,10 +9,18 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Contributors
 
+- Added a loopback npm rehearsal and [release report](docs/guides/candidate-inventory.md#collect-the-release-report).
+  CI verifies the installed viewer against NiBabel and checks source rebuilds
+  and the frozen dev.53 kit separately from the current checkout.
+
 - Start on the fork's `dev` branch. The [first contribution guide](CONTRIBUTING.md)
   covers setup diagnostics, live reload, formatting and focused test runs.
 
 ### Consumers
+
+- Updated the live guides and examples for enlarged text and keyboard focus
+  on narrow screens. The original dev.53 evaluation ZIP retains its earlier
+  documentation. Both npm archives remain unchanged.
 
 - Viewer dev.53 stops a failed playback run and keeps `playing` accurate
   when a custom clock throws. A delayed failure reports stage `playback`.

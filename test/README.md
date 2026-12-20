@@ -39,12 +39,18 @@ From a clean checkout after setup, `npm run test:release` rehearses the
 [private release](../docs/guides/candidate-inventory.md#rehearse-a-private-release)
 without a browser. It checks the [API baseline](../docs/design/public-api.md),
 the exact tarballs, npm installation and a clean reinstall in a second app.
+Then `npm run test:registry` checks named installs and rollback on loopback.
+See [release evidence](../docs/guides/candidate-inventory.md#collect-the-release-report)
+to combine the results for a specific revision.
 
 After setup and Chromium installation, `npm run test:pages` builds and
 checks the [public site](../docs/design/pages.md) under a project path.
 It checks the published files, followable links, both API searches and
 all three examples. Use `node test/pages.mjs https://dlq.ca/brainbrowser/`
-to repeat the browser checks against the deployed fork.
+to repeat the browser checks against the deployed fork. Set `BROWSER_ENGINE`
+to `firefox` or `webkit` to check the same build in those engines. The
+[accessibility checks](consumer-access.mjs) cover contrast, keyboard focus
+and reflow with enlarged text. Actual screen-reader output needs a manual trial.
 
 Run `npm run test:consumer` after setup and Chromium installation. This
 builds the guides, downloads and installs both private packages offline,

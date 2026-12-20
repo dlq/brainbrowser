@@ -31,6 +31,13 @@ def kit():
     packages = report["packages"]
     if {p["name"]: p["version"] for p in packages if p["private"]} != VERSIONS:
         raise SystemExit("Expected private viewer dev.53 and geometry dev.37")
+    # Changes to the guides or test tools can produce a new working ZIP.
+    # Never accept new archive bytes under an existing frozen package version.
+    frozen = json.loads(Path(__file__).with_name("references.json").read_bytes())["frozen"]
+    for package in packages:
+        name = package["name"]
+        if package["version"] == frozen[name.split("/")[1]] and package["sha256"] != frozen["packages"][name]:
+            raise SystemExit(f"Different bytes for frozen {name} {package['version']}")
 
     npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
     if not npm:

@@ -44,6 +44,9 @@
     "build": "npm run build:classic && npm run docs:api",
     "test:candidate": "npm run test:classic && npm run pack:local && node scripts/candidate-inventory.mjs --check",
     "test:release": "npm run test:candidate && npm run build:viewer --prefix test && node scripts/check-public-api.mjs && node scripts/check-private-release.mjs",
+    "test:registry": "node scripts/check-private-registry.mjs",
+    "test:samples": "node test/registration/check-samples.mjs",
+    "report:release": "node scripts/release-report.mjs",
     "pack:local": "npm run pack:local --prefix src/geometry && npm run pack:local --prefix src/viewer && node scripts/api-reference.mjs"
   },
   "private": true,

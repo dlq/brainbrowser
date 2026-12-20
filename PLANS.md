@@ -16,22 +16,24 @@ This is the active plan for the fork. See the [changelog](CHANGELOG.md),
 
 ## Current phase · Stabilize the private build
 
-Keep **dev.43** as the stable private reference. Use
-[dev.52](https://github.com/dlq/brainbrowser/tree/18d7e49f19d6e9b8a1c773ad69956cc8dab67ee5)
-as the comparison for the [dev.53 evaluation kit](docs/guides/candidate-inventory.md#assemble-the-dev53-evaluation-kit).
-The viewer changes playback failure recovery. Geometry stays at dev.37.
-Run the [migration checks](docs/guides/migration.md#rehearse-an-upgrade-and-rollback)
-against both references and keep the [module boundaries](docs/design/architecture.md#module-boundaries)
-and [API support policy](docs/design/public-api.md) in force.
+Keep **dev.43** as the stable private reference. The frozen evaluation
+candidate is [viewer dev.53 and geometry dev.37](https://github.com/dlq/brainbrowser/tree/3888a226a79d40d6482b5cde644ae32f7650822b).
+Its [private ZIP](docs/guides/candidate-inventory.md#assemble-the-dev53-evaluation-kit)
+has SHA-256 `48b011fcb7ddcc4896e0cb0c128da71a380973eb20510e6fd15f88f43bc4a71d`.
+The [three builders](https://github.com/dlq/brainbrowser/actions/runs/50539144057)
+agreed. Retain [dev.52](https://github.com/dlq/brainbrowser/tree/18d7e49f19d6e9b8a1c773ad69956cc8dab67ee5)
+for historical comparisons.
 
-To reproduce the comparison ZIP, use the exact dev.52 commit above.
-The [Linux, Windows and macOS builders](https://github.com/dlq/brainbrowser/actions/runs/50536349467)
-matched the local SHA-256
-`092d6f4282ab0fd1646517edefa27ed86a99de1e88650de6ddd77fb8acf06fac`.
-Use the [package review](docs/design/package-review.md) for dev.53 archive hashes.
+Continue release checks and documentation fixes on `dev`. Rebuild the
+frozen kit from its own commit. Keep later working ZIPs and reports
+separate, even if the two npm archives are byte-identical. Record the
+[release report](docs/guides/candidate-inventory.md#collect-the-release-report)
+for each tested revision. Follow the [migration checks](docs/guides/migration.md#rehearse-an-upgrade-and-rollback),
+[module boundaries](docs/design/architecture.md#module-boundaries) and
+[API support policy](docs/design/public-api.md).
 
-Independent anatomy and screen-reader trials and a discrete GPU replay
-remain open. Keep the evaluation ZIP, its source revision and its hashes intact.
+Independent anatomy, accessibility and first-use trials, discrete GPU
+replay and release ownership remain open.
 
 Use [`7b02c3b`](https://github.com/dlq/brainbrowser/tree/7b02c3b6d4fa727818a26e9236eb9269eb69973a)
 for private evaluation of viewer dev.43 and geometry dev.29. Keep
@@ -223,7 +225,9 @@ source repository and release process.
 
 ### Private release rehearsal
 
-From a clean checkout after setup, run `npm run test:release`. It checks
+From a clean checkout after setup, run `npm run test:release`, then
+[`npm run test:registry`](docs/guides/candidate-inventory.md#rehearse-a-named-installation)
+for a read-only loopback simulation. The release test checks
 the [private archives](docs/design/package-review.md), the
 [public API baseline](docs/design/public-api.md), npm's offline dry run
 and fresh installs of each package. Keep [release evidence and rollback

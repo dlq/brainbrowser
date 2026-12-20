@@ -1,0 +1,18 @@
+{
+  "stable": {
+    "commit": "7b02c3b6d4fa727818a26e9236eb9269eb69973a",
+    "viewer": "0.0.0-dev.43",
+    "geometry": "0.0.0-dev.29",
+    "kitSha256": "4d60ffce6392265fb6c81aff11b63b98a0e957b324717bfa00133e3ce9f54e91"
+  },
+  "frozen": {
+    "commit": "3888a226a79d40d6482b5cde644ae32f7650822b",
+    "viewer": "0.0.0-dev.53",
+    "geometry": "0.0.0-dev.37",
+    "kitSha256": "48b011fcb7ddcc4896e0cb0c128da71a380973eb20510e6fd15f88f43bc4a71d",
+    "packages": {
+      "@brainbrowser/viewer": "27fb4485e0c803dd152d1a9218eab0946001116aa46bbcb3a2c0051f99550312",
+      "@brainbrowser/geometry": "3e9ead57b609ae0a6810c0170c43802000cae34b9cdd9bfc6d0dc73654d6a7be"
+    }
+  }
+}
