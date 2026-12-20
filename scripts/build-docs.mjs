@@ -2,7 +2,6 @@
 // Compile one set of guides. Only the offline edition ships npm packages
 // and a local server. Pages uses relative paths even for project sites.
 import { hash } from "node:crypto";
-import { scans } from "../examples/consumer/scans.mjs";
 import { execFileSync } from "node:child_process";
 import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -10,6 +9,8 @@ import { join, posix, resolve } from "node:path";
 import { Marked, Renderer } from "marked";
 import { writeReference } from "./api-reference.mjs";
 import { writeClassicReference } from "./classic-api.mjs";
+import { scans } from "../examples/consumer/scans.mjs";
+import { guidePreview } from "./guide-previews.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const publishing = process.argv.includes("--pages");
@@ -42,7 +43,7 @@ const groups = {
   Reference: {
     api: "API reference", "classic-api": "Classic API", geometry: "Geometry package", "nifti-affine": "Coordinates",
     "nifti-codec": "NIfTI", mgh: "MGH and FreeSurfer", dicom: "DICOM", migration: "Migration",
-    support: "API support and license"
+    support: "API support and license", credits: "Citation and contributors"
   }
 };
 const formats = ["progressive", "nifti-codec", "nifti-affine", "mgh", "dicom"];
@@ -77,11 +78,17 @@ function installExamples() {
     const dir = join(output, "examples");
     if (publishing) {
       mkdirSync(dir, { recursive: true });
-      for (const [kind, sha] of Object.entries(scans)) {
-        const file = kind + ".nii.gz";
+      const assets = {
+        "t1.nii.gz": scans.t1, "bold.nii.gz": scans.bold,
+        "cortex.bin": "66fa70e46f2d531ce6e994cf7a29654818a632d2d1295a0e264ee3b331349418"
+      };
+      for (const [file, sha] of Object.entries(assets)) {
         const data = readFileSync(join(root, "examples/scans", file));
         if (hash("sha256", data) !== sha) throw Error("Changed MRI example " + file);
         write("examples/" + file, data);
+      }
+      for (const name of ["guide", "display", "coordinates", "pair", "inspection", "review", "cutaway", "surface"]) {
+        write("examples/" + name + ".mjs", read("examples/consumer/" + name + ".mjs"));
       }
       // Keep source maps, declarations and the standalone reference out of Pages.
       for (const { id } of packages) {
@@ -141,8 +148,8 @@ function highlight(text, lang) {
 
 const index = [];
 function render(source, page) {
-  const preview = publishing && (page.key === "index" || page.key === "examples")
-    ? read("scripts/docs/preview.html") : "";
+  const main = page.key === "index" || page.key === "examples";
+  const preview = !publishing ? "" : main ? read("scripts/docs/preview.html") : guidePreview(page.key);
   const headings = [];
   const ids = new Set();
   const renderer = new Renderer();
@@ -180,6 +187,11 @@ function render(source, page) {
   let article = new Marked({ renderer }).parse(read(source));
   if (page.key === "index") article = article.replace(/<p>(<a [^>]+>Open the viewer →.*)<\/p>/,
     (_, links) => preview || '<p class="actions">' + links.replace(" · ", " ") + "</p>");
+  if (preview && !main) {
+    const after = page.key === "nifti-codec" ? "</button></div>" :
+      page.key === "support" ? "</table>" : "</h1>";
+    article = article.replace(after, () => after + "\n" + preview);
+  }
   for (const section of article.split(/(?=<h[123] )/)) {
     const match = section.match(/^<h[123] id="([^"]*)">(.*?)<\/h[123]>/);
     if (!match) continue;
@@ -213,7 +225,7 @@ function render(source, page) {
   <nav id="navigation" aria-label="Documentation">${navigation}</nav>
   <main id="content" tabindex="-1"><article>${article}</article>
   <footer><strong>${publishing ? "Development preview" : "Private packages"}</strong> · ${versions}<br>
-  <a href="examples/LICENSE">AGPL-3.0-or-later</a> · <a href="${blobBase}${source}">View source ↗</a></footer></main>
+  <a href="credits.html">Citation and contributors</a> · <a href="examples/LICENSE">AGPL-3.0-or-later</a> · <a href="${blobBase}${source}">View source ↗</a></footer></main>
   <aside>${toc ? "<h2>On this page</h2>" + toc : ""}</aside>
 </div></body></html>`);
 }

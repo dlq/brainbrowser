@@ -39,3 +39,7 @@ export function showScan(element, file) {
 Handle a rejected `ready` promise and call `close()` whenever the panel
 goes away, even during loading. See the complete [JavaScript, TypeScript,
 React and Vue recipes](integrations.md) or [troubleshoot a failed load](troubleshooting.md).
+
+BrainBrowser is part of [CBRAIN](https://github.com/aces/cbrain) at the
+[McGill Centre for Integrative Neuroscience (MCIN)](https://mcin.ca/about-mcin/).
+See [Citation and contributors](credits.md).

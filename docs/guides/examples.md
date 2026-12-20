@@ -5,6 +5,9 @@ follow the same point. Page Up and Page Down step through slices.
 
 <!-- MRI preview -->
 
+Try a [3D cutaway](cutaway.md), [pick a point on the cortex](surface-link.md)
+or [plot a voxel’s signal](inspection.md).
+
 ## First image
 
 [Open the viewer](../../examples/consumer/index.html) to try a local scan
@@ -33,7 +36,7 @@ inspect the source revision, coordinates and measured value.
 
 ## Scan sources
 
-The public examples use [two CC0 scans](../../examples/scans/README.md)
+The public examples use [two CC0 scans and a cortical mesh](../../examples/scans/README.md)
 from the same participant. The T1 and fMRI use different grids and
 coordinate spaces. Switching scans starts at the centre of each one.
 

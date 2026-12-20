@@ -10,3 +10,22 @@ message: >-
 repository-code: "https://github.com/dlq/brainbrowser"
 url: "https://dlq.ca/brainbrowser/"
 license: AGPL-3.0-or-later
+references:
+  - type: article
+    title: "BrainBrowser: distributed, web-based neurological data visualization"
+    authors:
+      - family-names: Sherif
+        given-names: Tarek
+      - family-names: Kassis
+        given-names: Nicolas
+      - family-names: Rousseau
+        given-names: Marc-Étienne
+      - family-names: Adalat
+        given-names: Reza
+      - family-names: Evans
+        given-names: Alan C.
+    journal: Frontiers in Neuroinformatics
+    year: 2015
+    volume: 8
+    start: 89
+    doi: 10.3389/fninf.2014.00089

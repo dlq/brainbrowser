@@ -5,6 +5,8 @@ Visit the [documentation site](https://dlq.ca/brainbrowser/), try the
 [typed API](https://dlq.ca/brainbrowser/api.html) and
 [classic API](https://dlq.ca/brainbrowser/classic-api.html).
 
+See [Citation and contributors](guides/credits.md) for the paper, CBRAIN and MCIN project history and GitHub contributors.
+
 ## Use the library
 
 1. [Open your first image](guides/getting-started.md) and verify the

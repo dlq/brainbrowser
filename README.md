@@ -13,6 +13,11 @@ for the current code and [contributions](CONTRIBUTING.md). The fork’s
 The ESM and TypeScript packages and research workflows are experimental.
 No new public package has been released.
 
+BrainBrowser is part of [CBRAIN](https://github.com/aces/cbrain) at the
+[McGill Centre for Integrative Neuroscience](https://mcin.ca/about-mcin/).
+See [Citation and contributors](docs/guides/credits.md) for the original
+publication and project credits.
+
 ## Use BrainBrowser in an application
 
 Start with the [first image guide](docs/guides/getting-started.md) or

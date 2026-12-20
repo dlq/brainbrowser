@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { chromium, firefox, webkit } from "playwright";
 import { scans } from "../examples/consumer/scans.mjs";
 import { checkContrast, enlargedText, checkSearchAccess } from "./consumer-access.mjs";
+import { checkGuideExamples } from "./guide-examples.mjs";
 import { checkExamples, checkGuideLinks } from "./consumer-examples.mjs";
 
 const repository = "https://github.com/" + (process.env.GITHUB_REPOSITORY ?? "dlq/brainbrowser");
@@ -19,7 +20,7 @@ async function preview(page) {
     if (file.isDirectory()) continue;
     const path = join(file.parentPath, file.name);
     const name = path.slice(output.length + 1).replaceAll("\\", "/");
-    assert.ok(file.isFile() && /^(?:[\w-]+\.html|(?:docs|api)\.css|(?:docs|search)\.js|examples\/(?:LICENSE|(?:t1|bold)\.nii\.gz|\w+\.(?:html|mjs|css)|vendor\/(?:geometry|viewer)\/[\w-]+\.mjs))$/.test(name),
+    assert.ok(file.isFile() && /^(?:[\w-]+\.html|(?:docs|api)\.css|(?:docs|search)\.js|examples\/(?:LICENSE|cortex\.bin|(?:t1|bold)\.nii\.gz|\w+\.(?:html|mjs|css)|vendor\/(?:geometry|viewer)\/[\w-]+\.mjs))$/.test(name),
       "Unexpected public file " + name);
     if (name.endsWith(".html")) {
       assert.doesNotMatch(readFileSync(path, "utf8"), /<a [^>]*(?:\bdownload\b|href="(?:https?:\/\/(?:127\.0\.0\.1|localhost)|\/|[^"]*\.tgz))/i);
@@ -200,8 +201,9 @@ try {
   await checkSearchAccess(page, base);
   await checkMRI(page);
   await checkExamples(page, base);
+  await checkGuideExamples(page, base, live);
   assert.deepEqual(errors, []);
-  console.log(engine, "passed Pages links, searches, contrast, reflow, keyboard focus, MRI preview and three real and synthetic examples at", base);
+  console.log(engine, "passed Pages links, searches, contrast, reflow, keyboard focus, guide embeds, MRI preview and real and synthetic examples at", base);
 } finally {
   await browser.close();
 }

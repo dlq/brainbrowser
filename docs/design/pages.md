@@ -26,7 +26,9 @@ directory. Each build replaces it.
   Update the supplemental entries with new untagged APIs.
 - The public examples use JavaScript installed from the packed viewer,
   its license and the [two CC0 MRI samples](../../examples/scans/README.md).
-  Allow only `t1.nii.gz` and `bold.nii.gz` with their verified hashes.
+  Allow only `t1.nii.gz`, `bold.nii.gz` and the matching left-hemisphere
+  mesh `cortex.bin` with their verified hashes. The [guide previews](../../scripts/guide-previews.mjs)
+  use the packed viewer and fetch just the data for the selected guide.
   Keep private archives, other scans and server code out of Pages.
   Files selected by the user stay in the browser.
 - Append `#synthetic` to any standalone example URL to load the generated

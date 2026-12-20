@@ -58,6 +58,9 @@ records require a major release. See the [deprecation policy](../design/public-a
 
 ## Source and license
 
+[How to cite BrainBrowser](credits.md) includes the original paper and
+the CBRAIN, MCIN and contributor credits.
+
 BrainBrowser uses [AGPL-3.0-or-later](../../LICENSE). You may copy, modify
 and redistribute the software under those terms. It comes without warranty.
 Read the [full license and application instructions](https://spdx.org/licenses/AGPL-3.0-or-later.html).
@@ -79,10 +82,11 @@ Read the [full license and application instructions](https://spdx.org/licenses/A
   [CC0 colour data](https://github.com/BIDS/colormap/blob/bc549477db0c12b54a5928087552ad2cf274980f/colormaps.py#L1-L13)
   goes to Nathaniel J. Smith, Stefan van der Walt and Eric Firing.
 - The public examples use a brain-extracted T1 image and eight frames
-  of masked resting-state fMRI from the [CC0 dataset](https://github.com/dfsp-spirit/sub-01-derived#license).
+  of masked resting-state fMRI, plus the matching left cortical surface
+  from the [CC0 dataset](https://github.com/dfsp-spirit/sub-01-derived#license).
   The fMRI frames were acquired two seconds apart.
   See the [scan sources, processing steps and checksums](../../examples/scans/README.md).
-  The npm packages and offline guide contain neither scan.
+  The npm packages and offline guide contain no MRI data or cortical mesh.
 
 ## Shipping a host application
 

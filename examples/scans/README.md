@@ -1,10 +1,10 @@
 # MRI examples
 
-These two excerpts come from one adult's 3 T MRI in
+These scans and the cortical mesh come from one adult's 3 T MRI in
 [Schaefer, Mann, Bletsch and Ecker (2026)](https://doi.org/10.5281/zenodo.22697454).
 The authors released the [processed scans](https://github.com/dfsp-spirit/sub-01-derived#license)
 under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
-The excerpts retain that dedication. Each has a fresh NIfTI-1 header
+The excerpts retain that dedication. Each scan has a fresh NIfTI-1 header
 without source descriptions, extensions or acquisition records.
 
 - **T1 anatomy** — FreeSurfer 7.4.1 brain extraction, 1 mm voxels. The
@@ -19,11 +19,26 @@ without source descriptions, extensions or acquisition records.
   at (26, 32, 28) reads **174.34816** rounded to five decimal places.
   This series uses a 3 mm MNI152NLin2009cAsym grid. The two examples
   have different coordinate spaces.
+- **Left cortex** — The [surface example](../consumer/surface.mjs) links
+  26,719 vertices and 53,422 triangles to the T1. The script takes the
+  midpoints of corresponding white and T2 pial vertices in the same
+  FreeSurfer reconstruction. It maps surface coordinates to scanner RAS
+  millimetres using the original brain volume's affine times the inverse
+  of its tkregister transform. Only connected vertices within a 2.25 mm
+  grid cell are grouped. The vertex nearest each group centroid retains
+  its original index. The simplified display mesh can omit fine folds.
+  Its lighting encodes shape, without measuring tissue properties.
+
+The [mesh file](cortex.bin) is little-endian. A uint32 vertex count
+precedes three arrays in order, with one entry per vertex. Each position
+is three float32 coordinates, each original index is a uint32, and each
+lighting entry has four int8 components for the normal and shading factor
+scaled by 127. The remaining uint16 triples index the simplified triangles.
 
 ## Reproduce
 
 From the repository root, use Python 3.14 and a temporary directory for
-the three source files (about 171 MB). The script checks their SHA-256
+the five source files (about 181 MB). The script checks their SHA-256
 digests before decoding. It runs offline once the inputs are in place.
 
 ```sh
@@ -33,19 +48,25 @@ python3.14 -m venv "$scratch/env"
 "$scratch/env/bin/python" -m pip install --only-binary=:all: -r test/registration/requirements.txt
 base=dfsp-spirit/sub-01-derived/2c40f9587990324ca13cc750854df89b275d0768/bids/derivatives
 series=https://media.githubusercontent.com/media/$base/fmriprep/sub-01/func/sub-01_task-rest_space-MNI152NLin2009cAsym_desc
-curl -fL "https://raw.githubusercontent.com/$base/freesurfer-7.4.1/sub-01/mri/brain.mgz" -o "$scratch/brain.mgz"
+fs=https://raw.githubusercontent.com/$base/freesurfer-7.4.1/sub-01
+curl -fL "$fs/mri/brain.mgz" -o "$scratch/brain.mgz"
+curl -fL "$fs/surf/lh.white" -o "$scratch/lh.white"
+curl -fL "$fs/surf/lh.pial.T2" -o "$scratch/lh.pial.T2"
 curl -fL "$series-preproc_bold.nii.gz" -o "$scratch/preproc_bold.nii.gz"
 curl -fL "$series-brain_mask.nii.gz" -o "$scratch/brain_mask.nii.gz"
 "$scratch/env/bin/python" -I examples/scans/prepare.py "$scratch/brain.mgz" \
-  "$scratch/preproc_bold.nii.gz" "$scratch/brain_mask.nii.gz" "$scratch/out"
+  "$scratch/preproc_bold.nii.gz" "$scratch/brain_mask.nii.gz" \
+  "$scratch/lh.white" "$scratch/lh.pial.T2" "$scratch/out"
 for scan in t1 bold; do
   gzip -dc "$scratch/out/$scan.nii.gz" | shasum -a 256
 done
 ```
 
-The script prints compressed SHA-256 hashes. Gzip uses level 9 and a zero
+The script prints each file's SHA-256. The reference mesh digest is
+`66fa70e46f2d531ce6e994cf7a29654818a632d2d1295a0e264ee3b331349418`.
+Gzip uses level 9 and a zero
 timestamp. Compare the decoded bytes if zlib versions differ. The reference
-build used Python 3.14.11, NiBabel 5.5.0, NumPy 2.5.5 and zlib 1.2.12.
+build used Python 3.14.11, NiBabel 5.5.0, NumPy 2.5.5, SciPy 1.18.1 and zlib 1.2.12.
 
 | File | SHA-256 of gzip | SHA-256 of NIfTI |
 | --- | --- | --- |
