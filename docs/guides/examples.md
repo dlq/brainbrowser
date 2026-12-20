@@ -21,8 +21,20 @@ guide uses the [synthetic scan](#scan-sources) for all three examples.
 
 [Open playback](../../examples/consumer/playback.html), select a point and
 watch its value as you move the slider. The public example shows eight
-frames of resting-state fMRI recorded two seconds apart. The slider
+frames of resting-state fMRI recorded two seconds apart, played at
+four times that speed. Click the plot to jump to a frame. The slider
 starts at 1 and the API starts at 0.
+
+**Show change** compares each voxel with its own eight-frame mean.
+Purple and blue mark decreases, green and yellow mark increases.
+Changes below 5 signal units stay grey. The colour scale saturates at
+±12 units. These display limits have no statistical meaning. Motion,
+physiology and noise can all affect the signal. Turn off the overlay to
+see the original images. The line and voxel readout always show the
+original values.
+
+At the starting voxel, compare frames 1 and 6. The signal falls from
+**174.348** to **160.304**, against a mean of **170.309**.
 
 [Playback source](../../examples/consumer/playback.mjs) · [Frame timing](../../src/viewer/README.md#frame-timing)
 

@@ -166,7 +166,6 @@ footer { margin-top:3rem; padding:1.25rem 0; border-top:1px solid var(--line); c
 .preview[data-guide] #status:not(:empty) { margin:.4rem auto .15rem; color:#cbd2df; font-size:.93rem }
 .preview .coordinates { display:block; font:500 .95rem/1.55 ui-monospace,monospace; color:#a5cdff; text-align:center }
 .preview #viewer.single { max-width:24rem; margin:auto }
-.preview .signal-plot { display:block; width:100%; height:100px; cursor:pointer; background:#101c30; margin-block:.75rem }
 .preview .finding-comparison { color:var(--muted); font-variant-numeric:tabular-nums }
 .preview:is([data-demo="pair"],[data-demo="surface"]) #viewer {
   display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.5rem; align-items:center }

@@ -19,6 +19,9 @@ const output = join(root, outDir);
 const read = path => readFileSync(join(root, path), "utf8");
 const assets = ["api.html", "classic-api.html"];
 function write(file, data) {
+  if (publishing && (file === "docs.css" || file === "examples/examples.css")) {
+    data += read("examples/consumer/signal.css");
+  }
   writeFileSync(join(output, file), data);
   assets.push(file);
 }
@@ -78,16 +81,16 @@ function installExamples() {
     const dir = join(output, "examples");
     if (publishing) {
       mkdirSync(dir, { recursive: true });
-      const assets = {
+      const scanFiles = {
         "t1.nii.gz": scans.t1, "bold.nii.gz": scans.bold,
         "cortex.bin": "66fa70e46f2d531ce6e994cf7a29654818a632d2d1295a0e264ee3b331349418"
       };
-      for (const [file, sha] of Object.entries(assets)) {
+      for (const [file, sha] of Object.entries(scanFiles)) {
         const data = readFileSync(join(root, "examples/scans", file));
         if (hash("sha256", data) !== sha) throw Error("Changed MRI example " + file);
         write("examples/" + file, data);
       }
-      for (const name of ["guide", "display", "coordinates", "pair", "inspection", "review", "cutaway", "surface"]) {
+      for (const name of ["guide", "display", "coordinates", "pair", "inspection", "signal", "review", "cutaway", "surface"]) {
         write("examples/" + name + ".mjs", read("examples/consumer/" + name + ".mjs"));
       }
       // Keep source maps, declarations and the standalone reference out of Pages.

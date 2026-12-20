@@ -1,0 +1,13 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+.signal-panel { margin:.65rem auto 0; font:.92rem/1.5 system-ui,sans-serif; font-variant-numeric:tabular-nums; color:white; background:#060c15; border-radius:.5rem }
+.signal-panel .signal-key { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.4rem .8rem }
+.signal-panel label { display:flex; align-items:center; gap:.4rem; cursor:pointer }
+.signal-panel input[type=checkbox] { width:1rem; height:1rem; margin:0; accent-color:#a7baff }
+.signal-panel .signal-scale:not([hidden]) { display:flex; align-items:center; flex-wrap:wrap; gap:.32rem }
+.signal-scale i { width:clamp(1.5rem,4vw,3.4rem); height:.7rem; background:linear-gradient(90deg,#440154,#472d7b,#365d8c); border:1px solid #8996ab }
+.signal-scale i:last-child { background:linear-gradient(90deg,#4fc16c,#addc30,#fde725) }
+.signal-stats { color:#cee2ff }
+.signal-plot { display:block; width:100%; height:100px; cursor:pointer; background:#101c30; margin-block:.55rem }
+.signal-caption { color:#cbd2df; text-align:center }
+main > .signal-panel { padding:.8rem; margin:0 0 1rem; border-radius:0 0 .5rem .5rem }
+main > #readout:has(+ .signal-panel) { border-radius:0 }

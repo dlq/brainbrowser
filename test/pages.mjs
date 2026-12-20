@@ -97,7 +97,26 @@ async function checkMRI(page) {
   await expectValue(first);
   // The provisional first frame can arrive while the slider is still disabled.
   const seekToEnd = () => page.locator("#frame:enabled").press("End");
-  await seekToEnd();
+  const plot = page.locator(".signal-plot");
+  const stats = page.locator(".signal-stats");
+  const change = page.getByRole("checkbox", { name: "Show change" });
+  await stats.filter({ hasText: "Mean 170.309 · Δ +4.039" }).waitFor();
+  assert.ok(await change.isChecked());
+  assert.match(await page.locator(".signal-caption").textContent(), /4× speed/);
+  const graph = await plot.boundingBox();
+  await plot.click({ position: { x: graph.width * 0.71, y: 50 } });
+  await expectValue("Value 160.304");
+  await stats.filter({ hasText: "Mean 170.309 · Δ -10.005" }).waitFor();
+  const image = () => axial.evaluate(canvas => canvas.toDataURL());
+  const coloured = await image();
+  await change.uncheck();
+  assert.ok(coloured !== await image(), "Turning the overlay off should change the rendered slice");
+  await expectValue("Value 160.304");
+  await change.check();
+  assert.ok(coloured === await image(), "Restoring the overlay should reproduce the slice");
+  await reset.click();
+  await expectValue(first);
+  await page.locator("#frame:enabled").press("End");
   await expectValue("Value 173.868");
   assert.equal(await page.locator("#counter").textContent(), "8 / 8");
   await page.locator("#play").click();
@@ -110,6 +129,7 @@ async function checkMRI(page) {
   await expectValue(centre);
   assert.equal(page.url(), base + "examples.html");
   assert.ok(await page.locator("#frame").isHidden());
+  assert.equal(await plot.count(), 0);
   await page.setViewportSize({ width: 1280, height: 800 });
 
   await page.locator("#expand").click();
@@ -121,6 +141,7 @@ async function checkMRI(page) {
   await expectValue(first);
   await seekToEnd();
   await expectValue("Value 173.868");
+  await stats.filter({ hasText: "Mean 170.309 · Δ +3.559" }).waitFor();
   await page.getByRole("link", { name: "Findings", exact: true }).click();
   await expectValue(centre);
   await axial.press("ArrowRight");

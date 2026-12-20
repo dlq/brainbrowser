@@ -28,8 +28,8 @@ export function example(kind) {
     return response.body;
   }, { compression: "gzip" });
   return {
-    title, source, load, fps: 0.5,
-    description: "Follow eight frames of resting-state fMRI sampled every two seconds. Choose Play or drag the slider."
+    title, source, load, fps: 2, showSignal: kind === "bold",
+    description: "Select a voxel, then press Play or pick a frame on the plot. The eight fMRI frames were recorded two seconds apart."
   };
 }
 

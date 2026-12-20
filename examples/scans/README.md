@@ -18,7 +18,10 @@ without source descriptions, extensions or acquisition records.
   to zero. Inside the mask the float32 samples are unchanged. Frame one
   at (26, 32, 28) reads **174.34816** rounded to five decimal places.
   This series uses a 3 mm MNI152NLin2009cAsym grid. The two examples
-  have different coordinate spaces.
+  have different coordinate spaces. The [change overlay](../consumer/signal.mjs)
+  subtracts each voxel’s mean across the eight frames for display only.
+  The colour limits are illustrative. The example makes no inference
+  about brain activation.
 - **Left cortex** — The [surface example](../consumer/surface.mjs) links
   26,719 vertices and 53,422 triangles to the T1. The script takes the
   midpoints of corresponding white and T2 pial vertices in the same

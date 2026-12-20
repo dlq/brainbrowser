@@ -10,7 +10,7 @@ const counter = document.querySelector("#counter");
 const readout = document.querySelector("#readout");
 const reset = document.querySelector("#reset");
 const choices = document.querySelectorAll("[data-scan]");
-let active;
+let active, lifetime, restoreLayer;
 
 viewer.on("selection", point => {
   frame.max = String(point.frames);
@@ -38,21 +38,26 @@ play.onclick = () => {
     stopped();
   }
 };
-frame.oninput = async () => {
+frame.oninput = () => seek(frame.valueAsNumber - 1);
+async function seek(index) {
   try {
-    await viewer.setFrame(frame.valueAsNumber - 1);
+    await viewer.setFrame(index);
     status.textContent = "";
   } catch (error) {
     if (error.name === "AbortError" || !viewer.selection) return;
     frame.valueAsNumber = viewer.selection.frame + 1;
     status.textContent = "Could not change frames. Try again or reload the page.";
   }
-};
+}
 window.addEventListener("pagehide", event => {
-  if (!event.persisted) viewer.dispose();
+  if (event.persisted) return;
+  lifetime?.abort();
+  viewer.dispose();
 });
 
 function clear(message) {
+  lifetime?.abort();
+  restoreLayer = undefined;
   play.disabled = frame.disabled = true;
   if (reset) reset.disabled = true;
   frame.value = "1";
@@ -70,6 +75,8 @@ async function openScan(kind) {
   const scan = example(kind);
   active = scan;
   clear("Opening " + scan.title + "…");
+  lifetime = new AbortController();
+  const { signal } = lifetime;
   if (reset) {
     for (const button of choices) button.setAttribute("aria-pressed", button.dataset.scan === kind);
     document.querySelector(".timeline").hidden = kind !== "bold";
@@ -79,10 +86,23 @@ async function openScan(kind) {
   }
   try {
     const { frames } = await scan.load(viewer);
-    if (active !== scan || viewer.disposed) return;
+    if (signal.aborted) return;
+    status.textContent = "";
+    if (scan.showSignal) {
+      try {
+        const { showSignal } = await import("./signal.mjs");
+        if (signal.aborted) return;
+        const anchor = document.querySelector(".timeline") ?? readout;
+        const restore = await showSignal({ viewer, scan, anchor, status, signal, seek });
+        if (signal.aborted) return;
+        restoreLayer = restore;
+      } catch {
+        if (signal.aborted) return;
+        status.textContent = "The signal plot is unavailable. You can still play the original frames.";
+      }
+    }
     if (reset) reset.disabled = false;
     play.disabled = frame.disabled = frames < 2;
-    status.textContent = "";
   } catch {
     if (active !== scan || viewer.disposed) return;
     clear(reset ? "Could not open this scan. Select a scan to retry." : "Could not load the sample. Reload the page to retry.");
@@ -95,6 +115,7 @@ if (reset) reset.onclick = async () => {
   try {
     await viewer.reset();
     status.textContent = "";
+    restoreLayer?.();
   } catch (error) {
     if (error.name !== "AbortError") status.textContent = "Could not reset the view. Select a scan to retry.";
   }
