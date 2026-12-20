@@ -129,8 +129,10 @@ BROWSER_ENGINE=firefox BB_HEADED=1 BB_REQUIRE_WEBGL2=1 LIBGL_ALWAYS_SOFTWARE=1 x
 ```
 
 The [external browser checks](../.github/workflows/reference-browsers.yml)
-run on pushes that change those checks, the DICOM plugin or the viewer
-manifest, and by manual dispatch. They [rehearse an upgrade](../docs/guides/migration.md#rehearse-an-upgrade-and-rollback), replay
+run on manual dispatch and on pushes that match the workflow's path
+filters. These include the reference tests, DICOM plugin, release tools,
+CI configuration, Node version and root, viewer and geometry manifests.
+The checks [rehearse an upgrade](../docs/guides/migration.md#rehearse-an-upgrade-and-rollback), replay
 [pinned CBRAIN scripts](../docs/guides/portal.md) with synthetic responses
 and Rails QC form submissions, [reopen a VS Code finding in Rails](../docs/guides/portal.md#reopen-an-editor-finding-in-rails), run [Explorer controls](explorer/README.md)
 and compare licensed [physical phantoms](dicom/scanner/README.md)

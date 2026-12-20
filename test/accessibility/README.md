@@ -3,10 +3,12 @@
 ## Manual screen reader trial
 
 Use a clean checkout and the [test toolchain](../README.md#command-line).
-For the current branch, run `npm run setup` once. For private build evidence,
-first [verify the pinned build](../../docs/guides/candidate-inventory.md#reproduce-the-private-zip)
-and run the commands below in that baseline checkout. The demo compiles
-the checkout's sources. The ZIP alone has no demo.
+For a private evaluation, verify the [dev.53 candidate](../../docs/guides/candidate-inventory.md#assemble-the-dev53-evaluation-kit)
+or [dev.43 reference](../../docs/guides/candidate-inventory.md#reproduce-the-private-zip)
+and use the matching source checkout. Run `npm run setup` once per checkout.
+The commands below compile the 12-frame review demo from source. The
+dev.53 ZIP contains separate four-frame examples. Record the guide
+revision for any [additional onboarding checks](../../PLANS.md#human-review).
 
 ```sh
 git rev-parse HEAD

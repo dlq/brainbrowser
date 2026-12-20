@@ -16,49 +16,139 @@ This is the active plan for the fork. See the [changelog](CHANGELOG.md),
 
 ## Current phase · Stabilize the private build
 
-Keep **dev.43** as the stable private reference. The frozen evaluation
-candidate is [viewer dev.53 and geometry dev.37](https://github.com/dlq/brainbrowser/tree/3888a226a79d40d6482b5cde644ae32f7650822b).
-Its [private ZIP](docs/guides/candidate-inventory.md#assemble-the-dev53-evaluation-kit)
-has SHA-256 `48b011fcb7ddcc4896e0cb0c128da71a380973eb20510e6fd15f88f43bc4a71d`.
-The [three builders](https://github.com/dlq/brainbrowser/actions/runs/50539144057)
-agreed. Retain [dev.52](https://github.com/dlq/brainbrowser/tree/18d7e49f19d6e9b8a1c773ad69956cc8dab67ee5)
-for historical comparisons.
+**Automated preparation passed. The public beta is still on hold.** Keep
+both npm packages private. The next work is [human review](#human-review),
+[hardware testing](#hardware-testing) and [decisions with ACES](#discussion-with-aces).
 
-Continue release checks and documentation fixes on `dev`. Rebuild the
-frozen kit from its own commit. Keep later working ZIPs and reports
-separate, even if the two npm archives are byte-identical. Record the
+- **Stable reference** — [dev.43 with geometry dev.29](#reproduce-the-stable-reference).
+  Use [dev.52](https://github.com/dlq/brainbrowser/tree/18d7e49f19d6e9b8a1c773ad69956cc8dab67ee5)
+  only to isolate changes from the previous evaluation.
+- **Frozen evaluation** — [dev.53 with geometry dev.37](https://github.com/dlq/brainbrowser/tree/3888a226a79d40d6482b5cde644ae32f7650822b).
+  Rebuild the [private kit](docs/guides/candidate-inventory.md#assemble-the-dev53-evaluation-kit)
+  at `3888a22` and verify the [pinned hashes](test/private-build/references.json).
+  Its ZIP SHA-256 is `48b011fcb7ddcc4896e0cb0c128da71a380973eb20510e6fd15f88f43bc4a71d`.
+- **Verified guides and tests** — [`a7de1771`](https://github.com/dlq/brainbrowser/tree/a7de177149ad4144c59f70323c1139b355e0eeb5)
+  kept both npm archives byte-identical. At 200% text size the number of
+  overflowing layouts dropped from 39 of 90 to zero. Use this revision for
+  repeatable onboarding and accessibility trials. The frozen ZIP retains
+  its earlier guides. Record the UI revision separately for trials of
+  the [live MRI examples](docs/guides/examples.md).
+
+### Completed automated checks
+
+At `a7de1771` all **33 jobs in seven workflows** passed. The
 [release report](docs/guides/candidate-inventory.md#collect-the-release-report)
-for each tested revision. Follow the [migration checks](docs/guides/migration.md#rehearse-an-upgrade-and-rollback),
-[module boundaries](docs/design/architecture.md#module-boundaries) and
-[API support policy](docs/design/public-api.md).
+records the exact revision, hashes, results and open reviews. Keep it private.
 
-Independent anatomy, accessibility and first-use trials, discrete GPU
-replay and release ownership remain open.
+- [Independent builds](https://github.com/dlq/brainbrowser/actions/runs/50558596887)
+  reproduced the kits, rebuilt from a source download and rehearsed
+  withdrawal and rollback on a local registry. [Package checks](https://github.com/dlq/brainbrowser/actions/runs/50558596895)
+  covered clean installs. Real npm permissions remain untested.
+- The [installed viewer](https://github.com/dlq/brainbrowser/actions/runs/50558596926)
+  matched NiBabel on 91,962,338 samples across eight images in each of
+  stored and closest RAS order. [Upgrade and rollback](https://github.com/dlq/brainbrowser/actions/runs/50558596882)
+  passed for 45 prior versions in three browser engines, with 10,935 identical tiles.
+- [Browsers and Safari](https://github.com/dlq/brainbrowser/actions/runs/50558596858),
+  [VS Code fixtures](https://github.com/dlq/brainbrowser/actions/runs/50558596884)
+  and [Pages guides and examples](https://github.com/dlq/brainbrowser/actions/runs/50558596840)
+  passed. Host adoption remains with BIDS Explorer and CBRAIN.
 
-Use [`7b02c3b`](https://github.com/dlq/brainbrowser/tree/7b02c3b6d4fa727818a26e9236eb9269eb69973a)
-for private evaluation of viewer dev.43 and geometry dev.29. Keep
-[dev.42](https://github.com/dlq/brainbrowser/tree/c8a60953eb0c81d85a543e519e8558906778d61d)
-available for rollback. Keep changes focused on defects
-in existing behaviour, regression tests, compatibility, documentation
-and reproducible builds. Defer new features and [speed and memory
-optimization](#later-work-on-speed-and-memory-usage). A crash, a leak or
-a failed load is a reliability defect and stays in scope.
+### Human review
 
-To reproduce the baseline, check out that revision with Node 24.24.0 and
-npm 11.21.3. Run `npm run setup` followed by `npm run test:candidate`.
-Compare the [inventory](docs/guides/candidate-inventory.md) and both
-package hashes with the [Windows and Linux builds](https://github.com/dlq/brainbrowser/actions/runs/50486865337).
-A fresh macOS checkout with an empty npm cache reproduced both archives,
-all 15 classic files and the complete inventory byte for byte. Use the
-[private ZIP recipe](docs/guides/candidate-inventory.md#reproduce-the-private-zip)
-to check the entire 21-file evaluation ZIP using a separate clean checkout.
-The expected inventory content digest is
-`af6a91618f048a1cf584db644799806fc99285978a5801d32f590b407fc1fe28`.
+- [ ] **Neuroimaging reviewer** — Mark [T1 landmarks](test/registration/README.md#reopen-landmarks-in-the-installed-viewer)
+  independently before consulting the reference points. Check left and right,
+  RAS millimetres, stored indices and values in all three planes, including
+  reflected, permuted and oblique images. Inspect [MGZ labels](test/registration/README.md#reproduce-the-label-checks-by-hand)
+  in both hemispheres, outlines and registered surface picks. Record each
+  alignment error and any uncertainty in motion or diffusion interpretation.
+- [ ] **DICOM reviewer** — For the [optional pilot](docs/design/acceptance.md#dicom-support),
+  reorder the [MRI and CT phantom stacks](test/dicom/scanner/README.md#controls).
+  Verify physical order, orientation, spacing, LPS to RAS conversion, rescaling,
+  padding and display inversion. Check privacy and rejection of inconsistent,
+  compressed and enhanced series. Keep unsupported variants outside the pilot.
+- [ ] **Independent contributor** — Rebuild from the pinned source, verify
+  both archives and reproduce a [saved finding](docs/guides/examples.md#reproducible-findings).
+  The [synthetic check](docs/guides/getting-started.md#run-the-examples)
+  at stored voxel (24, 24, 24) must read 144, 160, 176 and 192. Reopen the saved point and verify rejection of a changed input.
+- [ ] **First-time researcher and developer** — Follow the [first-use tasks](docs/design/positioning.md#make-the-first-use-worth-comparing)
+  unaided. Locate the centre by keyboard, select frame four and restore
+  a saved point. Install into a blank app, mount three linked slices,
+  retry a truncated scan and close and reopen during loading. Record
+  help, time, stale values, duplicate views and lost focus. Five minutes
+  to a correct first image is a target.
+- [ ] **Accessibility reviewers** — Run the [manual trials](#accessibility-before-release)
+  with VoiceOver and Safari on macOS and NVDA and Firefox on Windows.
+  Capture actual speech, focus and shortcut conflicts. Check playback,
+  Lightbox, 3D aiming and cancellation, 200% zoom, 320 CSS pixel reflow,
+  forced colours, reduced motion and alternatives to dragging.
+- [ ] **Maintainers and rights reviewers** — Check the [archive notices](docs/design/package-review.md)
+  against the intended distribution. Resolve NIfTI attribution, worker and
+  vendor notices, Viridis credit, dates of changes and access to matching
+  source. Check the [CC0 MRI excerpts](examples/scans/README.md) separately
+  from [historical assets](docs/research/inventory.md). Record permissions
+  for each example, dataset and model or omit it. Review [citation metadata](CITATION.cff) and archival plans.
 
-| Private package | Archive SHA-256 |
-| --- | --- |
-| Viewer dev.43 | `34dbe7c4f777f2edbeeb56be1eb6c01f75f39e3f9d76cd4a545d5df680a8bf50` |
-| Geometry dev.29 | `07552d2ca881b110f957031fbfb4d9fc5ff92160404a8963c7a12925253964a1` |
+### Hardware testing
+
+- [ ] **Discrete GPU** — Confirm the active renderer against the machine's
+  hardware inventory. Integrated Apple graphics and software rendering leave
+  this open. Run the [camera replay](docs/guides/benchmark-viewer.md#repeat-the-volume-camera-regression)
+  on the verified dev.53 archive. Across 295 views of each of three ramps,
+  all 45,312,000 pick IDs must match on replay on that device. Allow at most
+  one level per RGBA channel. [Compare dev.43 and dev.53](test/registration/README.md#compare-two-viewer-archives)
+  on the same device. Check 256 full and 256 cutaway MGZ rays per trial
+  within one level per RGB channel.
+- [ ] **Target browser and display** — Include native Safari. Run
+  `node test/safari.mjs --local` and follow the [browser checks](docs/guides/embedding.md#verify-the-package-in-a-browser)
+  for the 3D ray, slice fallback and recovery after context loss.
+  Expect 122 during loss and 102 on the restored pick. If only slices work,
+  record 3D as untested.
+- [ ] **Physical sleep and resume** — Suspend the machine with a scan open
+  and 3D active. On wake, verify frame, selection, values, cutaway, picking,
+  keyboard focus, pointer controls and every exported PNG panel. Exercise
+  fallback and retry, then dispose and remount. Simulated loss covers a
+  separate failure mode.
+
+### Discussion with ACES
+
+Record the decisions and responsible maintainers before authorizing a beta.
+
+- [ ] **Stewardship** — Which repository and tag supply the official source?
+  Can the beta precede [upstream integration](#upstream-contributions)?
+  Agree on code review, maintenance, the official documentation site and
+  any handover of the existing McGill site.
+- [ ] **Package and support** — Confirm the [proposed npm name and version](#versions-and-revisions),
+  scope ownership, viewer exports, bundled geometry, supported browsers,
+  compatibility, deprecation and support windows. The proposal keeps
+  standalone geometry private, 3D experimental and DICOM a separate pilot.
+- [ ] **Distribution** — Review the rights findings with ACES, McGill and
+  relevant rights holders. Agree on what may ship under AGPL-3.0-or-later,
+  source access and credits. Keep [long-term licensing](#revisit-the-brainbrowser-license)
+  a separate decision.
+- [ ] **Release authority** — Name multiple npm maintainers, the release
+  signer, independent approver and rollback owner. Confirm registry access,
+  protected tags, trusted publishing, provenance, withdrawal of a first
+  beta and restoration of an earlier version.
+- [ ] **Support and security** — Assign issue and security triage. Agree on
+  supported versions and a response policy. Test the [confidential reporting route](SECURITY.md#before-a-public-beta)
+  before publication.
+
+### Record the outcome
+
+Use the [candidate checklist](test/private-build/candidate.md) and keep a
+private record alongside the release report. Include reviewer, date,
+source and UI revisions, kit and package hashes, fixture, OS, browser,
+GPU, driver, display scale and input method as applicable. For each step
+record expected and actual results, **pass**, **fail** or **untested**,
+the reason for any gap and who will retest. Omit identifiers, private
+paths, scans and sensitive screenshots.
+
+Keep fixes on `dev` within the [module boundaries](docs/design/architecture.md#module-boundaries)
+and [API support policy](docs/design/public-api.md). Add a regression test
+for each defect and repeat the affected reviews.
+Follow the [version rules](#versions-and-revisions) for changed archives.
+Defer new features and [speed and memory work](#later-work-on-speed-and-memory-usage).
+A crash, leak or failed load stays in scope.
 
 ## What works on the fork
 
@@ -84,10 +174,9 @@ The expected inventory content digest is
 
 The [acceptance checks](docs/design/acceptance.md) cover 32 core items
 and six DICOM items. Each has implementation or evaluation evidence.
-**The fork is ready for controlled evaluation.** Keep the packages
-private while independent reviewers check anatomy and accessibility,
-and repeat the graphics tests on a discrete GPU. Distribution
-still depends on example permissions, package ownership and support terms.
+The table tracks the wider roadmap, including follow-up work after the
+beta. Use the [current phase](#current-phase--stabilize-the-private-build)
+for outstanding release checks.
 
 | Workstream | Evidence | Open decision or check |
 | --- | --- | --- |
@@ -111,7 +200,7 @@ from documented inputs, explain what it means and tell when it is invalid?
 Apply this to numerical changes, examples, benchmarks and published claims.
 
 - **Make the first result checkable.** Give users a generated sample and an
-  expected answer. At stored voxel (24, 24, 24) the [playback example](docs/guides/examples.md#playback)
+  expected answer. At stored voxel (24, 24, 24) the [synthetic example](docs/guides/getting-started.md#run-the-examples)
   gives 144, 160, 176 and 192. For developers, the separate synthetic
   `npm run report --silent` example maps (1, 2, 3) to (12, 26, 42) mm
   and returns 321 and 3321 at zero-based frames 0 and 3.
@@ -178,8 +267,8 @@ without rebuilding the packages.
 | Role | Viewer | Standalone geometry |
 | --- | --- | --- |
 | Stable private reference | `0.0.0-dev.43` | `0.0.0-dev.29` |
-| Comparison | `0.0.0-dev.52` | `0.0.0-dev.37` |
-| Next private evaluation | `0.0.0-dev.53` | `0.0.0-dev.37` |
+| Historical comparison | `0.0.0-dev.52` | `0.0.0-dev.37` |
+| Frozen private evaluation | `0.0.0-dev.53` | `0.0.0-dev.37` |
 
 - **Git revisions** identify the checkout. Tests, CI and site-only edits
   can advance the revision without changing either package.
@@ -198,30 +287,42 @@ without rebuilding the packages.
   release with a migration guide. Follow the [API versioning and deprecation
   policy](docs/design/public-api.md#versioning-and-deprecation) for supported releases.
 
+### Reproduce the stable reference
+
+Use [`7b02c3b`](https://github.com/dlq/brainbrowser/tree/7b02c3b6d4fa727818a26e9236eb9269eb69973a)
+for private evaluation of viewer dev.43 and geometry dev.29. Keep
+[dev.42](https://github.com/dlq/brainbrowser/tree/c8a60953eb0c81d85a543e519e8558906778d61d)
+available for rollback.
+
+To reproduce dev.43, check out `7b02c3b` with Node 24.24.0 and
+npm 11.21.3. Run `npm run setup` followed by `npm run test:candidate`.
+Compare the [inventory](docs/guides/candidate-inventory.md) and both
+package hashes with the [Windows and Linux builds](https://github.com/dlq/brainbrowser/actions/runs/50486865337).
+A fresh macOS checkout with an empty npm cache reproduced both archives,
+all 15 classic files and the complete inventory byte for byte. Use the
+[private ZIP recipe](docs/guides/candidate-inventory.md#reproduce-the-private-zip)
+to check the entire 21-file evaluation ZIP using a separate clean checkout.
+The expected inventory content digest is
+`af6a91618f048a1cf584db644799806fc99285978a5801d32f590b407fc1fe28`.
+
+| Private package | Archive SHA-256 |
+| --- | --- |
+| Viewer dev.43 | `34dbe7c4f777f2edbeeb56be1eb6c01f75f39e3f9d76cd4a545d5df680a8bf50` |
+| Geometry dev.29 | `07552d2ca881b110f957031fbfb4d9fc5ff92160404a8963c7a12925253964a1` |
+
 ## npm release strategy
 
-Keep previews private and prepare a reproducible release candidate on the
-fork. **Agree on ownership with ACES before publishing to npm.** That
-discussion can proceed while [upstream code integration](#upstream-contributions)
-is deferred. A public beta can precede a full merge if ACES agrees on the
-source repository and release process.
+**Wait for [agreement with ACES](#discussion-with-aces) before publishing.**
+Prefer a shared npm organization over a personal `@dlq` release. See the
+[earlier ownership discussion](https://github.com/aces/brainbrowser/issues/341).
+The proposed [support policy](docs/design/public-api.md) covers the viewer
+and its bundled geometry root. Preserve existing preview imports.
 
-1. **Agree on a permanent package name.** Propose a shared npm organization
-   with multiple maintainers. Prefer `@brainbrowser/viewer` over a personal
-   `@dlq` release. Confirm control of the scope, release authority, security
-   contact and support policy with ACES. The current names are provisional.
-   See [the earlier npm ownership discussion](https://github.com/aces/brainbrowser/issues/341).
-2. **Prepare the viewer first.** The [support policy](docs/design/public-api.md)
-   covers the viewer and its bundled geometry root. Keep the standalone
-   package private for headless use and 3D experimental. Preserve existing
-   preview imports. Complete the [outstanding validation](#milestone-status)
-   for supported features.
-3. **Rehearse publication.** Verify the package metadata, run `npm publish --dry-run`
-   on the release candidate and test the exact archive in a clean app. Set up trusted publishing
-   with release approval and provenance. Document how to roll back.
-4. **Start with a beta under the `next` tag.** Reserve `latest` for a supported
-   release after external evaluation. Verify the documentation and installed
-   package at each stage.
+Once the scope and reviews are agreed, follow the [beta publication and rollback procedure](docs/guides/migration.md#beta-publication-and-rollback).
+Prepare a separate public manifest, review the exact tarball, verify its
+source, run the dry run and test clean installs. Require approval for
+those bytes before publishing under `next`. Leave `latest` unchanged.
+Independently download and verify the published version before announcement.
 
 ### Private release rehearsal
 
@@ -242,8 +343,7 @@ that minification can drop every BrainBrowser notice. Run the [bundle
 test](test/README.md#library-consumers) on each release build. Before a
 beta, confirm attribution, review the dated notices in both archives,
 verify access to matching source and review the intended distribution.
-Keep independent anatomy, accessibility, discrete GPU and ownership checks
-open. Revisit the standalone [implementation helpers](docs/design/public-api.md#implementation-helpers)
+Revisit the standalone [implementation helpers](docs/design/public-api.md#implementation-helpers)
 only if preparing a separate geometry package for publication.
 
 ### npm release checklist
@@ -403,9 +503,11 @@ Obtain the necessary approvals before changing any license terms.
 
 ## Next decisions
 
-1. Repeat the [T1 landmark checks](test/registration/README.md#reopen-landmarks-in-the-installed-viewer), [MGZ browser check](test/registration/README.md#open-the-same-mgz-in-the-browser) and [upgrade rehearsal](docs/guides/migration.md#rehearse-an-upgrade-and-rollback) on each candidate. Run the [camera replay](docs/guides/benchmark-viewer.md#repeat-the-volume-camera-regression) on a discrete GPU. Keep synthetic numerical regressions mandatory.
-2. Run the [screen-reader trial](test/accessibility/README.md#manual-screen-reader-trial) and [independent landmark review](test/registration/README.md#reproduce-the-label-checks-by-hand). Compare classic and modern scenes in the library examples.
-3. Repeat the [compatibility checks](#compatibility-with-host-applications) on candidate changes. Publish supported capabilities, limitations and migration steps with the candidate evidence.
+Use the [review record](#record-the-outcome) to identify fixes, limitations
+and any features to exclude from the proposed beta. Keep unverified
+capabilities explicit. Repeat the [library candidate checks](#library-candidate-checks)
+and [release rehearsal](#private-release-rehearsal) for any replacement
+candidate. Publish support limits and migration steps with an approved release.
 
 ## Upstream contributions
 

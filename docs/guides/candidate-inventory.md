@@ -152,9 +152,18 @@ separate from automated build results.
 
 ### Collect the release report
 
-From a clean checkout after `npm run test:release`, run this after the
-workflows finish. Use a new file outside the checkout. Keep the JSON
-with the inventory, kit checksum and tested revision.
+For a complete report, collect [all seven workflows](../../scripts/release-report.mjs)
+at the same commit. A documentation-only push may skip
+[registration](../../.github/workflows/atlas.yml),
+[external browsers](../../.github/workflows/reference-browsers.yml) and
+[VS Code](../../.github/workflows/webview.yml). If needed, run those workflows
+manually while the branch still points to the tested commit. A complete
+result also requires the [Pages deployment](../design/pages.md#enable-publication-in-a-repository)
+on the default branch. Leave the report incomplete where deployment is disabled.
+
+After the workflows finish, use a clean checkout of that commit and run
+`npm run test:release`. Save the following output outside the checkout
+with the inventory and kit checksum.
 
 ```sh
 npm run report:release --silent -- --github dlq/brainbrowser > ../release-report.json
@@ -177,7 +186,7 @@ a missing or skipped source download from a successful rebuild. `science`
 holds verified tools, inputs and digests. A failed check or a requested
 GitHub report with incomplete automation returns a nonzero exit code.
 Inspect the JSON even on failure. The `open` list requires separate
-evidence. A passing automated report grants no publication authority.
+[review evidence](../../PLANS.md#record-the-outcome). A passing automated report grants no publication authority.
 
 ### Before a future public beta
 
@@ -235,8 +244,8 @@ samples 323, 1323, 2323 and 3323. Omit the flag to skip extraction and installat
 
 The [private build workflow](../../.github/workflows/private-build.yml)
 repeats the pinned build and offline checks on Linux, Windows and macOS
-when the recipe changes or on manual dispatch. The ordinary
-package workflow continues to test the current branch on every push.
+on every push, pull request and manual run. The [package workflow](../../.github/workflows/geometry-package.yml)
+tests the current checkout on the same events.
 
 ## Reading the report
 
