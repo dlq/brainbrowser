@@ -11,6 +11,7 @@ import { writeReference } from "./api-reference.mjs";
 import { writeClassicReference } from "./classic-api.mjs";
 import { scans } from "../examples/consumer/scans.mjs";
 import { guidePreview } from "./guide-previews.mjs";
+import { headingText, wordmark } from "./docs/wordmark.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const publishing = process.argv.includes("--pages");
@@ -179,7 +180,11 @@ function render(source, page) {
     for (let n = 1; ids.has(id); n++) id = base + "-" + n;
     ids.add(id);
     if (depth === 2) headings.push({ title, id });
-    return `<h${depth} id="${id}">${this.parser.parseInline(tokens)}</h${depth}>\n`;
+    const label = tokens.map(token => {
+      const html = this.parser.parseInline([token]);
+      return token.type === "text" ? headingText(html) : html;
+    }).join("");
+    return `<h${depth} id="${id}">${label}</h${depth}>\n`;
   };
   renderer.code = ({ text, lang }) => {
     const type = lang?.split(/\s/)[0];
@@ -198,7 +203,7 @@ function render(source, page) {
   for (const section of article.split(/(?=<h[123] )/)) {
     const match = section.match(/^<h[123] id="([^"]*)">(.*?)<\/h[123]>/);
     if (!match) continue;
-    const plain = html => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+    const plain = html => html.replaceAll(wordmark, "BrainBrowser").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
     index.push([page.key + ".html#" + match[1], page.title, plain(match[2]), plain(section).toLowerCase()]);
   }
   const navigation = Object.entries(groups).map(([name, links]) => `<h2>${name}</h2>` +
@@ -216,7 +221,7 @@ function render(source, page) {
 <script defer src="search.js"></script><script defer src="docs.js"></script></head>
 <body><a class="skip" href="#content">Skip to content</a>
 <header>
-  <a class="brand" href="index.html"><b>Brain</b>Browser <span>Docs</span></a>
+  <a class="brand" href="index.html">${wordmark} <span class="docs-label">Docs</span></a>
   <button id="menu" aria-expanded="false" aria-controls="navigation">Menu</button>
   <div class="search" role="search">
     <input id="query" type="search" autocomplete="off" aria-label="Search the docs" placeholder="Search the docs…" aria-controls="matches">

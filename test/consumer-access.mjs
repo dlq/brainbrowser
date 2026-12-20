@@ -74,6 +74,21 @@ export async function checkSearchAccess(page, base) {
   await page.setViewportSize({ width: 320, height: 740 });
   for (const [path, term] of [["", "React"], ["api.html", "viewer.load"], ["classic-api.html", "SurfaceViewer.start"]]) {
     await page.goto(base + path);
+    if (!path) {
+      for (const selector of ["header .brand", "article h1"]) {
+        const mark = page.locator(selector + " .wordmark");
+        assert.equal(await mark.textContent(), "BrainBrowser");
+        assert.equal(await mark.locator("b").textContent(), "Brain");
+        assert.deepEqual(await mark.evaluate(node =>
+          [getComputedStyle(node.firstElementChild).fontWeight, getComputedStyle(node).fontWeight]
+        ), ["800", "400"]);
+      }
+      await page.getByRole("searchbox").fill("brainbrowser for developers");
+      assert.equal(await page.locator("#matches a").first().getAttribute("href"), "index.html#brainbrowser-for-developers");
+    } else if (path === "classic-api.html") {
+      assert.equal(await page.locator("#brainbrowser h2 .wordmark").textContent(), "BrainBrowser");
+      assert.equal(await page.locator('article[data-name^="BrainBrowser."] h3 .wordmark').count(), 0);
+    }
     const input = page.getByRole("searchbox");
     const results = page.locator("#matches, #results");
     await input.fill(term);

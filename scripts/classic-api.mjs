@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { referencePage } from "./api-reference.mjs";
+import { headingText } from "./docs/wordmark.mjs";
 
 const sections = {
   brainbrowser: "BrainBrowser core",
@@ -194,7 +195,8 @@ export function classicEntries(root) {
 }
 
 const escape = text => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
-const link = (id, name) => `<a href="#${escape(id)}">${escape(name)}</a>`;
+const link = (id, name, heading = false) =>
+  `<a href="#${escape(id)}">${heading ? headingText(escape(name)) : escape(name)}</a>`;
 
 function markdown() {
   // Source inventory tests also run in the dependency-free classic test job.
@@ -231,7 +233,7 @@ export function writeClassicReference(root, output, blobBase = "https://github.c
     const label = entries.some(other => other.name === name && other !== entry) ? name + " · " + sections[section] : name;
     const source = `${blobBase}${path}#L${line}`;
     return `<article id="${escape(id)}" data-name="${escape(name)}">
-      <h3>${link(id, label)}</h3>
+      <h3>${link(id, label, true)}</h3>
       <div class="paths"><a href="${escape(source)}">${escape(path)}#L${line}</a></div>
       ${signature ? `<pre class="signature"><code>${escape(signature)}</code></pre>` : ""}
       ${entry.raw ? render(description) : `<p>${escape(description)}</p>`}
@@ -243,7 +245,7 @@ export function writeClassicReference(root, output, blobBase = "https://github.c
     const items = entries.filter(entry => entry.section === id);
     const index = items.map(entry => link(entry.id, entry.name)).join(" ");
     nav.push(link(id, title));
-    pages.push(`<section id="${id}"><h2>${link(id, title)}</h2>
+    pages.push(`<section id="${id}"><h2>${link(id, title, true)}</h2>
       ${id === "dicom" ? '<p>The experimental plugin requires Daikon and the classic Volume Viewer. See the <a href="dicom.html">DICOM guide</a> for setup, supported inputs and limits.</p>' : ""}
       <details><summary>Browse ${items.length} entries</summary><div class="links">${index}</div></details>
       ${items.map(article).join("")}</section>`);
