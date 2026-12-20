@@ -38,13 +38,14 @@ export function checkReceipt(pkg, bytes, receipt) {
 
 // Exercise the proposed version without making a publishable manifest.
 // Only the version and its two documentation references may differ.
-export function betaManifest(preview) {
+export function betaManifest(preview, number = 1) {
   checkMetadata(preview, "viewer");
-  return { ...preview, version: "1.0.0-beta.1" };
+  assert(number === 1 || number === 2, "Unexpected rehearsal version");
+  return { ...preview, version: "1.0.0-beta." + number };
 }
 
-function packBeta(scratch, pkg, preview, offline) {
-  const manifest = betaManifest(preview);
+export function packBeta(scratch, pkg, preview, offline, number) {
+  const manifest = betaManifest(preview, number);
   const stage = join(scratch, "viewer");
   const expected = new Map(pkg.members.map(m => [m.path, m.sha256]));
   for (const [file, source] of packageFiles(root, "viewer", preview)) {
@@ -68,6 +69,27 @@ function packBeta(scratch, pkg, preview, offline) {
   return { manifest, file, bytes, members };
 }
 
+export function privateTools(scratch) {
+  const env = {
+    PATH: process.env.PATH, SystemRoot: process.env.SystemRoot,
+    HOME: scratch, USERPROFILE: scratch, TMPDIR: scratch, TEMP: scratch, TMP: scratch
+  };
+  const run = (cwd, ...args) => execFileSync(process.execPath, args, { cwd, env, stdio: "inherit" });
+  const flags = ["--ignore-scripts", "--no-audit", "--no-fund", "--no-update-notifier",
+    "--userconfig", join(scratch, "user.npmrc"), "--globalconfig", join(scratch, "global.npmrc")];
+  const offline = (cwd, ...args) => execFileSync(process.execPath, [
+    process.env.npm_execpath, ...args, ...flags, "--offline", "--cache", join(cwd, "cache"),
+    "--registry=https://registry.invalid/"
+  ], { cwd, env, encoding: "utf8", timeout: 45000 });
+  function checkConsumer(cwd, manifest) {
+    assert.deepEqual(json(join(cwd, "node_modules", manifest.name, "package.json")), manifest);
+    copyFileSync(join(root, "test/private-build/consumer.mjs"), join(cwd, "consumer.mjs"));
+    copyFileSync(join(root, "test/nifti1-fixture.js"), join(cwd, "nifti1-fixture.cjs"));
+    run(cwd, "consumer.mjs", manifest.name, manifest.version);
+  }
+  return { env, flags, run, offline, checkConsumer };
+}
+
 function check(pkg, beta = false) {
   const id = pkg.name.split("/")[1];
   const archive = join(root, pkg.path);
@@ -77,17 +99,7 @@ function check(pkg, beta = false) {
   try {
     const install = mkdtempSync(join(scratch, "install-"));
     const ci = mkdtempSync(join(scratch, "ci-"));
-    const env = {
-      PATH: process.env.PATH, SystemRoot: process.env.SystemRoot,
-      HOME: scratch, USERPROFILE: scratch, TMPDIR: scratch, TEMP: scratch, TMP: scratch
-    };
-    const run = (cwd, ...args) => execFileSync(process.execPath, args, { cwd, env, stdio: "inherit" });
-    const offline = (cwd, ...args) => execFileSync(process.execPath, [
-      process.env.npm_execpath, ...args, "--offline", "--ignore-scripts", "--no-audit",
-      "--no-fund", "--no-update-notifier", "--cache", join(cwd, "cache"),
-      "--registry=https://registry.invalid/", "--userconfig", join(scratch, "user.npmrc"),
-      "--globalconfig", join(scratch, "global.npmrc")
-    ], { cwd, env, encoding: "utf8", timeout: 45000 });
+    const { run, offline, checkConsumer } = privateTools(scratch);
 
     // Inspect exactly the bytes we will install. Never accept flags from the caller.
     const original = readFileSync(archive);
@@ -114,12 +126,7 @@ function check(pkg, beta = false) {
       copyFileSync(join(install, entry), join(ci, entry));
     }
     offline(ci, "ci");
-    for (const cwd of [install, ci]) {
-      assert.deepEqual(json(join(cwd, "node_modules", name, "package.json")), manifest);
-      copyFileSync(join(root, "test/private-build/consumer.mjs"), join(cwd, "consumer.mjs"));
-      copyFileSync(join(root, "test/nifti1-fixture.js"), join(cwd, "nifti1-fixture.cjs"));
-      run(cwd, "consumer.mjs", name, version);
-    }
+    for (const cwd of [install, ci]) checkConsumer(cwd, manifest);
 
     // Resolve declarations for every entry point, even ones the typed client doesn't use.
     const entries = Object.keys(manifest.exports).map((key, i) =>
@@ -138,12 +145,17 @@ function check(pkg, beta = false) {
   }
 }
 
-if (import.meta.main) {
-  assert.equal(process.argv.length, 2, "The private rehearsal accepts no arguments");
-  assert(process.env.npm_execpath, "Run npm run test:release");
+export function committedInventory() {
   const inventory = JSON.parse(execFileSync(process.execPath, [join(root, "scripts/candidate-inventory.mjs")],
     { cwd: root, encoding: "utf8", maxBuffer: 8 * 1024 * 1024 }));
   assert.deepEqual(inventory.source.differingPaths, [], "Rehearse a committed candidate");
+  return inventory;
+}
+
+if (import.meta.main) {
+  assert.equal(process.argv.length, 2, "The private rehearsal accepts no arguments");
+  assert(process.env.npm_execpath, "Run npm run test:release");
+  const inventory = committedInventory();
   for (const pkg of inventory.packages) check(pkg);
   check(inventory.packages.find(pkg => pkg.name === "@brainbrowser/viewer"), true);
   console.log("Private rehearsal passed at", inventory.source.commit, "without publication");

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { registryRoute } from "../scripts/check-private-registry.mjs";
 import { betaManifest, checkMetadata, checkReceipt } from "../scripts/check-private-release.mjs";
 
 test("only private development packages with matching fork metadata can enter the rehearsal", () => {
@@ -21,9 +22,30 @@ test("the offline beta rehearsal is viewer-only, stays private and leaves the pr
   const viewer = Object.freeze(JSON.parse(readFileSync(new URL("../src/viewer/package.json", import.meta.url))));
   const beta = betaManifest(viewer);
   assert.deepEqual(beta, { ...viewer, version: "1.0.0-beta.1", private: true });
+  assert.deepEqual(betaManifest(viewer, 2), { ...beta, version: "1.0.0-beta.2" });
+  assert.throws(() => betaManifest(viewer, "latest"));
   assert.throws(() => betaManifest(beta));
   assert.throws(() => betaManifest({ ...viewer, private: false }));
   assert.throws(() => betaManifest(JSON.parse(readFileSync(new URL("../src/geometry/package.json", import.meta.url)))));
+});
+
+test("the fixture accepts only local, unauthenticated GETs for viewer metadata and staged files", () => {
+  const host = "127.0.0.1:8012";
+  const archives = new Set(["/@brainbrowser/viewer/-/mock.tgz"]);
+  const route = overrides => registryRoute({
+    socket: { remoteAddress: "127.0.0.1" }, headers: { host },
+    method: "GET", url: "/@brainbrowser%2fviewer", ...overrides
+  }, host, archives);
+  assert.equal(route({}), "metadata");
+  assert.equal(route({ url: "/@brainbrowser/viewer/-/mock.tgz" }), "archive");
+  assert.equal(route({ url: "/@brainbrowser%2fgeometry" }), 404);
+  assert.equal(route({ url: "https://registry.invalid/@brainbrowser%2fviewer" }), 404);
+  assert.equal(route({ socket: { remoteAddress: "192.0.2.1" } }), 403);
+  assert.equal(route({ headers: { host: "registry.invalid" } }), 403);
+  for (const key of ["authorization", "proxy-authorization"]) {
+    assert.equal(route({ headers: { host, [key]: "unexpected" } }), 403);
+  }
+  for (const method of ["PUT", "POST", "PATCH", "DELETE"]) assert.equal(route({ method }), 405);
 });
 
 test("the npm dry run must describe the inspected tarball and its exact file list", () => {
