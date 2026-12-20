@@ -4,14 +4,14 @@ To inspect a local `.nii` or `.nii.gz` file, choose **Open NIfTI** in
 [the viewer](../../examples/consumer/index.html). The viewer handles
 gzip decompression before decoding.
 
-Use `decodeNifti` from the [experimental geometry package](../../src/geometry/README.md)
+Use `decodeNifti` from the geometry module [included in the viewer](../guides/installation.md)
 for a complete, uncompressed single-file image already in memory. The codec
 borrows a `Uint8Array`, including a Node Buffer or a view into a larger buffer.
 Keep its backing storage alive and unchanged while the image is in use.
 Reading a value performs byte-order conversion and scaling on demand.
 
 ```js
-import { decodeNifti } from "@brainbrowser/geometry";
+import { decodeNifti } from "@brainbrowser/viewer/geometry";
 
 const image = decodeNifti(bytes);
 const first = { space: "storedVoxel", xyz: [0, 0, 0] };
@@ -82,7 +82,7 @@ For bounded reads, use the [progressive and on-demand readers](progressive.md).
 Hosts with their own cache can also use the codec directly.
 
 ```js
-import { niftiHeaderSize, parseNiftiHeader, createNiftiSampler } from "@brainbrowser/geometry";
+import { niftiHeaderSize, parseNiftiHeader, createNiftiSampler } from "@brainbrowser/viewer/geometry";
 
 const prefix = niftiHeaderSize(bytes.subarray(0, 4));
 const header = parseNiftiHeader(bytes.subarray(0, prefix), bytes.length);

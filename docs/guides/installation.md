@@ -16,6 +16,10 @@ command for `npx` to run.
 - **Starting from the public site?** [Build the archive from source](#build-the-archive-from-source).
   You can use the source ZIP without Git.
 
+Starting a new app? The [starter projects](integrations.md#start-a-new-project)
+generate a plain HTML, TypeScript, React or Vue app for this archive.
+For an existing app, follow the installation steps below.
+
 ## Install in your app
 
 Place the archive beside your app’s `package.json`. In that folder run

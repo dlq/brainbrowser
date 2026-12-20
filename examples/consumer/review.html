@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paired QC demo · BrainBrowser</title>
+<link rel="stylesheet" href="./examples.css">
+<link rel="stylesheet" href="./qc.css">
+<header>
+  <strong>BrainBrowser</strong>
+  <nav aria-label="Examples">
+    <a href="./index.html">Viewer</a>
+    <a href="./playback.html">Playback</a>
+    <a href="./findings.html">Findings</a>
+    <a href="./review.html" aria-current="page">Paired QC demo</a>
+  </nav>
+</header>
+<main>
+  <h1>Compare registered scans</h1>
+  <p>These synthetic NIfTI scans share a physical space. At the starting point A reads 600 and B reads 680, even though their file axes run in different directions.</p>
+  <fieldset disabled>
+    <legend>Paired review</legend>
+    <div class="controls">
+      <label>Candidate scan
+        <select id="case">
+          <option value="phantom-b">Intensity change</option>
+          <option value="shifted">Shifted 6 mm</option>
+          <option value="warped">Nonlinear shift</option>
+        </select>
+      </label>
+      <label>View
+        <select id="mode">
+          <option value="difference">Difference</option>
+          <option value="side-by-side">Side by side</option>
+          <option value="checkerboard">Checkerboard</option>
+          <option value="flicker">Flicker</option>
+        </select>
+      </label>
+      <label id="tiles" hidden>Tile size
+        <select id="tile">
+          <option value="8">8 px</option>
+          <option value="16" selected>16 px</option>
+          <option value="32">32 px</option>
+        </select>
+      </label>
+      <span id="blink" hidden>
+        <button id="swap">Show A</button>
+        <button id="play">Play flicker</button>
+      </span>
+      <label><input id="boundaries" type="checkbox"> Segmentation boundaries</label>
+    </div>
+    <p id="legend"></p>
+    <section id="panels" aria-label="Linked axial slices">
+      <article id="a">
+        <h2>A Reference</h2>
+        <button class="pick" aria-label="Select reference voxel" aria-describedby="keys">
+          <canvas width="193" height="193"></canvas>
+          <span class="left"></span><span class="right"></span>
+          <i class="horizontal"></i><i class="vertical"></i>
+        </button>
+        <div class="meta" hidden></div>
+        <div class="reading"><strong></strong><span></span></div>
+      </article>
+      <article id="b">
+        <h2>B Candidate</h2>
+        <button class="pick" aria-label="Select comparison voxel" aria-describedby="keys">
+          <canvas width="193" height="193"></canvas>
+          <span class="left"></span><span class="right"></span>
+          <i class="horizontal"></i><i class="vertical"></i>
+        </button>
+        <div class="meta" hidden></div>
+        <div class="reading"><strong></strong><span></span></div>
+      </article>
+    </section>
+    <output id="probe" aria-live="polite"></output>
+    <div class="controls">
+      <label>Frame index <input id="frame" type="range" min="0" max="4" value="0"><output for="frame"></output></label>
+      <label>Slice index <input id="slice" type="range" min="0" max="8" value="4"><output for="slice"></output></label>
+      <button id="reset">Reset view</button>
+    </div>
+    <p id="keys">Click either image or focus it and use the arrow keys. Press Enter to centre the crosshair. Both readings follow the same point on A’s grid. B’s reading always reports the candidate value, even during flicker.</p>
+    <div class="controls">
+      <button class="primary" id="save">Save paired finding</button>
+      <button id="restore" disabled>Reopen finding</button>
+    </div>
+    <p role="status" id="status">Preparing synthetic scans…</p>
+    <details>
+      <summary>Saved JSON</summary>
+      <p id="hint">Copy the record to keep it, or paste a record from this example. Try changing the measured value in B and reopening it. Reloading clears the record.</p>
+      <textarea id="record" aria-label="Paired finding JSON" aria-describedby="hint" maxlength="32768" rows="10" spellcheck="false" autocomplete="off"></textarea>
+    </details>
+  </fieldset>
+</main>
+<footer><a href="./qc.mjs">Review source</a> · <a href="./phantom.mjs">Synthetic scans</a> · <a href="./panels.mjs">Panel rendering</a></footer>
+<script type="module" src="./qc.mjs"></script>
+</html>

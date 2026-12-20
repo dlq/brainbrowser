@@ -13,7 +13,8 @@ const counter = document.querySelector("#counter");
 const readout = document.querySelector("#readout");
 const reset = document.querySelector("#reset");
 const choices = document.querySelectorAll("[data-scan]");
-let active, lifetime, restoreLayer;
+const expand = panel?.querySelector("#expand");
+let active, lifetime, restoreLayer, sampleKind;
 
 // Loading clears the previous volume and overlay, but retains the slice layout.
 viewer.on("loading", () => {
@@ -25,6 +26,13 @@ viewer.on("selection", point => {
   frame.setAttribute("aria-valuetext", "Frame " + frame.value + " of " + point.frames);
   counter.value = frame.value + " / " + point.frames;
   readout.value = measurement(point, true);
+  // Only the two public scans have portable preview links. No local inputs.
+  if (expand && sampleKind && !point.provisional && point.origin !== "overlay") {
+    const moved = point.origin === "position" || point.origin === "frame";
+    const target = moved ? [sampleKind, point.storedVoxel.join(","), point.frame].join("/")
+      : sampleKind === "bold" ? "bold" : "";
+    expand.href = "examples/index.html" + (target ? "#" + target : "");
+  }
 });
 viewer.on("preview", point => {
   if (point.frames > 1) status.textContent = "First frame ready. Loading the rest for playback…";
@@ -99,9 +107,9 @@ async function openScan(kind) {
     panel.querySelector(".hint").textContent = guide?.hint ?? "";
     panel.querySelector(".planes").hidden = reset.hidden = !!guide;
     panel.querySelector(".timeline").hidden = kind !== "bold";
-    const link = panel.querySelector("#expand");
-    link.href = guide?.href ?? (kind === "bold" ? "examples/playback.html" : "examples/index.html");
-    link.textContent = guide ? "Open guide" : "Open full viewer";
+    sampleKind = guide ? undefined : kind;
+    expand.href = guide?.href ?? (kind === "bold" ? "examples/index.html#bold" : "examples/index.html");
+    expand.textContent = guide ? "Open guide" : "Open full viewer";
   } else {
     document.querySelector("#description").textContent = scan.description;
   }

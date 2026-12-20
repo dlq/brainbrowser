@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { createDisplacementField, createNiftiGeometry } from "./geometry/index.mjs";
+import { createDisplacementField } from "./geometry/index.mjs";
+import { load, niftiFixture } from "./fixture.mjs";
 
 // All scans share a physical frame. File axes and sampling differ.
 export const size = 193;
@@ -38,12 +39,6 @@ for (let z = 0; z < slices; z++) {
   }
 }
 
-async function load(bytes, id) {
-  const volume = await new Promise(resolve =>
-    BrainBrowser.VolumeViewer.volume_loaders.nifti1({ nii_source: bytes }, resolve));
-  return { image: createNiftiGeometry(volume), source: { id, revision: "1" } };
-}
-
 export async function scan(id) {
   if (id === "warped") return warpedScan();
   const candidate = id !== "phantom-a";
@@ -62,9 +57,9 @@ export async function scan(id) {
     return Number.isInteger(x) ? base[index] : Math.round((base[index] + base[index + 1]) / 2);
   };
   return load(shifted
-    ? window.niftiFixture([size, 2 * size - 1, slices], [1, .5, 1], frames,
+    ? niftiFixture([size, 2 * size - 1, slices], [1, .5, 1], frames,
       [[0, -.5, 0, center], [1, 0, 0, -center], [0, 0, 1, -4]], sample)
-    : window.niftiFixture([size, size, slices], [1, 1, 1], frames, rows, sample), id);
+    : niftiFixture([size, size, slices], [1, 1, 1], frames, rows, sample), id);
 }
 
 // Synthetic lateral shear. Y is unchanged, so its inverse is known analytically.
@@ -72,7 +67,7 @@ export async function scan(id) {
 async function warpedScan() {
   const shift = y => Math.round(6 * Math.cos(Math.PI * y / 48));
   const half = center + 6;
-  const result = await load(window.niftiFixture([2 * half + 1, size, slices], [1, 1, 1], frames,
+  const result = await load(niftiFixture([2 * half + 1, size, slices], [1, 1, 1], frames,
     [[1, 0, 0, -half], [0, 1, 0, -center], [0, 0, 1, -4]], (i, j, k, t) => {
       const y = j - center, x = i - half - shift(y), z = k - 4;
       if (Math.abs(x) > center) return 0;
@@ -97,7 +92,7 @@ async function warpedScan() {
 
 export function segmentation() {
   // Labels follow the reference on a permuted, coarser grid.
-  return load(window.niftiFixture([97, 97, slices], [2, 2, 1], 1,
+  return load(niftiFixture([97, 97, slices], [2, 2, 1], 1,
     [[0, -2, 0, center], [2, 0, 0, -center], [0, 0, 1, -4]], (i, j, k) => {
       const x = center - 2 * j, y = 2 * i - center, z = k - 4;
       if ((x - 34) ** 2 + y ** 2 + 9 * z ** 2 <= 64) return 1;

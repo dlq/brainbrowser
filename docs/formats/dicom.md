@@ -106,7 +106,7 @@ plugin. The returned single-frame sampler uses the same voxel storage.
 Missing support, padding and invalid frame numbers return `null`.
 
 ```js
-import { createVoxelGeometry } from "@brainbrowser/geometry";
+import { createVoxelGeometry } from "@brainbrowser/viewer/geometry";
 
 const sampler = loader.createSampler(volume, createVoxelGeometry);
 const position = { space: "worldMM", xyz: [x, y, z] };

@@ -23,6 +23,16 @@ number affects a measurement.
 starts at **(24, 24, 24)**. The same arrow key moves to **(25, 24, 24)**.
 Both values are **144**, so compare the coordinates too.
 
+## Check a local finding
+
+In the [scan viewer](../../examples/consumer/index.html) choose **Save finding**
+and expand **Saved finding**. Local files get a temporary identifier for
+this load. The viewer keeps the record in memory and clears it when you
+replace or close the scan. A local identifier alone cannot identify a file
+after reopening it. For a portable record, your app needs a stable source
+and revision. Use the [paired QC demo](../../examples/consumer/review.html)
+to verify both values in a registered pair.
+
 ## Check a frame in playback
 
 Open [Playback](../../examples/consumer/playback.html) and leave the
@@ -34,8 +44,10 @@ readout falls from **174.348** on frame 1 to **160.304** on frame 6
 Turn **Show change** off and on at frame 6. The readout stays **160.304**.
 The colour shows a change of **−10.005** from the eight-frame mean of
 **170.309**. These colours alone cannot establish brain activation.
-The T1 and fMRI have different grids and coordinate spaces. Comparing
-the same anatomy requires a known mapping.
+The backdrop uses a separate 1 mm T1 in the fMRI coordinate space.
+Every pick and signal value comes from the 3 mm fMRI. The standalone
+T1 used for surface viewing is in scanner space and needs a known mapping
+to compare locations with the fMRI.
 
 **Offline check.** At **(24, 24, 24)** the synthetic series runs from
 **144** on frame 1 to **192** on frame 4 (index 3).

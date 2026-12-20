@@ -8,11 +8,11 @@ those indices.
 
 The experimental [selector](../../src/geometry/nifti-affine.mts) works on decoded matrices, before conversion to MINC-style axis order. It has no dependency on a DOM or rendering engine. For a loaded NIfTI-1 image, [createNiftiGeometry](nifti-volume.md) uses both transforms decoded by the loader.
 
-Build from the repository root with `npm ci --prefix test --ignore-scripts` and `npm run build:geometry --prefix test`. The [strict TypeScript configuration](../../src/geometry/tsconfig.json) emits browser-compatible ES modules, source maps and declarations into the local `build/geometry/` directory. It leaves the classic scripts and versioned bundles untouched.
+The [viewer installation](../guides/installation.md#install-in-your-app) includes
+the geometry functions. You can run this example in Node or a browser app.
 
 ```js
-import { selectNiftiAffine } from "./build/geometry/nifti-affine.mjs";
-import { createVoxelGeometry } from "./build/geometry/voxel-geometry.mjs";
+import { selectNiftiAffine, createVoxelGeometry } from "@brainbrowser/viewer/geometry";
 
 const transform = selectNiftiAffine({
   xyztUnits: 10,

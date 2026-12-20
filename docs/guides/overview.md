@@ -18,6 +18,8 @@ to open a `.nii` or `.nii.gz` file. The viewer reads your file in this tab
 without uploading it. No account or installation is required.
 
 Drag the crosshair or use the arrow keys to explore three linked slices.
+Play a time series, inspect a 3D cutaway, compare a registered scan or
+save a finding without reopening the file.
 See [controls and shortcuts](controls.md), check [formats and limits](formats.md)
 or [try the examples](examples.md).
 
@@ -41,7 +43,8 @@ or choose a [JavaScript, TypeScript, React or Vue recipe](integrations.md).
 ## Reproduce a finding
 
 [Save and restore a measurement](reproducibility.md) with the scan revision,
-voxel and frame. See the [example data and processing steps](examples.md#scan-sources)
+voxel and frame. Try the [paired QC demo](../../examples/consumer/review.html)
+to verify two measurements after changing the view. See the [example data and processing steps](examples.md#scan-sources)
 and [how to cite BrainBrowser](credits.md).
 
 BrainBrowser is part of [CBRAIN](https://github.com/aces/cbrain) at the

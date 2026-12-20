@@ -13,6 +13,7 @@ a,h2 a:hover,h3 a:hover { color:var(--accent) }
 input { border-color:#788395 }
 input::placeholder,.meta,.paths { color:#515d72; opacity:1 }
 nav a,#results a { padding-inline:.6rem; border-radius:.36rem }
+#results small { display:block; color:#515d72; font-weight:400 }
 nav a:hover,#results a:hover { background:var(--selected); color:var(--accent) }
 h1 { font-weight:750 }
 h2 { border-bottom:1px solid var(--line) }

@@ -2,29 +2,69 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>First image · BrainBrowser</title>
+<title>Scan viewer · BrainBrowser</title>
 <link rel="stylesheet" href="./examples.css">
 <header>
   <strong>BrainBrowser</strong>
   <nav aria-label="Examples">
-    <a href="./index.html" aria-current="page">First image</a>
-    <a href="./playback.html">Playback</a>
-    <a href="./findings.html">Findings</a>
+    <span aria-current="page">Viewer</span>
+    <a href="../controls.html">Controls</a>
+    <a href="../examples.html">Examples</a>
+    <a href="./review.html">Paired QC demo</a>
   </nav>
 </header>
-<main>
-  <h1>Open a volume</h1>
-  <p id="file-help">Choose a scalar .nii or .nii.gz file. This viewer reads it in your tab without uploading it.</p>
+<main class="workspace">
+  <h1>Explore a scan</h1>
+  <p id="file-help">Choose a scalar .nii or .nii.gz file. The viewer reads your scans in this tab without uploading them.</p>
   <div class="controls">
     <label class="primary">Open NIfTI<input id="file" type="file" accept=".nii,.nii.gz" aria-describedby="file-help"></label>
     <button id="sample">Load sample</button>
+    <button id="bold" hidden>Load fMRI sample</button>
     <button id="close" disabled>Close scan</button>
   </div>
-  <p id="status" role="status">Loading the sample…</p>
+  <p id="status" role="status">Opening the sample…</p>
+  <div id="tools" hidden>
+    <div class="controls">
+      <button id="volume" aria-pressed="false" aria-controls="corners">3D cutaway</button>
+      <button id="compare" aria-expanded="false" aria-controls="compare-panel">Compare scans</button>
+      <button id="save">Save finding</button>
+      <button id="restore" disabled>Restore finding</button>
+      <button id="png">Save PNG</button>
+    </div>
+    <div id="corners" class="controls" hidden></div>
+    <section id="compare-panel" aria-label="Compare registered images" hidden>
+      <p>Use a registered image or label map. The viewer samples B at A’s world coordinates. It does not align scans.</p>
+      <label><input id="registered" type="checkbox"> I verified both images share the same space in millimetres.</label>
+      <div class="controls">
+        <label class="primary">Open image B<input id="second" type="file" accept=".nii,.nii.gz" disabled></label>
+        <label>Style <select id="style"><option value="scalar">Intensity</option><option value="boundaries">Label boundaries</option><option value="labels">Filled labels</option></select></label>
+        <label>Opacity <input type="range" min="0" max="100" value="55" id="opacity"></label>
+        <button id="remove" disabled>Remove B</button>
+      </div>
+      <p id="comparison" role="status"></p>
+    </section>
+    <div class="controls" id="timeline" hidden>
+      <button id="play">Play</button>
+      <label for="frame">Frame</label>
+      <input id="frame" type="range" min="1" max="1" value="1">
+      <output id="counter" for="frame" aria-live="off"></output>
+      <span id="time"></span>
+    </div>
+  </div>
+  <p id="feedback" role="status"></p>
   <section id="viewer" aria-label="Volume"></section>
   <output id="readout" aria-live="off"></output>
-  <p>Click or tap a slice, drag with the mouse or use the arrow keys to move the crosshair. A 4D file opens on its first frame.</p>
+  <div id="inspector" hidden>
+    <p>Click or drag to move the crosshair. Focus a slice to use arrows and Page Up or Page Down.</p>
+    <details><summary>Measurement details</summary><p id="precision"></p>
+      <p>Voxel and frame indices start at zero. The playback slider counts frames from one.</p>
+    </details>
+    <details id="saved" hidden><summary>Saved finding</summary>
+      <p>One base measurement is kept in this tab. Closing or replacing the scan clears it. Comparison layers are excluded.</p>
+      <pre id="record" tabindex="0"></pre>
+    </details>
+  </div>
 </main>
-<footer><a href="./index.mjs">Viewer source</a> · <a href="./sample.mjs">Sample source</a></footer>
+<footer><a href="./index.mjs">Viewer source</a> · <a href="./workspace.mjs">Tools source</a> · <a href="./sample.mjs">Sample source</a></footer>
 <script type="module" src="./index.mjs"></script>
 </html>

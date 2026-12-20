@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// This demo uses the complete eight-frame excerpt. It never modifies the source.
+import { formatSignal } from "./scans.mjs";
+
+// Thresholds apply only to the public eight-frame excerpt.
 const threshold = 5;
 const limit = 12;
 
@@ -32,11 +34,14 @@ function changeLayer(raw, source) {
   };
 }
 
-export async function showSignal({ viewer, scan, anchor, status, signal, seek }) {
+export function showSignal({ viewer, scan, anchor, status, signal, seek }) {
   const { frames } = viewer.selection;
-  const layer = changeLayer(viewer.image, scan.source);
-  const speed = scan.fps * viewer.timing.stepSeconds;
-  const playback = document.querySelector("#play") ? " Playback at " + speed + "× speed." : "";
+  const layer = scan.showSignal && changeLayer(viewer.image, scan.source);
+  const playback = layer && document.querySelector("#play")
+    ? " Playback at " + scan.fps * viewer.timing.stepSeconds + "× speed." : "";
+  const caption = layer ? "Colours mark changes of 5 units or more from the eight-frame mean. The line shows the original signal." :
+    "Original signal · Click the plot or use the frame slider. Playback at " + scan.fps + " fps." +
+    (frames > 4096 ? " The trace shows 4,096 evenly spaced samples." : "");
   const panel = document.createElement("div");
   panel.className = "signal-panel";
   panel.innerHTML = `
@@ -50,7 +55,7 @@ export async function showSignal({ viewer, scan, anchor, status, signal, seek })
       <polyline fill="none" stroke="#83cbff" stroke-width="3" vector-effect="non-scaling-stroke"></polyline>
       <circle r="6" fill="white" stroke="#1038cb" stroke-width="2" visibility="hidden"></circle>
     </svg>
-    <div class="signal-caption">Colours mark changes of ${threshold} units or more from the ${frames}-frame mean. The line shows the original signal.${playback}</div>`;
+    <div class="signal-caption">${caption}${playback}</div>`;
   anchor.after(panel);
   const toggle = panel.querySelector("input");
   const legend = panel.querySelector(".signal-scale");
@@ -61,17 +66,53 @@ export async function showSignal({ viewer, scan, anchor, status, signal, seek })
   const dot = plot.querySelector("circle");
   signal.addEventListener("abort", () => panel.remove(), { once: true });
 
+  let anatomy;
+  const note = panel.querySelector(".signal-caption");
+  let description = "3 mm fMRI. ";
+  function describe() {
+    note.textContent = (toggle.disabled ? "Close Compare scans to see the fMRI change map. " :
+      !toggle.checked ? "Original 3 mm fMRI. " : description + caption) + playback;
+  }
   function apply() {
+    const visible = toggle.checked && !toggle.disabled;
     try {
-      viewer.setOverlay(toggle.checked ? layer : null);
+      viewer.setOverlay(visible ? layer : null);
     } catch {
       toggle.checked = !!viewer.selection?.overlay;
       status.textContent = "Could not change the overlay. Try again after playback.";
     }
-    legend.hidden = !toggle.checked;
+    legend.hidden = !toggle.checked || toggle.disabled;
+    anatomy?.(!legend.hidden);
+    describe();
   }
-  toggle.addEventListener("change", apply, { signal });
-  apply();
+  function noReference() {
+    anatomy = undefined;
+    description = "T1 reference unavailable. Showing 3 mm fMRI. ";
+    describe();
+  }
+  async function loadReference() {
+    try {
+      const { showAnatomy } = await import("./anatomy.mjs");
+      if (signal.aborted) return;
+      anatomy = await showAnatomy(viewer, signal, noReference);
+      if (signal.aborted) return;
+      anatomy(!legend.hidden);
+      description = "3 mm fMRI on 1 mm T1 anatomy. Uncheck Show change for the original fMRI. ";
+    } catch {
+      if (signal.aborted) return;
+      return noReference();
+    }
+    describe();
+  }
+  if (layer) {
+    toggle.addEventListener("change", apply, { signal });
+    apply();
+    // A slow or missing reference must never delay controls or measurements.
+    void loadReference();
+  } else {
+    toggle.parentElement.remove();
+    legend.remove();
+  }
 
   const x = index => 12 + 576 * index / (frames - 1);
   let voxel, series;
@@ -92,19 +133,32 @@ export async function showSignal({ viewer, scan, anchor, status, signal, seek })
       if (signal.aborted || viewer.selection !== point) return;
       const values = samples.map(sample => sample.value);
       if (!values.every(Number.isFinite)) throw Error("Incomplete signal");
-      const low = Math.min(...values), high = Math.max(...values);
+      // An unsampled frame can fall outside the decimated trace.
+      const measured = Number.isFinite(point.value);
+      const low = Math.min(...values, measured ? point.value : Infinity);
+      const high = Math.max(...values, measured ? point.value : -Infinity);
       const y = value => low === high ? 50 : 88 - 76 * (value - low) / (high - low);
-      trace.setAttribute("points", values.map((value, i) => x(i) + "," + y(value)).join(" "));
+      trace.setAttribute("points", samples.map(({ frame, value }) => x(frame) + "," + y(value)).join(" "));
+      if (!measured) {
+        dot.setAttribute("visibility", "hidden");
+        stats.textContent = "No value at this frame.";
+        plot.setAttribute("aria-label", "Sampled signal. Current value unavailable.");
+        return;
+      }
       dot.setAttribute("cx", x(point.frame));
       dot.setAttribute("cy", y(point.value));
       dot.setAttribute("visibility", "visible");
       const average = mean(values);
       const delta = point.value - average;
-      stats.textContent = "Mean " + average.toFixed(3) + " · Δ " + (delta > 0 ? "+" : "") + delta.toFixed(3);
-      plot.setAttribute("aria-label", "Voxel signal by frame. " + values.map(v => Number(v.toFixed(3))).join(", "));
+      stats.textContent = (samples.length < frames ? "Sample mean " : "Mean ") +
+        formatSignal(average) + " · Δ " + (delta > 0 ? "+" : "") + formatSignal(delta);
+      plot.setAttribute("aria-label", frames <= 20
+        ? "Voxel signal by frame. " + values.map(v => Number(formatSignal(v))).join(", ")
+        : "Voxel signal over " + frames + " frames. Use the frame slider to inspect values.");
     } catch {
       if (signal.aborted || viewer.selection !== point) return;
       voxel = undefined;
+      dot.setAttribute("visibility", "hidden");
       plot.setAttribute("aria-label", "Signal unavailable");
       stats.textContent = "Could not read the signal. Select another voxel.";
     }
@@ -117,6 +171,10 @@ export async function showSignal({ viewer, scan, anchor, status, signal, seek })
     seek(Math.round(Math.max(0, Math.min(1, fraction)) * (frames - 1)));
   }, { signal });
   signal.addEventListener("abort", viewer.on("selection", update), { once: true });
-  await update(viewer.selection);
-  return apply;
+  void update(viewer.selection);
+  // The viewer displays one overlay. Give a registered comparison priority.
+  if (layer) return (comparing = false) => {
+    toggle.disabled = comparing;
+    apply();
+  };
 }

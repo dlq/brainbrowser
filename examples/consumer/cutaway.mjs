@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { faceOctant } from "./vendor/viewer/volume3d.mjs";
 
-export async function setup({ viewer, controls, status, host, signal }) {
+export async function setup({ viewer, controls, status, host, signal, window: intensity = [32, 125] }) {
   controls.innerHTML = `
     <button type="button" aria-pressed="true">Cutaway</button>
     <select aria-label="Cut corner"></select>
@@ -35,7 +35,7 @@ export async function setup({ viewer, controls, status, host, signal }) {
     corner.disabled = !cut;
     // Size the canvas before the first render. Toggling preserves a hand-rotated camera.
     host.classList.add("cutaway-active");
-    const settings = { cutaway: cut ? signs : null, cutawaySpace: "rasVoxel", window: [32, 125] };
+    const settings = { cutaway: cut ? signs : null, cutawaySpace: "rasVoxel", window: intensity };
     if (faceCut) settings.camera = faceOctant(signs, 1.65);
     try {
       showControls(await viewer.setVolume("alongside", settings));

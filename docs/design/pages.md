@@ -29,8 +29,8 @@ directory. Each build replaces it.
   public methods, loaders and plugins without executing the library.
   Update the supplemental entries with new untagged APIs.
 - The public examples use JavaScript installed from the packed viewer,
-  its license and the [two CC0 MRI samples](../../examples/scans/README.md).
-  Allow only `t1.nii.gz`, `bold.nii.gz` and the matching left-hemisphere
+  its license and [CC0 MRI excerpts](../../examples/scans/README.md).
+  Allow only `t1.nii.gz`, `bold.nii.gz`, its `anatomy.nii.gz` reference and the left-hemisphere
   mesh `cortex.bin` with their verified hashes. The [guide previews](../../scripts/guide-previews.mjs)
   use the packed viewer and fetch just the data for the selected guide.
   Use `<!-- MRI preview -->` on its own line to position an example next
@@ -39,9 +39,34 @@ directory. Each build replaces it.
   The offline edition omits these embeds and offers the synthetic examples.
   Keep private archives, other scans and server code out of Pages.
   Files selected by the user stay in the browser.
-- Append `#synthetic` to any standalone example URL to load the generated
-  four-frame NIfTI. The [offline build](../README.md) uses only this sample
-  and includes both archive downloads and a loopback server.
+- Append `#synthetic` to the viewer, playback or findings URL to load the
+  generated four-frame NIfTI. Paired QC always uses synthetic images.
+  The [offline build](../README.md) uses synthetic data and includes
+  both archive downloads and a loopback server.
+- [Search](../../scripts/docs/search.mjs) indexes guide sections, common
+  tasks and both API references. Add aliases for words a reader is likely
+  to type or errors they might paste. Check both editions.
+- [Starters](../../scripts/starters.mjs) extract code from the guides.
+  Keep examples executable. Run `npm run test:consumer` for installed
+  guide snippets and the plain HTML project, then run
+  `npm run test:frameworks` for TypeScript, React and Vue with
+  the integration dependencies installed. Only the source generator
+  goes on Pages. Users supply their own viewer archive.
+
+## Refresh the example gallery
+
+Keep the [gallery entries](../../scripts/gallery.mjs) and
+[thumbnail scenes](../../test/gallery-thumbnails.mjs) together. Link each
+title to its running example and each source link to the module behind it.
+Only list examples that work without MRI downloads in the offline edition.
+
+After changing a demo, build Pages, then run `node test/gallery-thumbnails.mjs`
+with the Chromium installation above. To refresh just one image, pass its
+entry ID, for example `node test/gallery-thumbnails.mjs cutaway`. The script
+captures the local build with its bundled [example data](../../examples/scans/README.md).
+It never opens a user file. Review the JPEGs in `scripts/docs/gallery/` and
+run `npm run test:pages` again. The checked-in stills keep normal builds
+independent of browser versions and avoid starting a viewer for every tile.
 
 ## Enable publication in a repository
 

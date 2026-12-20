@@ -27,12 +27,16 @@ preserve classic opacity, supply vertex alpha 1 and use `setOpacity`.
 
 ## Prepare the data
 
+Use the geometry module [included in the viewer](installation.md).
+These examples assume a decoded image, mesh data and host callbacks for
+moving the cursor, marking vertices and showing the result.
+
 Keep the original vertex order from the [FreeSurfer ASCII](../../src/brainbrowser/workers/freesurferasc.worker.js) or [GIFTI](../../src/brainbrowser/workers/gifti.worker.js) parser. Supply packed XYZ triples from the mesh worker, optional per-vertex values from a scalar worker, and optional per-vertex text labels from the host. A label table keyed by region ID must first be mapped to vertex order. Render labels as text. Use the original vertex ID when the display mesh has been deindexed.
 
 Supply a verified affine that maps the **original** mesh coordinates to the volume's world millimetres. Use `"same-world"` only when both inputs already use the same world frame and units. A common subject, hemisphere or dataset name cannot establish registration. Neither the worker output nor a low spatial distance proves anatomical correspondence. FreeSurfer surface coordinates may need a separate transform from the image's scanner coordinates.
 
 ```js
-import { createSurfaceLink } from "@brainbrowser/geometry/surface-link";
+import { createSurfaceLink } from "@brainbrowser/viewer/geometry";
 
 // image is a loaded NIfTI geometry. The host provides the affine and cutoff.
 const link = createSurfaceLink({
@@ -75,7 +79,7 @@ vertex order and scalar data together. Use a separate revision for the
 volume. The review exposes the same probes as a link and builds one index.
 
 ```js
-import { createSurfaceReview, parseSurfaceFinding } from "@brainbrowser/geometry/surface-finding";
+import { createSurfaceReview, parseSurfaceFinding } from "@brainbrowser/viewer/geometry";
 
 const review = createSurfaceReview({ vertices, values: thickness }, image, {
   mesh: { id: "left", revision: "midpoint-v1" },
@@ -116,6 +120,9 @@ sharing a voxel, reverse ties and a transform change that leaves the
 selected vertex fixed.
 
 ## Try the dense synthetic surface
+
+This stress test requires a [local checkout](project.md#set-up-the-fork).
+Run `npm run review` and open the URL printed in the terminal.
 
 In the [review example](../../examples/review/index.html), choose **Folded · 163,330 vertices**. The [synthetic mesh](../../examples/review/dense-mesh.mjs) is a triangulated folded ellipsoid with 326,656 faces. It is a stress fixture, without patient anatomy or inferred correspondence. The demo explicitly scales its Z extent into the nine slices of the phantom. The benchmark retains the full shape.
 

@@ -83,6 +83,30 @@ export async function checkSearchAccess(page, base) {
   await page.setViewportSize({ width: 320, height: 740 });
   for (const [path, term] of [["", "React"], ["api.html", "viewer.load"], ["classic-api.html", "SurfaceViewer.start"]]) {
     await page.goto(base + path);
+    const input = page.getByRole("searchbox");
+    const results = page.locator("#matches, #results");
+    // Reach guides and both API references from every search box. On the
+    // current reference page the symbol links are local fragments.
+    for (const [phrase, target] of [
+      ["local files", "getting-started.html#open-a-nifti-file"],
+      ["how do I take a screenshot?", "controls.html#save-a-png"],
+      ["viewer.load(file)", "api.html#viewer-load"],
+      ["SourceRef", "api.html#SourceRef"],
+      ["sourceRef", "api.html#sourceRef"],
+      ["@brainbrowser/viewer/geometry", "api.html#viewer-geometry"],
+      ["SurfaceViewer.start", "classic-api.html#surface-viewer-start"],
+      ["worldToVoxel()", "classic-api.html#volume-viewer-volume-worldtovoxel"]
+    ]) {
+      await input.fill(phrase);
+      const link = results.locator("a").first();
+      assert.equal(await link.evaluate(a => a.href), base + target, phrase);
+      assert.ok(await link.locator("small").textContent());
+    }
+    await input.press("ArrowDown");
+    assert.ok(await results.locator("a").first().evaluate(a => document.activeElement === a));
+    await page.keyboard.press("Escape");
+    assert.ok(await input.evaluate(el => document.activeElement === el));
+    assert.ok(await results.isHidden());
     if (!path) {
       for (const [phrase, target] of [
         ["open my scan", "getting-started.html#open-your-first-scan"],
@@ -91,6 +115,21 @@ export async function checkSearchAccess(page, base) {
         ["browser requirements", "formats.html#browser-requirements"],
         ["formats", "formats.html#formats-and-limits"],
         ["file size", "formats.html#file-size-limits"],
+        ["file too big", "formats.html#file-size-limits"],
+        ["what formats are supported?", "formats.html#formats-and-limits"],
+        ["gallery", "examples.html#example-gallery"],
+        ["quality control", "examples.html#example-qc"],
+        ["screenshot", "controls.html#save-a-png"],
+        ["screenshot failed", "troubleshooting.html#png-export-fails"],
+        ["ERR_MODULE_NOT_FOUND", "troubleshooting.html#the-viewer-is-blank"],
+        ["Why is my screen blank?", "troubleshooting.html#the-viewer-is-blank"],
+        ["Cannot find module '@brainbrowser/viewer'", "troubleshooting.html#the-viewer-is-blank"],
+        ["3D needs WebGL2. You can still explore the linked slices.", "troubleshooting.html#slices-work-but-3d-is-missing"],
+        ["RangeError: NIfTI load exceeds memory budget", "troubleshooting.html#a-file-fails-to-load"],
+        ["Could not open the scan.", "troubleshooting.html#a-file-fails-to-load"],
+        ["viewer.load", "api.html#viewer-load"],
+        ["viewer.dispose", "api.html#viewer-dispose"],
+        ["exportPNG()", "api.html#viewer-exportPNG"],
         ["keyboard controls", "controls.html#keyboard-controls"],
         ["install", "installation.html#install-the-viewer-with-npm"],
         ["npm", "installation.html#install-the-viewer-with-npm"],
@@ -98,15 +137,13 @@ export async function checkSearchAccess(page, base) {
         ["reproduce a finding", "reproducibility.html#reproduce-a-finding"],
         ["citation", "credits.html#citation-and-contributors"]
       ]) {
-        await page.getByRole("searchbox").fill(phrase);
-        assert.equal(await page.locator("#matches a").first().getAttribute("href"), target, phrase);
+        await input.fill(phrase);
+        assert.equal(await results.locator("a").first().getAttribute("href"), target, phrase);
       }
     } else if (path === "classic-api.html") {
       assert.equal(await page.locator("#brainbrowser h2 .wordmark").textContent(), "BrainBrowser");
       assert.equal(await page.locator('article[data-name^="BrainBrowser."] h3 .wordmark').count(), 0);
     }
-    const input = page.getByRole("searchbox");
-    const results = page.locator("#matches, #results");
     await input.fill(term);
     await enlargedText(page);
     await tabTo(results.locator("a").first(), false, results);

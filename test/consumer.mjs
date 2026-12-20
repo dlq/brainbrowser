@@ -9,6 +9,12 @@ import { chromium } from "playwright";
 import { serveDocs } from "../build/docs/serve.mjs";
 import { checkExamples, checkGuideLinks } from "./consumer-examples.mjs";
 import { checkSearchAccess } from "./consumer-access.mjs";
+import { checkQC } from "./qc.mjs";
+import { checkGallery } from "./gallery.mjs";
+import { checkFormatGuides, checkMeasurementGuides } from "./consumer-guides.mjs";
+import { checkGeometryExamples } from "./consumer-geometry.mjs";
+import { checkViewerExamples } from "./consumer-viewer.mjs";
+import { checkStarters } from "./consumer-starters.mjs";
 import { policy } from "./embedding/assets.mjs";
 import { sample } from "../examples/consumer/sample.mjs";
 
@@ -25,7 +31,7 @@ async function checkSite(page, url) {
   assert.equal(await page.title(), "Overview · BrainBrowser Docs");
   assert.equal(await page.locator("h1").textContent(), "Explore brain scans in your browser");
   assert.equal((await fetch(url + "package.json")).status, 404);
-  for (const name of ["t1.nii.gz", "bold.nii.gz", "cortex.bin"]) {
+  for (const name of ["t1.nii.gz", "bold.nii.gz", "anatomy.nii.gz", "cortex.bin"]) {
     assert.equal((await fetch(url + "examples/" + name)).status, 404);
   }
   await checkGuideLinks(page);
@@ -82,6 +88,11 @@ async function install(page, dir) {
   run(process.env.npm_execpath, "ci", "--offline", "--ignore-scripts");
   assert.equal(run("--input-type=module", "-e",
     'import { createViewer } from "@brainbrowser/viewer"; console.log(typeof createViewer)').trim(), "function");
+  await checkMeasurementGuides(dir);
+  await checkFormatGuides(page.context().browser(), dir);
+  const starter = await fetch(new URL("examples/starter.mjs", page.url()));
+  assert.ok(starter.ok);
+  await checkStarters(page.context().browser(), dir, ["html"], await starter.text());
   run(process.env.npm_execpath, "install", "--offline", "--ignore-scripts", files[1]);
   const pkg = id => join(dir, "node_modules/@brainbrowser", id);
   for (const id of ["viewer", "geometry"]) {
@@ -89,9 +100,8 @@ async function install(page, dir) {
     assert.ok(read(join(pkg(id), "dist/api.html")).includes(version));
   }
   const readme = id => read(join(pkg(id), "README.md"));
-  const geometry = code(readme("geometry"), "js");
-  writeFileSync(join(dir, "point.mjs"), geometry + "\nconsole.log(JSON.stringify(point.worldMM));");
-  assert.deepEqual(JSON.parse(run("point.mjs")), [-107, -16, -12]);
+  await checkGeometryExamples(dir);
+  await checkViewerExamples(dir, page.context().browser());
   writeFileSync(join(dir, "viewer.mts"), code(readme("viewer"), "ts"));
   writeFileSync(join(dir, "typed.mts"), code(guide("integrations"), "ts"));
   run(resolve("test/node_modules/typescript/bin/tsc"), "--strict", "--target", "es2022", "--module", "nodenext",
@@ -121,6 +131,13 @@ async function checkRecipes(page, url, dir) {
     return route.continue();
   });
   const file = { name: "example.nii", mimeType: "application/octet-stream", buffer: Buffer.from(sample()) };
+  async function closeScan() {
+    const close = page.getByRole("button", { name: "Close scan" });
+    await close.click();
+    assert.equal(await page.locator("canvas").count(), 0);
+    assert.ok(await close.isDisabled());
+    assert.equal(await page.evaluate(() => document.activeElement.id), "file");
+  }
   // Run the complete, unmodified HTML that a reader copies from First viewer.
   await page.goto(url + "examples/first.html");
   const picker = page.locator("#file");
@@ -133,16 +150,13 @@ async function checkRecipes(page, url, dir) {
     await message.filter({ hasText: "Scan ready" }).waitFor();
     assert.equal(await page.locator("canvas").count(), 3);
   }
-  await page.locator("#close").click();
-  assert.equal(await page.locator("canvas").count(), 0);
+  await closeScan();
   assert.equal(await message.textContent(), "");
-  assert.ok(await page.locator("#close").isDisabled());
 
   await page.goto(url + "examples/app.html");
   await page.locator("#file").setInputFiles(file);
   await page.locator("canvas").first().waitFor();
-  await page.locator("#close").click();
-  assert.equal(await page.locator("canvas").count(), 0);
+  await closeScan();
   const outputs = await page.evaluate(async () => {
     const host = document.querySelector("#viewer");
     const out = document.querySelector("output");
@@ -168,8 +182,7 @@ async function checkRecipes(page, url, dir) {
   await page.locator("#file").setInputFiles(file);
   await page.locator("#right output").filter({ hasText: "value 144" }).waitFor();
   assert.equal(await page.locator("canvas").count(), 2);
-  await page.locator("#close").click();
-  assert.equal(await page.locator("canvas").count(), 0);
+  await closeScan();
 }
 
 const dir = mkdtempSync(join(tmpdir(), "brainbrowser reader "));
@@ -186,6 +199,8 @@ try {
   await checkSite(page, url);
   await install(page, dir);
   await checkSearchAccess(page, url);
+  await checkGallery(page, url, false);
+  await checkQC(page, url);
   await checkExamples(page, url);
   await checkRecipes(page, url, dir);
   assert.deepEqual(errors, []);

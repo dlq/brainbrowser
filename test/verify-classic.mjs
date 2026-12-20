@@ -1,7 +1,45 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import manifest from "../package.json" with { type: "json" };
 import { serveClassic } from "../scripts/serve-classic.mjs";
+
+async function classicGuide(browser, url) {
+  const guide = readFileSync(new URL("../docs/guides/classic.md", import.meta.url), "utf8");
+  const blocks = Array.from(guide.matchAll(/```(?:html|js)\n([\s\S]*?)\n```/g), match => match[1]);
+  assert.equal(blocks.length, 3);
+  const page = await browser.newPage();
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  try {
+    for (const [kind, id, body] of [["volume", "slices", blocks[0]], ["surface", "mesh", blocks[1]]]) {
+      const file = "brainbrowser." + kind + "-viewer.min.js";
+      await page.route(url + "assets/brainbrowser/" + file, route => route.fulfill({
+        path: join(import.meta.dirname, "../build/brainbrowser-" + manifest.version, file)
+      }));
+      await page.route(url + kind, route => route.fulfill({ contentType: "text/html", body }));
+      await page.goto(url + kind);
+      assert.deepEqual(errors, []);
+      assert.equal(await page.evaluate(() => viewer.dom_element.id), id);
+      if (kind === "surface") {
+        await page.evaluate(() => {
+          viewer.model_data.add("left", { vertices: new Float32Array(43 * 3) });
+          viewer.annotations.setMarkerOnColor(0x123456);
+        });
+        await page.addScriptTag({ content: blocks[2] });
+        assert.deepEqual(await page.evaluate(() => [
+          note.model_name, note.vertex, note.data.text, note.marker.material.color.getHex()
+        ]), ["left", 42, "Check boundary", 0x123456]);
+      }
+      await page.evaluate(() => { viewer.dispose(); viewer.dispose(); });
+      if (!await page.evaluate(() => BrainBrowser.WEBGL_ENABLED)) break;
+    }
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+}
 
 async function volume(page) {
   await page.waitForFunction(() => document.querySelectorAll("canvas.slice-display").length === 9);
@@ -383,6 +421,7 @@ export async function verifyClassic(browser) {
   const { server, url } = await serveClassic();
   const errors = [];
   try {
+    await classicGuide(browser, url);
     for (const demo of ["volume", "surface", "bigbrain"]) {
       const page = await browser.newPage();
       try {

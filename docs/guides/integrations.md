@@ -11,6 +11,53 @@ Choose [JavaScript](#javascript), [TypeScript](#typescript),
 [portal](#replaceable-portal-panels). Mount in the browser once the
 element exists. Each recipe lets you close a panel during a read.
 
+## Start a new project
+
+Save the [starter script](../../scripts/starters.mjs) as `starter.mjs` in
+the same folder as the [private viewer archive](installation.md#get-the-viewer-archive).
+On the website, use **Save link as**. If you have a checkout, you can
+run `node /path/to/brainbrowser/scripts/starters.mjs html` from the
+archive folder instead of downloading the script.
+
+The script generates only source files. It uses Node 24, makes no network
+requests and refuses to overwrite a project. These commands create the
+[first viewer](first-viewer.md) with no bundler. Use npm 11 and Python 3.
+
+```sh
+node starter.mjs html
+cd brainbrowser-html
+npm install --offline --ignore-scripts
+npm run build
+python3 -m http.server 8000 --bind 127.0.0.1 --directory site
+```
+
+For a framework app, choose `react`, `vue` or `typescript` in place of
+`html` in both the command and the directory name. These projects use
+esbuild to bundle the host code. Their first installation fetches the
+build tools and framework from npm. For example, to try the React component
+below, run these commands from the folder containing the archive.
+
+```sh
+node starter.mjs react
+cd brainbrowser-react
+npm install --ignore-scripts
+npm run build
+python3 -m http.server 8000 --bind 127.0.0.1 --directory site
+```
+
+Open the [local app](http://127.0.0.1:8000/), choose a NIfTI file and
+check that the arrow keys move the crosshair. Select another file, then
+choose **Close scan**. Each starter uses the exact component or page from
+these guides. TypeScript transpilation during a build does not check types.
+
+Keep the archive in the parent directory for future installs. If your
+archive has a different version, update the filename in `package.json`
+before installing. Keep `package-lock.json` for `npm ci`.
+Rebuild after editing the source. Serve
+only `site/`, keeping private archives out of the server root. These
+projects are for local evaluation. Before distributing a build, review
+the [source and license requirements](support.md#source-and-license).
+
 ## JavaScript
 
 Save this module as `scan.js` in an app with a bundler. Call `mount` when
@@ -39,7 +86,7 @@ load messages their own status region.
 
 ```html
 <label>Open NIfTI <input type="file" id="file" accept=".nii,.nii.gz"></label>
-<button type="button" id="close">Close scan</button>
+<button type="button" id="close" disabled>Close scan</button>
 <p role="status" id="status"></p>
 <section id="viewer" aria-label="Brain scan"></section>
 ```
@@ -51,6 +98,7 @@ panel. Save this module beside `scan.js`.
 import { mount } from "./scan.js";
 
 const input = document.querySelector("#file");
+const closeButton = document.querySelector("#close");
 const host = document.querySelector("#viewer");
 const status = document.querySelector("#status");
 let close;
@@ -61,9 +109,17 @@ input.addEventListener("change", () => {
   input.value = "";
   close?.();
   close = mount(host, file, status);
+  closeButton.disabled = false;
 });
-document.querySelector("#close").addEventListener("click", () => close?.());
-window.addEventListener("pagehide", () => close?.());
+closeButton.addEventListener("click", () => {
+  close?.();
+  close = undefined;
+  closeButton.disabled = true;
+  input.focus();
+});
+window.addEventListener("pagehide", event => {
+  if (!event.persisted) close?.();
+});
 ```
 
 Without a bundler, serve the installed `dist/` tree intact over HTTP.

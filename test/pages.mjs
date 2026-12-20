@@ -3,7 +3,12 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { gunzipSync } from "node:zlib";
 import { chromium, firefox, webkit } from "playwright";
+import { thumbnails } from "../scripts/gallery.mjs";
+import { checkWorkspace } from "./workspace.mjs";
+import { checkQC } from "./qc.mjs";
+import { checkGallery } from "./gallery.mjs";
 import { scans } from "../examples/consumer/scans.mjs";
 import { checkContrast, enlargedText, checkSearchAccess } from "./consumer-access.mjs";
 import { checkGuideExamples } from "./guide-examples.mjs";
@@ -14,13 +19,32 @@ const live = process.argv[2];
 const base = live ?? "https://example.github.io/brainbrowser/";
 const output = resolve(import.meta.dirname, "../build/pages");
 
+// Read NIfTI-1 sforms independently of the viewer. The 1 mm and 3 mm
+// voxel centres differ by one T1 sample at the start of each axis.
+function checkReferenceGrid() {
+  function header(name, shape, transform) {
+    const data = gunzipSync(readFileSync(join(output, "examples", name + ".nii.gz")));
+    assert.deepEqual([42, 44, 46].map(offset => data.readInt16LE(offset)), shape);
+    assert.equal(data.readInt16LE(254), 4, "NIFTI_XFORM_MNI_152");
+    assert.deepEqual(transform.map((_, i) => data.readFloatLE(280 + 4 * i)), transform);
+    return data;
+  }
+  header("bold", [53, 65, 56], [3, 0, 0, -78, 0, 3, 0, -114, 0, 0, 3, -78]);
+  const t1 = header("anatomy", [159, 195, 168], [1, 0, 0, -79, 0, 1, 0, -115, 0, 0, 1, -79]);
+  assert.equal(t1.readInt16LE(70), 2, "uint8");
+  const at = (i, j, k) => t1[t1.readFloatLE(108) + (3 * i + 1) + 159 * ((3 * j + 1) + 195 * (3 * k + 1))];
+  assert.equal(at(26, 32, 28), 198);
+  assert.equal(at(27, 32, 28), 222);
+}
+
 async function preview(page) {
   const files = new Map();
   for (const file of readdirSync(output, { recursive: true, withFileTypes: true })) {
     if (file.isDirectory()) continue;
     const path = join(file.parentPath, file.name);
     const name = path.slice(output.length + 1).replaceAll("\\", "/");
-    assert.ok(file.isFile() && /^(?:[\w-]+\.html|(?:docs|api)\.css|(?:docs|search)\.js|examples\/(?:LICENSE|cortex\.bin|(?:t1|bold)\.nii\.gz|\w+\.(?:html|mjs|css)|vendor\/(?:geometry|viewer)\/[\w-]+\.mjs))$/.test(name),
+    const thumbnail = thumbnails.some(file => name === "examples/gallery/" + file);
+    assert.ok(file.isFile() && (thumbnail || /^(?:[\w-]+\.html|(?:docs|api)\.css|(?:docs|search)\.js|examples\/(?:LICENSE|cortex\.bin|(?:t1|bold|anatomy)\.nii\.gz|\w+\.(?:html|mjs|css)|vendor\/(?:geometry|viewer)\/[\w-]+\.mjs))$/.test(name)),
       "Unexpected public file " + name);
     if (name.endsWith(".html")) {
       assert.doesNotMatch(readFileSync(path, "utf8"), /<a [^>]*(?:\bdownload\b|href="(?:https?:\/\/(?:127\.0\.0\.1|localhost)|\/|[^"]*\.tgz))/i);
@@ -72,7 +96,7 @@ async function checkAnatomyViews(page) {
 // Exercise the real samples independently of the offline synthetic checks.
 async function checkMRI(page) {
   const readout = page.locator("#readout");
-  const axial = page.locator('#viewer canvas[data-plane="axial"]');
+  const axial = page.locator('#viewer .brainbrowser-planes > .brainbrowser-slices canvas[data-plane="axial"]');
   const expectValue = value => readout.filter({ hasText: value }).waitFor();
   const centre = "Voxel 88, 96, 88 · Value 48";
   const first = "Voxel 26, 32, 28 · Value 174.348";
@@ -129,6 +153,15 @@ async function checkMRI(page) {
     await page.locator("#status").filter({ hasText: "Showing the T1 slices" }).waitFor();
     await axial.press("ArrowRight");
     await expectValue("Voxel 89, 96, 88 · Value 39");
+    // The anatomical backdrop is optional, including during playback.
+    await page.route("**/anatomy.nii.gz", route => route.abort(), { times: 1 });
+    await select("bold");
+    await page.locator(".signal-caption").filter({ hasText: "T1 reference unavailable" }).waitFor();
+    await page.locator("#frame:enabled").press("End");
+    await expectValue("Value 173.868");
+    assert.equal(await page.locator(".anatomy").count(), 0);
+    await select("t1");
+    await expectValue(centre);
     // A failed request must clear the stale measurement and permit retry.
     await page.route("**/bold.nii.gz", route => route.abort(), { times: 1 });
     await select("bold");
@@ -151,12 +184,19 @@ async function checkMRI(page) {
   await plot.click({ position: { x: graph.width * 0.71, y: 50 } });
   await expectValue("Value 160.304");
   await stats.filter({ hasText: "Mean 170.309 · Δ -10.005" }).waitFor();
+  const reference = page.locator(".anatomy");
+  await reference.waitFor();
+  assert.equal(await reference.getAttribute("aria-hidden"), "true");
+  assert.equal(await reference.locator("canvas").count(), 3);
+  assert.match(await page.locator(".signal-caption").textContent(), /3 mm fMRI on 1 mm T1/);
   const image = () => axial.evaluate(canvas => canvas.toDataURL());
   const coloured = await image();
   await change.uncheck();
+  assert.ok(await reference.isHidden());
   assert.ok(coloured !== await image(), "Turning the overlay off should change the rendered slice");
   await expectValue("Value 160.304");
   await change.check();
+  assert.ok(await reference.isVisible());
   assert.ok(coloured === await image(), "Restoring the overlay should reproduce the slice");
   await reset.click();
   await expectValue(first);
@@ -178,7 +218,17 @@ async function checkMRI(page) {
   await page.locator("#close").click();
   await page.locator("#sample").click();
   await expectValue(centre);
-  await page.getByRole("link", { name: "Playback", exact: true }).click();
+  await page.goto(base + "examples.html");
+  await select("bold");
+  await seekToEnd();
+  await axial.press("ArrowRight");
+  const moved = await readout.textContent();
+  assert.match(moved, /Voxel 27, 32, 28/);
+  await page.locator("#expand").click();
+  await page.waitForURL(base + "examples/index.html#bold/27,32,28/7");
+  await expectValue(moved);
+  assert.equal(await page.locator("#frame").inputValue(), "8");
+  await page.goto(base + "examples/playback.html");
   await expectValue(first);
   await seekToEnd();
   await expectValue("Value 173.868");
@@ -208,6 +258,7 @@ try {
     if (!req.url().startsWith(base) || req.method() !== "GET") errors.push(req.url());
   });
   page.on("response", res => { if (res.status() >= 400) errors.push(res.url()); });
+  checkReferenceGrid();
   if (!live) await preview(page);
   await page.goto(base);
   assert.equal(await page.getByRole("link", { name: "BrainBrowser Docs", exact: true }).count(), 1);
@@ -245,15 +296,7 @@ try {
   await openFile.click();
   await page.waitForURL(base + "examples/index.html");
   await page.locator("#status").filter({ hasText: "T1-weighted MRI" }).waitFor();
-  const requests = [];
-  const record = request => requests.push(request.url());
-  page.on("request", record);
-  await page.locator("#file").setInputFiles(join(output, "examples/bold.nii.gz"));
-  await page.locator("#status").filter({ hasText: "Local file" }).waitFor();
-  assert.match(await page.locator("#readout").textContent(), /Voxel 26, 32, 28 · Value 174\.348/);
-  await page.locator("#close").click();
-  page.off("request", record);
-  assert.deepEqual(requests, [], "Reading and closing a chosen scan must stay in this tab");
+  await checkWorkspace(page, base);
   await page.goto(base + "index.html");
   await embed.click();
   await page.waitForURL(base + "installation.html");
@@ -265,11 +308,14 @@ try {
   assert.match(await page.locator("article .snippet").first().textContent(), /createViewer\(host\)/);
   await page.locator("#query").fill("React");
   await page.locator('#matches a[href="integrations.html#react"]').click();
+  await page.waitForURL(base + "integrations.html#react");
   await page.locator('.links a[href="api.html"]').click();
+  await page.waitForURL(base + "api.html");
   await page.locator("#search").fill("viewer.load");
   await page.locator('#results a[href="#viewer-load"]').click();
   await page.waitForURL(base + "api.html#viewer-load");
   await page.locator('a[href="classic-api.html"]').click();
+  await page.waitForURL(base + "classic-api.html");
   for (const section of ["brainbrowser", "volume-viewer", "surface-viewer", "dicom"]) {
     assert.equal(await page.locator("section#" + section).count(), 1, section);
   }
@@ -285,6 +331,8 @@ try {
   await checkMRI(page);
   await checkExamples(page, base);
   await checkGuideExamples(page, base, live);
+  await checkGallery(page, base, true);
+  await checkQC(page, base);
   assert.deepEqual(errors, []);
   console.log(engine, "passed Pages links, searches, contrast, reflow, keyboard focus, guide embeds, MRI preview and real and synthetic examples at", base);
 } finally {

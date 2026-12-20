@@ -23,13 +23,16 @@ The typed viewer enables this mode. It leaves missing coordinates null. The clas
 
 ## Read just the selected slice
 
+The following examples use the [installed viewer](../guides/installation.md)
+and its bundled geometry module.
+
 The host supplies an immutable snapshot and its exact size in bytes. Each
 read must return a `Uint8Array` of exactly the requested length, with no
 content encoding. For a browser File named `file` the adapter can be as
 small as this.
 
 ```js
-import { openNiftiSeries } from "@brainbrowser/geometry";
+import { openNiftiSeries } from "@brainbrowser/viewer/geometry";
 
 const reader = {
   size: file.size,
@@ -104,7 +107,7 @@ old series and open a new one with fresh metadata. Cross-origin servers
 must allow these request headers and expose the response metadata.
 
 ```js
-import { createSnapshotReader, openNiftiSeries } from "@brainbrowser/geometry";
+import { createSnapshotReader, openNiftiSeries } from "@brainbrowser/viewer/geometry";
 
 const snapshot = createSnapshotReader({
   size, etag,
@@ -165,7 +168,7 @@ separately from the cache and allow for request latency.
 ## Preview a sequential transfer
 
 ```js
-import { loadProgressiveNifti } from "@brainbrowser/geometry";
+import { loadProgressiveNifti } from "@brainbrowser/viewer/geometry";
 
 const image = await loadProgressiveNifti(reader, {
   ...options, maxBytes: 512 * 1024 ** 2, maxPreviewBytes: 8 * 1024 ** 2,
@@ -196,7 +199,7 @@ stream named `compressed`. The host controls the transport and decoder,
 including their buffering and cancellation.
 
 ```js
-import { loadGzipNifti } from "@brainbrowser/geometry";
+import { loadGzipNifti } from "@brainbrowser/viewer/geometry";
 
 const image = await loadGzipNifti(compressed, {
   signal: controller.signal,

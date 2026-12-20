@@ -10,6 +10,9 @@ import { Marked, Renderer } from "marked";
 import { writeReference } from "./api-reference.mjs";
 import { writeClassicReference } from "./classic-api.mjs";
 import { scans } from "../examples/consumer/scans.mjs";
+import { buildSearch } from "./docs/search.mjs";
+import { starterSource } from "./starters.mjs";
+import { gallery, thumbnails } from "./gallery.mjs";
 import { guidePreview } from "./guide-previews.mjs";
 import { headingText, wordmark } from "./docs/wordmark.mjs";
 
@@ -20,7 +23,7 @@ const output = join(root, outDir);
 const read = path => readFileSync(join(root, path), "utf8");
 const assets = ["api.html", "classic-api.html"];
 function write(file, data) {
-  if (publishing && (file === "docs.css" || file === "examples/examples.css")) {
+  if (file === "docs.css" || file === "examples/examples.css") {
     data += read("examples/consumer/signal.css");
   }
   writeFileSync(join(output, file), data);
@@ -72,7 +75,8 @@ const packages = ["viewer", "geometry"].map(id => {
   return { id, version, file: `brainbrowser-${id}-${version}.tgz` };
 });
 const samples = ["index.html", "index.mjs", "sample.mjs", "scans.mjs", "playback.html", "playback.mjs",
-  "findings.html", "findings.mjs", "examples.css"];
+  "findings.html", "findings.mjs", "examples.css", "cutaway.mjs", "signal.mjs", "workspace.mjs",
+  "review.html", "qc.mjs", "qc.css"];
 function installExamples() {
   const temp = mkdtempSync(join(tmpdir(), "brainbrowser-docs-"));
   try {
@@ -90,6 +94,7 @@ function installExamples() {
       mkdirSync(dir, { recursive: true });
       const scanFiles = {
         "t1.nii.gz": scans.t1, "bold.nii.gz": scans.bold,
+        "anatomy.nii.gz": "3f60d4513df3b9f2bbef1fac482d0b21b56bcb869c8507bb8182aff9de196e7c",
         "cortex.bin": "66fa70e46f2d531ce6e994cf7a29654818a632d2d1295a0e264ee3b331349418"
       };
       for (const [file, sha] of Object.entries(scanFiles)) {
@@ -97,8 +102,12 @@ function installExamples() {
         if (hash("sha256", data) !== sha) throw Error("Changed MRI example " + file);
         write("examples/" + file, data);
       }
-      for (const name of ["guide", "display", "coordinates", "pair", "inspection", "signal", "review", "cutaway", "surface"]) {
+      for (const name of ["guide", "display", "coordinates", "pair", "inspection", "anatomy", "review", "surface"]) {
         write("examples/" + name + ".mjs", read("examples/consumer/" + name + ".mjs"));
+      }
+      mkdirSync(join(dir, "gallery"), { recursive: true });
+      for (const file of thumbnails) {
+        write("examples/gallery/" + file, readFileSync(join(root, "scripts/docs/gallery", file)));
       }
       // Keep source maps, declarations and the standalone reference out of Pages.
       for (const { id } of packages) {
@@ -111,6 +120,18 @@ function installExamples() {
       }
     } else {
       cpSync(join(viewer, "dist"), join(dir, "vendor"), { recursive: true });
+    }
+    // Reuse the QC data and panel code, with the installed NIfTI reader in place of the classic loader.
+    write("examples/fixture.mjs", read("test/nifti1-fixture.js") + `
+import { readScalarImage } from "./vendor/viewer/index.mjs";
+export { niftiFixture };
+export async function load(bytes, id) {
+  const image = await readScalarImage(new Uint8Array(bytes));
+  return { image, source: { id, revision: "1" } };
+}
+`);
+    for (const file of ["phantom.mjs", "panels.mjs"]) {
+      write("examples/" + file, read("examples/review/" + file).replace("./geometry/", "./vendor/geometry/"));
     }
     copyFileSync(join(viewer, "LICENSE"), join(dir, "LICENSE"));
     for (const path of samples) {
@@ -128,6 +149,7 @@ function installExamples() {
 }
 
 function target(page, href) {
+  if (href === "../../scripts/starters.mjs") return "examples/starter.mjs";
   if (href === fork + "/archive/refs/heads/dev.zip") return `${repository}/archive/${revision}.zip`;
   if (href.startsWith("https://dlq.ca/brainbrowser/")) return href.slice("https://dlq.ca/brainbrowser/".length);
   if (href === fork) return repository;
@@ -180,6 +202,7 @@ function render(source, page) {
   };
   renderer.html = ({ text }) => {
     if (text.trim() === marker) return preview;
+    if (page.key === "examples" && text.trim() === "<!-- Example gallery -->") return gallery(publishing);
     return escape(text);
   };
   renderer.paragraph = function(token) {
@@ -237,7 +260,7 @@ function render(source, page) {
   <a class="brand" href="index.html">${wordmark} <span class="docs-label">Docs</span></a>
   <button id="menu" aria-expanded="false" aria-controls="navigation">Menu</button>
   <div class="search" role="search">
-    <input id="query" type="search" autocomplete="off" aria-label="Search the docs" placeholder="Search the docs…" aria-controls="matches">
+    <input id="query" type="search" autocomplete="off" aria-label="Search the docs" placeholder="Search guides and API…" aria-controls="matches">
     <kbd>/</kbd><div id="matches" hidden></div>
   </div>
   <div class="links"><a href="api.html">API reference</a><a href="${repository}">GitHub ↗</a></div>
@@ -254,11 +277,15 @@ function render(source, page) {
 if (publishing) rmSync(output, { recursive: true, force: true });
 mkdirSync(output, { recursive: true });
 installExamples();
+write("examples/starter.mjs", starterSource(read));
 writeReference(root, undefined, "./index.html", output);
 writeClassicReference(root, output, blobBase);
-for (const file of ["docs.css", "api.css", "docs.js"]) write(file, read("scripts/docs/" + file));
+write("api.css", read("scripts/docs/api.css"));
+for (const ext of ["css", "js"]) {
+  write("docs." + ext, read("scripts/docs/docs." + ext) + "\n" + read("scripts/docs/gallery." + ext));
+}
 for (const [source, page] of pages) render(source, page);
-write("search.js", "const guideIndex = " + JSON.stringify(index) + ";\n");
+write("search.js", buildSearch(output, index));
 if (!publishing) {
   assets.push("examples/LICENSE", ...packages.map(pkg => pkg.file));
   for (const path of readdirSync(join(output, "examples/vendor"), { recursive: true })) {
@@ -268,4 +295,4 @@ if (!publishing) {
   // Keep the dependency-free launcher outside the HTTP routes.
   copyFileSync(join(root, "scripts/docs/serve.mjs"), join(output, "serve.mjs"));
 }
-console.log(`Built ${pages.size} guides, two API references and three examples in ${outDir}`);
+console.log(`Built ${pages.size} guides, two API references and four examples in ${outDir}`);

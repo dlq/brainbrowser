@@ -14,6 +14,7 @@ const assets = new Map([
   ["/", "../examples/review/index.html"],
   ["/review.css", "../examples/review/review.css"],
   ["/review.mjs", "../examples/review/review.mjs"],
+  ["/fixture.mjs", "../examples/review/fixture.mjs"],
   ["/phantom.mjs", "../examples/review/phantom.mjs"],
   ["/panels.mjs", "../examples/review/panels.mjs"],
   ["/inspection.mjs", "../examples/review/inspection.mjs"],

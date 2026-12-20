@@ -32,7 +32,7 @@ separate from these commands.
 ## Library consumers
 
 The [failure and recovery review](../docs/design/errors.md) maps errors
-to tests and recovery steps. All three public examples exercise narrow
+to tests and recovery steps. Public examples exercise narrow
 layouts, keyboard focus and failure recovery. Run the [whole-image check](registration/README.md#verify-every-sample)
 separately with its pinned public inputs.
 From a clean checkout after setup, `npm run test:release` rehearses the
@@ -46,17 +46,22 @@ to combine the results for a specific revision.
 After setup and Chromium installation, `npm run test:pages` builds and
 checks the [public site](../docs/design/pages.md) under a project path.
 It checks the published files, followable links, both API searches and
-all three examples. Use `node test/pages.mjs https://dlq.ca/brainbrowser/`
+the gallery and the examples. Use `node test/pages.mjs https://dlq.ca/brainbrowser/`
 to repeat the browser checks against the deployed fork. Set `BROWSER_ENGINE`
 to `firefox` or `webkit` to check the same build in those engines. The
 [accessibility checks](consumer-access.mjs) cover contrast, keyboard focus
 and reflow with enlarged text. Actual screen-reader output needs a manual trial.
 
 Run `npm run test:consumer` after setup and Chromium installation. This
-builds the guides, downloads and installs both private packages offline,
-and runs the first viewer, playback, findings and plain HTML examples.
-It also checks the copyable TypeScript, JavaScript and geometry recipes.
-The extended suite includes this run.
+builds the guides, downloads both private packages from a local server
+and installs them offline. Before installing the separate geometry package,
+it runs [the measurement and format recipes](consumer-guides.mjs) and
+builds the [HTML starter](consumer-starters.mjs) from the served script.
+This catches imports that would fail in an app with only the viewer.
+It then checks the [geometry](consumer-geometry.mjs) and
+[viewer](consumer-viewer.mjs) examples directly from the installed READMEs
+with known inputs, including a host-supplied copy of Three.js.
+It also checks the gallery, paired QC and the plain JavaScript and TypeScript hosts. The extended suite includes this run.
 
 For framework changes, run these additional commands after the consumer
 check. The separate lockfile keeps React, Vue and the example bundler out
@@ -68,9 +73,12 @@ npm run test:frameworks
 npm run test:notices
 ```
 
-TypeScript checks the React component and Vue setup script. Vue compiles
-the template. Chromium loads a scan, replaces a pending read and checks
-unmounting in both hosts. The [notice check](../docs/design/package-review.md#bundle-experiment)
+The framework suite generates and builds the TypeScript, React and Vue
+[starter projects](../docs/guides/integrations.md#start-a-new-project)
+using the locked tools. Chromium checks a failed load, recovery, keyboard
+navigation and closing each app. TypeScript checks the React component
+and Vue setup script. Vue compiles the template. Chromium also replaces a
+pending read and checks unmounting in both frameworks. The [notice check](../docs/design/package-review.md#bundle-experiment)
 installs both packages separately and verifies the minified chunks, credits,
 license and corresponding package files. It needs the archives from
 `npm run test:consumer` or `npm run pack:local`. CI runs these checks on all

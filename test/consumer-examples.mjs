@@ -72,7 +72,7 @@ export async function checkExamples(page, base) {
   assert.equal(await readout.textContent(), "Voxel 23, 24, 24 · Value 144");
   await page.setViewportSize({ width: 320, height: 700 });
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await checkAccess("#close");
+  await checkAccess("#frame");
   await page.locator("#close").press("Enter");
   assert.equal(await canvases.count(), 0);
   assert.equal(await readout.textContent(), "");
@@ -94,7 +94,7 @@ export async function checkExamples(page, base) {
   await waitForValue(centre);
   assert.equal(await canvases.count(), 3);
 
-  await page.getByRole("link", { name: "Playback", exact: true }).click();
+  await page.goto(base + "examples/playback.html#synthetic");
   await waitForValue(centre);
   await checkAccess("#frame");
   await page.locator("#frame").press("End");
@@ -122,7 +122,7 @@ export async function checkExamples(page, base) {
   assert.equal(await page.locator(".controls :disabled").count(), 2);
   assert.equal(await page.locator("#counter").textContent(), "");
 
-  await page.getByRole("link", { name: "Findings", exact: true }).click();
+  await page.goto(base + "examples/findings.html#synthetic");
   await waitForValue(centre);
   await checkAccess("#save");
   await axial.press("ArrowRight");

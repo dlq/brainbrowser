@@ -11,3 +11,8 @@
 .signal-caption { color:#cbd2df; text-align:center }
 main > .signal-panel { padding:.8rem; margin:0 0 1rem; border-radius:0 0 .5rem .5rem }
 main > #readout:has(+ .signal-panel) { border-radius:0 }
+/* The 1 mm reference has exactly the same field of view as the 3 mm BOLD
+   image. Keep the original labels and input surface exposed. */
+.brainbrowser-planes:has(> .anatomy) { position:relative; isolation:isolate }
+.anatomy { position:absolute; inset:0; pointer-events:none; mix-blend-mode:luminosity; opacity:.8 }
+.anatomy canvas { clip-path:inset(6.25%) }

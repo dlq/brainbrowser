@@ -1,17 +1,34 @@
 # Reopen a measurement and compare registered scans
 
-The public example compares two points in **one T1 scan**. Reloading
+The embedded example compares two points in **one T1 scan**. Reloading
 clears the saved point. To check a value step by step, see
 [Reproduce a finding](reproducibility.md).
 
-For **multiple scans**, run the [local comparison](../../examples/review/)
+## Compare two scans in your browser
+
+Open [Paired review](../../examples/consumer/review.html). It uses synthetic
+scans with known measurements. No installation or personal scans are required.
+
+1. At the starting point, A reads **600** and B reads **680**. The
+   **Difference** view shows B − A. Move **Frame index** from 0 to 1
+   and check that the difference changes from **80** to **100**.
+2. Choose **Shifted 6 mm** under **Candidate scan**. Turn on
+   **Segmentation boundaries**. Compare the edges with **Checkerboard**
+   or **Flicker**. Pink outlines show the labels from A.
+3. Choose **Save paired finding**, then **Reset view** and **Reopen
+   finding**. Check that the point, frame, scan and comparison return.
+4. Expand **Saved JSON**, change the number in `b.value` and reopen
+   the finding. The viewer should reject the changed value. Reloading
+   the page clears the record.
+
+## Try a review
+
+For the full set of exercises below, run the [local comparison](../../examples/review/)
 from a BrainBrowser checkout. It uses the experimental
 [geometry package](../../src/geometry/README.md) with a
 reference scan, three candidate scans and a label map generated in memory.
 The existing volume viewer bundle decodes these NIfTI-1 images.
 It requires no portal, dataset or external services.
-
-## Try a review
 
 Use Node 24 and npm 11 in the repository root.
 
@@ -105,6 +122,8 @@ entire file. See the [editor to Rails trial](portal.md#reopen-an-editor-finding-
 
 ## Save a selection or a finding
 
+The code examples use the geometry module [included in the viewer](installation.md).
+
 Use a [decoded NIfTI-1 volume](../formats/nifti-volume.md) and an independent source
 reference from the host. A state preserves one image's selection and display.
 A finding adds a finite scalar and a plain-text note.
@@ -113,7 +132,7 @@ A finding adds a finite scalar and a plain-text note.
 import {
   createNiftiGeometry, captureViewerState, restoreViewerState,
   captureFinding, parseFinding, verifyFinding
-} from "@brainbrowser/geometry";
+} from "@brainbrowser/viewer/geometry";
 
 const image = createNiftiGeometry(volume);
 const source = { id: "phantom-a", revision: "1" };
@@ -187,7 +206,7 @@ parsing (32 KiB in this example). The host controls sharing and retention.
 ## Compare measurements
 
 ```js
-import { createComparison } from "@brainbrowser/geometry";
+import { createComparison } from "@brainbrowser/viewer/geometry";
 
 const pair = createComparison(reference, candidate, {
   registration: "same-world", commonUnits: true
@@ -224,7 +243,7 @@ can use the original coordinates to resolve the tie. If a host changes
 the returned world point, that point takes precedence.
 
 ```js
-import { captureViewerState, capturePairedFinding, verifyPairedFinding } from "@brainbrowser/geometry";
+import { captureViewerState, capturePairedFinding, verifyPairedFinding } from "@brainbrowser/viewer/geometry";
 
 const a = captureViewerState(reference, {
   source: sourceA, position: { space: "worldMM", xyz: [34, 0, 0] }, frame: 0
@@ -261,7 +280,7 @@ revision must change whenever its data or spatial relationship changes.
 ## Reslice onto a shared plane
 
 ```js
-import { reslice, checkerboard, differencePlane, segmentationBoundaries } from "@brainbrowser/geometry";
+import { reslice, checkerboard, differencePlane, segmentationBoundaries } from "@brainbrowser/viewer/geometry";
 
 const plane = {
   origin: [-96, 96, 0], column: [1, 0, 0], row: [0, -1, 0],

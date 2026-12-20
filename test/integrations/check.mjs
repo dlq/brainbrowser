@@ -9,6 +9,7 @@ import { build } from "esbuild";
 import { chromium } from "playwright";
 import { compileScript, parse } from "vue/compiler-sfc";
 import { installArchive } from "../embedding/install.mjs";
+import { checkStarters } from "../consumer-starters.mjs";
 
 const { version } = JSON.parse(readFileSync(new URL("../../src/viewer/package.json", import.meta.url), "utf8"));
 const archive = process.argv[2] || resolve("build/viewer/brainbrowser-viewer-" + version + ".tgz");
@@ -119,6 +120,7 @@ try {
   console.log("Strict TypeScript passed React TSX and the Vue setup script");
   writeFileSync(join(dir, "Scan.ts"), compileScript(descriptor, { id: "scan", inlineTemplate: true }).content);
   browser = await chromium.launch();
+  await checkStarters(browser, dir, ["typescript", "react", "vue"]);
   for (const name of Object.keys(hosts)) await verify(browser, dir, name);
 } finally {
   await browser?.close();

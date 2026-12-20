@@ -9,9 +9,10 @@ on the public site or in the offline guide. Other applications using
 BrainBrowser decide how they handle files.
 
 The file picker accepts single-file NIfTI-1 and NIfTI-2 images with one
-number per voxel. It shows three slices of a 3D image or the first frame
-of a 4D series. The [playback example](examples.md#playback) uses its own
-sample. A separate header and image pair, colour data and complex values
+number per voxel. Explore linked slices or a 3D cutaway. For a 4D series
+use playback, a frame slider and the voxel signal plot. You can also
+[overlay a registered image](controls.md#compare-scans) in the slices.
+A separate header and image pair, colour data and complex values
 are unsupported. See the [full list of voxel types](../formats/nifti-codec.md#supported-inputs).
 
 ## File size limits

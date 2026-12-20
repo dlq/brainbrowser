@@ -4,8 +4,8 @@ The public [fMRI example](examples.md#playback) plots one voxel across
 eight frames. Its slider starts at 1. The first code example below uses
 a longer synthetic signal so you can verify the exact frame of a spike.
 
-The experimental [geometry package](../../src/geometry/README.md) works in
-Node and in a browser without a renderer. It uses zero-based frame indices.
+The [viewer](installation.md) includes these geometry functions. They work in
+Node and in a browser without a renderer and use zero-based frame indices.
 Hosts supply signals, timing, registration, acquisition parameters and
 gradient conventions.
 The library has no dependency on dataset discovery, sidecar inheritance or a
@@ -14,7 +14,7 @@ particular portal.
 ## Find a short spike without losing its frame
 
 ```js
-import { temporalEnvelope, inspectFrame } from "@brainbrowser/geometry";
+import { temporalEnvelope, inspectFrame } from "@brainbrowser/viewer/geometry";
 
 const signal = new Float32Array(8193).fill(8);
 signal[4099] = 77;
@@ -48,7 +48,7 @@ events active at its start only.
 ## Compare registered contrasts
 
 ```js
-import { inspectContrasts } from "@brainbrowser/geometry";
+import { inspectContrasts } from "@brainbrowser/viewer/geometry";
 
 const rows = inspectContrasts(reference, { space: "worldMM", xyz: [12, 26, 42] }, [
   { id: "te1", label: "First echo", volume: early, frame: 0,
@@ -72,7 +72,7 @@ automatic intensity or parameter unit conversion.
 ## Preserve diffusion frame identity
 
 ```js
-import { diffusionTable, reorderDiffusion, rotateDiffusion } from "@brainbrowser/geometry";
+import { diffusionTable, reorderDiffusion, rotateDiffusion } from "@brainbrowser/viewer/geometry";
 
 const table = diffusionTable(3, [
   { frame: 2, bValue: 2000, gradient: [0, 1, 0] },
@@ -96,7 +96,7 @@ permutation of them. Each supplied rotation maps a direction in the
 declared source space into the target space as a column vector.
 
 ```js
-import { rotateDiffusionByFrame } from "@brainbrowser/geometry";
+import { rotateDiffusionByFrame } from "@brainbrowser/viewer/geometry";
 
 const unit = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
 const aligned = rotateDiffusionByFrame(ordered, {

@@ -42,7 +42,7 @@ browser version and maintenance window still need maintainer approval.
 | Editor webview and portal | [VS Code](webview.md) and [CBRAIN](portal.md) compatibility fixtures | Host deployment, access control and choice of default viewer stay with the application. |
 | WebGL2 volume rendering | Numeric rays, cutaway, picking, context recovery and slice fallback | Experimental. Discrete GPU and physical sleep and resume trials remain open. |
 
-The three standalone [examples](examples.md) support keyboard navigation. Automated
+The four standalone [examples](examples.md) support keyboard navigation. Automated
 tests use the [synthetic scan](../../examples/consumer/index.html#synthetic)
 to check narrow layouts and visible focus. Independent
 anatomy, screen-reader and first-use trials remain open. Keep the

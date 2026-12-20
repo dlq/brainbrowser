@@ -13,18 +13,23 @@ or creating an account.
    **Value** shows the intensity at that position.
 3. Focus a slice with **Tab**. Use the arrow keys to move within it
    or **Page Up** and **Page Down** to step through slices.
-4. Choose **Close scan** to clear the viewer or **Load sample** to
-   replace your file with the sample.
+4. For a time series, press **Play** or choose a frame on the plot.
+   Choose **Save finding**, move to another point, then choose **Restore
+   finding** to return to the saved voxel and frame.
+5. Choose **Close scan** to clear the viewer or **Load sample** to
+   replace your file. Either action clears the saved finding.
 
-The file viewer shows the first frame of a 4D file. The playback,
-cutaway and surface demos use their own example data. Check
+Use **3D cutaway** to look inside the same scan on a browser with WebGL2.
+Use **Compare scans** only with a [registered second image](controls.md#compare-scans).
+The linked cortical surface demo uses its own data. Check
 [formats and limits](formats.md) for supported inputs, the default
 256 MiB decoded size limit and browser requirements.
 
 ## File privacy
 
 The file viewer reads your scan in this browser tab without uploading
-it. Loading the public samples downloads example data. Other applications
+it. A saved finding stays in memory for this load. A PNG you download
+may contain identifying features. Loading the public samples downloads example data. Other applications
 that embed BrainBrowser decide how they handle your files.
 
 ## Run the examples

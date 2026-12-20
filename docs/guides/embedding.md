@@ -44,7 +44,7 @@ Save the following as `index.html`.
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Two views of a local scan</title>
 <label>Uncompressed NIfTI <input type="file" id="file" accept=".nii"></label>
-<button id="close" type="button">Close scan</button>
+<button id="close" type="button" disabled>Close scan</button>
 <p role="status" id="status"></p>
 <section id="left" aria-label="Neurological"><output aria-live="off"></output></section>
 <section id="right" aria-label="Radiological"><output aria-live="off"></output></section>
@@ -60,6 +60,7 @@ closes the scan or picks another file.
 import { createViewer } from "./vendor/viewer/index.mjs";
 
 const file = document.querySelector("#file");
+const closeButton = document.querySelector("#close");
 const status = document.querySelector("#status");
 let active;
 
@@ -67,6 +68,7 @@ function closeScan() {
   if (!active) return;
   active.abort();
   active = undefined;
+  closeButton.disabled = true;
   status.textContent = "";
 }
 
@@ -92,6 +94,7 @@ file.addEventListener("change", async () => {
   closeScan();
   file.value = "";
   active = new AbortController();
+  closeButton.disabled = false;
   const { signal } = active;
   try {
     await Promise.all([
@@ -105,8 +108,13 @@ file.addEventListener("change", async () => {
   }
 });
 
-document.querySelector("#close").addEventListener("click", closeScan);
-window.addEventListener("pagehide", closeScan);
+closeButton.addEventListener("click", () => {
+  closeScan();
+  file.focus();
+});
+window.addEventListener("pagehide", event => {
+  if (!event.persisted) closeScan();
+});
 ```
 
 Use Tab to reach a slice, then arrow keys to move its cursor. A click or

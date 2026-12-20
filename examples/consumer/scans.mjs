@@ -10,7 +10,7 @@ export const scans = {
 export function example(kind) {
   const standalone = document.querySelector('nav[aria-label="Examples"]');
   if (!document.documentElement.hasAttribute("data-mri") || (standalone && location.hash === "#synthetic")) {
-    if (standalone) for (const link of standalone.querySelectorAll("a")) link.hash = "synthetic";
+    if (standalone) for (const link of standalone.querySelectorAll('a[href^="./"]:not([href="./review.html"])')) link.hash = "synthetic";
     return {
       title: "Synthetic NIfTI", source: { id: "synthetic-spheres", revision: "1" },
       description: "Play the four synthetic frames or drag the slider. The centre value rises from 144 to 192 in steps of 16.",
@@ -33,8 +33,13 @@ export function example(kind) {
   };
 }
 
+export function formatSignal(value) {
+  return (value !== 0 && Math.abs(value) < 0.001) || Math.abs(value) >= 1e7
+    ? value.toExponential(3) : value.toFixed(3);
+}
+
 export function measurement(point, round = false) {
   const value = point.value;
-  const label = round && Number.isFinite(value) && !Number.isInteger(value) ? value.toFixed(3) : value ?? "unavailable";
+  const label = round && Number.isFinite(value) && !Number.isInteger(value) ? formatSignal(value) : value ?? "unavailable";
   return "Voxel " + point.storedVoxel.join(", ") + " · Value " + label;
 }

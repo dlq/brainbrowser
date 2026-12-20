@@ -1,0 +1,33 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+fieldset { border:0; padding:0; margin:0; min-width:0 }
+legend { position:absolute; clip-path:inset(50%) }
+.controls label:not([hidden]),#blink:not([hidden]) { display:flex; flex-wrap:wrap; align-items:center; gap:.55rem; min-width:0 }
+select { color:inherit; background:white; border:1px solid #788399; border-radius:.4rem; padding:.5rem; font:inherit; max-width:100% }
+input[type=range] { min-width:3rem; width:8rem; max-width:100% }
+input[type=checkbox] { width:1.2rem; height:1.2rem; margin:0 }
+#panels {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem;
+  margin:1rem auto 0; background:#060c15; color:white; border-radius:.5rem .5rem 0 0; padding:.65rem 1rem
+}
+#panels article { min-width:0; text-align:center }
+#panels h2 { font-size:1.08rem; margin:0 0 .5rem }
+.pick,.pick:hover {
+  background:#060c15; color:white; position:relative; width:100%; max-width:22rem; padding:0;
+  border:0; cursor:crosshair; display:block; margin:auto
+}
+.pick:focus-visible { outline-color:#a7baff }
+.pick canvas { width:100%; display:block }
+.pick span { position:absolute; top:50%; transform:translateY(-50%); z-index:1; background:#060c15; padding:.1rem }
+.left { left:2% }
+.right { right:2% }
+.pick i { position:absolute; background:#8dffff; forced-color-adjust:none }
+.vertical { top:0; bottom:0; width:1px; transform:translateX(-50%) }
+.horizontal { left:0; right:0; height:1px; transform:translateY(-50%) }
+.reading,#probe { font:500 .96rem/1.6 ui-monospace,monospace; font-variant-numeric:tabular-nums }
+.reading { margin-top:.6rem; display:flex; justify-content:center; gap:.25rem 1rem; flex-wrap:wrap }
+#probe { display:block; padding:.75rem; background:#172236; color:white; text-align:center; border-radius:0 0 .5rem .5rem }
+#record { display:block; padding:.8rem; border-radius:.45rem; margin:.7rem 0; width:100%; resize:vertical; font:1rem/1.4 ui-monospace,monospace; color:#f5f7fa; background:#25272c }
+#status { margin-top:.6rem }
+@media (max-width:37rem) {
+  #panels { grid-template-columns:minmax(0,1fr) }
+}

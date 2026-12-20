@@ -9,6 +9,10 @@ app already uses a bundler, see the [integration recipes](integrations.md).
 
 ## Prepare the page
 
+To generate this page and a local build script automatically, use the
+[HTML starter](integrations.md#start-a-new-project). To set it up manually,
+follow the steps below.
+
 [Install the viewer](installation.md) and copy the contents of
 `node_modules/@brainbrowser/viewer/dist/` into a folder named `vendor/`.
 Keep `vendor/viewer/` and `vendor/geometry/` together. Save this complete
@@ -21,6 +25,8 @@ page as `index.html` beside `vendor/`.
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Open a scan</title>
 
+<h1>Open a scan</h1>
+<p>Choose a .nii or .nii.gz file. It stays in this tab.</p>
 <label>Open NIfTI <input id="file" type="file" accept=".nii,.nii.gz"></label>
 <button id="close" disabled>Close scan</button>
 <p id="status" role="status"></p>
@@ -60,7 +66,10 @@ page as `index.html` beside `vendor/`.
       status.textContent = "Could not open this file. Try another NIfTI.";
     }
   };
-  close.onclick = closeScan;
+  close.onclick = () => {
+    closeScan();
+    input.focus();
+  };
   window.addEventListener("pagehide", event => {
     if (!event.persisted) closeScan();
   });

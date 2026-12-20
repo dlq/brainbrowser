@@ -4,7 +4,7 @@ In the public example, **Rightward shift** moves the second crosshair
 by a fixed distance. Both panels show the same unwarped T1 scan.
 
 To compare different scans, supply a registration computed by the host
-or its imaging pipeline. The [geometry package](../../src/geometry/README.md)
+or its imaging pipeline. The geometry module [included in the viewer](installation.md)
 uses it for physical point mapping, reslicing and paired findings. The host
 must establish coordinate conventions, direction and registration quality.
 
@@ -25,7 +25,7 @@ copies the inputs once and retains 12 or 24 bytes per node plus one byte
 when masked. Reuse the field for all probes and planes.
 
 ```js
-import { createComparison, createDisplacementField, reslice } from "@brainbrowser/geometry";
+import { createComparison, createDisplacementField, reslice } from "@brainbrowser/viewer/geometry";
 
 // On the unit cube, x' = x + yz. Only nodes with y = z = 1 move.
 const vectorsMM = new Float32Array(24);
@@ -93,7 +93,7 @@ Use the same protocol ID on both sides. The library matches IDs even
 when the lists have different orders. It preserves subvoxel coordinates.
 
 ```js
-import { compareLandmarks } from "@brainbrowser/geometry";
+import { compareLandmarks } from "@brainbrowser/viewer/geometry";
 
 // The field above maps this source to (0.25, 0.5, 0.5) mm.
 const a = [{ id: "marker", worldMM: [0, 0.5, 0.5] }];

@@ -65,3 +65,32 @@ footer { border-top: 1px solid var(--line); margin-top: 2rem; padding: 1.2rem 0;
   :root { scroll-padding-block: min(4rem, 20dvh) min(10rem, 45dvh); }
   #readout { font-size: .9rem; padding-block: .4rem; position: sticky; bottom: 0; }
 }
+
+.workspace [hidden] { display:none }
+.workspace .controls { margin:.8rem 0; gap:.55rem }
+.workspace .controls > * { max-width:100%; min-width:0 }
+.workspace h1 { margin-top:1rem }
+.workspace button[aria-pressed=true], .workspace button[aria-expanded=true] {
+  background:#e2ebff; border-color:var(--accent); color:#102d89;
+}
+.workspace select { font:inherit; max-width:100%; color:inherit; background:white; border:1px solid #788399; border-radius:.4rem; padding:.55rem }
+.workspace input[type=range] { max-width:100%; vertical-align:middle }
+.workspace #status { color:#394d68; font-variant-numeric:tabular-nums }
+.workspace #feedback:not(:empty) { margin:.5rem 0; color:#172f7c }
+.workspace #timeline { padding-top:.7rem; border-top:1px solid var(--line); font-variant-numeric:tabular-nums }
+.workspace #compare-panel { border-left:.25rem solid var(--accent); background:var(--surface); padding:1rem }
+.workspace #compare-panel label { display:flex; align-items:center; gap:.45rem; flex-wrap:wrap }
+.workspace #compare-panel > label { margin-top:.5rem }
+.workspace #compare-panel .primary:has(:disabled) { background:#445675; border-color:#445675 }
+.workspace #compare-panel input:disabled { cursor:default }
+.workspace .cutaway-active .brainbrowser-viewer { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,3fr); gap:.5rem; align-items:center }
+.workspace .cutaway-active .brainbrowser-slices { grid-template-columns:1fr !important }
+.workspace .brainbrowser-volume { min-width:0; width:100%; aspect-ratio:1 }
+.workspace #inspector { margin-top:1rem }
+.workspace #inspector details { margin:.45rem 0 }
+.workspace summary { width:fit-content; padding:.2rem 0 }
+@media (max-width:38rem) {
+  .workspace .cutaway-active .brainbrowser-viewer { grid-template-columns:minmax(0,1fr) }
+  .workspace .cutaway-active .brainbrowser-slices { grid-template-columns:repeat(3,minmax(0,1fr)) !important }
+  .workspace #frame { flex-basis:45% }
+}

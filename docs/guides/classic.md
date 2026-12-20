@@ -19,21 +19,36 @@ keep its `LICENSE`, worker directory and embedded vendor notices with the
 scripts. Preserve the matching source revision. The [candidate inventory](candidate-inventory.md)
 describes the checks and remaining distribution review.
 
-The [volume page](../../examples/volume-viewer-demo.html) and
-[surface page](../../examples/surface-viewer-demo.html) show the script
-order and configuration. After loading the appropriate scripts, create a
-container and start the matching viewer.
+Serve the classic build at `/assets/brainbrowser/`. Choose one of the
+following examples per page. Each minified bundle initializes
+`window.BrainBrowser`, so loading the second replaces the first.
+
+For slices, start the [Volume Viewer](../../examples/volume-viewer-demo.html).
 
 ```html
 <div id="slices"></div>
-<div id="mesh"></div>
+<script src="/assets/brainbrowser/brainbrowser.volume-viewer.min.js"></script>
 <script>
-  BrainBrowser.VolumeViewer.start("slices", function(viewer) {
+  const viewer = BrainBrowser.VolumeViewer.start("slices", function(viewer) {
+    viewer.setPanelSize(256, 256);
+    viewer.render();
     // Configure the colour map and volume descriptors here.
   });
-  BrainBrowser.SurfaceViewer.start("mesh", function(viewer) {
+</script>
+```
+
+For meshes, start the [Surface Viewer](../../examples/surface-viewer-demo.html)
+in a browser with WebGL. Give the container a height before mounting.
+
+```html
+<div id="mesh" style="height: 320px"></div>
+<script src="/assets/brainbrowser/brainbrowser.surface-viewer.min.js"></script>
+<script>
+  BrainBrowser.config.set("worker_dir", "/assets/brainbrowser/workers/");
+  const viewer = BrainBrowser.SurfaceViewer.start("mesh", function(viewer) {
+    viewer.render();
     // Load a model and its measurements here.
-  });
+  }, { inline_workers: false });
 </script>
 ```
 
@@ -151,6 +166,7 @@ An annotation belongs to one model and vertex. Adding a second note there
 replaces the first and releases its marker. The marker follows a separated
 or rotated hemisphere. The note's `position` stays in source coordinates.
 Use `activate: false` to read or edit without highlighting the vertex.
+Run this example after loading a model named `left` with at least 43 vertices.
 
 ```js
 const options = { model_name: "left", activate: false };

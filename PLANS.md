@@ -232,6 +232,13 @@ Make it easy to try a real task, embed the component, diagnose a problem
 and trust the result. Keep the [consumer guides](docs/README.md#use-the-library)
 and installed examples in step with every private build.
 
+- Keep the [scan viewer](examples/consumer/index.html) usable for local files
+  and the same selection across playback, comparison and findings. Check
+  [the public site and installed recipes](test/README.md#library-consumers)
+  when changing examples, the search index, API documentation or starters.
+  Keep demonstration overlays separate from measured samples. The current
+  viewer and docs use the frozen dev.53 archive. These site changes do
+  not establish a new package candidate.
 - **Now** — Require a successful [installed consumer check](test/README.md#library-consumers)
   on Linux, macOS and Windows. Keep framework dependencies in the isolated
   cookbook tests. Preserve a working plain HTML path.

@@ -64,6 +64,15 @@ to distinguish loading, playback and 3D failures. Clear stale readouts
 if the viewer clears the image. Replacing a scan can reject the old
 request with `AbortError`. Let the current request update the panel.
 
+## Image B is missing or misaligned
+
+Open **Compare scans** and confirm the shared space before selecting B.
+Check both transforms and the overlap in millimetres. Choose one frame
+or match the number of frames in A. Increase opacity and try **Intensity**
+to check the image before selecting a label style. If the anatomy does
+not line up, remove B and check registration outside the viewer.
+The [paired QC demo](../../examples/consumer/review.html) shows a known shift.
+
 ## Playback stops or the slider disagrees with the image
 
 Reaching the last frame, hiding the tab or seeking manually stops playback.

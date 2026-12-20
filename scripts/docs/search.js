@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// The generated file calls this function with the index. No requests or
+// imports are needed, including when a guide is opened directly from disk.
+function searchDocumentation(index) {
+  const input = document.querySelector("#query, #search");
+  const results = document.querySelector("#matches, #results");
+  const reference = input.id === "search";
+  const current = location.pathname.split("/").at(-1);
+  const navigation = reference && document.querySelector("nav");
+  const status = reference ? document.querySelector("#status") : document.createElement("div");
+  if (reference) {
+    input.form.hidden = false;
+    input.form.onsubmit = event => event.preventDefault();
+    input.placeholder = "Search API and guides";
+    input.setAttribute("aria-label", input.placeholder);
+    input.setAttribute("aria-controls", results.id);
+  } else {
+    status.className = "search-status";
+    status.setAttribute("role", "status");
+    input.parentElement.append(status);
+  }
+
+  function find(phrase) {
+    // Match the first sentence of a pasted error. Keep the periods and
+    // slashes in file names, methods and packages. Ignore call arguments.
+    const name = phrase.replace(/^(?:uncaught )?(?:range|type)?error:\s*/i, "")
+      .split(/\.\s/, 1)[0].replace(/[?!.,;]+$/, "").replace(/\([^()]*\)$/, "")
+      .replace(/["'`]/g, "").trim();
+    const query = name.toLowerCase().replace(/\bcan’?t\b/g, "cannot").replace(/\bcouldn’?t\b/g, "could not");
+    if (!query) return [];
+    const terms = query.split(/\s+/);
+    const keywords = terms.filter(word => !/^(a|an|are|can|do|does|how|i|is|my|the|to|what|which|why|your)$/.test(word));
+    const words = keywords.length ? keywords : terms;
+    const matches = [];
+    for (const [url, group, heading, text, hints = ""] of index) {
+      const title = heading.toLowerCase(), section = group.toLowerCase();
+      if (!words.every(word => text.includes(word) || title.includes(word) || section.includes(word) || hints.includes(word))) continue;
+      // A symbol or task heading beats the same word in a description.
+      let score = title === query ? 100 : section === query ? 50 : 0;
+      // Some functions and types differ only in case (sourceRef and SourceRef).
+      if (heading === name && group.includes("API · ")) score += 3;
+      if (title.endsWith("." + query) && (query.includes(".") || title.indexOf(".") === title.lastIndexOf("."))) score += 20;
+      if (section === "troubleshooting") score += /error|fail|invalid|truncated|wrong|missing/.test(query) ? 2 : -1;
+      if (reference && url.startsWith(current + "#")) score++;
+      for (const word of words) {
+        if (title.includes(word)) score += 4;
+        if (section.includes(word)) score += 2;
+        if (hints && hints.split(" ").includes(word)) score += 5;
+      }
+      matches.push({ url, group, heading, score });
+    }
+    return matches.sort((a, b) => b.score - a.score);
+  }
+
+  function hide() {
+    results.hidden = true;
+    if (navigation) navigation.hidden = false;
+    status.textContent = "";
+  }
+  function update() {
+    const phrase = input.value.trim();
+    results.replaceChildren();
+    if (!phrase) return hide();
+    const matches = find(phrase);
+    const links = document.createDocumentFragment();
+    for (const { url, group, heading } of matches) {
+      const link = document.createElement("a");
+      const label = document.createElement("small");
+      link.href = reference && url.startsWith(current + "#") ? url.slice(current.length) : url;
+      label.textContent = group;
+      link.append(label, heading);
+      links.append(link);
+    }
+    results.append(links);
+    const count = matches.length;
+    status.textContent = count ? count + (count === 1 ? " result" : " results") : "No matches. Try a shorter term.";
+    if (!count && !reference) results.textContent = status.textContent;
+    results.hidden = false;
+    results.scrollTop = 0;
+    if (navigation) navigation.hidden = true;
+  }
+
+  input.oninput = input.onfocus = update;
+  document.addEventListener("keydown", event => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+    if (event.key === "/" && !event.target.closest("input, textarea, select, [contenteditable]")) {
+      event.preventDefault();
+      input.focus();
+      input.select();
+    } else if (!results.hidden && (event.target === input || results.contains(event.target))) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        input.focus();
+        hide();
+      } else if (event.key === "Enter" && event.target === input) {
+        event.preventDefault();
+        results.querySelector("a")?.click();
+      } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        const links = [input, ...results.querySelectorAll("a")];
+        const next = links.indexOf(event.target) + (event.key === "ArrowDown" ? 1 : -1);
+        links[(next + links.length) % links.length].focus();
+      }
+    }
+  });
+  for (const event of ["click", "focusin"]) {
+    document.addEventListener(event, ({ target }) => {
+      if (target !== input && (!results.contains(target) || event === "click" && target.closest("a"))) hide();
+    });
+  }
+}
