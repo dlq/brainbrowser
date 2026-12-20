@@ -37,9 +37,16 @@ export async function checkContrast(page, selector = "header *, main *, footer *
 }
 
 export async function enlargedText(page) {
-  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
-    "200% text must reflow on " + page.url());
+  const overflow = await page.evaluate(() => {
+    const root = document.documentElement;
+    root.style.fontSize = "200%";
+    if (root.scrollWidth <= innerWidth) return null;
+    const elements = [...document.body.querySelectorAll("*")].filter(el =>
+      el.getBoundingClientRect().right > innerWidth || el.clientWidth && el.scrollWidth > el.clientWidth
+    ).slice(0, 5).map(el => [el.id || el.localName, el.scrollWidth, el.clientWidth, getComputedStyle(el).fontFamily]);
+    return { width: root.scrollWidth, viewport: innerWidth, elements };
+  });
+  assert.equal(overflow, null, "200% text must reflow on " + page.url() + " " + JSON.stringify(overflow));
 }
 
 export async function tabTo(target, reverse = false, results) {

@@ -118,8 +118,10 @@ footer { margin-top:3rem; padding:1.25rem 0; border-top:1px solid var(--line); c
 }
 @container (max-width:22.8125rem) { .links { display:none } }
 @container (max-width:16rem) {
-  body { --top:8rem }
+  body { --top:9.5rem }
   header { grid-template-columns:minmax(0,1fr); gap:.25rem; padding:.4rem .5rem }
+  .brand { white-space:normal }
+  .brand b { display:inline-block }
   #menu { grid-column:1; grid-row:2 }
   .search { grid-row:3 }
   #matches { max-height:calc(100dvh - var(--top) - 1rem) }
