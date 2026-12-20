@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createViewer } from "./vendor/viewer/index.mjs";
-import { sample } from "./sample.mjs";
+import { example, measurement } from "./scans.mjs";
 
 // The host identifies the exact input. Change the revision if the data changes.
-const source = { id: "synthetic-spheres", revision: "1" };
+const { source, load, title } = example("t1");
 const viewer = createViewer(document.querySelector("#viewer"));
 const save = document.querySelector("#save");
 const restore = document.querySelector("#restore");
@@ -11,7 +11,7 @@ const record = document.querySelector("#record");
 const status = document.querySelector("#status");
 
 viewer.on("selection", point => {
-  document.querySelector("#readout").value = "Voxel " + point.storedVoxel.join(", ") + " · Value " + point.value;
+  document.querySelector("#readout").value = measurement(point);
 });
 save.onclick = () => {
   const finding = viewer.captureFinding(source);
@@ -34,9 +34,9 @@ window.addEventListener("pagehide", event => {
 });
 
 try {
-  await viewer.load(sample());
+  await load(viewer);
   save.disabled = false;
-  status.textContent = "";
+  status.textContent = title;
   viewer.on("error", ({ stage }) => {
     if (stage !== "load") return;
     save.disabled = restore.disabled = true;

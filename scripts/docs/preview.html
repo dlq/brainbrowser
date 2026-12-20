@@ -1,0 +1,23 @@
+<section class="preview" aria-label="Interactive MRI viewer">
+  <div class="scans" role="group" aria-label="Select a scan">
+    <button type="button" data-scan="t1" aria-pressed="true">T1 MRI</button>
+    <button type="button" data-scan="bold" aria-pressed="false">Resting-state fMRI</button>
+    <button type="button" id="reset" disabled>Reset</button>
+  </div>
+  <div class="scan">
+    <div class="planes" aria-hidden="true"><span>Axial</span><span>Coronal</span><span>Sagittal</span></div>
+    <div id="viewer"></div>
+    <output id="readout" aria-live="off"></output>
+    <div class="timeline" hidden>
+      <button type="button" id="play" disabled>Play</button>
+      <input id="frame" aria-label="Frame" type="range" min="1" max="8" value="1" disabled>
+      <output id="counter" for="frame" aria-live="off"></output>
+    </div>
+    <div id="status" role="status">Opening T1 MRI…</div>
+  </div>
+  <div class="credit">MRI by <a href="https://doi.org/10.5281/zenodo.22697454">Schaefer et al.</a> ·
+    <a href="https://github.com/dfsp-spirit/sub-01-derived#license">CC0</a>
+    <a id="expand" href="examples/index.html">Open full viewer</a>
+  </div>
+</section>
+<script type="module" src="examples/playback.mjs"></script>

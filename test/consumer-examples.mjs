@@ -54,7 +54,7 @@ export async function checkExamples(page, base) {
     name, buffer, mimeType: "application/octet-stream"
   });
 
-  await page.goto(base + "examples/");
+  await page.goto(base + "examples/#synthetic");
   await waitForValue(centre);
   assert.equal(await canvases.count(), 3);
   // The example must track the pointer before release, including on Safari.

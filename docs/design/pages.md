@@ -25,10 +25,13 @@ directory. Each build replaces it.
   public methods, loaders and plugins without executing the library.
   Update the supplemental entries with new untagged APIs.
 - The public examples use JavaScript installed from the packed viewer,
-  the license and a generated NIfTI sample. They read selected files in the
-  browser. Keep private archives, local scans, third-party demonstration
-  data and server code out of the artifact. The [offline build](../README.md)
-  includes both archive downloads and a loopback server.
+  its license and the [two CC0 MRI samples](../../examples/scans/README.md).
+  Allow only `t1.nii.gz` and `bold.nii.gz` with their verified hashes.
+  Keep private archives, other scans and server code out of Pages.
+  Files selected by the user stay in the browser.
+- Append `#synthetic` to any standalone example URL to load the generated
+  four-frame NIfTI. The [offline build](../README.md) uses only this sample
+  and includes both archive downloads and a loopback server.
 
 ## Enable publication in a repository
 

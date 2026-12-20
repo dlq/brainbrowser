@@ -1,6 +1,6 @@
 # Troubleshooting
 
-First try the [synthetic scan](../../examples/consumer/index.html). The
+First try the [synthetic scan](../../examples/consumer/index.html#synthetic). The
 centre value should be **144**. If it works, try the same input in your
 app before investigating a specific file. The example's
 [`sample()`](../../examples/consumer/sample.mjs) returns bytes you can
@@ -36,7 +36,7 @@ browser could not display the image. Check the browser console first.
 
 ## A file fails to load
 
-**Check completeness first.** Try the [sample](../../examples/consumer/index.html),
+**Check completeness first.** Try the [synthetic scan](../../examples/consumer/index.html#synthetic),
 then retry with a complete copy of the scan. A file can have a valid header
 and still be missing part of the last frame. Check its byte count or checksum
 against a trusted copy. For a remote read, verify that the response contains
@@ -65,7 +65,7 @@ request with `AbortError`. Let the current request update the panel.
 ## Playback stops or the slider disagrees with the image
 
 Reaching the last frame, hiding the tab or seeking manually stops playback.
-Try [the four-frame example](../../examples/consumer/playback.html). Select
+Try [the four-frame synthetic example](../../examples/consumer/playback.html#synthetic). Select
 frame 4 and press **Play**. The first frame should return, with value 144
 at the centre. At the end, the button should read **Play** again.
 
@@ -135,7 +135,8 @@ Include the archive version or Git commit, browser and operating system,
 the example you started from, steps to reproduce and expected versus
 observed results. Include the error stage or a short, redacted message.
 
-Use the synthetic scan. Keep real scans, names, paths, access tokens,
-private URLs, metadata, screenshots and saved findings out of reports.
+Use the [synthetic scan](../../examples/consumer/index.html#synthetic).
+Keep real scans, names, paths, access tokens, private URLs, metadata,
+screenshots and saved findings out of reports.
 If the issue only appears with a particular file, describe the format
 and failure without sharing the file.

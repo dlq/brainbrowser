@@ -10,7 +10,7 @@ issue is in a deployed portal or extension, also follow that deployment's
 incident reporting procedure.
 
 Include the package version, Git revision if available, platform, affected
-operation, expected behaviour and impact. Use the [synthetic examples](https://dlq.ca/brainbrowser/examples/)
+operation, expected behaviour and impact. Use the [synthetic scan](https://dlq.ca/brainbrowser/examples/index.html#synthetic)
 to explain the problem. Do not send clinical images, identifiers, access
 tokens, signed links, local paths, unredacted logs or patient screenshots.
 

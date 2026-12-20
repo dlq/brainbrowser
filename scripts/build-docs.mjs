@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Compile one set of guides. Only the offline edition ships npm packages
 // and a local server. Pages uses relative paths even for project sites.
+import { hash } from "node:crypto";
+import { scans } from "../examples/consumer/scans.mjs";
 import { execFileSync } from "node:child_process";
 import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -58,7 +60,7 @@ const packages = ["viewer", "geometry"].map(id => {
   const { version } = JSON.parse(read("src/" + id + "/package.json"));
   return { id, version, file: `brainbrowser-${id}-${version}.tgz` };
 });
-const samples = ["index.html", "index.mjs", "sample.mjs", "playback.html", "playback.mjs",
+const samples = ["index.html", "index.mjs", "sample.mjs", "scans.mjs", "playback.html", "playback.mjs",
   "findings.html", "findings.mjs", "examples.css"];
 function installExamples() {
   const temp = mkdtempSync(join(tmpdir(), "brainbrowser-docs-"));
@@ -74,6 +76,13 @@ function installExamples() {
     const viewer = join(temp, "node_modules/@brainbrowser/viewer");
     const dir = join(output, "examples");
     if (publishing) {
+      mkdirSync(dir, { recursive: true });
+      for (const [kind, sha] of Object.entries(scans)) {
+        const file = kind + ".nii.gz";
+        const data = readFileSync(join(root, "examples/scans", file));
+        if (hash("sha256", data) !== sha) throw Error("Changed MRI example " + file);
+        write("examples/" + file, data);
+      }
       // Keep source maps, declarations and the standalone reference out of Pages.
       for (const { id } of packages) {
         const from = join(viewer, "dist", id);
@@ -91,7 +100,9 @@ function installExamples() {
       const source = read("examples/consumer/" + path);
       // The same examples also work standalone, without a parent site.
       write("examples/" + path, path.endsWith(".html") ?
-        source.replace("<strong>BrainBrowser</strong>", '<a href="../index.html"><span>Brain</span>Browser Docs</a>')
+        source.replace('<html lang="en">', publishing ? '<html lang="en" data-mri>' : '<html lang="en">')
+          .replace("<strong>BrainBrowser</strong>", '<a href="../index.html"><span>Brain</span>Browser Docs</a>')
+          .replace('<a href="./sample.mjs">Sample source</a>', '<a href="../examples.html#scan-sources">Scan sources</a>')
           .replace("</footer>", ' · <a href="../support.html#source-and-license">Source and license</a></footer>') : source);
     }
   } finally {
@@ -143,7 +154,12 @@ function render(source, page) {
     }
     return Renderer.prototype.link.call(this, { ...token, href });
   };
-  renderer.html = ({ text }) => escape(text);
+  renderer.html = ({ text }) => {
+    if (page.key === "examples" && text.trim() === "<!-- MRI preview -->") {
+      return publishing ? read("scripts/docs/preview.html") : "";
+    }
+    return escape(text);
+  };
   renderer.heading = function({ tokens, text, depth }) {
     const title = text.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replaceAll("`", "");
     const base = title.toLowerCase().replace(/[^\p{L}\p{N}_ -]/gu, "").replaceAll(" ", "-");
@@ -177,7 +193,7 @@ function render(source, page) {
     return publishing ? label : `<a download href="./${file}">${label}</a>`;
   }).join(" · ");
   write(page.key + ".html", `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="en"${publishing && page.key === "examples" ? " data-mri" : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${page.title} · BrainBrowser Docs</title>
 <link rel="stylesheet" href="docs.css">
 <script defer src="search.js"></script><script defer src="docs.js"></script></head>

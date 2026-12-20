@@ -18,6 +18,11 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Explore [T1 MRI and resting-state fMRI](docs/guides/examples.md) directly
+  on the Examples page. The [two CC0 excerpts](examples/scans/README.md)
+  ship on Pages. The offline guide and repeatable checks keep using the
+  synthetic scan.
+
 - Updated the live guides and examples for enlarged text and keyboard focus
   on narrow screens. The original dev.53 evaluation ZIP retains its earlier
   documentation. Both npm archives remain unchanged.

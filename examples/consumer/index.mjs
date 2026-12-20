@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createViewer } from "./vendor/viewer/index.mjs";
-import { sample } from "./sample.mjs";
+import { example, measurement } from "./scans.mjs";
+
+const scan = example("t1");
 
 const host = document.querySelector("#viewer");
 const readout = document.querySelector("#readout");
@@ -16,19 +18,20 @@ function closeScan() {
   close.disabled = true;
 }
 
-async function openScan(source) {
+async function openScan(file) {
   closeScan();
   const current = createViewer(host);
   viewer = current;
   close.disabled = false;
   status.textContent = "Opening scan…";
   current.on("selection", point => {
-    readout.value = "Voxel " + point.storedVoxel.join(", ") + " · Value " + (point.value ?? "unavailable");
+    readout.value = measurement(point);
   });
   try {
-    await current.load(source);
+    if (file) await current.load(file);
+    else await scan.load(current);
     if (current.disposed) return;
-    status.textContent = source instanceof File ? "Local file" : "Synthetic NIfTI";
+    status.textContent = file ? "Local file" : scan.title;
     // The load promise handles initial failures. A later fatal redraw can also clear the scan.
     current.on("error", ({ stage }) => {
       if (stage !== "load") return;
@@ -47,7 +50,7 @@ document.querySelector("#file").onchange = event => {
   event.target.value = "";
   if (file) openScan(file);
 };
-document.querySelector("#sample").onclick = () => openScan(sample());
+document.querySelector("#sample").onclick = () => openScan();
 close.onclick = () => {
   closeScan();
   status.textContent = "Scan closed. Open a file or load the sample.";
@@ -56,4 +59,4 @@ close.onclick = () => {
 window.addEventListener("pagehide", event => {
   if (!event.persisted) closeScan();
 });
-openScan(sample());
+openScan();

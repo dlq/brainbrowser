@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createViewer } from "./vendor/viewer/index.mjs";
-import { sample } from "./sample.mjs";
+import { example, measurement } from "./scans.mjs";
 
 const viewer = createViewer(document.querySelector("#viewer"));
 const play = document.querySelector("#play");
@@ -8,12 +8,16 @@ const frame = document.querySelector("#frame");
 const status = document.querySelector("#status");
 const counter = document.querySelector("#counter");
 const readout = document.querySelector("#readout");
+const reset = document.querySelector("#reset");
+const choices = document.querySelectorAll("[data-scan]");
+let active;
 
 viewer.on("selection", point => {
+  frame.max = String(point.frames);
   frame.valueAsNumber = point.frame + 1;
   frame.setAttribute("aria-valuetext", "Frame " + frame.value + " of " + point.frames);
   counter.value = frame.value + " / " + point.frames;
-  readout.value = "Voxel " + point.storedVoxel.join(", ") + " · Value " + point.value;
+  readout.value = measurement(point, true);
 });
 // Playback also stops at the end of the series or when the tab is hidden.
 viewer.on("playback", event => {
@@ -26,7 +30,7 @@ play.onclick = () => {
   status.textContent = "";
   try {
     if (viewer.playing) viewer.pause();
-    else viewer.play(1, "every-frame");
+    else viewer.play(active.fps, "every-frame");
   } catch {
     stopped();
   }
@@ -45,20 +49,51 @@ window.addEventListener("pagehide", event => {
   if (!event.persisted) viewer.dispose();
 });
 
-try {
-  const { frames } = await viewer.load(sample());
-  frame.max = String(frames);
-  play.disabled = frame.disabled = false;
-  status.textContent = "";
-  viewer.on("error", ({ stage }) => {
-    if (stage === "playback") stopped();
-    if (stage === "load") {
-      play.disabled = frame.disabled = true;
-      frame.removeAttribute("aria-valuetext");
-      counter.value = readout.value = "";
-      status.textContent = "The display was lost. Reload the page to retry.";
-    }
-  });
-} catch {
-  status.textContent = "Could not load the sample. Reload the page to retry.";
+function clear(message) {
+  play.disabled = frame.disabled = true;
+  if (reset) reset.disabled = true;
+  frame.value = "1";
+  frame.removeAttribute("aria-valuetext");
+  counter.value = readout.value = "";
+  status.textContent = message;
 }
+
+viewer.on("error", ({ stage }) => {
+  if (stage === "playback") stopped();
+  if (stage === "load") clear("The display was lost. Reload the page to retry.");
+});
+
+async function openScan(kind) {
+  const scan = example(kind);
+  active = scan;
+  clear("Opening " + scan.title + "…");
+  if (reset) {
+    for (const button of choices) button.setAttribute("aria-pressed", button.dataset.scan === kind);
+    document.querySelector(".timeline").hidden = kind !== "bold";
+    document.querySelector("#expand").href = kind === "bold" ? "examples/playback.html" : "examples/index.html";
+  } else {
+    document.querySelector("#description").textContent = scan.description;
+  }
+  try {
+    const { frames } = await scan.load(viewer);
+    if (active !== scan || viewer.disposed) return;
+    if (reset) reset.disabled = false;
+    play.disabled = frame.disabled = frames < 2;
+    status.textContent = "";
+  } catch {
+    if (active !== scan || viewer.disposed) return;
+    clear(reset ? "Could not open this scan. Select a scan to retry." : "Could not load the sample. Reload the page to retry.");
+  }
+}
+
+for (const button of choices) button.onclick = () => openScan(button.dataset.scan);
+if (reset) reset.onclick = async () => {
+  viewer.pause();
+  try {
+    await viewer.reset();
+    status.textContent = "";
+  } catch (error) {
+    if (error.name !== "AbortError") status.textContent = "Could not reset the view. Select a scan to retry.";
+  }
+};
+openScan(reset ? "t1" : "bold");

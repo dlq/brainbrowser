@@ -25,6 +25,9 @@ async function checkSite(page, url) {
   assert.equal(await page.title(), "Overview · BrainBrowser Docs");
   assert.equal(await page.locator("h1").textContent(), "BrainBrowser for developers");
   assert.equal((await fetch(url + "package.json")).status, 404);
+  for (const name of ["t1", "bold"]) {
+    assert.equal((await fetch(url + "examples/" + name + ".nii.gz")).status, 404);
+  }
   await checkGuideLinks(page);
   const download = await page.locator("article [download]").getAttribute("href");
   assert.equal(download, await page.locator("footer [download]").first().getAttribute("href"));

@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { chromium, firefox, webkit } from "playwright";
-import { checkSearchAccess } from "./consumer-access.mjs";
+import { scans } from "../examples/consumer/scans.mjs";
+import { checkContrast, enlargedText, checkSearchAccess } from "./consumer-access.mjs";
 import { checkExamples, checkGuideLinks } from "./consumer-examples.mjs";
 
 const repository = "https://github.com/" + (process.env.GITHUB_REPOSITORY ?? "dlq/brainbrowser");
@@ -18,7 +19,7 @@ async function preview(page) {
     if (file.isDirectory()) continue;
     const path = join(file.parentPath, file.name);
     const name = path.slice(output.length + 1).replaceAll("\\", "/");
-    assert.ok(file.isFile() && /^(?:[\w-]+\.html|(?:docs|api)\.css|(?:docs|search)\.js|examples\/(?:LICENSE|\w+\.(?:html|mjs|css)|vendor\/(?:geometry|viewer)\/[\w-]+\.mjs))$/.test(name),
+    assert.ok(file.isFile() && /^(?:[\w-]+\.html|(?:docs|api)\.css|(?:docs|search)\.js|examples\/(?:LICENSE|(?:t1|bold)\.nii\.gz|\w+\.(?:html|mjs|css)|vendor\/(?:geometry|viewer)\/[\w-]+\.mjs))$/.test(name),
       "Unexpected public file " + name);
     if (name.endsWith(".html")) {
       assert.doesNotMatch(readFileSync(path, "utf8"), /<a [^>]*(?:\bdownload\b|href="(?:https?:\/\/(?:127\.0\.0\.1|localhost)|\/|[^"]*\.tgz))/i);
@@ -30,6 +31,106 @@ async function preview(page) {
     const path = files.get(url.endsWith("/") ? url + "index.html" : url);
     return path ? route.fulfill({ path }) : route.abort();
   });
+}
+
+// Exercise the real samples independently of the offline synthetic checks.
+async function checkMRI(page) {
+  const readout = page.locator("#readout");
+  const axial = page.locator('#viewer canvas[data-plane="axial"]');
+  const expectValue = value => readout.filter({ hasText: value }).waitFor();
+  const centre = "Voxel 88, 96, 88 · Value 48";
+  const first = "Voxel 26, 32, 28 · Value 174.348";
+  const reset = page.locator("#reset");
+  const select = name => page.locator('[data-scan="' + name + '"]').click();
+  const requests = [];
+  const collect = request => {
+    if (request.url().endsWith(".nii.gz")) requests.push(request.url());
+  };
+  page.on("request", collect);
+  await page.goto(base + "examples.html");
+  await expectValue(centre);
+  assert.deepEqual(requests, [base + "examples/t1.nii.gz"]);
+  page.off("request", collect);
+  assert.equal(await page.locator("#viewer canvas").count(), 3);
+  // A live drag must update the readout before pointer release.
+  const box = await axial.boundingBox();
+  const move = x => page.mouse.move(box.x + box.width * x, box.y + box.height / 2);
+  await move(0.35);
+  await page.mouse.down();
+  await page.waitForFunction(text => document.querySelector("#readout").value !== text, centre);
+  const held = await readout.textContent();
+  await move(0.65);
+  await page.waitForFunction(text => document.querySelector("#readout").value !== text, held);
+  await page.mouse.up();
+  await reset.click();
+  await expectValue(centre);
+  await axial.press("ArrowLeft");
+  await expectValue("Voxel 87, 96, 88 · Value 81");
+  await reset.click();
+  await expectValue(centre);
+  await checkContrast(page, ".preview *");
+
+  if (!live) {
+    // A slow transfer must not replace a more recent selection.
+    let release;
+    const hold = new Promise(resolve => { release = resolve; });
+    await page.route("**/bold.nii.gz", async route => {
+      await hold;
+      await route.fallback();
+    }, { times: 1 });
+    const request = page.waitForRequest(base + "examples/bold.nii.gz");
+    await select("bold");
+    await request;
+    await select("t1");
+    release();
+    await expectValue(centre);
+    // A failed request must clear the stale measurement and permit retry.
+    await page.route("**/bold.nii.gz", route => route.abort(), { times: 1 });
+    await select("bold");
+    await page.locator("#status").filter({ hasText: "Could not open" }).waitFor();
+    assert.equal(await readout.textContent(), "");
+    assert.ok(await reset.isDisabled());
+  }
+
+  await select("bold");
+  await expectValue(first);
+  const frame = page.locator("#frame");
+  await frame.press("End");
+  await expectValue("Value 173.868");
+  assert.equal(await page.locator("#counter").textContent(), "8 / 8");
+  await page.locator("#play").click();
+  await expectValue(first);
+  await page.getByRole("button", { name: "Pause" }).click();
+  await page.setViewportSize({ width: 320, height: 700 });
+  await checkContrast(page, ".preview *");
+  await enlargedText(page);
+  await select("t1");
+  await expectValue(centre);
+  assert.equal(page.url(), base + "examples.html");
+  assert.ok(await frame.isHidden());
+  await page.setViewportSize({ width: 1280, height: 800 });
+
+  await page.locator("#expand").click();
+  await expectValue(centre);
+  await page.locator("#close").click();
+  await page.locator("#sample").click();
+  await expectValue(centre);
+  await page.getByRole("link", { name: "Playback", exact: true }).click();
+  await expectValue(first);
+  await frame.press("End");
+  await expectValue("Value 173.868");
+  await page.getByRole("link", { name: "Findings", exact: true }).click();
+  await expectValue(centre);
+  await axial.press("ArrowRight");
+  await page.locator("#save").click();
+  const finding = JSON.parse(await page.locator("#record").textContent());
+  assert.deepEqual(finding.state.storedVoxel, [89, 96, 88]);
+  assert.equal(finding.value, 39);
+  assert.equal(finding.state.source.revision, scans.t1);
+  await axial.press("ArrowLeft");
+  await expectValue(centre);
+  await page.locator("#restore").click();
+  await expectValue("Voxel 89, 96, 88 · Value 39");
 }
 
 const engine = process.env.BROWSER_ENGINE ?? "chromium";
@@ -86,9 +187,10 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.setViewportSize({ width: 1280, height: 800 });
   await checkSearchAccess(page, base);
+  await checkMRI(page);
   await checkExamples(page, base);
   assert.deepEqual(errors, []);
-  console.log(engine, "passed Pages links, searches, contrast, reflow, keyboard focus and three examples at", base);
+  console.log(engine, "passed Pages links, searches, contrast, reflow, keyboard focus, MRI preview and three real and synthetic examples at", base);
 } finally {
   await browser.close();
 }

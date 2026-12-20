@@ -42,8 +42,9 @@ browser version and maintenance window still need maintainer approval.
 | Editor webview and portal | [VS Code](webview.md) and [CBRAIN](portal.md) compatibility fixtures | Host deployment, access control and choice of default viewer stay with the application. |
 | WebGL2 volume rendering | Numeric rays, cutaway, picking, context recovery and slice fallback | Experimental. Discrete GPU and physical sleep and resume trials remain open. |
 
-The three [examples](examples.md) support keyboard review on synthetic
-data. Automated tests check narrow layouts and visible focus. Independent
+The three [examples](examples.md) support keyboard navigation. Automated
+tests use the [synthetic scan](../../examples/consumer/index.html#synthetic)
+to check narrow layouts and visible focus. Independent
 anatomy, screen-reader and first-use trials remain open. Keep the
 [private reporting instructions](../../SECURITY.md) with evaluation builds.
 
@@ -77,6 +78,11 @@ Read the [full license and application instructions](https://spdx.org/licenses/A
 - The viewer approximates Viridis with nine colour stops. Credit for the
   [CC0 colour data](https://github.com/BIDS/colormap/blob/bc549477db0c12b54a5928087552ad2cf274980f/colormaps.py#L1-L13)
   goes to Nathaniel J. Smith, Stefan van der Walt and Eric Firing.
+- The public examples use a brain-extracted T1 image and eight frames
+  of masked resting-state fMRI from the [CC0 dataset](https://github.com/dfsp-spirit/sub-01-derived#license).
+  The fMRI frames were acquired two seconds apart.
+  See the [scan sources, processing steps and checksums](../../examples/scans/README.md).
+  The npm packages and offline guide contain neither scan.
 
 ## Shipping a host application
 

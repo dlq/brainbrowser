@@ -1,22 +1,23 @@
 # Open your first scan
 
-Explore a four-frame NIfTI scan in your browser without an account,
-a dataset or a GPU.
+On the public site, try the [interactive MRI preview](examples.md).
+Drag the crosshair to explore three linked slices. No installation or
+account is required.
 
 ## Run the examples
 
-[Open the first image](../../examples/consumer/index.html) to try the built-in sample.
-If you received the offline guide as a folder, run `node serve.mjs` inside
-it with Node 24 and open the printed address.
+The values below are for the [four-frame synthetic scan](../../examples/consumer/index.html#synthetic).
+It loads by default in the offline guide. To start that guide, run
+`node serve.mjs` in its folder with Node 24 and open the printed address.
 
 1. Look for three linked slices and **Voxel 24, 24, 24 · Value 144**.
    Click or drag in a slice, or focus it with Tab and press an arrow key.
 2. Choose **Load sample** to return to the centre. **Open NIfTI** reads
    a local scalar `.nii` or `.nii.gz` file in this tab. **Close scan**
    releases the viewer.
-3. In [Playback](../../examples/consumer/playback.html), drag the slider
+3. In [Playback](../../examples/consumer/playback.html#synthetic), drag the slider
    to frame 4. The centre value should be **192**. In
-   [Findings](../../examples/consumer/findings.html), save a point, move
+   [Findings](../../examples/consumer/findings.html#synthetic), save a point, move
    elsewhere and restore it. Reloading the page clears the saved example.
 
 The viewer provides the canvases, linked cursor and keyboard navigation.

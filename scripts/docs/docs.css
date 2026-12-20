@@ -126,3 +126,28 @@ footer { margin-top:3rem; padding:1.25rem 0; border-top:1px solid var(--line); c
   .search { grid-row:3 }
   #matches { max-height:calc(100dvh - var(--top) - 1rem) }
 }
+
+/* The example uses the same installed viewer as the standalone pages. */
+.preview { font-size:1rem; margin:1.25rem 0 1.75rem; container-type:inline-size }
+.preview .scans,.preview .timeline { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem }
+.preview button { padding:.4rem .75rem; border-radius:.4rem; background:white; border:1px solid #788395; font-weight:550 }
+.preview button:hover { background:var(--surface); color:var(--accent) }
+.preview button[aria-pressed="true"] { background:var(--accent); color:white; border-color:var(--accent) }
+.preview #reset { margin-left:auto }
+.preview .scan { margin-top:.8rem; border-radius:.55rem; background:#060c15; color:white; padding:.8rem }
+.preview .planes { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); color:#cbd2df; font-size:.9rem; text-align:center }
+.preview #viewer { aspect-ratio:3/1; margin:.25rem 0 }
+.preview #readout,.preview #status { display:block; text-align:center }
+.preview #readout { font:500 .97rem/1.5 ui-monospace,monospace; font-variant-numeric:tabular-nums }
+.preview .timeline { border-top:1px solid #394356; margin-top:.75rem; padding-top:.75rem; gap:1rem }
+.preview .timeline button { background:#192333; color:white; min-width:5rem }
+.preview #frame { min-width:3rem; flex:1; accent-color:#a7baff; cursor:pointer }
+.preview .scan :focus-visible { outline-color:#a7baff }
+.preview .credit { margin-top:.6rem; font-size:.9rem; color:var(--muted); display:flex; align-items:baseline; flex-wrap:wrap; gap:.3rem }
+.preview #expand { margin-left:auto; font-weight:550 }
+@container (max-width:28rem) {
+  .preview button { padding:.45rem .5rem }
+  .preview .scan { padding:.6rem .4rem }
+  .preview .planes { font-size:.82rem }
+  .preview #readout { font-size:.86rem }
+}

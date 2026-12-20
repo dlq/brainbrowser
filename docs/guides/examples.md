@@ -1,41 +1,53 @@
 # Examples
 
-Start with a synthetic four-frame NIfTI. The examples use the same
-installed viewer as a host application. No portal, network service or
-personal scan is required. [Start the local site](getting-started.md)
-to run them in a browser.
+Drag the crosshair in any slice or use the arrow keys. The three views
+follow the same point. Page Up and Page Down step through slices.
+
+<!-- MRI preview -->
 
 ## First image
 
-[Open a volume](../../examples/consumer/index.html) and check that the stored
-voxel (24, 24, 24) has value **144**. Press and drag in one slice to see all
-three crosshairs follow the pointer. Close the scan to dispose the viewer, then reload the
-sample or choose a local scalar NIfTI.
+[Open the viewer](../../examples/consumer/index.html) to try a local scan
+with **Open NIfTI**. The file stays in your tab. On the public site the
+default T1 MRI reads **48** at stored voxel (88, 96, 88). The offline
+guide uses the [synthetic scan](#scan-sources) for all three examples.
 
-[Viewer source](../../examples/consumer/index.mjs) · [Synthetic scan](../../examples/consumer/sample.mjs)
+[Viewer source](../../examples/consumer/index.mjs) · [How to embed it](integrations.md)
 
 ## Playback
 
-[Open playback](../../examples/consumer/playback.html). At the centre,
-seek to frame 4 and check for **192**. The slider counts from 1 and
-the API counts from 0. Start playback and follow the selected value.
+[Open playback](../../examples/consumer/playback.html), select a point and
+watch its value as you move the slider. The public example shows eight
+frames of resting-state fMRI recorded two seconds apart. The slider
+starts at 1 and the API starts at 0.
 
 [Playback source](../../examples/consumer/playback.mjs) · [Frame timing](../../src/viewer/README.md#frame-timing)
 
 ## Reproducible findings
 
-[Open findings](../../examples/consumer/findings.html). Save the current
-selection, click another point and restore the saved finding. Compare
-the voxel and measurement with the saved record. Use only the synthetic
-sample when sharing this example.
+[Save a finding](../../examples/consumer/findings.html), move to a different
+point, then restore the finding. Expand **Saved JSON** to
+inspect the source revision, coordinates and measured value.
 
 [Findings source](../../examples/consumer/findings.mjs) · [Verify measurements across hosts](../../src/viewer/README.md#portable-findings)
+
+## Scan sources
+
+The public examples use [two CC0 scans](../../examples/scans/README.md)
+from the same participant. The T1 and fMRI use different grids and
+coordinate spaces. Switching scans starts at the centre of each one.
+
+For a [synthetic check](getting-started.md#run-the-examples) online, open
+[the viewer](../../examples/consumer/index.html#synthetic),
+[playback](../../examples/consumer/playback.html#synthetic) or
+[findings](../../examples/consumer/findings.html#synthetic).
+At stored voxel (24, 24, 24) the values are **144, 160, 176 and 192**.
 
 ## Reuse the examples
 
 After `npm run docs:build`, run `node build/docs/serve.mjs`. To use only
-the examples, copy `examples/consumer/` and add `vendor/` and `LICENSE`
+the offline examples, copy `examples/consumer/` and add `vendor/` and `LICENSE`
 from `build/docs/examples/`. Keep the adjacent viewer and geometry directories in
 `vendor/` together. Serve `.mjs` as JavaScript. Keep the license and source
-files with the examples. For an existing project, [mount the viewer in
-your own application](integrations.md).
+files with the examples. To reproduce the public examples with the MRI data,
+[build the Pages site](../design/pages.md#build-and-verify).

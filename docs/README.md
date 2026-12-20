@@ -1,7 +1,7 @@
 # Documentation
 
-Visit the [documentation site](https://dlq.ca/brainbrowser/), try a
-[scan](https://dlq.ca/brainbrowser/examples/) or search the
+Visit the [documentation site](https://dlq.ca/brainbrowser/), try the
+[interactive MRI preview](https://dlq.ca/brainbrowser/examples.html) or search the
 [typed API](https://dlq.ca/brainbrowser/api.html) and
 [classic API](https://dlq.ca/brainbrowser/classic-api.html).
 
@@ -17,9 +17,9 @@ Visit the [documentation site](https://dlq.ca/brainbrowser/), try a
 After setup, `npm run docs:serve` opens a local server for the
 [searchable guide](http://127.0.0.1:8012/). Use `npm run docs:build`
 to prepare `build/docs/` without starting a server. This folder travels
-with its own launcher, sample scans, private archives and API reference.
+with its own launcher, synthetic sample, private archives and API reference.
 Copy it to a machine with Node 24 and run `node serve.mjs` inside it.
-The [GitHub Pages build](design/pages.md) uses the same guides and samples
+The [GitHub Pages build](design/pages.md) adds [two real MRI examples](../examples/scans/README.md)
 and leaves the private downloads and launcher out of the public site.
 
 ## Explore further
