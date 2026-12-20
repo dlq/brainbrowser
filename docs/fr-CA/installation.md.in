@@ -1,0 +1,82 @@
+# Installer la visionneuse avec npm
+
+Vous pouvez [ouvrir une image](getting-started.md) sans rien installer.
+Pour intégrer BrainBrowser, procurez-vous l’archive de la visionneuse
+ci-dessous. Elle comprend les déclarations TypeScript et le module de géométrie.
+
+- **Nouveau projet** — [Générez une application fonctionnelle et une image d’essai](integrations.md#start-a-new-project)
+  en HTML simple, en TypeScript, en React ou en Vue.
+- **Application existante** — [Installez l’archive avec npm](#install-in-your-app).
+- **Mesures sans navigateur** — Utilisez le [paquet de géométrie](../../src/geometry/README.md).
+
+## Obtenir l’archive de la visionneuse
+
+La nouvelle visionneuse est en **version préliminaire privée**. Le paquet
+public `brainbrowser` sur npm utilise une ancienne API. La visionneuse est
+une bibliothèque qui ne fournit aucune commande à exécuter avec `npx`.
+
+- **Vous avez déjà le paquet privé?** Utilisez le fichier `.tgz` que vous avez reçu.
+- **Vous consultez le guide hors ligne?** Téléchargez **viewer** au bas de la page.
+- **Vous consultez le site public?** [Créez l’archive à partir du code source](#build-the-archive-from-source).
+  Vous pouvez utiliser le fichier ZIP du code source sans Git.
+
+## Installer la visionneuse dans votre application
+
+Placez l’archive dans le même dossier que le fichier `package.json` de votre
+application. Exécutez la commande suivante dans ce dossier en adaptant le
+nom du fichier à votre version.
+
+<!-- code -->
+
+[Créez votre première visionneuse](first-viewer.md) ou [choisissez un exemple](#choose-a-recipe).
+Importez `createViewer` de `@brainbrowser/viewer`. Pour prendre des mesures
+dans la même application, utilisez `@brainbrowser/viewer/geometry`.
+
+npm enregistre une dépendance locale de type `file:`. Conservez le même
+chemin relatif vers l’archive partout où vous exécutez `npm ci`, y compris
+sur un serveur de compilation. Si les autres dépendances de l’application
+sont déjà en cache, cette commande permet l’installation hors ligne.
+
+<!-- code -->
+
+## Créer l’archive à partir du code source
+
+Téléchargez le [fichier ZIP du code source](https://github.com/dlq/brainbrowser/archive/refs/heads/dev.zip)
+et décompressez-le. Dans le dossier contenant le fichier `package.json`
+de BrainBrowser, utilisez Node 24 et npm 11. La configuration initiale exige
+un accès au réseau pour télécharger les outils de compilation.
+
+<!-- code -->
+
+Copiez le fichier `.tgz` de `build/viewer/` dans le dossier du
+[script de démarrage](integrations.md#start-a-new-project) ou
+[installez-le dans votre application](#install-in-your-app). L’archive
+distincte du module de géométrie se trouve dans `build/geometry/`.
+Pour travailler sur BrainBrowser, consultez le [guide de contribution](project.md).
+
+## Vérifier l’installation
+
+Dans une application, ouvrez la [première visionneuse](first-viewer.md) et
+vérifiez que les canevas disparaissent à la fermeture de l’image. La référence
+de l’API se trouve dans `node_modules/@brainbrowser/viewer/dist/api.html`.
+
+Pour vérifier le guide hors ligne, exécutez `node serve.mjs` dans son dossier
+avec Node 24 et ouvrez l’adresse affichée. Ces vérifications utilisent une
+image synthétique à quatre temps. Les liens la sélectionnent aussi sur le site public.
+
+1. Dans la [visionneuse de fichiers](../../examples/consumer/index.html#synthetic),
+   vérifiez que vous voyez **Voxel 24, 24, 24 · Valeur 144**.
+2. Dans [Lecture](../../examples/consumer/playback.html#synthetic), faites
+   glisser le curseur jusqu’à l’image 4. La valeur au centre devrait être **192**.
+3. Dans [Mesures](../../examples/consumer/findings.html#synthetic), enregistrez
+   une mesure, déplacez le réticule et rétablissez la mesure. Le rechargement
+   de la page efface la mesure enregistrée.
+
+## Choisir un exemple
+
+| Objectif | Prochaine étape |
+| --- | --- |
+| Afficher un fichier | [Première visionneuse](first-viewer.md) ou [HTML simple et politique de sécurité du contenu](embedding.md) |
+| Utiliser un regroupeur de modules ou un cadriciel | [JavaScript](integrations.md#javascript), [TypeScript](integrations.md#typescript), [React](integrations.md#react) ou [Vue](integrations.md#vue) |
+| Intégrer la visionneuse dans une application hôte | [Vues Web d’un éditeur](webview.md) ou [portails de recherche](portal.md) |
+| Vérifier une importation ou planifier un déploiement | [Prise en charge de l’API et licence](support.md), [cycle de vie](../../src/viewer/README.md#mount-and-unmount) et [migration](migration.md) |

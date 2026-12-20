@@ -2,6 +2,13 @@
 // The generated file calls this function with the index. No requests or
 // imports are needed, including when a guide is opened directly from disk.
 function searchDocumentation(index) {
+  const fr = document.documentElement.lang === "fr-CA";
+  const fold = value => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
+    .replace(fr ? /\b[ld]['’]/g : /['’]/g, "");
+  for (const row of index) {
+    row[3] = fold(row[3]);
+    if (row[4]) row[4] = row[4].map(fold);
+  }
   const input = document.querySelector("#query, #search");
   const results = document.querySelector("#matches, #results");
   const reference = input.id === "search";
@@ -25,22 +32,24 @@ function searchDocumentation(index) {
     // slashes in file names, methods and packages. Ignore call arguments.
     const name = phrase.replace(/^(?:uncaught )?(?:range|type)?error:\s*/i, "")
       .split(/\.\s/, 1)[0].replace(/[?!.,;]+$/, "").replace(/\([^()]*\)$/, "")
-      .replace(/["'`]/g, "").trim();
-    const query = name.toLowerCase().replace(/\bcan’?t\b/g, "cannot").replace(/\bcouldn’?t\b/g, "could not");
+      .replace(/["`]/g, "").trim();
+    const query = fold(name).replace(/\bcan’?t\b/g, "cannot").replace(/\bcouldn’?t\b/g, "could not");
     if (!query) return [];
     const terms = query.split(/\s+/);
-    const keywords = terms.filter(word => !/^(a|an|are|can|do|does|for|how|i|in|is|my|of|the|to|what|where|which|why|your)$/.test(word));
+    const ignore = fr ? /^(a|au|aux|comment|dans|de|des|du|en|la|le|les|ma|mon|ou|pour|sur|un|une)$/ :
+      /^(a|an|are|can|do|does|for|how|i|in|is|my|of|the|to|what|where|which|why|your)$/;
+    const keywords = terms.filter(word => !ignore.test(word));
     const words = keywords.length ? keywords : terms;
     const matches = [];
     for (const [url, group, heading, text, hints, context] of index) {
-      const title = heading.toLowerCase(), section = group.toLowerCase();
+      const title = fold(heading), section = fold(group);
       if (!words.every(word => text.includes(word) || title.includes(word) || section.includes(word) || hints?.includes(word))) continue;
       // A symbol or task heading beats the same word in a description.
       let score = title === query ? 100 : section === query ? 50 : 0;
       // Some functions and types differ only in case (sourceRef and SourceRef).
-      if (heading === name && group.includes("API · ")) score += 3;
+      if (heading === name && group.includes("API") && group.includes(" · ")) score += 3;
       if (title.endsWith("." + query) && (query.includes(".") || title.indexOf(".") === title.lastIndexOf("."))) score += 20;
-      if (section === "troubleshooting") score += /error|fail|invalid|truncated|wrong|missing/.test(query) ? 2 : -2;
+      if (section === "troubleshooting" || section === "depannage") score += /erreur|echec|invalide|error|fail|invalid|truncated|wrong|missing/.test(query) ? 2 : -2;
       if (reference && url.startsWith(current + "#")) score++;
       // Whole words outrank substrings such as "ras" inside "contrast".
       const tokens = title.split(/[^\p{L}\p{N}_]+/u);

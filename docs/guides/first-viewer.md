@@ -99,4 +99,4 @@ For more on disposal, see [Mount and unmount](../../src/viewer/README.md#mount-a
 Use [selection events](integrations.md#typescript) to display values.
 For a deployed app, review [load and render errors](troubleshooting.md),
 [content security policy](embedding.md#serve-the-page) and
-[source and license](support.md#source-and-license).
+[source and licence](support.md#source-and-license).

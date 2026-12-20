@@ -1,0 +1,223 @@
+# Remplacer les panneaux de la visionneuse dans une page CBRAIN
+
+L’exemple public ouvre deux vues de la même IRM T1. Pour remplacer des
+panneaux dans votre portail, commencez par la [répartition des responsabilités](#ownership).
+La [simulation hors ligne](#offline-replay) exige des copies locales des dépôts
+BrainBrowser et CBRAIN. Elle fonctionne sans portail en service.
+
+Le [test du portail](../../test/portal/check.mjs) utilise la visionneuse
+installée avec le [script original de CBRAIN pour le navigateur](https://github.com/aces/cbrain/blob/d47750c02b71b5d318296af33ef7c7cf9bb30e15/BrainPortal/app/assets/javascripts/cbrain.js).
+Il peut rejouer des fragments synthétiques ou générer les réponses de contrôle
+de qualité du portail à la révision choisie, à partir de données en mémoire.
+Un [essai distinct avec Rails](#exercise-rails-and-jquery-ujs) achemine aussi
+les formulaires et les demandes d’affichage par les routes de cette révision.
+L’application peut remplacer un panneau sans décharger le document qui
+l’entoure. Une instance qui se fie uniquement à `pagehide` garderait alors
+ses écouteurs et ses lectures actifs.
+
+## Répartition des responsabilités
+
+Installez un seul [observateur de panneaux](../../test/portal/panels.mjs)
+sur un ancêtre des éléments cibles. Le gabarit partiel de l’application
+hôte doit renvoyer un élément marqué `data-brainbrowser` qui contient son
+propre `output`. Limitez la portée des références à la visionneuse à cet
+élément pour ouvrir le même fichier indépendamment dans deux panneaux.
+
+- L’observateur parcourt les panneaux existants et écoute les événements
+  jQuery `new_content`. Examinez la cible de l’événement et ses descendants.
+  Plusieurs événements visant le même élément ne créent qu’une instance.
+- Lors d’un remplacement, déclenchez l’annulation du signal du panneau retiré.
+  Surveillez aussi les retraits du DOM pour libérer l’instance en cas de
+  réponse vide ou d’erreur sans notification. Masquer un panneau préserve
+  sa visionneuse. Appelez la fonction d’arrêt renvoyée lorsque le composant
+  de la page libère ses ressources.
+- L’[exemple d’application hôte](../../test/portal/host.mjs) transmet le signal
+  du panneau à `viewer.load` et utilise ce signal pour enregistrer l’écouteur
+  de pause à l’échelle de la page. L’annulation désabonne l’affichage des
+  valeurs et libère la visionneuse. L’application hôte gère les autorisations,
+  la résolution des sources et le choix des réponses AJAX autorisées à
+  remplacer un panneau. Gardez ces décisions hors du code de la visionneuse.
+
+## Simulation hors ligne
+
+Après avoir [installé les dépendances et les navigateurs](../../test/README.md#command-line),
+exécutez la commande à la racine d’une copie locale de BrainBrowser dont
+l’historique est accessible. Indiquez une copie locale de CBRAIN qui contient
+les objets Git de la révision [`d47750c02`](https://github.com/aces/cbrain/tree/d47750c02b71b5d318296af33ef7c7cf9bb30e15).
+Vous pouvez conserver les branches courantes dans les deux dépôts.
+
+<!-- code -->
+
+Omettez les noms des moteurs pour exécuter uniquement Chromium. Le test
+crée et installe hors ligne le paquet de la visionneuse dans un répertoire
+temporaire. Il lit avec Git trois objets de CBRAIN à une révision précise,
+dont `cbrain.js` et Chosen. Pour rester compatible avec les anciens
+gestionnaires jQuery, la page isolée utilise la copie de jQuery 1.8.0
+fournie par Swagger dans CBRAIN et l’[ancienne version de jQuery UI 1.8.10](https://github.com/aces/brainbrowser/blob/671e08bf3581ed72bcf68114ee867dde4fe713c4/examples/js/jquery-ui-1.8.10.custom.min.js).
+Ces ressources de test restent hors des paquets. Utilisez uniquement la
+rampe générée et le balisage prévu pour cette simulation. Playwright traite
+localement une liste fermée de requêtes et rejette toute URL inattendue.
+
+1. La [page de contrôle de qualité](https://github.com/aces/cbrain/blob/d47750c02b71b5d318296af33ef7c7cf9bb30e15/BrainPortal/app/views/userfiles/quality_control.html.erb)
+   utilise `ajax_element` pour demander deux panneaux par POST. Le test clique
+   sur leurs liens à la place du [script intégré au gabarit partiel par défaut](https://github.com/aces/cbrain/blob/d47750c02b71b5d318296af33ef7c7cf9bb30e15/BrainPortal/app/views/userfiles/_default_qc_panel.html.erb).
+   Les gestionnaires du portail demandent et insèrent chaque visionneuse.
+   Vérifiez la valeur du repère, un pixel en niveaux de gris, la navigation
+   indépendante et la reprise après avoir masqué puis réaffiché un panneau.
+2. Le [sélecteur de fichiers](https://github.com/aces/cbrain/blob/d47750c02b71b5d318296af33ef7c7cf9bb30e15/BrainPortal/app/views/userfiles/show.html.erb#L256-L273)
+   utilise `request_on_change` et `#userfile_viewer`. Sélectionnez une troisième
+   visionneuse, puis revenez au sommaire sans perturber les deux panneaux.
+3. Simulez 100 réponses jQuery UJS `ajax:success` pour le formulaire de gauche.
+   Son gestionnaire réel remplace le panneau. Retenez une demande de lecture
+   de la série temporelle jusqu’à la fin du premier remplacement, vérifiez
+   son annulation, puis laissez arriver l’ancienne réponse. Vérifiez que la
+   visionneuse de droite reste la même et que chaque événement de pause
+   atteint toutes les visionneuses montées et seulement celles-ci.
+4. Videz un panneau sans notification, puis arrêtez l’observateur deux fois.
+   Après les mises à jour suivantes, il ne doit rester aucun canevas ni
+   aucune fonction de rappel de pause à l’échelle de la page.
+
+Ce mode produit un relevé JSON indiquant 103 montages, 103 libérations,
+208 rappels de pause et aucune écriture périmée. Toutes les dix mises à jour,
+Chromium force un ramasse-miettes puis relève aussi la taille du tas, la
+mémoire sous-jacente, les nœuds DOM et les écouteurs. Ces mesures incluent
+les outils de mesure de la page et du test. Les autres moteurs renvoient
+un tableau vide pour la mémoire.
+
+## Rejouer le contrôleur et les gabarits de contrôle de qualité
+
+Pour ce deuxième mode, ajoutez Ruby avec ERB et JSON à l’environnement de
+test. La copie locale de CBRAIN doit aussi contenir les objets Git du
+contrôleur, du module auxiliaire et des vues de fichiers à la révision
+choisie. Vous pouvez procéder sans installer Rails ni lancer l’application.
+
+<!-- code -->
+
+Le [moteur de rendu hors ligne](../../test/portal/responses.rb) vérifie
+les identifiants des objets Git avant d’exécuter l’[action quality_control_panel](https://github.com/aces/cbrain/blob/d47750c02b71b5d318296af33ef7c7cf9bb30e15/BrainPortal/app/controllers/userfiles_controller.rb#L932-L993)
+d’origine ainsi que `submit_button`, `data_link` et `on_click_ajax_replace`.
+Il exécute les gabarits complets du [panneau de contrôle de qualité](https://github.com/aces/cbrain/blob/d47750c02b71b5d318296af33ef7c7cf9bb30e15/BrainPortal/app/views/userfiles/_quality_control_panel.html.erb),
+du contrôle par défaut et de l’affichage. Les modèles, l’état des fichiers,
+les fonctions auxiliaires de Rails et le contenu du module d’extension sont
+simulés. Chaque réponse distincte est générée une seule fois. Après avoir
+inséré le fragment, le test sert le script d’activation généré comme ressource
+de même origine. Il retire le gestionnaire de clic vide et le style intégrés
+pour respecter la politique stricte de sécurité du contenu de la page de test.
+
+Avant chacune des 100 transitions alternant entre Suivant et Précédent,
+le navigateur vérifie les identifiants de fichiers masqués, l’index et les
+boutons de navigation. Il simule l’événement de réponse UJS et vérifie dans
+l’ordre les demandes d’affichage qui en découlent. Un troisième fichier non
+synchronisé doit déclencher un avertissement et la libération de son instance.
+Le bilan final est de 105 demandes d’affichage, 105 montages, 105 libérations,
+211 rappels de pause et aucune écriture périmée.
+
+### Même fichier dans les deux panneaux
+
+Le gabarit partiel par défaut de cette révision utilise l’identifiant
+`sub_viewer_1` dans tout le document pour le fichier 1. Si ce fichier est
+ouvert à gauche, le sélectionner à droite crée deux éléments ayant le même
+identifiant. Le script du panneau droit cible le premier élément. Il reste
+à droite un lien sans canevas ni demande d’affichage. Le test reproduit
+l’échec et réessaie avec un identifiant propre au panneau. Dans un gabarit
+partiel personnalisé, combinez `@target` du contrôleur et l’identifiant du
+fichier, par exemple `sub_viewer_qc_right_panel_1`. Utilisez le même résultat
+pour l’identifiant de l’élément, la cible du remplacement et le sélecteur
+d’activation. Le nouvel essai doit ouvrir deux visionneuses à navigation
+indépendante et préserver la première instance.
+
+Cet essai d’identifiant local au panneau se limite à l’application hôte de
+test. CBRAIN reste inchangé. À chaque réponse, conservez le nom du panneau
+dans un champ masqué du formulaire. Les requêtes initiales comprennent
+`target`, mais jQuery UJS omet l’attribut `data-target` du formulaire lors des
+envois suivants. Avant de former un identifiant, vérifiez que le nom correspond
+à l’un des deux panneaux connus.
+
+## Tester Rails et jQuery UJS
+
+Ce [test de navigateur facultatif](../../test/portal/rails/check.mjs) exige
+aussi Ruby, Bundler et les objets Git des modèles, bibliothèques et routes
+de CBRAIN à la même révision. Nous avons utilisé Ruby 4.0.10 et Bundler 4.1.0.
+Après avoir installé les dépendances du navigateur ci-dessus, exécutez
+ces commandes à la racine de BrainBrowser. La première installation
+télécharge depuis RubyGems les [paquets aux versions verrouillées](../../test/portal/rails/Gemfile.lock).
+Réutilisez le même chemin d’installation pour les essais hors ligne.
+
+<!-- code -->
+
+L’[environnement de test](../../test/portal/rails/fixture.rb) vérifie les
+identifiants des objets Git avant d’extraire les routes des fichiers,
+le contrôle de connexion, les méthodes du contrôleur retenues, les règles
+d’accès, les fonctions auxiliaires et les gabarits. Il utilise Action Pack,
+Action View et Active Record avec une nouvelle base SQLite en mémoire pour
+chaque navigateur. La [session Rack](../../test/portal/rails/serve.rb)
+reçoit les requêtes par des tubes de communication. Playwright intercepte
+localement le trafic du navigateur. Le test n’ouvre aucun port, ne lance
+pas CBRAIN et n’accède à aucune base de données de l’hôte.
+
+1. Vérifiez le rejet des demandes d’affichage sans authentification et des
+   requêtes sans jeton CSRF. Le compte de test peut lire un fichier qui lui
+   appartient, un fichier de groupe et un fichier public. Seul le premier
+   autorise l’écriture. Les demandes de panneau et d’affichage doivent refuser
+   un fichier d’un autre groupe et un fichier d’un fournisseur privé.
+2. Générez le panneau d’origine. Avec Action View 8.1.4.1, l’[inclusion d’un fichier par chemin relatif](https://github.com/aces/cbrain/blob/d47750c02b71b5d318296af33ef7c7cf9bb30e15/BrainPortal/app/views/userfiles/_quality_control_panel.html.erb)
+   lève une exception `ArgumentError`, car `render file:` exige un chemin absolu.
+   Le gabarit l’intercepte et affiche une erreur de contrôle de qualité.
+   Vérifiez les deux résultats, puis remplacez uniquement
+   `userfiles/_default_qc_panel.html.erb` par
+   `render partial: "userfiles/default_qc_panel"` dans l’environnement de test.
+3. Envoyez le formulaire de départ synthétique et laissez la véritable page
+   de contrôle de qualité charger deux visionneuses. Les versions de jQuery
+   et de jQuery UJS installées avec `jquery-rails` traitent 100 clics sur
+   Suivant et Précédent à droite. Vérifiez chaque demande d’affichage et
+   maintenez la sélection de gauche à 123. Vous devriez obtenir 102 montages,
+   102 libérations, 200 rappels de pause et aucune écriture périmée.
+   Révoquez l’accès au fournisseur du dernier fichier et vérifiez l’échec
+   des deux requêtes.
+
+Cet essai exécute l’ancien script d’activation intégré à la page synthétique
+isolée, sans la politique stricte des tests précédents. Il fournit la mise
+en page, les identités, les rôles, l’appartenance aux groupes, les codes
+d’état des requêtes rejetées, le cache de fichiers et le module de visualisation.
+Il reste à vérifier sur un portail déployé la connexion, les véritables
+modules et fournisseurs de données, les modifications du contrôle de qualité,
+la préparation des ressources, le réseau et les politiques du site.
+
+## Rouvrir dans Rails une mesure enregistrée dans l’éditeur
+
+Pour tester le transfert d’une mesure entre deux applications hôtes, exécutez
+d’abord l’[essai VS Code](webview.md#run-the-integration-check) avec la
+[copie locale d’Explorer à la révision prévue](../../test/explorer/README.md#installed-editor-trial).
+Indiquez un nouveau répertoire de sortie sous un dossier temporaire.
+Utilisez uniquement cette exportation synthétique pour le test. Réutilisez
+les dépendances installées ci-dessus.
+
+<!-- code -->
+
+Après les 100 envois UJS, le navigateur ouvre une autre page de contrôle
+de qualité par les mêmes routes Rails. Son [module d’essai](../../test/portal/rails/review.mjs)
+récupère séparément `scan.nii` et `finding.json`. Chaque point d’accès
+vérifie les droits de lecture du fichier et du fournisseur de données
+selon les règles de la révision choisie avant d’ouvrir le fichier prévu.
+Un compte hors du groupe reçoit des réponses 404 vides. L’octroi de l’accès
+au groupe lui permet d’ouvrir les deux ressources.
+
+Le module associe le fichier à la source `phantom-reflected`, révision `v1`,
+indépendamment du JSON. Il appelle `restoreFinding` avant d’ajouter les
+canevas et insère la note en texte brut. Le [test du navigateur](../../test/portal/rails/review-check.mjs)
+vérifie le repère après réflexion au voxel (22, 17, 8) dans l’ordre de
+stockage, au voxel RAS (9, 17, 8) et aux coordonnées physiques
+(−76, −7,5, −12) mm. À l’image d’indice 7, le pixel axial a un niveau de
+gris de 128. Un déplacement d’un voxel dans la visionneuse de comparaison
+donne 129, tandis que `captureFinding` dans la première visionneuse reproduit
+exactement la mesure enregistrée dans l’éditeur.
+
+Le test modifie quatre réponses en transit sans toucher aux fichiers exportés.
+Une autre révision, une transformation affine modifiée avec un point physique
+concordant, une valeur erronée ou un champ d’état supplémentaire doivent
+effacer la vue sans afficher de note. Enfin, le test retient un résultat
+vérifié, révoque l’accès au fournisseur et renouvelle les deux requêtes.
+Chacune doit renvoyer une réponse 404 vide. La remise de l’ancien résultat
+ne doit faire apparaître ni la note ni les deux canevas. Cet essai vérifie
+l’actualisation après une modification des droits. Un portail en service
+doit aussi avertir ses modules de tout changement d’accès.

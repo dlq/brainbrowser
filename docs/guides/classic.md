@@ -88,7 +88,7 @@ lifting one finger lets the remaining finger rotate from its current point.
 `viewer.setPanelSize(width, height, { scale_image: true })`
 refits each image while preserving the selected voxel and relative zoom.
 Cursor events use canvas pixels. Picking accounts for CSS scaling and
-selects the sample that the nearest-neighbor scaler drew at that pixel.
+selects the sample that the nearest-neighbour scaler drew at that pixel.
 Hold Ctrl while dragging to measure the straight-line distance between
 selected world points in the source units. This accounts for shear and
 unequal voxel spacing. Zoom and pan keep the first point fixed.

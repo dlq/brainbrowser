@@ -1,0 +1,106 @@
+# Faire coïncider le rendu 3D et les coupes affichées
+
+Sur le site public, choisissez **Coupe 3D** dans les [exemples](examples.md).
+Faites glisser le cerveau pour le faire pivoter. Déplacez le réticule dans
+une coupe pour déplacer les plans de coupe ou choisissez un autre coin pour
+voir l’intérieur sous un autre angle. **Coupe 3D** active ou désactive la coupe
+sans déplacer la caméra. **Réinitialiser la vue** rétablit la position de
+départ. Les coupes 2D restent disponibles sans WebGL2.
+
+## Comparer les plans de coupe en local
+
+L’exemple public suit les coupes affichées. Pour comparer les deux réglages
+des plans, lancez la démonstration de développement avec `npm run review`
+depuis une [copie locale configurée](../../CONTRIBUTING.md#set-up-a-checkout).
+
+Dans la [démonstration du volume](http://127.0.0.1:8011/viewer/), choisissez
+un coin sous **Cutaway**, puis alternez entre **World axes** et **Slice axes**
+sous **Cut planes**. Utilisez une image oblique pour voir la différence.
+Le changement d’axes conserve la caméra et le voxel sélectionné.
+
+Choisissez les trois demi-espaces par leur signe dans l’ordre droite,
+antérieur, supérieur (RAS). Un signe positif désigne la droite, l’avant ou
+le haut. Un signe négatif désigne la gauche, l’arrière ou le bas. Le
+[moteur de rendu WebGL2](../../src/viewer/volume3d.mts) retire un échantillon
+seulement si ses trois distances signées par rapport au point sélectionné
+sont strictement positives. Un rayon contenu dans un plan reste visible
+quel que soit le sens de coupe. Pour un rayon parallèle, le programme
+d’ombrage considère que le rayon est dans le plan si l’écart à l’écran
+reste dans la marge d’erreur de projection en float32. Pour un rayon
+sécant, le critère de signe reste strict. La rotation de la caméra et la
+convention d’affichage 2D laissent les plans fixes. Le déplacement du
+réticule les déplace.
+
+| `cutawaySpace` | Plan passant par le réticule | Exemple d’utilisation |
+| --- | --- | --- |
+| `"worldMM"` (par défaut) | Coordonnée physique R, A ou S constante | Comparer l’anatomie sur des grilles physiques différentes |
+| `"rasVoxel"` | Indice constant sur un axe orienté de la grille de voxels | Révéler les trois coupes natives affichées |
+
+Les deux espaces donnent le même résultat quand les axes de la grille
+s’alignent sur les axes physiques, même après réflexion ou permutation.
+Avec un cisaillement, chaque pas vers le haut peut ajouter 0,75 mm à R.
+Un point situé un voxel à gauche et deux voxels plus haut peut alors se
+trouver à 0,5 mm à droite dans l’espace physique. Il peut donc appartenir
+à une coupe à droite dans l’espace physique et à une coupe à gauche dans
+l’espace des voxels. L’option native utilise la [correspondance géométrique](../../src/geometry/voxel-geometry.mts).
+En cas d’ambiguïté, la coupe native active échoue avec une erreur de rendu
+volumique et la visionneuse revient aux coupes 2D. Elle rejette une coupe
+enregistrée invalide avant de modifier la session.
+
+## Adapter une commande de l’application hôte
+
+La [vue Web de référence](https://github.com/dlq/bids-explorer/blob/6f050996f27edf9092c93c5e128dd1a4db0244a9/src/webview/niftiClient.ts#L253-L274)
+définit trois plans de coupe dans les coordonnées RAS de la texture.
+Sur un axe orienté de longueur `N`, le centre du voxel `i` se trouve à la
+fraction `(i + 0.5) / N`. Soustraire la fraction du point choisi annule le
+décalage d’un demi-voxel. Multiplier par la longueur positive conserve le
+signe. On retrouve ainsi le critère de coupe en voxels natifs si les moteurs
+utilisent la même transformation affine et le même ordre et sens des axes.
+Vérifiez ces hypothèses sur les nouvelles images, surtout si deux orientations
+sont presque aussi probables.
+
+L’exemple reprend le coin initial et l’élévation de 35° de la référence.
+Pour choisir un autre coin, changez les trois signes. L’angle de lacet
+que renvoie `faceOctant` est l’opposé de l’azimut de référence modulo 360°.
+L’inclinaison par défaut suit exactement la diagonale vers le bas, à
+environ 35,264°.
+
+<!-- code -->
+
+Utilisez `"only"` pour afficher le volume seul. Réglez `cutaway: null` pour
+afficher tout le volume. Les paramètres omis persistent tant que la vue 3D
+reste active. Pour revenir aux plans physiques, précisez
+`cutawaySpace: "worldMM"`. L’enregistrement d’une session conserve les
+coupes natives et garde la structure JSON d’origine pour les coupes physiques.
+Les lecteurs antérieurs aux coupes natives rejettent le champ supplémentaire.
+
+## Reproduire les vérifications
+
+Le [test par défaut dans le navigateur](../../test/verify-volume3d.mjs)
+vérifie les intensités affichées pour les huit coins d’une grille ayant subi
+un cisaillement, une permutation et une réflexion. Il vérifie une sélection,
+la déplace et inverse la caméra. Il vérifie aussi un repère de 1 mm sur des
+rayons parallèles au niveau de la coupe et à un millionième de voxel de
+chaque côté. Les [tests de session](../../test/cutaway.test.mjs) fonctionnent
+aussi sans processeur graphique.
+
+La [comparaison facultative](../../test/compare-cutaways.mjs) utilise le
+fichier local `dist/index.js` de `@niivue/niivue@0.69.0`. Elle vérifie
+l’empreinte du fichier avant de le charger dans une page isolée du navigateur.
+Après la [configuration](../../README.md), lancez la commande à la racine du
+dépôt avec une copie locale de confiance.
+
+<!-- code -->
+
+Chaque exécution lit les variables uniformes WebGL des deux programmes pour
+trois images scalaires de test de 5 × 7 × 9 voxels. Pour deux positions du
+réticule et huit coins par grille, comparez 9 216 classifications de voxels
+hors des plans et 48 directions de rayons dans l’espace physique. Exactement
+1 152 voxels devraient être exclus. Pour chaque composante des directions
+unitaires, l’écart absolu maximal doit être inférieur à 10⁻⁵. La comparaison
+écarte les échantillons situés sur un plan, car les bornes des intervalles
+de coupe et l’arrondi en virgule flottante y jouent un rôle. BrainBrowser
+vérifie séparément sa règle aux limites. Ces tests vérifient la position des
+plans et la direction de la caméra. Les fonctions de transfert, l’interpolation,
+l’échelle de projection, les gestes et le temps d’affichage dépendent du
+moteur de rendu. Validez les commandes dans l’application hôte.

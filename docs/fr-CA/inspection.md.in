@@ -1,0 +1,89 @@
+# Examiner les mesures au fil du temps et des acquisitions
+
+L’[exemple public d’IRMf](examples.md#playback) trace le signal d’un voxel
+sur huit images. Le curseur compte à partir de 1. Le premier exemple de
+code utilise un signal synthétique plus long pour vous permettre de repérer
+l’image exacte où survient un pic.
+
+La [visionneuse](installation.md) comprend ces fonctions de géométrie. Elles
+s’exécutent dans Node ou dans un navigateur sans moteur de rendu. Les indices
+des images commencent à zéro. L’application hôte fournit les signaux, les
+données temporelles, le recalage, les paramètres d’acquisition et les conventions
+des gradients. La bibliothèque fonctionne indépendamment de la détection des
+jeux de données, de l’héritage des métadonnées des fichiers annexes et du
+portail utilisé.
+
+## Repérer un pic bref et retrouver l’image correspondante
+
+<!-- code -->
+
+Chaque intervalle couvre les images de `start` inclus à `end` exclu. Tracez
+les deux extrêmes aux images d’origine. En cas d’égalité, la première image
+l’emporte. Les échantillons de valeur « null » ou non finie sont considérés
+comme manquants. Si tous les échantillons manquent, les deux extrêmes
+prennent la valeur « null ». Le calcul de l’enveloppe parcourt tous les échantillons
+et renvoie au plus le nombre d’intervalles demandé. Les coûts de chargement
+et d’échantillonnage de la série restent les mêmes.
+
+Donnez un temps de début en secondes par image, en ordre strictement croissant.
+Les données de mouvement et chaque facteur de confusion doivent déjà
+correspondre aux images une à une. Les événements utilisent la même référence
+temporelle. Un événement de durée non nulle figure dans chaque intervalle
+qu’il chevauche. Un événement instantané à la limite de deux images appartient
+à la seconde. Précisez `endTime` pour délimiter le dernier intervalle. Sinon,
+seuls les événements actifs au début de la dernière image y figurent.
+
+## Comparer des contrastes recalés
+
+<!-- code -->
+
+Utilisez des [images chargées](../formats/nifti-volume.md) pour `reference`,
+`early` et `late`. Ne déclarez `same-world` que si l’application hôte a
+établi que les deux repères coïncident. Une transformation affine explicite
+convertit les millimètres du repère de référence en millimètres du repère
+cible. Regroupez le libellé, l’image et les paramètres de chaque écho,
+angle de bascule, temps d’inversion ou variante du traitement. Les identifiants
+uniques conservent leur ordre d’entrée. En cas d’image absente, de recalage
+manquant ou d’indice invalide, la ligne indique une valeur manquante et le
+motif. Affichez ces lignes comme indisponibles. L’échantillonnage utilise
+le voxel le plus proche dans chaque image. Le module ne convertit pas
+automatiquement les intensités ni les unités des paramètres.
+
+## Conserver l’identité des images de diffusion
+
+<!-- code -->
+
+Fournissez une ligne par image, les valeurs de b en s/mm² et les gradients
+dans un repère déclaré. Le tableau vérifie les indices et les effectifs.
+Une image de référence sans pondération exige un vecteur nul. Pour chaque
+valeur de b positive, la norme du vecteur doit être égale à 1 à 0,0001 près.
+Appliquez la même permutation aux données d’imagerie. Utilisez `sourceFrame`
+pour associer chaque image traitée à son original, même après plusieurs
+changements d’ordre.
+
+Pour un changement de base commun, utilisez `rotateDiffusion`. Si le mouvement
+varie selon l’image, appliquez `rotateDiffusionByFrame` aux directions
+originales ou à une permutation de celles-ci. Chaque rotation transforme
+une direction du repère source déclaré en une direction du repère cible
+sous forme de vecteur colonne.
+
+<!-- code -->
+
+Fournissez exactement une rotation propre de dimension 3 × 3 par image
+originale, y compris chaque image de référence. La validation rejette les
+identifiants en double, les repères sources incompatibles, les translations
+affines, les réflexions, le cisaillement et les changements d’échelle.
+L’application hôte fournit les rotations et les images correspondantes.
+Vérifiez les conventions de direction et de coordonnées de la chaîne de
+traitement d’origine. Évitez de corriger les gradients deux fois.
+BrainBrowser préserve l’image et la table des gradients d’origine.
+
+La [référence SciPy](../../test/registration/motion.py) utilise cinq images
+synthétiques, dont deux images de référence sans pondération. La suite de
+tests par défaut compare les gradients corrigés après deux permutations
+aux [directions enregistrées](../../test/registration/motion.json). Pour les
+reproduire, utilisez l’[environnement de référence](../../test/registration/README.md)
+et redirigez la sortie du script vers `cmp - test/registration/motion.json`.
+
+Pour reproduire les vérifications, consultez les [tests temporels](../../test/temporal.test.mjs)
+et les [tests d’acquisition](../../test/acquisition.test.mjs).

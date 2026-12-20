@@ -1,0 +1,67 @@
+<a id="brainbrowser-for-developers"></a>
+
+<a id="explore-brain-scans-in-your-browser"></a>
+
+# Explorez une image. Reproduisez une mesure.
+
+Choisissez un point dans une image du cerveau. Suivez l’évolution du signal
+à cet endroit ou retrouvez le même point sur le cortex. BrainBrowser est
+une bibliothèque libre pour la recherche en neuroimagerie.
+
+- [Ouvrir un fichier NIfTI](../../examples/consumer/index.html)
+- [Intégrer BrainBrowser à votre application](installation.md)
+
+<!-- MRI preview -->
+
+## Ouvrir une image
+
+Dans la [visionneuse](../../examples/consumer/index.html), choisissez
+**Ouvrir un fichier NIfTI** pour lire un fichier `.nii` ou `.nii.gz`
+dans cet onglet. Le fichier reste sur votre appareil. Vous pouvez aussi
+[essayer les exemples](examples.md) sans fournir de fichier.
+
+Faites glisser le réticule pour voir où les coupes se croisent. Les flèches
+du clavier vous permettent d’avancer d’un voxel à la fois. Consultez les
+[commandes et raccourcis](controls.md) ou vérifiez les
+[formats et les limites de taille](formats.md).
+
+## Reproduire une mesure
+
+Essayez de [mesurer une intensité sur l’IRM T1](reproducibility.md).
+Dans la coupe axiale, avancez d’un voxel vers la droite, enregistrez la
+mesure et explorez une autre région. Lorsque vous rétablissez la mesure,
+BrainBrowser vérifie la version de l’image, la grille et la valeur au
+point enregistré.
+
+Pour vérifier deux mesures ensemble, ouvrez l’[exemple de contrôle de qualité
+par paires](../../examples/consumer/review.html). Les deux images stockent
+les voxels dans des ordres différents. Comparez les valeurs au même point
+dans l’espace physique.
+
+<a id="install-the-viewer"></a>
+
+## Intégrer la visionneuse
+
+La nouvelle visionneuse est en préversion privée.
+[Obtenez l’archive de la visionneuse](installation.md#get-the-viewer-archive)
+et placez-la dans le même dossier que le fichier `package.json` de votre
+application avant de l’installer avec npm.
+
+<!-- code -->
+
+<a id="show-a-scan"></a>
+
+[Démarrez un projet](integrations.md#start-a-new-project) en HTML, en
+TypeScript, avec React ou avec Vue. Pour ajouter la visionneuse à une page,
+suivez le [guide de première intégration](first-viewer.md). Votre application
+choisit les fichiers et les commandes. BrainBrowser affiche les images et
+synchronise les vues.
+
+## Citer les travaux
+
+[Retracez la provenance des données](examples.md#scan-sources), depuis les
+acquisitions originales jusqu’aux images de cette page. Lorsque vous diffusez
+vos résultats, [citez BrainBrowser et les données](credits.md).
+
+BrainBrowser fait partie de [CBRAIN](https://github.com/aces/cbrain) au
+[McGill Centre for Integrative Neuroscience (MCIN)](https://mcin.ca/about-mcin/).

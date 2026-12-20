@@ -1,0 +1,112 @@
+# Géométrie expérimentale des voxels et choix de la transformation NIfTI
+
+Sélectionnez un point dans l’exemple public et passez de la convention
+**Neurologique** à la convention **Radiologique**. Les vues axiale et
+coronale s’inversent de gauche à droite. Les indices stockés et les
+coordonnées du monde restent fixes. Le code ci-dessous illustre l’effet
+de l’ordre des axes sur les indices à l’aide d’une grille synthétique.
+
+Le [sélecteur expérimental](../../src/geometry/nifti-affine.mts) traite les
+matrices décodées avant la conversion à l’ordre des axes de MINC. Il ne
+dépend ni du DOM ni d’un moteur de rendu. Pour une image NIfTI-1 chargée,
+[createNiftiGeometry](nifti-volume.md) utilise les deux transformations
+décodées par le chargeur.
+
+L’[installation de la visionneuse](../guides/installation.md#install-in-your-app)
+comprend les fonctions de géométrie. Vous pouvez exécuter cet exemple
+dans Node ou dans une application Web.
+
+<!-- code -->
+
+## Choisir une transformation
+
+Chaque forme facultative a son propre code numérique et une matrice qui
+convertit les **centres des voxels stockés** en coordonnées du monde dans
+les unités spatiales d’origine. Fournissez la qform sous forme de matrice
+déjà développée qui tient compte de qfac, de l’espacement des voxels et
+des décalages. Les matrices contiennent trois ou quatre lignes de quatre
+colonnes sous forme de tableaux imbriqués et multiplient des vecteurs
+colonnes. La dernière ligne homogène vaut `[0, 0, 0, 1]` par défaut.
+
+- `selectNiftiAffine(header, "auto")` privilégie une sform valide, puis une
+  qform valide. Le mode par défaut est `"auto"`. Une demande explicite de
+  `"sform"` ou de `"qform"` ne change jamais d’espace. Consultez `selected`
+  pour le nom retenu ou la valeur nulle, et `diagnostics` pour les avertissements.
+- `sform` et `qform` donnent chacune le code, la validité, le motif et,
+  si elle est utilisable, la matrice. Un code absent ou égal à 0 indique
+  une forme absente. Les codes de 1 à 5 sont reconnus. L’[en-tête de référence NIfTI](https://github.com/NIFTI-Imaging/nifti_clib/blob/master/niftilib/nifti1.h#L1117-L1215)
+  définit les codes d’espace et les trois bits de poids faible de `xyzt_units`
+  qui codent les unités spatiales.
+- `affine` conserve la matrice retenue. Utilisez `affineMM` et `inverseMM`
+  pour naviguer en coordonnées physiques. Les deux sont nulles si le
+  choix, les unités ou la matrice convertie sont inutilisables. Gardez
+  la navigation par indices accessible. `units` indique l’unité spatiale
+  d’origine (`m`, `mm`, `µm` ou valeur nulle).
+- `conflict` reste nul à moins que les deux formes soient valides. Il
+  signale tout écart par coefficient supérieur à 10⁻⁶ mm plus 10⁻⁶ fois
+  la plus grande valeur absolue. Si les unités sont inconnues, le terme
+  absolu utilise les unités brutes. Des avertissements distincts signalent
+  les écarts de codes et de matrices. Ni la concordance des matrices ni
+  celle des codes d’espace ne prouve le recalage des images.
+
+[validateAffine(matrix)](../../src/geometry/affine.mts) vérifie séparément
+les dimensions, le caractère fini des valeurs et la structure affine.
+La fonction renvoie des copies immuables de la matrice 4 × 4 et de son
+inverse, ou deux valeurs nulles et le motif de l’échec. Un pivotage
+partiel distingue les [directions presque parallèles](../../test/nifti-affine.test.mjs)
+des [lignes dépendantes](../../test/nifti-codec.test.mjs). La fonction
+rejette les blocs linéaires singuliers, les nombres de conditionnement
+en norme infinie supérieurs à 10¹² et les inverses non finies. Le seuil
+et les tolérances sont des choix initiaux d’implémentation. Ils ne
+déterminent pas la validité d’un fichier NIfTI.
+
+Pour des matrices décodées à partir d’autres formats, l’application hôte
+peut appeler `toMillimeters(checked.matrix, units)` du même module après
+`checked = validateAffine(matrix)`. La fonction met à l’échelle les trois
+lignes des coordonnées du monde, translation comprise, puis renvoie un
+nouveau résultat de validation. Une matrice absente ou des unités non
+prises en charge donnent une valeur nulle.
+
+## Situer un point
+
+[createVoxelGeometry](../../src/geometry/voxel-geometry.mts) accepte des
+dimensions entières positives dans l’ordre du fichier et le résultat
+du sélecteur ou un objet `{ affine, units }` fourni par l’application hôte.
+Les axes du monde de la transformation affine doivent pointer vers la
+droite, l’avant et le haut. Convertissez les autres conventions avant
+l’appel. La géométrie conserve une copie immuable sans réordonner les
+données de l’image.
+
+- `storedVoxel` utilise les indices du fichier à partir de zéro. Dans
+  l’ancien lecteur NIfTI-1, `getIntensityValue` les reçoit en ordre
+  inverse (k, j, i), suivis de l’indice temporel. D’autres chargeurs
+  peuvent employer un ordre différent.
+- `rasVoxel` réordonne et inverse les indices avec `length − 1 − index`.
+  L’algorithme évalue les six permutations possibles en faisant la somme
+  des valeurs absolues des composantes normalisées des axes. Si l’écart
+  entre les deux meilleurs scores ou la valeur absolue d’une composante
+  retenue ne dépasse pas 10⁻⁶, il signale `ambiguous-orientation` sans
+  afficher de coordonnées RAS. Cette règle prudente est propre au
+  prototype. Les images obliques conservent leur grille d’origine.
+- `worldMM` utilise la transformation affine complète et son inverse.
+  L’absence d’unités désactive cet espace. Une transformation absente
+  ou invalide laisse uniquement les indices stockés. Les diagnostics
+  du sélecteur en donnent les motifs pour chaque forme. Une demande
+  dans un espace indisponible lève une exception RangeError.
+- `locate` conserve les positions fractionnaires. Seul `nearestStoredVoxel`
+  arrondit, vers l’indice stocké supérieur en cas d’égalité. Sa valeur
+  est nulle si l’échantillon le plus proche est hors de l’image. Une
+  coordonnée absente se distingue d’une mesure égale à zéro.
+
+## Tests
+
+Après la [configuration des navigateurs](../../test/README.md), exécutez
+`npm test --prefix test` à la racine du dépôt. Les tests en mode strict
+compilent le code client avec les déclarations produites. Les tests Node
+couvrent le choix de la transformation et 5 760 centres de voxels dans
+les 48 permutations signées des axes. Le [test de navigation](../../test/verify-navigation.mjs)
+lit la géométrie par les véritables fonctions de rappel du chargeur sur
+un fantôme synthétique de 32 × 40 × 24 × 8. Il vérifie la transformation
+directe des positions, la sélection au réticule et huit échantillons du
+signal. Il couvre aussi les conflits, les solutions de repli et la mise
+à l’échelle dans la visionneuse source et dans sa version assemblée.

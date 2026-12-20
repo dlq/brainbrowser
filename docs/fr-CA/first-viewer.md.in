@@ -1,0 +1,49 @@
+# Créer votre première visionneuse BrainBrowser
+
+Cet exemple ouvre une image NIfTI locale dans une page HTML simple. Votre
+page fournit le sélecteur de fichiers, le message d’état et le bouton
+**Fermer l’image** (**Close scan**). BrainBrowser affiche trois coupes liées et gère la navigation.
+[Générez cette page et une image d’essai](integrations.md#start-a-new-project)
+avec le projet de départ en HTML simple ou [rédigez la page vous-même](#prepare-the-page).
+
+<!-- MRI preview -->
+
+## Préparer la page
+
+[Installez la visionneuse](installation.md) et copiez le contenu de
+`node_modules/@brainbrowser/viewer/dist/` dans un dossier nommé `vendor/`.
+Gardez `vendor/viewer/` et `vendor/geometry/` ensemble. Enregistrez cette
+page complète dans un fichier `index.html` à côté du dossier `vendor/`.
+
+<!-- code -->
+
+## Essayer la page
+
+Servez le contenu de ce dossier par HTTP avec votre serveur de développement.
+Si Python 3 est installé, vous pouvez exécuter cette commande dans le dossier
+qui contient `index.html` et `vendor/`.
+
+<!-- code -->
+
+Ouvrez la [page locale](http://127.0.0.1:8000/), sélectionnez une image scalaire
+`.nii` ou `.nii.gz` et cliquez dans une coupe. Les trois vues devraient suivre
+votre sélection. Pour essayer la visionneuse sans créer de page,
+[ouvrez la visionneuse de fichiers](../../examples/consumer/index.html).
+Si votre application utilise un regroupeur de modules, consultez les
+[exemples d’intégration](integrations.md#javascript).
+
+## Remplacer ou fermer une image
+
+Ouvrez un deuxième fichier, puis choisissez **Fermer l’image** (**Close scan**). La page libère
+les ressources de la première visionneuse avant de monter la suivante.
+Si vous fermez l’image pendant la lecture, la page annule celle-ci. Les
+vérifications de `disposed` empêchent un résultat tardif de remplacer le
+nouveau message d’état.
+
+Pour en savoir plus sur la libération des ressources, consultez la section
+[Montage et démontage](../../src/viewer/README.md#mount-and-unmount).
+Utilisez les [événements de sélection](integrations.md#typescript) pour afficher
+les valeurs. Pour le déploiement, consultez les sections sur les
+[erreurs de chargement et de rendu](troubleshooting.md), la
+[politique de sécurité du contenu](embedding.md#serve-the-page) et le
+[code source et la licence](support.md#source-and-license).

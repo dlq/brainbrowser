@@ -10,6 +10,7 @@ import { serveDocs } from "../build/docs/serve.mjs";
 import { checkExamples, checkGuideLinks } from "./consumer-examples.mjs";
 import { checkSearchAccess } from "./consumer-access.mjs";
 import { checkQC } from "./qc.mjs";
+import { checkEditions, checkLanguage } from "./locales.mjs";
 import { checkExampleCode } from "./example-code.mjs";
 import { checkGallery } from "./gallery.mjs";
 import { checkFormatGuides, checkMeasurementGuides } from "./consumer-guides.mjs";
@@ -202,6 +203,8 @@ try {
   await checkSearchAccess(page, url);
   await checkGallery(page, url, false);
   await checkExampleCode(page, url, false);
+  checkEditions(resolve(import.meta.dirname, "../build/docs"));
+  await checkLanguage(page, url, false);
   await checkQC(page, url);
   await checkExamples(page, url);
   await checkRecipes(page, url, dir);

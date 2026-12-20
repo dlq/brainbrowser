@@ -7,11 +7,13 @@
     const category = filters.querySelector("select");
     const status = gallery.querySelector('[role="status"]');
     const items = gallery.querySelectorAll("li");
+    const fold = value => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
+      .replace(/\b[ld]['’]/g, "").replace(/['’]/g, "");
     function filter() {
-      const words = input.value.trim().toLowerCase().split(/\s+/);
+      const words = fold(input.value.trim()).split(/\s+/);
       let count = 0;
       for (const item of items) {
-        const text = (item.dataset.category + " " + item.textContent).toLowerCase();
+        const text = fold(item.dataset.category + " " + item.textContent);
         item.hidden = (category.value && category.value !== item.dataset.category) ||
           !words.every(word => text.includes(word));
         if (!item.hidden) count++;

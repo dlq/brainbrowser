@@ -1,0 +1,400 @@
+# Visionneuses classiques
+
+Avec Node 24, exécutez `npm run classic` à partir du dépôt local ou d’une
+archive des sources. Ouvrez les [exemples classiques](http://127.0.0.1:8000/)
+et choisissez Volume Viewer ou Surface Viewer. Sous macOS ou Linux,
+changez le port avec `PORT=8080 npm run classic`. Arrêtez le serveur avec Ctrl+C.
+
+Le serveur local diffuse uniquement les [ressources répertoriées](../../scripts/classic-assets.txt)
+sur l’interface de bouclage. Ajoutez explicitement les nouvelles ressources
+publiques à la liste. Gardez les images privées en dehors de ces chemins.
+Le serveur refuse les liens symboliques. Il sert les modèles et palettes
+compressés sous leur nom sans extension de compression, avec l’encodage
+de contenu gzip. Un serveur statique ordinaire exige la même correspondance
+ou des copies décompressées. Servez les fichiers par HTTP pour que les
+tâches en arrière-plan et les requêtes d’images aient la même origine.
+
+## Intégrer une visionneuse
+
+Si vous utilisez les fichiers minifiés de la [version classique](../../build/brainbrowser-2.5.6),
+gardez `LICENSE`, le répertoire des workers et les avis des fournisseurs
+intégrés aux scripts. Conservez la révision correspondante du code source.
+L’[inventaire de la version candidate](candidate-inventory.md) décrit les
+contrôles et l’examen qui reste à faire avant la distribution.
+
+Servez la version classique à `/assets/brainbrowser/`. Choisissez un
+seul des exemples suivants par page. Chaque script minifié initialise
+`window.BrainBrowser`. Charger le second remplace le premier.
+
+Pour les coupes, lancez la [visionneuse de volumes](../../examples/volume-viewer-demo.html).
+
+<!-- code -->
+
+Pour les maillages, lancez la [visionneuse de surfaces](../../examples/surface-viewer-demo.html)
+dans un navigateur compatible avec WebGL. Donnez une hauteur au conteneur
+avant le montage.
+
+<!-- code -->
+
+Consultez l’API classique pour les [fonctions de base](https://dlq.ca/brainbrowser/classic-api.html#brainbrowser),
+la [visionneuse de volumes](https://dlq.ca/brainbrowser/classic-api.html#volume-viewer)
+et la [visionneuse de surfaces](https://dlq.ca/brainbrowser/classic-api.html#surface-viewer).
+Cette dernière affiche les maillages avec three.js. Elle ne fait pas de
+lancer de rayons dans les images scalaires. Les deux appels à `start`
+renvoient immédiatement une instance. Initialisez-la dans le rappel et
+appelez `viewer.dispose()` au démontage, même pendant le chargement ou
+après le retrait du conteneur. Répéter cet appel est sans effet.
+`clearVolumes()` et `clearScreen()` permettent de réutiliser la visionneuse.
+Conservez la fonction de désabonnement renvoyée par `viewer.addEventListener`
+pour interrompre plus tôt un rappel de l’application hôte. Celle-ci gère
+ses minuteries, ses gestionnaires d’interface externes et ses caches.
+Un écouteur ou une cible de propagation ajouté pendant un tracé prend
+effet au tracé suivant, même si l’application déconnecte puis reconnecte
+la cible à la même visionneuse.
+
+Pour un chargement classique NIfTI, MGH, MINC ou PNG par fichier ou URL,
+fournissez `onError(error)` dans la description du volume pour réessayer
+après une erreur de lecture ou de décodage. Ce rappel reçoit aussi les
+erreurs d’affichage initial des chargements asynchrones. La visionneuse
+libère le chargement avant le rappel. Un écouteur `error` de la page peut
+s’exécuter plus tôt. Un chargement annulé ou remplacé ignore les réponses
+tardives. Une entrée invalide en mémoire peut encore lever une exception
+synchrone. Dans `views`, indiquez chaque axe souhaité une seule fois.
+
+Pour PNG, passez une URL, un fichier, un canevas ou une image entièrement
+décodée. Si vous fournissez directement un `HTMLImageElement`, attendez
+d’abord `await image.decode()`. Les dimensions d’affichage ne garantissent
+pas que les pixels sont prêts.
+
+Réglez `viewer.synced = true` pour partager un point du monde entre les
+volumes. Il peut correspondre à des numéros de coupe différents. Faites
+glisser avec Maj pour déplacer la vue ou pincez pour zoomer. La molette
+verticale règle le zoom des deux visionneuses classiques. Le défilement
+horizontal reste à l’application hôte. Chaque canevas suit les doigts qui
+y ont commencé leur geste. Un autre panneau conserve son propre geste.
+Après un pincement sur une surface, levez un doigt pour faire pivoter
+la surface depuis la position de l’autre doigt.
+
+`viewer.setPanelSize(width, height, { scale_image: true })` réajuste les
+images et conserve le voxel sélectionné et le zoom relatif. Les événements
+du curseur utilisent les pixels du canevas. La sélection tient compte de
+l’échelle CSS et désigne l’échantillon affiché à ce pixel par interpolation
+au plus proche voisin. Faites glisser avec Ctrl pour mesurer la distance
+en ligne droite entre les points du monde sélectionnés dans les unités
+d’origine. La mesure tient compte du cisaillement et des espacements
+inégaux. Le zoom et le déplacement gardent le premier point fixe.
+
+Utilisez `panel.updateSlice(done, onError)` pour traiter un échec de
+retraçage. Sans rappel d’erreur, le panneau émet un événement `error`.
+Il efface le canevas et ignore les sélections et les touches fléchées
+jusqu’à la réussite du tracé. Déplacer un réticule lié dans le même plan
+peut relancer le tracé du panneau.
+
+Les palettes autonomes acceptent des lignes RVB ou RVBA, ou une étiquette
+entière suivie des composantes RVBA. Les étiquettes sont des indices
+positifs ou nuls. Les lignes vides et les commentaires `#` sont ignorés.
+Une palette vide ou un canal non fini entraîne un échec avant de remplacer
+la palette active. Si le minimum et le maximum coïncident, la valeur
+correspondante prend la couleur centrale. Les valeurs absentes et les
+trous des tables d’étiquettes sont transparents sauf si l’appelant fournit
+`default_colors`, par exemple les couleurs d’origine des sommets. La lecture
+d’une valeur isolée suit les mêmes règles d’inversion et de limitation que
+l’image.
+
+Utilisez `viewer.createOverlay()` pour fusionner les images chargées. Une
+image contribue après la réussite du premier tracé de ses panneaux.
+Les chargements annulés et les superpositions antérieures ne comptent
+pas comme couches. Passez `signal` ou `onError` dans les options comme
+pour `loadVolume()`. Après avoir modifié `current_time` d’une source,
+appelez `viewer.redrawVolume(id)` pour actualiser cette image et ses
+superpositions. Pour appeler directement le chargeur de bas niveau, passez
+un tableau de volumes sources sans cases vides. Pendant un zoom en attente,
+la sélection utilise l’échelle de l’image encore à l’écran.
+
+Les superpositions classiques échantillonnent le plan demandé en coordonnées
+du monde. Pour chaque pixel, elles choisissent le voxel source le plus
+proche et appliquent une fois le poids de chaque couche.
+`overlay.getWorldCoords()` conserve le point exact, même entre deux cellules
+de la grille virtuelle. `overlay.getIntensityValue()` échantillonne ce
+point. `overlay.getVoxelCoords()` donne la position entière la plus proche
+dans la grille. Un pas au clavier ne modifie que son propre axe. Utilisez
+des images recalées aux unités compatibles. Des dimensions identiques ne
+suffisent pas à établir le recalage.
+
+`BrainBrowser.loader.loadFromURL` utilise l’URL fournie pour la requête et
+passe au rappel le dernier élément du chemin comme nom de fichier. Ce nom
+exclut la chaîne de requête et le fragment. Si plusieurs modèles ont le
+même chemin et diffèrent seulement par la requête, attribuez à chacun un
+identifiant distinct avec `viewer.loadModelFromURL(url, { name: "baseline" })`.
+Un nom explicite a priorité sur le nom intégré. Traitez les noms de fichiers
+et les réponses réussies comme des données privées. Le chargeur communique
+le statut HTTP sans l’URL, le texte du serveur ni le corps de réponse.
+Si le rappel lève une exception, l’événement `error` et l’événement
+`failedToLoad` du document contiennent un message de traitement générique.
+Le chargeur transmet l’erreur épurée à `onError` ou la lève en l’absence
+de gestionnaire. Si un écouteur de la page annule la requête, les avis
+et rappels suivants sont supprimés pour cette requête. Les diagnostics
+réseau du navigateur échappent à la visionneuse.
+
+Les visionneuses classiques partagent la configuration des scripts. Une
+clé qui contient déjà une valeur scalaire ne peut pas servir d’espace de
+noms, même avec `false`, `0` ou `""`. Les chemins absents renvoient `null`.
+Appelez `BrainBrowser.config.set("worker_dir", "/assets/brainbrowser/workers/")`
+avant le montage de la surface. Copiez les douze fichiers de la version
+correspondante, y compris le lecteur GIFTI. Si le navigateur ne peut créer
+d’URL Blob, la visionneuse garde le chemin initial du worker. Passez
+`{ inline_workers: false }` en troisième argument à `SurfaceViewer.start`
+pour utiliser des URL de même origine si les workers Blob sont interdits.
+Autorisez le répertoire dans les politiques des workers et des scripts.
+Vérifiez séparément les scripts intégrés des anciens exemples.
+La [visionneuse typée](../../src/viewer/README.md) offre des réglages de
+montage indépendants et un rendu volumique lié aux voxels.
+
+## Limites des données de surface
+
+Donnez à chaque modèle simultané un `name` distinct dans `loadModelFromURL`
+ou `loadModelFromFile`. Une seconde demande avec le même nom explicite
+annule le premier téléchargement ou son analyse. Si le nom vient du fichier,
+une réponse tardive ne peut remplacer un modèle plus récent déjà affiché
+sous ce nom. Un remplacement réussi retire ensemble les anciens maillages,
+leurs tracés filaires et les annotations. Enregistrez les notes dans
+l’application hôte avant le remplacement. Utilisez `model_name` pour viser
+un modèle lors de la séparation des hémisphères, de la sélection de sommets
+ou de l’ajout d’annotations.
+
+Chaque annotation appartient à un modèle et à un sommet. Une seconde note
+au même endroit remplace la première et libère son marqueur. Le marqueur
+suit l’hémisphère séparé ou pivoté. La `position` de la note reste dans
+les coordonnées d’origine. Utilisez `activate: false` pour lire ou modifier
+sans surligner le sommet. Exécutez cet exemple après avoir chargé un modèle
+nommé `left` comptant au moins 43 sommets.
+
+<!-- code -->
+
+`modelCentric()` utilise les limites des formes chargées, y compris les
+hémisphères séparés. Les grilles, points et axes sont exclus du calcul.
+Appelez `drawAxes(size)` pour fixer la longueur. Avant le chargement, la
+valeur par défaut est de 100 unités. Enregistrez chaque effet par son nom
+avec `addEffect()`. Répéter le nom réutilise l’effet. `canvasDataURL()`
+dessine les modifications en attente avant l’exportation, même entre deux
+images d’animation.
+
+Les maillages JSON acceptent les tableaux plats et les lignes imbriquées
+d’enregistrements complets. Gardez ensemble les trois coordonnées du sommet.
+Groupez les indices des triangles par trois et ceux des lignes par deux.
+Donnez à `one_indexed` une valeur booléenne ou le nombre `0` ou `1`.
+Les chaînes comme `"false"` sont rejetées.
+
+Les couleurs et normales globales suivent les identifiants d’origine des
+sommets. Une forme JSON peut aussi fournir une couleur RVBA par coin de
+face, dans l’ordre des indices. À nombre égal de coins et de sommets, les
+couleurs locales suivent l’ordre des coins. La visionneuse classique
+duplique les coins quand des formes distinctes partagent des sommets ou
+qu’une palette par coin répète un sommet dans une forme. Cela préserve
+les couleurs et les centres indépendants des formes, au prix de mémoire
+supplémentaire pour les positions, couleurs et normales éventuelles.
+La sélection conserve les identifiants d’origine. Des indices, normales
+ou coordonnées développées mal formés laissent l’ancien modèle et ses
+annotations en place.
+
+Les fichiers Wavefront OBJ peuvent désigner une normale différente à chaque
+coin d’un triangle. Le worker fournit `shape.cornerNormals` dans l’ordre
+des indices quand un sommet partagé exige des directions différentes sur
+des faces voisines. Le chargeur classique développe ces triangles même
+sur les appareils compatibles avec le rendu indexé. Mettez à jour ensemble
+l’analyseur, le worker de désindexation et la visionneuse.
+
+Chargez le maillage avant d’appliquer une couche scalaire dense. Il faut
+une valeur par sommet d’origine, même s’il appartient à plusieurs faces.
+La séparation des hémisphères et le développement du maillage pour le rendu
+ne changent pas ce nombre. La visionneuse rejette toute autre longueur
+avant d’appliquer la palette ou de remplacer une couche. Un remplacement
+réussi annule les téléchargements de couches de l’ancien modèle et arrête
+ses workers d’analyse. En cas d’échec, le modèle affiché et ses couches
+restent actifs.
+
+Pour charger des étiquettes locales sur un maillage précis, utilisez
+`model_name`. Les valeurs scalaires peuvent arriver avant la palette. Le
+tracé attend la palette. Les poids de fusion et les plages fixes suivent
+l’ordre des demandes même si les workers terminent dans un autre ordre.
+Une mise à jour locale ne modifie que les sommets de la forme. La fusion
+combine les couches globales et celles de la forme en normalisant leurs
+poids relatifs. Si la somme est nulle, les poids sont égaux. Abandonnez
+les anciennes références d’intensité au remplacement du modèle ou d’une
+couche. Chaque forme et son tracé filaire gardent leur propre couleur de
+superposition. L’événement `updatecolors` donne une couleur par sommet
+d’origine. Pour un sommet partagé, il indique la dernière forme coloriée
+lors de cette mise à jour.
+
+Les [couches texte et FreeSurfer ASCII](../../test/worker-intensity.test.mjs)
+acceptent des valeurs Float32 finies. Le texte brut suit l’ordre des
+sommets. Chaque ligne FreeSurfer fournit un identifiant à partir de zéro,
+trois coordonnées et une valeur. Le lecteur utilise l’identifiant même si
+les lignes sont en désordre. Les identifiants doivent être continus,
+uniques et complets.
+
+Les workers de surfaces FreeSurfer ASCII, Wavefront OBJ et JSON vérifient
+les indices avant la conversion en entiers non signés. Les nombres déclarés
+par FreeSurfer doivent correspondre aux lignes de sommets et de triangles.
+Les indices négatifs Wavefront se rapportent aux enregistrements disponibles
+à la lecture de la face. Les indices JSON commencent à zéro par défaut.
+
+Les workers binaires FreeSurfer vérifient les nombres déclarés par rapport
+aux octets fournis avant d’allouer les tableaux de sortie. Le lecteur de
+triangles rejette aussi les coordonnées non finies et les indices hors du
+tableau des sommets. Limitez la taille des fichiers dans l’application hôte
+avant l’envoi au worker. Les [données binaires de test](../../test/freesurfer-worker.test.mjs)
+vérifient les deux scripts et la [reconstruction corticale](../../test/registration/README.md#individual-cortical-surfaces)
+permet de tester des données grandeur nature.
+
+Le [worker GIFTI](../../src/brainbrowser/workers/gifti.worker.js) accepte
+des points Float32 avec des triangles Int32, ou le premier tableau
+unidimensionnel de valeurs scalaires ou d’étiquettes. Il gère ASCII,
+Base64 et Base64 compressé, y compris les tableaux par colonnes et les
+valeurs gros-boutistes. La compression exige `DecompressionStream` natif
+avec enveloppe gzip ou zlib. Les dimensions doivent correspondre aux
+déclarations et le décodage doit se terminer sans erreur.
+
+Pour `NIFTI_INTENT_LABEL`, le worker définit `is_label` sur les données
+d’intensité. Une table intégrée utilise directement l’identifiant signé
+stocké. L’étiquette 7 garde sa couleur même si le maillage contient seulement
+7 ou ne contient pas le plus grand identifiant de la table. Les identifiants
+inconnus gardent la couleur d’origine du sommet. Chaque couche possède sa
+table, donc deux maillages peuvent attribuer des couleurs différentes à 7.
+Après le tracé, utilisez `(layer.color_map || viewer.color_map).colorFromValue(id)`
+pour la couche choisie. Une clé absente renvoie une couleur RVBA transparente.
+Un fichier sans couleurs utilise la palette scalaire. Charger explicitement
+une nouvelle palette autonome a priorité sur les couches existantes.
+
+Gardez `gifti.worker.js` et `gifti-reader.js` de la même version ensemble.
+Le second fournit désormais l’analyseur SAX à version fixe. Son nom global
+interne passe de `gifti` à `sax`. Les tableaux typés et la liste de transfert
+restent identiques. L’analyseur ignore les métadonnées et les matrices de
+coordonnées. Fournissez explicitement le recalage. Le DOCTYPE externe
+classique est accepté sans télécharger de DTD. Les sous-ensembles internes,
+entités personnalisées, données imbriquées, nombres de tableaux incohérents
+et couleurs invalides sont refusés. Les limites sont de 64 niveaux XML,
+16 384 tableaux et 65 536 entrées d’étiquettes. Les [données de test NiBabel](../../test/gifti-reference/README.md)
+couvrent les surfaces, les formes et les étiquettes compressées.
+
+La limite par défaut et maximale est de 512 Mio décodés pour l’ensemble
+des tableaux retenus. Réduisez-la avec `parse.maxDecodedBytes` du modèle.
+Le worker rejette les documents XML de plus de 536 870 912 unités de code
+UTF-16. Au besoin, fixez une limite de transfert inférieure dans l’application
+hôte. Le XML, les chaînes, l’espace de travail du décodeur et la transposition
+des tableaux exigent de la mémoire supplémentaire. Le worker lit un
+sous-ensemble de GIFTI sans valider tout le schéma XML. L’analyseur SAX
+peut par exemple garder le premier de deux attributs en double.
+
+Le [worker MNI OBJ](../../src/brainbrowser/workers/mniobj.worker.js) lit
+les triangles et les polylignes. Il valide les indices et préserve les
+limites des lignes. Une seule couleur par sommet ne peut représenter des
+couleurs contradictoires attribuées à un sommet partagé. Ces données sont
+rejetées. Gardez les identifiants d’origine pour [lier la surface à un volume](surface-link.md).
+
+### Retirer les données par sommet
+
+Dans la [démo BigBrain](../../examples/bigbrain-viewer-demo.html), ouvrez
+l’onglet du maillage avant de charger les données par sommet. **Unload All**
+sous **Per vertex data** retire les couches scalaires de tous les maillages.
+Les maillages, annotations, caméra et centre de rotation restent en place.
+Sélectionnez un fichier de données pour appliquer une nouvelle couche.
+**Unload All** sous **Model File** retire toute la scène.
+
+Appuyer de nouveau sur **Load** pour le modèle courant sélectionne son onglet
+existant. Si le nom du fichier choisi est déjà utilisé, la démo demande
+d’abord de retirer les modèles, même si vous reprenez le même chemin.
+Enregistrez les annotations avant d’effacer la scène.
+
+Dans une visionneuse de surfaces classique intégrée, appelez
+`viewer.clearIntensityData()` pour annuler les lectures de couches et
+mises à jour de couleurs en attente et rétablir les couleurs d’origine des
+surfaces et des tracés filaires. Abandonnez les références aux couches
+retirées. Appelez `viewer.clearScreen()` pour retirer aussi les modèles.
+
+## Lire les valeurs MINC
+
+Pour les paires de fichiers JSON et bruts, indiquez chaque axe spatial une
+seule fois dans `order`. Une entrée `time` en tête exige une dimension
+temporelle. Les longueurs doivent être des entiers positifs. Les chaînes
+numériques sont permises, y compris les exposants. Conservez séparément
+les unités et autres suffixes.
+
+Le [chargeur binaire](../../src/brainbrowser/volume-viewer/volume-loaders/hdf5.js)
+lit MINC 1 (NetCDF) et MINC 2 (HDF5). Il rejette les dimensions spatiales
+marquées `irregular`. Un départ et un pas fixes ne permettent pas de situer
+tous les échantillons sur un tel axe. Rééchantillonnez l’image sur une
+grille régulière avant de l’afficher. Les valeurs flottantes gardent leur
+précision d’origine. Pour les entiers, le chargeur borne les codes à
+`valid_range`. À défaut, il utilise `valid_min` et `valid_max` et complète
+les bornes absentes d’après le type de stockage. Les bornes entières MINC 1
+respectent le caractère signé ou non des données. Le chargeur applique
+ensuite `image-min` et `image-max` au bloc de voxels correspondant.
+Une paire absente vaut 0 et 1 par défaut. Une table incomplète ou incohérente
+déclenche une erreur.
+
+Pour MINC 1, le lecteur vérifie tout l’en-tête NetCDF avant de charger les
+tableaux. Il rejette les variables qui se chevauchent, les métadonnées en
+double et les tailles d’enregistrement incohérentes. Une variable unique
+par enregistrement permet de stocker les images successives sans alignement
+sur quatre octets, même en 16 bits signés avec un nombre impair de valeurs
+par image.
+
+Pour MINC 2 à plusieurs résolutions, le lecteur utilise l’image pleine
+résolution et l’étalonnage de `/minc-2.0/image/0`, quel que soit l’ordre
+des groupes. Pour les anciennes dispositions contiguës, il déduit la taille
+de la table d’étalonnage des dimensions des données et de la taille du
+scalaire. Les lectures numériques et les index de métadonnées s’arrêtent
+à la fin déclarée du fichier HDF5 même si le tampon contient des octets
+supplémentaires. Chaque bloc d’attributs doit appartenir au tas attendu,
+au bon décalage logique.
+
+Les attributs MINC 2 comme l’ordre des dimensions et l’espacement des axes
+peuvent occuper plusieurs nœuds d’index HDF5. Le chargeur suit les tables
+de symboles imbriquées et l’index des noms même si le fichier consigne
+aussi l’ordre de création des attributs. Les adresses et longueurs occupent
+chacune quatre ou huit octets. Les références circulaires entre groupes,
+attributs en double, index endommagés et entiers n’occupant qu’une partie
+du mot de stockage sont rejetés. Le lecteur accepte les blocs directs du
+tas et un niveau de blocs indirects. Il refuse les tables plus profondes.
+
+Pour les données RVB, la dernière dimension, qui varie le plus vite, doit
+être `vector_dimension` avec trois octets non signés par voxel. Le chargeur
+classique affiche ces canaux directement en RVBA opaque sans palette
+scalaire. Il rejette les autres dispositions vectorielles et les longueurs
+de dimension incompatibles avec l’image stockée. Excluez les images RVB
+des mesures scalaires.
+
+Pour MINC 2 découpé en blocs, le chargeur place chaque bloc selon ses
+coordonnées stockées, y compris les lignes et plans partiels en bordure.
+Il accepte les blocs sans filtre et DEFLATE. Les données numériques et les
+attributs peuvent avoir des ordres d’octets différents. Les blocs absents
+et les données non allouées utilisent les valeurs de remplissage déclarées,
+y compris NaN. Les entiers de remplissage suivent le même étalonnage que
+les codes stockés. Avant l’étalonnage, le chargeur applique aussi
+`maxDecodedBytes` au stockage par blocs et aux données non allouées
+(1 Gio par défaut). Prévoyez séparément le fichier, les blocs temporaires
+et les valeurs converties.
+
+Utilisez le champ `datatype` renvoyé pour interpréter le tampon. Les entiers
+étalonnés utilisent `float64` si un résultat fini changerait en `float32`.
+Les paires d’en-tête JSON et de données brutes conservent le type de l’en-tête.
+
+## Convertir les fichiers MINC
+
+Installez les outils MINC externes `mincinfo` et `minctoraw` dans le PATH.
+Choisissez l’un des deux convertisseurs. Chacun écrit un en-tête JSON et
+des données brutes normalisées dans le répertoire courant en remplaçant
+les fichiers du même nom. Utilisez un nouveau répertoire de sortie pour
+les données importantes. Un échec du renommage final peut laisser deux
+fichiers qui ne correspondent pas.
+
+<!-- code -->
+
+Le type de sortie par défaut est uint8. Fournissez ensemble `scan.mnc.header`
+et `scan.mnc.raw` à la visionneuse. Les [tests des convertisseurs](../../test/minc-converter.test.mjs)
+emploient des substituts pour vérifier le traitement des arguments et les
+échecs. Si les deux outils sont dans le PATH, la suite vérifie aussi les
+convertisseurs JavaScript et Python avec huit entrées MINC 1 et 2 créées
+indépendamment. Pour exiger ce contrôle, lancez
+`BB_REQUIRE_MINC_TOOLS=1 node --test test/minc-converter.test.mjs`.

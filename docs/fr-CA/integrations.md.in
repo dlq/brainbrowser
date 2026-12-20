@@ -1,0 +1,172 @@
+# Intégrer une image dans votre application
+
+Votre application fournit un sélecteur de fichiers et un panneau vide.
+BrainBrowser y affiche trois coupes liées. Essayez l’un des projets de
+départ ci-dessous ou intégrez la [visionneuse installée](installation.md#install-in-your-app)
+à une application existante en [JavaScript](#javascript), en [TypeScript](#typescript),
+en [React](#react) ou en [Vue](#vue), à une [vue Web](#offline-webviews)
+ou à un [portail](#replaceable-portal-panels).
+
+## Créer un projet
+
+Créez une visionneuse locale et ouvrez une image synthétique dont la valeur
+au centre est connue. Il vous faudra **Node 24**, **npm 11**, **Python 3**
+pour le serveur local et une [archive privée de la visionneuse](installation.md#get-the-viewer-archive).
+
+[Télécharger starter.mjs](../../scripts/starters.mjs)
+
+Enregistrez le script dans le même dossier que `brainbrowser-viewer-0.0.0-dev.53.tgz`.
+Le script crée un dossier sur votre ordinateur sans toucher aux projets
+existants ni accéder au réseau. Le projet en HTML simple s’installe hors
+ligne. Les autres projets téléchargent leurs outils de compilation depuis npm.
+
+Dans le dossier contenant les deux fichiers, exécutez les commandes du
+projet de votre choix.
+
+**HTML simple**
+
+<!-- code -->
+
+**TypeScript**
+
+<!-- code -->
+
+**React**
+
+<!-- code -->
+
+**Vue**
+
+<!-- code -->
+
+1. Ouvrez l’[application locale](http://127.0.0.1:8000/). Choisissez **Ouvrir un fichier NIfTI**
+   (**Open NIfTI**), puis sélectionnez `sample.nii` dans le dossier du nouveau projet.
+2. Vérifiez que trois coupes s’affichent. Dans la première image, le voxel
+   central (24, 24, 24) vaut **144**. Le [projet TypeScript](#typescript)
+   affiche cette valeur sous les coupes.
+3. Activez une coupe et utilisez les touches fléchées. Observez le déplacement
+   du réticule dans les autres coupes. Choisissez **Fermer l’image**
+   (**Close scan**) pour retirer les trois coupes.
+
+### Modifier l’application
+
+Commencez par [`index.html`](first-viewer.md), [`scan.ts`](#typescript),
+[`Scan.tsx`](#react) ou [`Scan.vue`](#vue). Après chaque modification,
+exécutez `npm run build` et rechargez la page. Les projets qui regroupent
+les modules utilisent esbuild pour convertir le TypeScript en JavaScript
+sans vérifier les types.
+
+Conservez l’archive dans le dossier parent pour les prochaines installations,
+et gardez `package-lock.json` pour `npm ci`. Si la version de votre archive
+diffère, mettez à jour son nom dans `package.json` avant d’exécuter `npm install`.
+Servez uniquement le contenu de `site/` pour que l’archive reste privée.
+Avant de distribuer l’application compilée, consultez les
+[exigences relatives au code source et à la licence](support.md#source-and-license).
+
+Si vous lisez le fichier Markdown dans une copie locale du code source,
+exécutez `node /path/to/brainbrowser/scripts/starters.mjs html` depuis le
+dossier de l’archive pour créer le [projet HTML](first-viewer.md). Le script
+téléchargeable dans les guides générés est autonome.
+
+## JavaScript
+
+Enregistrez ce module sous le nom `scan.js` dans une application qui utilise
+un regroupeur de modules. Appelez `mount` à la sélection d’un fichier. Cette
+fonction en renvoie une autre que vous pouvez appeler immédiatement, même
+pendant le chargement de la première image.
+
+<!-- code -->
+
+Ajoutez ce balisage à votre page. Donnez un nom stable au panneau et
+réservez une zone d’état aux messages de chargement.
+
+<!-- code -->
+
+Dans `main.js`, le module d’entrée de la page, reliez le sélecteur de
+fichiers au panneau. Enregistrez ce module à côté de `scan.js`.
+
+<!-- code -->
+
+Sans regroupeur de modules, servez par HTTP l’arborescence de `dist/` telle
+que vous l’avez installée. Vous pouvez en copier le contenu dans `vendor/`
+à côté de `scan.js`, remplacer le chemin de la première importation par
+`"./vendor/viewer/index.mjs"` et charger le module d’entrée avec
+`<script type="module" src="./main.js"></script>`. L’[exemple à deux panneaux](embedding.md)
+comprend une politique de sécurité du contenu.
+
+## TypeScript
+
+Pour afficher les mesures en temps réel, ajoutez `<output aria-live="off"></output>`
+à côté du panneau et passez cet élément comme quatrième argument. La
+visionneuse annonce déjà les sélections au clavier. Une zone d’affichage
+distincte permet de conserver le nom du panneau et d’éviter l’annonce
+de chaque image pendant la lecture.
+
+<!-- code -->
+
+Utilisez les types `DOM` et le mode de résolution de modules `bundler`
+ou `NodeNext`. L’image d’indice zéro porte ici le numéro 1. Une mesure
+nulle s’affiche comme zéro. Une valeur manquante est indiquée comme indisponible.
+
+## React
+
+Enregistrez cet exemple sous le nom `Scan.tsx` et utilisez la transformation
+JSX automatique. Affichez `<Scan file={file} />` tant qu’un fichier est
+sélectionné. L’effet gère une seule visionneuse et la libère au changement
+de fichier ou au démontage du composant.
+
+<!-- code -->
+
+Conservez le même objet `File` d’un rendu à l’autre si le fichier ne change
+pas. La vérification de l’état de la visionneuse empêche une lecture
+antérieure de mettre à jour le panneau courant, même lorsque le mode strict
+de React relance l’effet en développement.
+
+## Vue
+
+Enregistrez cet exemple sous le nom `Scan.vue` dans une application Vue 3.
+Affichez `<Scan v-if="file" :file="file" />`. L’effet s’exécute après la
+mise à jour du DOM et enregistre sa fonction de nettoyage avant la fin du
+chargement.
+
+<!-- code -->
+
+## Vues Web hors ligne
+
+Distribuez la visionneuse avec l’extension. Conservez tout le contenu de
+`dist/`, y compris le module de géométrie et le module 3D chargé dynamiquement.
+Dans une vue Web de VS Code, l’[extension de test](../../test/vscode/tests.cjs)
+procède ainsi.
+
+1. Autorisez les dossiers des scripts et des paquets de l’extension dans
+   `localResourceRoots`. Convertissez les URL d’entrée avec `asWebviewUri`.
+2. Chargez un script externe avec un nonce. Autorisez la vue Web à importer
+   la visionneuse depuis cette origine locale. Si tous les octets de l’image
+   arrivent par message, utilisez la politique de sécurité du contenu de l’exemple.
+3. Confiez à l’extension la vérification des droits d’accès à l’image.
+   Transmettez un identifiant de révision opaque et des plages d’octets
+   délimitées. Vérifiez la révision, l’identifiant de requête et les limites
+   avant de répondre. Annulez les lectures en attente à la fermeture du panneau.
+
+Pour essayer la visionneuse empaquetée dans un éditeur, consultez le
+[test de la vue Web hors ligne](webview.md).
+
+## Panneaux remplaçables d’un portail
+
+Donnez à chaque panneau son propre élément, son contrôleur et sa fonction
+de nettoyage. Au remplacement d’un fragment, appelez l’ancienne fonction de
+nettoyage avant de monter le nouveau panneau. L’événement de déchargement
+de la page ne détecte pas les remplacements dans le document. Si l’accès
+aux données reste autorisé, vous pouvez masquer le panneau et conserver sa
+visionneuse.
+
+Pour une image distante, passez une fonction de rappel à
+[`viewer.load`](../../src/viewer/README.md#input-and-ownership) et transmettez
+son signal à `fetch`. Gardez les contrôles d’accès et les données d’authentification
+dans l’application hôte. L’[exemple de portail](portal.md#ownership) gère
+aussi les événements de contenu en double et les nœuds retirés sans notification.
+
+Essayez l’[exemple de lecture](../../examples/consumer/playback.html) pour
+ajouter un curseur de défilement des images ou l’[exemple de mesures](../../examples/consumer/findings.html)
+pour rouvrir une mesure enregistrée. Si la visionneuse reste vide ou si une
+valeur vous surprend, consultez le [guide de dépannage](troubleshooting.md).

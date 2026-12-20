@@ -83,4 +83,4 @@ synthetic image. The links also select it on the public site.
 | Display a file | [First viewer](first-viewer.md) or [plain HTML and a content security policy](embedding.md) |
 | Use a bundler or framework | [JavaScript](integrations.md#javascript), [TypeScript](integrations.md#typescript), [React](integrations.md#react) or [Vue](integrations.md#vue) |
 | Integrate into a host | [Editor webviews](webview.md) or [research portals](portal.md) |
-| Check an import or plan a deployment | [API support and license](support.md), [lifecycle](../../src/viewer/README.md#mount-and-unmount) and [migration](migration.md) |
+| Check an import or plan a deployment | [API support and licence](support.md), [lifecycle](../../src/viewer/README.md#mount-and-unmount) and [migration](migration.md) |

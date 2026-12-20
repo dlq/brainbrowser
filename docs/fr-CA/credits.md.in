@@ -1,0 +1,49 @@
+# Citation et contributions
+
+BrainBrowser fait partie du [projet CBRAIN](https://github.com/aces/cbrain)
+au [McGill Centre for Integrative Neuroscience (MCIN)](https://mcin.ca/about-mcin/).
+Nicolas Kassis et Tarek Sherif ont créé BrainBrowser. Le
+[site original du projet](https://brainbrowser.cbrain.mcgill.ca/#about)
+souligne aussi la contribution de Robert D. Vincent et de Natacha Beck
+à la poursuite du développement et à la maintenance.
+
+Cette documentation porte sur la [version de développement de dlq](https://github.com/dlq/brainbrowser)
+issue de [aces/brainbrowser](https://github.com/aces/brainbrowser).
+
+## Citer BrainBrowser
+
+Sherif T, Kassis N, Rousseau M-É, Adalat R, Evans AC (2015).
+[BrainBrowser: distributed, web-based neurological data visualization](https://doi.org/10.3389/fninf.2014.00089).
+*Frontiers in Neuroinformatics*, **8**, 89. [PubMed](https://pubmed.ncbi.nlm.nih.gov/25628562/)
+
+<!-- code -->
+
+Si vous avez utilisé cette version de développement, notez aussi la version
+du paquet et la révision Git exacte dans l’[inventaire de compilation](candidate-inventory.md).
+Consultez le [fichier de citation du logiciel](../../CITATION.cff). Si vous
+utilisez les données d’exemple, citez les [images et surfaces](../../examples/scans/README.md)
+séparément.
+
+## Contributions sur GitHub
+
+Le 20 décembre 2026 (UTC), GitHub indiquait que les personnes suivantes
+avaient contribué à [aces/brainbrowser](https://github.com/aces/brainbrowser/graphs/contributors).
+Les noms proviennent des profils GitHub publics lorsqu’ils sont disponibles.
+
+- [Tarek Sherif (@tsherif)](https://github.com/tsherif)
+- [Nicolas Kassis (@nkassis)](https://github.com/nkassis)
+- [Natacha Beck (@natacha-beck)](https://github.com/natacha-beck)
+- [Paul Mougel (@PaulMougel)](https://github.com/PaulMougel)
+- [Mia Petkova (@mpetkova)](https://github.com/mpetkova)
+- [@amarzullo24](https://github.com/amarzullo24)
+- [Jonathan Lurie (@jonathanlurie)](https://github.com/jonathanlurie)
+- [Dave MacFarlane (@driusan)](https://github.com/driusan)
+- [Pierre Rioux (@prioux)](https://github.com/prioux)
+- [Jon Pipitone (@pipitone)](https://github.com/pipitone)
+- [Thomas Jarrand (@Tom32i)](https://github.com/Tom32i)
+- [@cesine](https://github.com/cesine)
+
+La [liste des contributions à cette version](https://github.com/dlq/brainbrowser/graphs/contributors)
+comprend aussi [Darcy Quesnel (@dlq)](https://github.com/dlq).
+Le compte automatisé [Dependabot](https://github.com/apps/dependabot)
+figure sur les deux listes.

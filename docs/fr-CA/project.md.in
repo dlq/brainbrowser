@@ -1,0 +1,54 @@
+# Contribuer à BrainBrowser
+
+Ce site suit le [dépôt de développement](https://github.com/dlq/brainbrowser).
+La branche de travail est `dev`. Consultez la [feuille de route](../../PLANS.md)
+ou essayez l’[exercice de première contribution](../../CONTRIBUTING.md#your-first-contribution)
+pour voir comment un test détecte une régression dans une série temporelle.
+
+## Signaler un problème
+
+Utilisez l’[image synthétique](../../examples/consumer/index.html#synthetic)
+pour décrire vos actions, le résultat attendu et le résultat obtenu. Indiquez
+la version, la plateforme et le navigateur. Pour la version préliminaire,
+consultez la section [Demander de l’aide](troubleshooting.md#ask-for-help).
+Excluez les images, les captures d’écran, les identifiants et les mesures
+enregistrées de vos signalements.
+
+Si vous soupçonnez une faille ou une divulgation de données, suivez les
+[instructions de signalement confidentiel](../../SECURITY.md). Gardez les
+détails hors des tickets et des discussions publiques.
+
+## Configurer le dépôt de développement
+
+Suivez les [instructions de configuration d’une copie locale](../../CONTRIBUTING.md#set-up-a-checkout)
+avec Git, Node 24 et npm 11. Le premier test, `npm run report --silent`,
+prend une mesure sur une image générée sans navigateur. Vous devriez
+obtenir **321** à l’image d’indice zéro et **3321** à l’image d’indice trois.
+
+Après la configuration, utilisez `npm run dev` pour travailler sur la
+visionneuse ou `npm run docs:serve` pour prévisualiser la documentation
+hors ligne. Suivez les [instructions de test de Pages](../design/pages.md#build-and-verify)
+pour essayer les exemples publics d’IRM.
+
+## Trouver le code source et les tests
+
+| Modification | Point de départ |
+| --- | --- |
+| Coordonnées, décodage ou mesures | [Géométrie et échantillonnage](../design/architecture.md#ownership-and-dependencies) |
+| Visionneuse, scripts classiques ou modules d’extension | [Organisation du code source](../../CONTRIBUTING.md#work-in-the-right-layer) et [limites des modules](../design/architecture.md#module-boundaries) |
+| Exemples, guides ou documentation de l’API | [Génération et vérification du site](../design/pages.md#build-and-verify) et [tests d’utilisation de la bibliothèque](../../test/README.md#library-consumers) |
+
+Consultez le [répertoire des tests](../../test/README.md#find-the-right-test)
+pour choisir un test de régression ciblé. Pour les changements liés à
+l’imagerie, calculez la valeur attendue de façon indépendante et utilisez
+un petit jeu de données qui révèle les permutations d’axes.
+
+## Soumettre une modification
+
+Créez une branche à partir de `dev`, limitez la modification à un objectif
+précis et mettez à jour le guide correspondant. Suivez la
+[liste de vérification](../../CONTRIBUTING.md#send-a-change-for-review)
+pour ouvrir une demande de tirage visant la branche **dev** de
+**dlq/brainbrowser**. Joignez vos résultats et indiquez les vérifications
+que vous n’avez pas pu faire. Le dépôt de développement suit séparément
+les [contributions au dépôt d’origine](../../PLANS.md#upstream-contributions).

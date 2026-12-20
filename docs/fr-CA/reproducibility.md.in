@@ -1,0 +1,74 @@
+# Reproduire une mesure
+
+Une mesure enregistrée associe une valeur à une version précise de l’image,
+à un voxel et à un instant de la série. Essayez de rétablir un point dans
+l’exemple, puis voyez comment la valeur varie selon le numéro de l’image.
+
+<!-- MRI preview -->
+
+## Enregistrer et rétablir un voxel
+
+1. Ouvrez [Mesures](../../examples/consumer/findings.html). Sur le site
+   public, l’IRM T1 s’ouvre au voxel **(88, 96, 88)** dans l’ordre de
+   stockage. Sa valeur est **48**.
+2. Activez la coupe axiale avec Tab et appuyez une fois sur la flèche
+   droite. La visionneuse devrait afficher **(89, 96, 88)** et **39**.
+3. Choisissez **Enregistrer une mesure**. Développez **JSON enregistré** pour examiner
+   la version de la source, les indices du voxel dans le fichier, l’image
+   et la valeur. Les indices des voxels et des images commencent à zéro.
+4. Cliquez ailleurs, puis choisissez **Rétablir la mesure**. Vérifiez que le réticule
+   et la valeur affichée reviennent au point enregistré. La visionneuse
+   vérifie la source, la grille et la valeur échantillonnée. Si vous rechargez
+   la page, vous effacez la mesure.
+
+**Vérification hors ligne.** L’[exemple synthétique](../../examples/consumer/findings.html#synthetic)
+s’ouvre à **(24, 24, 24)**. La même flèche mène à **(25, 24, 24)**. La valeur
+est de **144** aux deux endroits. Comparez aussi les coordonnées.
+
+## Vérifier une mesure locale
+
+Dans la [visionneuse](../../examples/consumer/index.html), choisissez
+**Enregistrer une mesure** et développez **Mesure enregistrée**. Chaque chargement
+attribue au fichier local un identifiant temporaire. La visionneuse garde
+la mesure en mémoire jusqu’à ce que vous fermiez ou remplaciez le fichier.
+Cet identifiant seul ne permet pas de reconnaître le fichier à la réouverture.
+Pour transférer la mesure, votre application doit pouvoir identifier la
+source et sa version de façon stable. Utilisez l’[exemple de contrôle de
+qualité par paires](../../examples/consumer/review.html) pour vérifier
+les deux valeurs d’une paire d’images recalées.
+
+## Vérifier une image pendant la lecture
+
+Ouvrez [Lecture](../../examples/consumer/playback.html) et laissez le réticule
+au centre. Le curseur compte à partir de 1. Dans l’exemple public d’IRMf,
+deux secondes séparent les images. Au voxel **(26, 32, 28)**, la valeur
+affichée passe de **174.348** à l’image 1 à **160.304** à l’image 6
+(indice 5, dix secondes plus tard).
+
+À l’image 6, désactivez puis réactivez **Afficher les variations**. La valeur
+reste **160.304**. La couleur correspond à un écart de **−10.005** par
+rapport à la moyenne de **170.309** sur les huit images. Les couleurs
+seules ne permettent pas de conclure à une activation cérébrale. Le fond
+provient d’une IRM T1 distincte de 1 mm dans l’espace de l’IRMf. Toutes les
+sélections et les valeurs du signal proviennent de l’IRMf de 3 mm. L’IRM T1
+de l’exemple de surfaces utilise le repère de l’appareil. Il faut connaître
+la transformation entre ce repère et celui de l’IRMf pour comparer des points.
+
+**Vérification hors ligne.** Au voxel **(24, 24, 24)**, la série synthétique
+passe de **144** à l’image 1 à **192** à l’image 4 (indice 3).
+
+## Partager une mesure reproductible
+
+- Notez la version des données, les étapes de traitement, la convention de
+  coordonnées, les unités, l’indice de l’image et la valeur. Précisez tout
+  recalage, son sens et la méthode d’échantillonnage. Vérifiez les
+  [données d’exemple et les sommes de contrôle](../../examples/scans/README.md).
+- Notez la version de la visionneuse en pied de page et la révision Git
+  exacte. Sur le site public, **Voir la source** mène à la révision déployée.
+  [Citez BrainBrowser](credits.md#cite-brainbrowser) et les données séparément.
+- Écartez les mesures privées, les noms de fichiers et les notes des rapports
+  publics. Si l’accès aux données est restreint, partagez une reproduction
+  synthétique. Pour rouvrir une [mesure transférable](../../src/viewer/README.md#portable-findings)
+  dans une autre application, le destinataire doit déjà avoir accès à la
+  même version de l’image. La mesure ne donne aucun droit d’accès et ne
+  prouve pas l’identité de son auteur.

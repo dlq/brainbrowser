@@ -1,0 +1,453 @@
+# Intégration, migration et vérifications avant diffusion
+
+Cette version dérivée fournit des fichiers de développement privés.
+L’application hôte peut garder son moteur actuel pendant les essais de la
+visionneuse sur des données synthétiques. Conservez-y l’empreinte du fichier
+précédent et ses réglages. Consultez la [prise en charge de l’API et la licence](support.md)
+avant de choisir vos imports ou de préparer un déploiement.
+
+## Choisir le point d’entrée le plus simple
+
+| Usage actuel | Solution à essayer | Vérification de compatibilité |
+| --- | --- | --- |
+| Lire des mesures sans navigateur | [Géométrie](../../src/geometry/README.md) | Sur un repère asymétrique, comparez les indices bruts, la valeur affichée, la position en mm, les diagnostics de transformation et l’indice temporel. |
+| `BrainBrowser.VolumeViewer.start` avec une image NIfTI scalaire | [Visionneuse typée](../../src/viewer/README.md) | Appelez `createViewer` une fois par élément. Attendez `load`, abonnez-vous avec `on` et libérez la visionneuse au démontage. Comparez les indications d’orientation, les sélections au clavier, la lecture, l’image courante et l’exportation. |
+| `getVoxelCoords` ou `worldToVoxel` | `selection` et `setPosition` | Les indices classiques i, j, k suivent l’ordre de l’en-tête. Passez par la géométrie du fichier avant de transmettre un point en indices stockés ou en RAS. Vérifiez l’espace des trois nombres avant de les copier entre API. |
+| Volume NIfTI-1 reçu par rappel | [Adaptateur de volume décodé](../formats/nifti-volume.md) | Gardez les données sous-jacentes disponibles pendant leur utilisation sans copie. La lecture géométrique ne déplace pas le réticule classique. |
+| Superpositions, étiquettes et recalage | [Comparaisons et mesures enregistrées](review.md) | L’application hôte retrouve des révisions compatibles et fournit des transformations explicites. Vérifiez les deux échantillons avant l’enregistrement. |
+| MGH et MGZ | [Visionneuse typée](../formats/mgh.md) avec `format: "mgh"` | Vérifiez les positions RAS du scanner séparément du recalage de la surface. Attendez la fin du décodage. |
+| Chargement de fichiers MINC, PNG et de surfaces | [Scripts et workers classiques](classic.md) | Déployez la visionneuse et le répertoire de workers correspondant ensemble. Gardez les originaux et comparez les sélections par identifiant de sommet. La visionneuse typée accepte aussi les volumes MINC scalaires décodés. |
+| Série DICOM locale | [Module pilote facultatif](../formats/dicom.md) | Vérifiez les limites d’entrée, la régularité, la syntaxe de transfert et les règles de traitement des pixels. Utilisez des données synthétiques jusqu’à l’examen de la confidentialité par l’équipe de l’application hôte. |
+
+## Responsabilités et solutions de repli
+
+- L’application hôte choisit le moteur, autorise l’accès aux données et
+  achemine les requêtes. Elle exclut de la télémétrie le recalage, les
+  chemins de fichiers, les notes et les données d’authentification. Un
+  identifiant opaque ne suffit pas à autoriser l’accès à une mesure
+  enregistrée. Les images et captures d’écran peuvent contenir des pixels
+  sensibles même après suppression des métadonnées.
+- La visionneuse gère son montage, ses rappels d’entrée, ses abonnements,
+  la lecture, le cache et les ressources graphiques facultatives.
+  L’application gère le parent, les commandes environnantes, les données
+  fournies sans copie et la source du signal. L’absence d’unités physiques
+  ou une orientation ambiguë peut limiter les opérations spatiales.
+  Distinguez une mesure absente d’un zéro. Tout aperçu reste provisoire.
+- Maintenez les coupes accessibles en cas d’échec de la 3D. Pour un format
+  non pris en charge, annulez et libérez la nouvelle session avant de
+  remonter l’ancien moteur avec les mêmes données autorisées. Recalculez
+  la sélection à partir de coordonnées explicites et revérifiez la valeur.
+  Gardez l’enregistrement initial si vous ne pouvez pas le valider.
+  Rétablissez ensemble la visionneuse et ses ressources.
+
+## Produire une version candidate locale
+
+Utilisez une copie Git sans modifications, Node 24.24.0, npm 11.21.3 et
+Python 3. Ces commandes installent les outils de développement et ne
+produisent que des fichiers locaux.
+
+<!-- code -->
+
+Comparez l’[inventaire de la version candidate](candidate-inventory.md)
+à l’empreinte produite par l’intégration continue pour la même révision.
+Un rapport distinct recense les ressources de l’arborescence Git.
+Conservez les rapports avec les archives.
+
+L’[audit des paquets](../../scripts/check-tarball.mjs) construit chaque
+archive deux fois, compare les empreintes SHA-256, installe hors ligne
+dans un nouveau répertoire, vérifie la liste exacte des fichiers et
+compare les fichiers de correspondance aux sources incluses. Chaque paquet
+comprend la licence racine. La visionneuse contient son propre noyau.
+Exemples, images, workers, scripts classiques tiers et Daikon restent hors
+des deux archives. La [version classique](../../scripts/build-classic.mjs)
+a sa propre vérification octet par octet et conserve les mentions
+d’attribution. Fixez la révision Git exacte des ressources classiques au
+déploiement puisque le répertoire garde son nom historique 2.5.6.
+
+## Simuler une mise à niveau et un retour en arrière
+
+La visionneuse dev.9 ajoute la [coloration 3D](../../src/viewer/README.md#tinting-a-volume).
+Dev.8 peut rétablir les couches des coupes si l’application fournit la même
+source et le même recalage. Elle rejette le champ enregistré `volume: "tint"`.
+Dev.7 ne lit que les sessions simples. Gardez l’enregistrement initial
+pour revenir en arrière. Ajouter ou retirer une couche émet une sélection
+d’origine `"overlay"`.
+
+La visionneuse dev.10 comprend la géométrie dev.12. À la limite d’un
+demi-voxel après translation, l’échantillonnage au plus proche voisin
+peut retrouver une égalité exacte perdue à l’inversion. Vérifiez les
+anciennes mesures appariées avec les données d’origine. En cas d’échec,
+examinez le voxel associé avant d’enregistrer une nouvelle mesure.
+
+La visionneuse dev.11 efface les attributs de surface après l’événement
+de libération du moteur de rendu. Une implémentation partielle de Three.js
+doit inclure les deux [méthodes de libération de la géométrie](../../src/viewer/README.md#optional-surface-adapter)
+de Three.js r187. Les applications utilisant Three.js tel quel ne changent
+rien.
+
+La visionneuse dev.12 comprend la géométrie dev.13. Utilisez l’option
+[`centerSpace`](../../src/viewer/README.md#choose-a-centre-on-load-and-reset)
+si l’application définit le centre selon les axes orientés. Les anciennes
+versions préservent le point enregistré, mais reviennent au centre stocké
+à la réinitialisation. Après annulation d’un déplacement du réticule,
+réessayez de lire le signal à la sélection suivante. Dans le [lecteur paginé](../formats/progressive.md),
+`pageBytes` est une borne supérieure. Consultez `cachedBytes` pour
+l’occupation réelle, car la dernière page peut être plus courte.
+
+La visionneuse dev.13 comprend la géométrie dev.14. Avec deux grilles
+d’origines différentes, l’étiquette la plus proche peut changer à la
+limite d’un demi-voxel. Revérifiez les comparaisons enregistrées sur
+une frontière. Pour la transparence et les limites, les surfaces et lignes
+indexées ignorent désormais les sommets inutilisés. Si vous faites des
+[mesures synchrones](../../src/viewer/README.md#measure-the-loaded-image),
+récupérez de nouveau l’image quand elle remplace l’aperçu. Avec les versions
+antérieures, gardez votre propre image ou utilisez `sampleSeries()` pour
+le voxel courant.
+
+La visionneuse dev.14 comprend la géométrie dev.15. Pour les grilles
+diagonales, l’échantillonneur au plus proche voisin réutilise les indices
+des axes et relit les valeurs à chaque mesure. L’application peut remplacer
+une méthode d’échantillonnage modifiable après le montage, notamment lors
+d’un changement de masque. Le format de session reste identique.
+
+La visionneuse dev.15 comprend la géométrie dev.16. Les [mesures enregistrées portables](../../src/viewer/README.md#portable-findings)
+gardent le format version 1. Les anciennes visionneuses peuvent les vérifier
+avec le paquet de géométrie. Les décodeurs de l’application peuvent
+réutiliser les tableaux de coordonnées si les positions courantes du voxel
+et du monde concordent avec la grille déclarée. Revérifiez les mesures
+appariées près des demi-voxels avec les deux sources d’origine. Une
+correspondance incohérente empêche de rétablir la mesure.
+
+La visionneuse dev.16 comprend la géométrie dev.17. Un nouveau chargement
+lancé par un rappel d’annulation ou de disponibilité remplace immédiatement
+la demande initiale. Interceptez `AbortError` sur les promesses remplacées.
+Les [mesures enregistrées sur une surface](surface-link.md) ont leur
+propre type. Les anciens clients peuvent vérifier la mesure intégrée du
+volume. Adaptez la [gestion des erreurs du chargeur classique](classic.md)
+si l’application extrait les noms de fichiers ou les URL des messages.
+
+La visionneuse dev.17 comprend la géométrie dev.18. Revérifiez les images
+dont les lignes de la matrice affine sont presque parallèles. Une sform
+à lignes dépendantes peut céder la place à une qform valide ou ne laisser
+que les indices stockés. Vérifiez la forme retenue avant de rétablir les
+anciennes mesures. À mi-voxel exactement sur les axes inversés, pixels et
+clics choisissent l’indice stocké supérieur. Les indices entiers enregistrés
+gardent leur sens. Un échec de lecture rétablit la sélection précédente
+ou efface l’image si la récupération échoue. Le format de session est inchangé.
+
+La visionneuse dev.18 comprend la géométrie dev.19. Vérifiez les mesures
+proches des limites obliques à mi-voxel avec les deux sources. Une ancienne
+paire ayant retenu l’autre voisin peut échouer. Gardez l’original pour
+examen. Le schéma de session est inchangé. Le nouvel [événement de lecture](../../src/viewer/README.md#keep-a-play-button-in-sync)
+permet d’actualiser Lecture et Pause après un saut ou un changement de
+visibilité. Les versions antérieures exposent seulement l’accesseur `playing`.
+
+La visionneuse dev.19 comprend la géométrie dev.20. Revérifiez les
+étiquettes recalées et les mesures appariées à mi-voxel dans les deux
+sens. Gardez le point d’ancrage d’origine et recalculez le voxel associé
+avant d’accepter un nouvel échantillon. Un ancien voxel associé peut
+échouer à la vérification même si son intensité égale celle du bon voisin.
+
+La visionneuse dev.20 garde la même géométrie. Si la modification de
+l’affichage ou d’une couche échoue après le début du tracé, elle redessine
+la vue précédente. Si cette reprise échoue, elle efface l’image et signale
+une erreur de chargement. Vous pouvez alors charger une autre image au
+même emplacement.
+
+La visionneuse dev.21 préserve la mesure affichée lors des changements
+de caméra 3D et retrouve le sommet d’origine lors d’une sélection dans
+un groupe d’annotations de surface. Les formats de session et de mesure
+enregistrée restent inchangés.
+
+La visionneuse dev.22 maintient le canevas 3D à la taille du panneau
+malgré les limites générales de la page. Appliquez les contraintes de
+taille au panneau lui-même.
+
+La visionneuse dev.23 comprend la géométrie dev.21. L’annulation d’un flux
+natif libère le lecteur même si la lecture est bloquée. La lecture annulée
+du signal d’un voxel échoue sans attendre les minuteries d’arrière-plan.
+Continuez de traiter `AbortError` lors du déplacement du réticule ou de la
+fermeture de la visionneuse.
+
+La visionneuse dev.24 comprend la géométrie dev.22. Si une opération
+paginée fournit son propre signal natif d’annulation, le fournisseur reçoit
+un signal qui s’arrête aussi à l’annulation de la série. Transmettez au
+transport le signal fourni à `read`. Consultez l’[annulation des lectures paginées](../formats/progressive.md#pin-a-remote-scan-and-read-its-signal)
+pour les fournisseurs personnalisés et les anciens environnements.
+
+La visionneuse dev.25 comprend la géométrie dev.23. À l’annulation de la
+série, les demandes en attente gardent le motif de l’application. Les
+nouvelles demandes sur l’objet fermé échouent. Rouvrez la série pour
+réessayer. Lisez `viewer.selection` pour la dernière mesure publiée et
+`image.sample` pour relire le décodeur. L’annulation du rétablissement
+d’une mesure préserve la vue précédente ou un déplacement plus récent.
+
+La visionneuse dev.26 comprend la géométrie dev.24. Si un fournisseur
+annule puis échoue avant de répondre, il conserve le motif d’annulation
+de l’appelant pour les exceptions synchrones et les rejets de promesses.
+
+La visionneuse dev.27 garde la géométrie dev.24. Une erreur de tracé
+WebGL ou de lecture des pixels ramène aux coupes courantes. Si le tracé
+échoue pendant l’exportation des panneaux visibles, la promesse PNG est
+rejetée. Relancez l’exportation après le repli ou réessayez la 3D.
+Les sessions existantes ne nécessitent aucune conversion.
+
+La visionneuse dev.28 garde la géométrie dev.24 et le format de session.
+Si `setVolume("off")` ne peut lire les coupes, la requête échoue et la
+vue 3D reste active. Si une panne graphique empêche aussi le retour aux
+coupes, traitez l’erreur `load` en rechargeant l’image.
+
+La visionneuse dev.29 garde la géométrie dev.24 et le format de session.
+Après rétablissement de la caméra du volume, les sélections près des faces
+des voxels sont plus stables, même le long de rayons obliques. Les versions
+antérieures pouvaient choisir un voxel voisin au même pixel.
+
+La visionneuse dev.30 conserve les sessions et la géométrie dev.24. Dans
+les vues obliques, le nombre d’échantillons du rayon reste stable pour un
+trajet dans le volume proche d’un multiple du demi-voxel.
+
+La visionneuse dev.31 garde la géométrie dev.24 et le format de session.
+Annuler une lecture de plage bloquée pour MGH, MGZ, NIfTI compressé ou
+gzip indexé libère la référence du décodeur au lecteur avant la réponse
+de l’application.
+
+La visionneuse dev.32 garde la géométrie dev.24 et le format de session.
+Pour une seule réponse HTTP, [ouvrez le flux avec le signal de la visionneuse](../formats/progressive.md#one-http-response)
+afin qu’un remplacement interrompe aussi la requête. Les flux existants
+restent compatibles. Déployez ensemble les nouveaux workers Wavefront OBJ
+et de désindexation et la visionneuse classique. Pour les surfaces typées,
+transmettez les `cornerNormals` facultatives de la forme afin de préserver
+les arêtes vives. Les valeurs scalaires suivent les identifiants d’origine.
+
+La visionneuse dev.33 garde la géométrie dev.24 et le format de session.
+Les limites d’aperçu invalides, les préférences de transformation incorrectes
+et la mémoire insuffisante pour l’en-tête initial provoquent un échec
+avant l’ouverture du flux. Corrigez les options et réutilisez le corps
+de réponse intact.
+
+La visionneuse dev.34 comprend la géométrie dev.25. Le format de session
+est inchangé. La navigation paginée peut annuler un transfert de valeur
+scalaire et le reprendre une fois l’image stabilisée. Respectez le signal
+de chaque lecture et renvoyez toujours les octets de la même révision.
+La méthode `NiftiSeries.readVoxel` lit un seul scalaire sans remplacer
+de page en cache. Les doublures structurelles de `NiftiSeries` doivent
+implémenter cette méthode.
+
+La visionneuse dev.35 garde la géométrie dev.25 et le format de session.
+Un écouteur d’annulation peut remplacer la demande de signal en attente
+pendant la navigation. S’il ferme ou recharge la visionneuse, l’ancienne
+demande d’image échoue avec `AbortError`.
+
+La visionneuse dev.36 comprend la géométrie dev.26. Les appels existants
+à `play(fps)` gardent la lecture selon le temps écoulé. Choisissez la
+[lecture de chaque image](../../src/viewer/README.md#choose-a-playback-mode)
+pour une vérification séquentielle. Une erreur fatale du tracé de l’aperçu
+annule le chargement. Après un saut manqué, le déplacement du réticule en
+attente s’applique à l’image récupérée. Une position RAS fractionnaire
+tout près d’une limite inversée à mi-voxel peut choisir un voxel différent.
+Revérifiez ces positions lors des comparaisons. Les sessions conservent
+les mêmes centres de voxels stockés.
+
+La visionneuse dev.37 comprend la géométrie dev.27. Pour enregistrer la
+dernière sélection, lisez-la avant le remplacement. Le rappel d’annulation
+du chargement précédent ne peut plus échantillonner cette image. Une
+demande paginée annulée échoue même si l’annulation arrive au début de
+la lecture suivante. Vérifiez le signal avant d’examiner le motif du rejet.
+Un motif explicite `null` est conservé.
+
+La visionneuse dev.38 comprend la géométrie dev.28. Quand deux grilles
+partagent une origine recalée, un décalage en voxels peut distinguer des
+points arrondis aux mêmes coordonnées du monde. Revérifiez les mesures
+appariées à mi-voxel avec les images et le recalage d’origine. Un ancien
+voxel associé du mauvais côté de la limite échoue désormais à la vérification.
+Utilisez le voxel stocké pour rétablir la mesure.
+
+Un canevas de coupe rétabli est d’abord vide. La visionneuse redessine
+l’image en mémoire avant de permettre l’exportation PNG. Si vous utilisez
+`createSliceView` directement, rappelez `draw` après le rétablissement.
+Vous pouvez passer un rappel de retraçage en quatrième argument. Un échec
+peut empêcher l’exportation ou exiger de recharger l’image.
+
+La visionneuse dev.39 garde la géométrie dev.28. L’annulation d’une entrée
+Blob ou File met aussi fin à l’attente des deux premiers octets servant à
+détecter la compression. Un remplacement ou une libération rejette l’ancien
+chargement avec `AbortError`. Le navigateur peut terminer la lecture initiale
+de son côté.
+
+La visionneuse dev.40 comprend la géométrie dev.29. Après recadrage ou
+changement de coupe d’un plan, un réticule stocké juste sous un demi-voxel
+peut correspondre à une autre étiquette qu’en dev.39. Revérifiez les
+mesures appariées touchées avec les images et le recalage d’origine.
+Un point du monde déjà arrondi à une égalité exacte conserve l’indice
+stocké supérieur.
+
+La visionneuse dev.41 garde la géométrie dev.29. Si un canevas 2D perd
+son contexte, toute modification nécessitant ce panneau échoue sans effacer
+l’image. Réessayez après le retraçage de la grille. Un déplacement en
+attente peut se terminer après récupération du panneau ou si un changement
+de disposition le retire. Le format des sessions reste identique.
+
+La visionneuse dev.42 conserve les formats de géométrie et de session.
+En dev.41, une sélection 3D au clavier ou au pointeur pendant l’indisponibilité
+d’une coupe liée pouvait causer une erreur non interceptée. En dev.42, la
+sélection reste en place et la zone d’annonce signale le refus. Réessayez
+après le retraçage. En cas de retour à l’ancienne version, évitez les
+sélections pendant la récupération des coupes.
+
+La visionneuse dev.43 refuse une exportation PNG si l’image d’une coupe
+a été effacée sans événement de perte du contexte. Appelez
+`viewer.setDisplay({})` pour redessiner les coupes et vérifiez l’image
+avant de réessayer. La sélection sur surface ignore les annotations
+masquées par la visibilité du matériau. Avec dev.42, vérifiez les panneaux
+exportés et masquez l’objet marqueur lui-même.
+
+La visionneuse dev.50 commence la sélection dès l’appui sur le bouton de
+la souris et l’actualise pendant le glissement. Un clic immobile produit
+toujours une seule sélection. Si votre application enregistre ou interroge
+un serveur à chaque `selection`, préférez une commande d’enregistrement
+explicite ou annulez les opérations remplacées. Le toucher, le clavier,
+les données enregistrées et la géométrie restent inchangés.
+
+La visionneuse dev.51 et la géométrie dev.36 ajoutent des liens vers le
+dépôt, la documentation et le signalement de problèmes. Mettez à jour
+ensemble les chemins des archives locales et le fichier de verrouillage.
+Les imports, données enregistrées et modules d’exécution restent ceux de
+dev.50 et dev.35.
+
+La visionneuse dev.52 et la géométrie dev.37 incluent dans `NOTICE.txt`
+les crédits datés, la source et les instructions de recompilation. La
+référence hors ligne précise la prise en charge. Gardez `NOTICE.txt` et
+`LICENSE` avec les paquets. Les modules d’exécution et les déclarations
+de types sont identiques à ceux de dev.51 et dev.36, octet par octet.
+
+La visionneuse dev.53 garde la géométrie dev.37. Si une horloge personnalisée
+lève une exception au démarrage, `play()` la propage et la lecture s’arrête.
+Après un saut en attente ou pendant la lecture, écoutez l’événement `error`
+à l’étape `playback`. Actualisez le bouton selon `viewer.playing`. Aucun
+changement aux imports ni aux enregistrements n’est requis.
+
+Gardez la visionneuse dev.43 et la géométrie dev.29 comme référence stable.
+Comparez la version candidate à dev.52 avec la géométrie dev.37 pour isoler
+la correction de la lecture.
+
+Après configuration dans une copie complète du dépôt dérivé, comparez la
+version candidate aux 45 versions précédentes, de [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
+à [dev.52](https://github.com/dlq/brainbrowser/commit/18d7e49f19d6e9b8a1c773ad69956cc8dab67ee5).
+Le [script de mise à niveau](../../test/verify-upgrade.mjs) recompile chaque
+révision à partir des objets Git locaux dans un répertoire temporaire,
+vérifie l’empreinte SHA-256 de l’archive et prépare le paquet courant.
+Il faut `tar` et les moteurs de navigateur installés. Une copie à historique
+limité peut ne pas contenir la révision de référence.
+
+<!-- code -->
+
+Pour utiliser des archives conservées, vérifiez chaque empreinte SHA-256
+dans l’inventaire correspondant avant le [test de retour en arrière](../../test/verify-rollback.mjs).
+Répétez les deux commandes ci-dessous avec dev.52 en premier argument.
+
+<!-- code -->
+
+Le test installe chaque archive hors ligne, exécute trois pages isolées
+à la suite et transmet l’état JSON de l’ancienne version à la candidate,
+puis en sens inverse. Il vérifie un signal paginé de 3121 au voxel stocké
+(1, 2, 1) à l’image 3, les réglages, le PNG, le retrait de tout le DOM
+créé et le rejet de révisions de source incompatibles. Il installe aussi
+dans la candidate une couche à image fixe de valeur 121, la rétablit avec
+une association fiable et vérifie que l’ancienne version la lit avec la
+même association. Toutes doivent refuser une source introuvable. Dev.8
+doit refuser une teinte sans modifier la vue. Dev.9 et les versions suivantes
+doivent la rétablir. Utilisez `BROWSER_ENGINE=webkit` pour un second moteur.
+Répétez les tests dans l’application réelle avant de changer les réglages
+par défaut.
+
+Le [test des mesures appariées](../../test/verify-paired-rollback.mjs)
+échange aussi du JSON dans les deux sens avec le module de géométrie de
+chaque installation dans Node. Il couvre le demi-voxel après translation
+corrigé en dev.10 et les grilles recadrées corrigées en dev.40. Le lecteur
+doit refuser un autre voxel associé même si son intensité concorde. Gardez
+l’original et examinez le recalage et les deux indices stockés avant une
+nouvelle mesure. Ne remplacez jamais le voxel associé sans le signaler.
+
+Pour comparer une modification du rendu, lancez aussi le [test des images matricielles](../../test/verify-raster.mjs)
+avec les deux mêmes archives fiables. Il extrait les modules de chaque
+archive avec la commande système `tar`.
+
+<!-- code -->
+
+Chaque version utilise sa géométrie et son moteur de rendu des coupes
+dans le même navigateur avec les mêmes polices, entrées et réglages.
+Comparez chaque octet RVBA pour les grilles pivotées ou inversées, le
+cisaillement, les valeurs absentes, les niveaux de zoom, les palettes et
+la mosaïque. La comparaison porte sur 81 vignettes. Les lignes répétées
+des plans orthogonaux agrandis réutilisent les pixels tracés. Les plans
+cisaillés projettent encore chaque ligne séparément.
+
+La session NIfTI initiale avec coupe dans le repère du monde passe dans
+les deux sens. Les lecteurs antérieurs à dev.5 rejettent le champ de coupe
+native ajouté et la forme de grille `affine`. Conservez l’enregistrement
+initial et la révision de sa source en cas de retour en arrière. Pour les
+sélections MINC, DICOM ou MGH, choisissez un lecteur qui comprend la
+géométrie enregistrée. Ne renommez jamais une transformation affine en sform.
+
+## Publier une bêta et revenir en arrière
+
+**Procédure proposée aux responsables autorisés de la publication.** Les
+versions de développement actuelles restent privées. Aucun processus
+automatisé ne publie de paquets npm.
+
+1. Consignez l’approbation de l’espace de noms de la visionneuse, du dépôt,
+   de l’environnement de compilation, de la période de soutien et du canal
+   de sécurité. Confirmez la licence, les avis et l’offre de code source.
+   Gardez la géométrie autonome privée. Confiez la révision à une personne
+   indépendante de celle qui prépare la publication.
+2. Pour la révision proposée, examinez le journal des modifications, la
+   matrice de compatibilité, la référence de l’API, les métadonnées de
+   citation et les notes de migration. Comparez les tests de retour à la
+   version précédente. Consignez la version exacte, les étiquettes actuelles
+   du registre s’il y a lieu, le dernier installateur vérifié et son fichier
+   de verrouillage.
+3. Après approbation, préparez un manifeste public distinct pour la visionneuse.
+   Modifiez uniquement les champs examinés et actualisez les instructions
+   d’installation **et d’utilisation**. Compilez une fois depuis l’étiquette
+   vérifiée. Revérifiez le contenu du paquet, SHA-256, l’intégrité npm,
+   le téléchargement des sources, la simulation et les installations dans
+   des applications vierges. Arrêtez en cas d’écart imprévu. La simulation
+   privée n’autorise pas cette étape et ne fournit pas l’archive publique.
+4. Exigez l’approbation de ces octets précis. Utilisez le processus convenu
+   de publication de confiance avec attestation de provenance et étiquette
+   `next`. Laissez `latest` intacte. Téléchargez indépendamment cette version
+   exacte et vérifiez l’intégrité, la révision source et la provenance.
+   Réinstallez dans une nouvelle application, ouvrez l’exemple, vérifiez la
+   valeur 144 au voxel (24, 24, 24), fermez la visionneuse et recommencez
+   avec le fichier de verrouillage. Vérifiez le README sur npm et le site
+   public avant l’annonce.
+5. Si la vérification échoue, interrompez la diffusion et consignez la version
+   touchée. Rétablissez la cible vérifiée précédente de `next` si elle existe.
+   Pour une première bêta, retirez l’étiquette sans rediriger les utilisateurs
+   vers un paquet sans rapport. Prévenez les personnes touchées par le canal
+   convenu. Rétablissez le manifeste, le fichier de verrouillage et les
+   ressources de chaque application, réinstallez et vérifiez la sélection
+   enregistrée et la mesure d’origine. Publiez une correction et reprenez
+   toutes les vérifications.
+
+## Décisions encore nécessaires avant publication
+
+1. Consignez les empreintes de la révision, du paquet et du déploiement,
+   les versions des navigateurs testés et les résultats avec processeur
+   graphique et en mode de repli. Appliquez le [protocole de mesure](../design/acceptance.md#testing-and-benchmarking).
+   Vérifiez Safari lui-même, le matériel cible, le clavier et les technologies
+   d’assistance.
+2. Demandez aux responsables de la maintenance d’examiner l’[inventaire des ressources](../research/inventory.md)
+   ainsi que les modules intégrés et les licences d’exemples en suspens.
+   Vérifiez avec les personnes compétentes les sources modifiées, les avis,
+   l’accès au code source et les déploiements réseau prévus. Évitez d’inclure
+   les modèles historiques dans une version de la bibliothèque.
+3. Confirmez l’espace de noms, la personne signataire, les engagements de
+   maintenance, le journal des modifications, la période de migration, le
+   contact de sécurité et les responsabilités de maintenance. Gardez les
+   indicateurs privés des manifestes jusqu’à ces décisions.
+4. Demandez à chaque équipe hôte de vérifier ses [critères d’adoption](../research/README.md#bids-explorer-adoption-criteria),
+   y compris pour les vues Web locales et distantes. La [vue Web isolée](webview.md)
+   et l’[intégration dans un navigateur](embedding.md) couvrent les interfaces
+   de la bibliothèque. Vérifiez séparément les règles d’accès de l’application
+   et la libération des ressources.

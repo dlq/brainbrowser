@@ -1,0 +1,151 @@
+# Géométrie de BrainBrowser
+
+Ce module ES expérimental sert à échantillonner les images scalaires et à
+passer des voxels stockés aux voxels orientés en RAS et aux points dans le
+monde. Le nom privé `@brainbrowser/geometry` sert au développement local.
+Aucun nom ni espace de noms npm n’est présumé réservé. Le paquet n’a
+aucune dépendance à l’exécution.
+
+Si vous utilisez déjà la visionneuse, importez ces fonctions depuis
+`@brainbrowser/viewer/geometry`. Pour une application sans navigateur,
+installez le paquet autonome. Vous trouverez la référence de l’API hors
+ligne dans `node_modules/@brainbrowser/geometry/dist/api.html`.
+
+## Installer dans une application qui utilise les modules ES
+
+<!-- code -->
+
+<!-- code -->
+
+Sélectionnez un échantillon avec `point.nearestStoredVoxel`. À mi-chemin
+exactement, le choix va à l’indice stocké supérieur, même si l’axe RAS est
+inversé. En arrondissant vous-même `point.storedVoxel`, vous risquez de
+confondre le milieu exact et la valeur voisine lorsqu’une réflexion
+soustrait un indice fractionnaire.
+
+Avec un volume NIfTI-1 issu du chargeur de cette version de BrainBrowser,
+examinez la position et lisez le même voxel tout au long de l’acquisition
+sans déplacer le réticule de la visionneuse.
+
+<!-- code -->
+
+Examinez `image.transform.selected` et `image.transform.diagnostics`
+avant de lier les vues. Le paquet lit le tampon de valeurs scalaires
+décodées. La visionneuse classique et ses décodeurs sont distincts. Pour
+les images scalaires NIfTI-1 et NIfTI-2 non compressées, choisissez le
+décodage direct, l’aperçu séquentiel ou la lecture paginée.
+
+Importez les modules séparément avec les sous-chemins `/affine`,
+`/nifti-affine`, `/nifti-volume` et `/voxel-geometry`. Dans une application
+Web, utilisez un outil de regroupement ou servez le répertoire compilé
+intact en important `index.mjs` directement. En TypeScript, choisissez
+la résolution de modules NodeNext ou bundler. Vérifiez la disponibilité
+des coordonnées physiques et des échantillons avant de les utiliser.
+
+## Compiler et tester depuis la racine du dépôt BrainBrowser
+
+Utilisez Node 24 avec npm 11. Le paquet comprend son propre fichier de
+verrouillage et le compilateur TypeScript 7.0.2. Aucune installation de
+dépendances à la racine ni aucun outil global en ligne de commande ne
+sont nécessaires.
+
+<!-- code -->
+
+Le test exécute npm pack et installe l’archive hors ligne dans une
+application temporaire. Il vérifie le code source, les fichiers de
+correspondance, les déclarations et la licence, puis exécute un exemple
+JavaScript et compile un client TypeScript en mode strict. La dernière
+commande conserve `build/geometry/brainbrowser-geometry-0.0.0-dev.37.tgz`
+pour usage local. La compilation du paquet écrit dans `src/geometry/dist`.
+La compilation distincte des tests du navigateur peut continuer à
+produire les modules dans `build/geometry`.
+
+## Autres sources de valeurs scalaires
+
+Toutes les images décodées implémentent `ScalarImage`. Les API de
+transformation géométrique, d’échantillonnage, de mesure, de session et de
+mesure enregistrée utilisent ce type commun.
+
+- `decodeMgh(bytes)` lit sans copie une vue sur les octets non compressés
+  d’un fichier MGH v1 gros-boutiste avec géométrie explicite du scanner.
+  Passez `surfaceToWorld` à `createSurfaceLink` pour les sommets en RAS
+  de surface de la reconstruction correspondante.
+- `createClassicImage(volume, { units: "mm" })` utilise sans copie un
+  volume scalaire MINC ou DICOM décodé. Confirmez d’abord que les unités
+  sont des millimètres. Les indices suivent l’ordre de l’en-tête classique,
+  même si le dernier axe varie le plus vite. Le remplissage DICOM donne
+  une valeur nulle. Les intensités gardent les unités de la modalité.
+- `createScalarImage({ dimensions, affineMM, frames, read })` adapte un
+  décodeur synchrone de l’application hôte dont la transformation affine
+  passe des indices stockés aux coordonnées RAS en millimètres. La fonction
+  `read` reçoit l’indice linéaire `i + nx * (j + ny * (k + nz * frame))`.
+  Elle renvoie un nombre ou une valeur nulle en l’absence de données.
+  Gardez la source valide pendant toute la durée de vie de l’image. Toute
+  modification de la source exige une nouvelle révision.
+
+## Vérifier des mesures de recherche
+
+La racine du paquet exporte aussi les API `/viewer-state`, `/finding` et
+`/comparison`. Pour enregistrer ou rouvrir une mesure, fournissez
+l’identifiant et la révision de la source attribués par l’application hôte.
+Vérifiez la mesure enregistrée à l’aide d’une image autorisée que vous
+avez obtenue indépendamment avant d’appliquer l’état renvoyé.
+
+<!-- code -->
+
+Vérifiez `result.linked` et le champ `reason` de chaque côté. Une différence
+signée exige l’option explicite `commonUnits: true`. Traitez les notes et
+les mesures spatiales comme des données sensibles. La bibliothèque ne
+conserve aucun dossier, n’accorde aucun accès et ne déduit aucun recalage.
+
+## Autres sous-chemins
+
+La racine du paquet exporte aussi chacun de ces modules. Les exemples du
+répertoire `docs/` du dépôt suivent les mêmes conventions que les
+applications qui installent le paquet.
+
+| Module | Utilisation |
+| --- | --- |
+| `/paired-finding` | Enregistrer les deux états et les deux échantillons. Les vérifier à l’aide des révisions des sources, du recalage, des règles d’intensité et de toute carte d’étiquettes visible fournis indépendamment. |
+| `/reslice` | Échantillonner un plan physique délimité avec `reslice` ou uniquement les centres de voxels demandés avec `createGridSampler`. Les mêmes règles d’interpolation et de recalage s’appliquent. |
+| `/qc` | Mesurer les écarts résiduels des repères par identifiant, combiner des plans alignés en damier ou par différence signée et extraire les contours intérieurs des étiquettes. |
+| `/measurement` | Produire dans Node ou un navigateur un rapport déterministe sur le centre du voxel échantillonné, la transformation, les diagnostics et les images demandées. |
+| `/nifti-codec` | Décoder sans copie un tampon NIfTI-1 ou NIfTI-2 scalaire, non compressé et contenu dans un seul fichier. Les deux ordres d’octets, la mise à l’échelle, la sform et la qform sont pris en charge. |
+| `/progressive` | Ouvrir une série à la demande avec `openNiftiSeries` et une limite fixe de pages, ou utiliser `loadProgressiveNifti` pour un aperçu avant de conserver toute l’image. Les deux exigent une géométrie du monde utilisable. |
+| `/deformation` | Appliquer un champ de déplacement orienté fourni en millimètres dans le repère du monde, avec masques de validité facultatifs. Fournir le champ inverse séparément. |
+| `/temporal` | Conserver les extrêmes de chaque intervalle avec les indices des images et associer l’image choisie au mouvement, aux facteurs de confusion et aux événements. |
+| `/acquisition` | Examiner les variantes recalées avec les unités des paramètres. Valider et réordonner les gradients de diffusion, puis les faire pivoter ensemble ou selon l’identifiant d’origine de chaque image. |
+| `/surface-finding` | Utiliser `createSurfaceReview` pour enregistrer et vérifier un sommet recalé, une valeur scalaire, un voxel du volume et une image de la série. `parseSurfaceFinding` vérifie la structure JSON avant que l’application hôte retrouve les sources. |
+| `/surface-link` | Lier le sommet d’un maillage recalé à un échantillon du volume et trouver le sommet le plus proche du réticule dans une distance donnée. |
+
+<!-- code -->
+
+## Entrées à lecture séquentielle
+
+Pour une suite de blocs d’octets non compressés dont la longueur totale
+est inconnue, utilisez `loadNiftiStream(chunks, options)` avec les mêmes
+options `signal`, `maxBytes`, `chunkBytes`, `maxPreviewBytes` et
+`maxDecodedBytes` que pour `loadGzipNifti`. Chaque bloc contient de un à
+`chunkBytes` octets. L’aperçu reste provisoire jusqu’à la vérification de
+la fin exacte du fichier. Pour un flux de lecture natif, le chargeur libère
+le verrou du lecteur à la fin et annule toute lecture inachevée en cas
+d’échec ou d’interruption. Utilisez `openNiftiSeries` avec un lecteur de
+plages immuable pour limiter le cache d’images ou de coupes en mémoire.
+
+Pour une mesure distante, utilisez `await series.readVoxel(position, frame, signal)`.
+Si la valeur ne figure pas en cache, la fonction ne lit que cette valeur
+et préserve les pages affichées. L’indice d’image commence à zéro et le
+signal d’annulation est facultatif. Une position ou une image invalide
+entraîne un rejet. Une valeur non finie donne `null`. La méthode synchrone
+`series.sample()` lit uniquement les données en mémoire. L’annulation de la
+série rejette les lectures en cours et en attente avec le motif fourni.
+La fermeture libère le lecteur et le signal. Les nouvelles lectures via
+l’objet fermé échouent. Ouvrez une nouvelle série pour reprendre.
+
+## Code source et licence
+
+La racine du paquet contient les sources TypeScript et la configuration
+du compilateur. Consultez `LICENSE` pour la licence AGPL-3.0-or-later et
+`NOTICE.txt` pour les crédits, les modifications datées et les instructions
+de recompilation à partir de la révision exacte indiquée dans l’inventaire
+de l’évaluation privée.

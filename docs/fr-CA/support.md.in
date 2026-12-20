@@ -1,0 +1,126 @@
+<a id="api-support-and-license"></a>
+
+# Prise en charge de l’API et licence
+
+Pour une application Web, installez l’[archive privée de la visionneuse](installation.md#get-the-viewer-archive).
+Elle comprend le module de géométrie et les déclarations TypeScript. Pendant
+la période d’évaluation, fixez la version exacte de l’archive. Les décisions
+qui suivent concernent cette version dérivée du projet.
+
+## Quelles importations utiliser?
+
+| Importation | Usage prévu |
+| --- | --- |
+| `@brainbrowser/viewer` | Point de départ pour le chargement, les coupes liées, la navigation, la lecture, les superpositions, les mesures enregistrées, l’exportation en PNG et la libération des ressources. |
+| `@brainbrowser/viewer/geometry` | Coordonnées, mesures, comparaisons et recalage dans une application de visualisation. |
+| `@brainbrowser/viewer/slices` | Usage avancé lorsque votre application gère directement le rendu et la libération des ressources. |
+| `@brainbrowser/viewer/surface` | Usage avancé avec des maillages décodés et un [moteur Three.js fourni par l’application hôte](../../src/viewer/README.md#optional-surface-adapter). |
+| `@brainbrowser/viewer/volume3d` | Expérimental, y compris les commandes 3D de la visionneuse principale. Gardez les coupes accessibles sur les appareils où WebGL2 échoue. |
+| `@brainbrowser/geometry` | Version préliminaire privée distincte pour les applications sans interface graphique. Importez les éléments depuis la racine du paquet. |
+
+Utilisez **une seule instance du module de géométrie** pour les opérations
+en cours d’exécution. Par exemple, la visionneuse ne peut pas vérifier un
+champ de déplacement créé avec une autre copie du paquet de géométrie.
+Créez-le avec `@brainbrowser/viewer/geometry`. Pour transférer une
+[mesure enregistrée](deformation.md) entre applications, résolvez ses références
+et reconstruisez le champ à partir des données correspondantes dans
+l’application qui reçoit la mesure.
+
+Les 19 sous-chemins du paquet autonome fonctionnent toujours pour le code
+existant. Dans le nouveau code, importez les noms depuis la racine du paquet.
+Les [fonctions auxiliaires internes](../design/public-api.md#implementation-helpers)
+de huit de ces chemins n’offrent aucune garantie de compatibilité. La présence
+d’un nom dans la référence de l’API indique que vous pouvez l’importer,
+sans garantie de stabilité.
+
+## Compatibilité de la version bêta
+
+La version bêta proposée comprend la visionneuse et son module de géométrie.
+Utilisez les [tests des exemples](../../test/consumer-examples.mjs) et
+l’[historique de validation](../research/validation.md) pour reproduire les
+résultats. Le tableau décrit les environnements d’évaluation. L’équipe de
+maintenance doit encore approuver les versions minimales des navigateurs
+et la durée de la prise en charge.
+
+| Environnement | Vérifications | Limites |
+| --- | --- | --- |
+| Chromium 160, Firefox 162, WebKit 27.2 | Lecture, coupes liées, mesures enregistrées, retour à l’état précédent, libération des ressources et gestion des fichiers | Moteurs de Playwright. Le rendu graphique propre à chaque navigateur et les lecteurs d’écran exigent des tests distincts. |
+| Safari sur macOS hébergé | Sélections après recalage, PNG, valeurs affichées, mesures enregistrées et démontage | Test élémentaire seulement. L’automatisation de WebKit ne permet pas de confirmer les annonces vocales de VoiceOver. |
+| Linux, Windows, macOS | Installation hors ligne avec npm, réinstallation à neuf, importations TypeScript, exemples en HTML simple, React et Vue | La compilation utilise Node 24.24.0 et npm 11.21.3. La visionneuse exige le DOM d’un navigateur. |
+| Vue Web d’un éditeur et portail | Tests de compatibilité avec [VS Code](webview.md) et [CBRAIN](portal.md) | Le déploiement, le contrôle d’accès et le choix de la visionneuse par défaut relèvent de l’application hôte. |
+| Rendu volumique WebGL2 | Valeurs calculées le long des rayons, rendu 3D en coupe, sélection, rétablissement du contexte et retour aux coupes | Expérimental. Il reste à tester une carte graphique dédiée et la mise en veille suivie d’une reprise sur un appareil réel. |
+
+Les quatre [exemples](examples.md) autonomes permettent la navigation au
+clavier. Les tests automatisés utilisent l’[image synthétique](../../examples/consumer/index.html#synthetic)
+pour vérifier les affichages étroits et la visibilité du focus. Les essais
+indépendants portant sur l’anatomie, le lecteur d’écran et la première
+utilisation restent à faire. Joignez les [instructions de signalement confidentiel](../../SECURITY.md)
+aux versions d’évaluation.
+
+## Qu’est-ce qui change entre les versions?
+
+La visionneuse devrait passer en version bêta en premier. Le paquet autonome
+de géométrie reste privé. Pour l’instant, suivez le [guide de migration](migration.md)
+pour vérifier les données enregistrées et revenir à la version précédente
+avec son archive et son fichier de verrouillage. À partir de la première
+version stable, toute modification incompatible des API prises en charge,
+des conventions de coordonnées ou des données enregistrées exigera une
+version majeure. Consultez la [politique de retrait progressif](../design/public-api.md#versioning-and-deprecation).
+
+<a id="source-and-license"></a>
+
+## Code source et licence
+
+La page [Comment citer BrainBrowser](credits.md) présente l’article original
+et souligne la contribution de CBRAIN, du MCIN et des personnes qui ont
+participé au projet.
+
+BrainBrowser est distribué sous licence [AGPL-3.0-or-later](../../LICENSE).
+Vous pouvez copier, modifier et redistribuer le logiciel selon les conditions
+de cette licence. Le logiciel est fourni sans garantie. Consultez le
+[texte intégral de la licence et ses instructions d’application](https://spdx.org/licenses/AGPL-3.0-or-later.html).
+
+- Vous trouverez `NOTICE.txt` et `LICENSE` dans le répertoire du paquet
+  installé. Les sources TypeScript de la visionneuse se trouvent dans
+  `dist/source/` et celles du paquet autonome de géométrie, à sa racine.
+  Utilisez le fichier `inventory.json` de la trousse pour vérifier l’empreinte
+  de l’archive et retrouver la révision des scripts de compilation.
+- [Téléchargez le fichier ZIP du code source](https://github.com/dlq/brainbrowser/archive/refs/heads/dev.zip)
+  correspondant à cette édition de la documentation. Suivez les
+  [instructions de configuration](../../CONTRIBUTING.md#set-up-a-checkout),
+  puis exécutez `npm run docs:pages` pour recréer les exemples publics.
+  Sans `GITHUB_SHA`, une compilation locale renvoie à la branche par défaut.
+  Pour une archive privée, utilisez la révision exacte du code source indiquée
+  dans son [inventaire](candidate-inventory.md).
+- L’[avis du projet original](../../license-header.txt) attribue les droits
+  à The Royal Institution for the Advancement of Learning, McGill University,
+  © 2011. Le projet dérivé de dlq a ajouté la bibliothèque de géométrie en
+  TypeScript, la visionneuse et les exemples du 16 au 19 décembre 2026.
+  Consultez le [journal des modifications](../../CHANGELOG.md).
+- La visionneuse reproduit approximativement Viridis à partir de neuf points
+  de couleur. Les [données de couleur CC0](https://github.com/BIDS/colormap/blob/bc549477db0c12b54a5928087552ad2cf274980f/colormaps.py#L1-L13)
+  sont de Nathaniel J. Smith, Stefan van der Walt et Eric Firing.
+- Les exemples publics utilisent une image T1 du cerveau isolé, huit images
+  masquées d’IRMf au repos et la surface corticale gauche correspondante
+  provenant du [jeu de données CC0](https://github.com/dfsp-spirit/sub-01-derived#license).
+  Les images d’IRMf ont été acquises à deux secondes d’intervalle. Consultez les
+  [sources des images, les étapes de traitement et les sommes de contrôle](../../examples/scans/README.md).
+  Les paquets npm et le guide hors ligne ne contiennent ni données d’IRM
+  ni maillage cortical.
+
+## Distribuer une application hôte
+
+Vérifiez les fichiers qui parviennent réellement aux utilisateurs. Un
+regroupeur de modules peut supprimer les commentaires de licence de tous les
+fichiers produits. Ajoutez un lien visible vers le code source et la licence,
+conservez les mentions de contribution et les avis de modification datés,
+et fournissez le code source correspondant et les instructions de compilation.
+Vérifiez aussi bien les modules chargés à la demande que le script principal.
+
+Examinez les [conditions de distribution et d’interaction à distance](https://spdx.org/licenses/AGPL-3.0-or-later.html)
+applicables à votre déploiement. Envoyer du JavaScript à un navigateur
+revient à en fournir une copie. L’article 13 traite séparément des personnes
+qui utilisent à distance un programme modifié permettant les interactions
+par réseau. Demandez aux responsables de l’examen de déterminer la portée
+de l’œuvre couverte dans votre intégration. L’[examen des paquets](../design/package-review.md)
+décrit la version testée et ses limites.

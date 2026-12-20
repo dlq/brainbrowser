@@ -100,6 +100,7 @@ export async function setup({ viewer, controls, status, host, signal }) {
   viewer.setDisplay({ layout: "sagittal" });
   const canvas = document.createElement("canvas");
   canvas.className = "cortex";
+  canvas.lang = document.documentElement.lang;
   canvas.width = canvas.height = 520;
   canvas.tabIndex = 0;
   canvas.setAttribute("aria-description", "Drag or use the arrow keys to rotate. Click to select a vertex, or use Next point.");

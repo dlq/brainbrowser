@@ -1,6 +1,7 @@
 # Documentation
 
-Visit the [documentation site](https://dlq.ca/brainbrowser/), try the
+Read the guides in [Canadian English](https://dlq.ca/brainbrowser/) or
+[français canadien](https://dlq.ca/brainbrowser/fr/), try the
 [interactive MRI examples](https://dlq.ca/brainbrowser/examples.html) or search the
 [typed API](https://dlq.ca/brainbrowser/api.html) and
 [classic API](https://dlq.ca/brainbrowser/classic-api.html).

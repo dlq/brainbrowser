@@ -46,7 +46,8 @@ original values.
 At the starting voxel, compare frames 1 and 6. The signal falls from
 **174.348** to **160.304**, against a mean of **170.309**. Choose
 **Findings** in playback to inspect the same voxel and frame. If you
-start in the public fMRI preview, choose **Open full viewer** first.
+start in the public fMRI preview, choose **Open full viewer**, then
+**Save finding**.
 
 [Playback source](../../examples/consumer/playback.mjs) · [Plot a voxel’s signal](inspection.md) · [Frame timing](../../src/viewer/README.md#frame-timing)
 

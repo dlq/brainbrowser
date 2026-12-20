@@ -1,0 +1,171 @@
+# Dépannage
+
+Si votre image ne s’ouvre pas, essayez **Charger l’exemple** dans la
+[visionneuse de fichiers](../../examples/consumer/index.html), puis vérifiez
+les [formats, les limites de taille et les exigences du navigateur](formats.md).
+La valeur initiale est de **48** pour l’IRM T1 publique et de **144** pour
+l’exemple hors ligne.
+
+Pour répéter le test dans votre application, passez les octets renvoyés par
+[`sample()`](../../examples/consumer/sample.mjs) à `viewer.load`.
+Comparez la valeur centrale à celle de l’[image synthétique](../../examples/consumer/index.html#synthetic).
+
+## Choisir une entrée prise en charge
+
+| Entrée | Comment l’ouvrir |
+| --- | --- |
+| Image scalaire NIfTI-1 ou NIfTI-2 | Passez un seul fichier `.nii` ou `.nii.gz` à `viewer.load(file)`. Vérifiez les [dimensions et types de voxels acceptés](../formats/nifti-codec.md#supported-inputs). |
+| Volume FreeSurfer | Utilisez `viewer.load(file, { format: "mgh" })` pour les fichiers [MGH ou MGZ](../formats/mgh.md) avec la géométrie du scanner. |
+| Image scalaire MINC ou pile régulière de coupes DICOM monochromes | Décodez d’abord les données avec le [chargeur classique](classic.md) ou le [module DICOM facultatif](../formats/dicom.md). Vérifiez que les unités sont en millimètres, puis utilisez `createClassicImage` de `@brainbrowser/viewer/geometry`. |
+| Fichier PNG ou maillage cortical | Utilisez les [scripts et processus de travail classiques](classic.md). L’[adaptateur de surfaces](../../src/viewer/README.md#optional-surface-adapter) typé accepte les maillages décodés. |
+
+## La visionneuse reste vide
+
+L’application n’a peut-être pas pu importer la visionneuse, ou le navigateur
+n’a pas pu afficher l’image. Consultez d’abord la console du navigateur.
+
+- **Cannot find module.** Installez l’[archive locale](installation.md#install-in-your-app)
+  dans l’application qui l’importe. Pour une installation hors ligne, les
+  autres dépendances de l’application doivent aussi être disponibles localement.
+- **Module bloqué.** Utilisez un serveur HTTP. Vérifiez que le navigateur
+  reçoit du JavaScript pour les requêtes `.mjs`, y compris les importations
+  dynamiques. Conservez `viewer/` et `geometry/` ensemble en copiant `dist/`.
+  Comparez les messages de la console à l’[exemple de politique de sécurité du contenu](embedding.md#serve-the-page).
+- **Panneau vide.** Montez la visionneuse une fois l’élément présent dans une
+  fenêtre du navigateur. Vérifiez la largeur du conteneur, appelez `viewer.load`
+  et traitez tout rejet. Si le chargement réussit, les canevas des coupes
+  apparaissent. Votre application fournit la barre d’outils.
+- **API du navigateur manquantes.** La visionneuse utilise les modules ES2022,
+  Canvas 2D et `AbortSignal.any`. Le décodage gzip utilise `DecompressionStream`.
+  Commencez par un fichier non compressé dans un navigateur de bureau récent.
+
+## Le chargement d’un fichier échoue
+
+**Vérifiez d’abord que le fichier est complet.** Essayez l’[image synthétique](../../examples/consumer/index.html#synthetic),
+puis une copie complète de votre fichier. Un en-tête valide ne garantit pas
+que la dernière image est complète. Comparez le nombre d’octets ou la somme
+de contrôle à une copie fiable. Pour une lecture distante, vérifiez que la
+réponse contient les données d’image et que toutes les plages demandées
+proviennent de la même révision. Modifier la limite de taille ne permet pas
+de récupérer les octets manquants.
+
+La détection gzip est automatique pour les fichiers NIfTI locaux. Pour un
+flux réseau, indiquez `compression: "gzip"` uniquement si les octets qui
+arrivent à la visionneuse sont encore compressés. Si le navigateur a déjà
+décodé le contenu HTTP, gardez le réglage par défaut. Vérifiez le code d’état
+et le corps de la réponse avant de transmettre le flux à la visionneuse.
+
+**Vérifiez la taille après décodage.** La limite `maxBytes` est de 256 Mio
+par défaut. Un petit fichier compressé peut la dépasser après décodage.
+Pour une longue série NIfTI non compressée, essayez
+`viewer.load(file, { mode: "paged" })` si une image tient en mémoire.
+Un flux gzip unique impose la lecture séquentielle. Consultez le guide des
+[images volumineuses](../formats/progressive.md) pour lire certaines coupes
+et contrôler la mémoire utilisée.
+
+Un aperçu peut s’afficher avant qu’une lecture ultérieure échoue. Attendez
+la fin de `viewer.load` avant d’enregistrer une mesure. Traitez les rejets
+de l’opération initiale et écoutez les [erreurs de la visionneuse](../../src/viewer/README.md#input-and-ownership)
+pour distinguer les échecs du chargement, de la lecture et du rendu 3D.
+Effacez les anciennes valeurs si la visionneuse efface l’image. Le
+remplacement d’une image peut rejeter la requête précédente avec
+`AbortError`. Laissez la requête courante mettre à jour le panneau.
+
+## L’image B manque ou s’aligne mal
+
+Ouvrez **Comparer les images** et confirmez que les images partagent le
+même espace avant de sélectionner B. Vérifiez les deux transformations
+et le chevauchement en millimètres. Choisissez une image unique ou autant
+d’images que dans A. Augmentez l’opacité et essayez **Intensité** pour
+vérifier l’image avant de choisir un style d’étiquettes. Si les structures
+anatomiques ne coïncident pas, retirez B et vérifiez le recalage hors de
+la visionneuse. La [démonstration de contrôle de qualité par paires](../../examples/consumer/review.html)
+montre un décalage connu.
+
+## La lecture s’arrête ou le curseur ne correspond pas à l’image
+
+La lecture s’arrête à la dernière image, lorsque vous masquez l’onglet ou
+lorsque vous choisissez manuellement une image. Essayez l’[exemple synthétique à quatre images](../../examples/consumer/playback.html#synthetic).
+Sélectionnez l’image 4 et choisissez **Lecture**. La première image devrait
+réapparaître avec la valeur 144 au centre. À la fin, le bouton devrait de
+nouveau indiquer **Lecture**.
+
+En cas d’échec du chargement ou du rendu d’une image, vérifiez
+`viewer.selection`. Si une sélection existe, la visionneuse a conservé une
+mesure. Rétablissez le curseur à partir de `selection.frame` et réessayez
+quand l’image sera disponible. Si la sélection est nulle, effacez la valeur,
+désactivez la lecture et rechargez le fichier.
+
+## Mon application signale la même erreur deux fois
+
+Utilisez un seul [message d’état](../../examples/consumer/playback.mjs) visible
+avec `role="status"`. Gardez confidentiels les exceptions brutes, les noms
+de fichiers et les URL sources. Pour chaque opération, choisissez un seul
+moyen de signaler les erreurs.
+
+| Opération | Traitement par l’application hôte |
+| --- | --- |
+| Ouvrir une image | Interceptez le rejet de la promesse de `load()`. Un événement d’erreur peut survenir en même temps à l’étape `load`. L’[exemple de première image](../../examples/consumer/index.mjs) s’abonne après la résolution de la promesse pour détecter les erreurs d’affichage ultérieures. |
+| Changer d’image ou rétablir une mesure | Interceptez le rejet de `setFrame()` ou de `restoreFinding()`. Ignorez les requêtes remplacées. Conservez la dernière sélection vérifiée si l’image reste disponible. |
+| Démarrer la lecture | Interceptez les exceptions synchrones de `play()`. Un échec ultérieur, même lors d’un démarrage différé après un changement d’image, interrompt la lecture et signale une erreur à l’étape `playback`. Utilisez l’événement `playback` pour actualiser le bouton. |
+| Afficher un volume | En cas d’erreur à l’étape `volume`, vérifiez `volumeMode` et proposez les coupes encore disponibles. Évitez un deuxième message pour le même retour aux coupes. |
+
+## Le point ou la valeur semble incorrect
+
+- Comparez d’abord les indices du voxel dans le fichier et l’indice de
+  l’image à partir de zéro. Le curseur de l’exemple affiche **1** pour
+  l’image d’indice zéro. Lisez `viewer.selection.value` après le chargement.
+  Zéro est une mesure. Un échantillon absent donne `null`.
+- Les indices de stockage, les indices orientés en RAS et les coordonnées
+  physiques en millimètres décrivent des espaces distincts. Examinez la
+  [transformation choisie et les unités](../formats/nifti-affine.md) avant
+  de lier deux images. L’ordre de stockage ne suffit pas pour déterminer
+  la gauche et la droite anatomiques.
+- Le centre par défaut utilise `floor(length / 2)` sur chaque axe de stockage.
+  Pour une image réfléchie de dimensions paires, une application hôte qui
+  utilise les indices RAS peut choisir l’autre voxel central. Consultez la
+  section sur le [choix du centre](../../src/viewer/README.md#choose-a-centre-on-load-and-reset).
+
+## Les coupes s’affichent, mais la 3D manque
+
+Après le chargement, essayez `await viewer.setVolume("alongside")`. Vérifiez
+`viewer.volumeMode` et gardez les coupes utilisables si le mode est `"off"`.
+Le moteur de rendu facultatif exige WebGL2, `ResizeObserver` et un contexte
+graphique fonctionnel. Vérifiez le chargement du module dynamique et
+l’[espace disponible pour le panneau 3D](embedding.md#size-the-3d-panel).
+Dans la feuille de style de l’application hôte, conservez un indicateur de
+focus visible pour la navigation au clavier.
+
+## L’exportation en PNG échoue
+
+Attendez la fin du rendu de l’image demandée. Essayez
+`await viewer.exportPNG(1024)` avec les coupes visibles. Si seul le volume
+est visible, utilisez `await viewer.exportPNG({ panels: "visible" })`.
+Si un canevas perd son contexte graphique, attendez que l’affichage se
+rétablisse avant de réessayer. En cas d’échec, rouvrez l’image. Prévoyez
+assez d’espace dans les dimensions demandées pour la légende, qui doit
+tenir sur deux lignes au maximum. Évitez tout texte ou toute image permettant
+d’identifier une personne dans les exemples partagés.
+
+## D’anciennes vues ou des canevas en double restent affichés
+
+Utilisez une seule visionneuse par élément. Rappelez `viewer.load` sur cette
+instance ou libérez-la avant d’en créer une autre. Au retrait du panneau,
+appelez `viewer.dispose()`, même si la lecture a échoué ou reste en attente.
+Retirez vos gestionnaires d’événements et libérez les entrées empruntées
+dès qu’aucune visionneuse ne les utilise. Les [exemples de composants](integrations.md)
+montrent comment faire le nettoyage au changement de fichier et au démontage.
+
+## Demander de l’aide
+
+Envoyez un exemple minimal à l’équipe qui vous a fourni la version préliminaire.
+Précisez la version de l’archive ou la révision Git, le navigateur, le système
+d’exploitation, l’exemple de départ, les étapes à suivre et les résultats
+attendus et observés. Ajoutez l’étape de l’erreur ou un bref message sans
+renseignements confidentiels.
+
+Utilisez l’[image synthétique](../../examples/consumer/index.html#synthetic).
+Excluez de vos signalements les images réelles, les noms, les chemins, les
+jetons d’accès, les URL privées, les métadonnées, les captures d’écran et
+les mesures enregistrées. Si le problème se limite à un fichier particulier,
+décrivez son format et l’échec sans transmettre le fichier.

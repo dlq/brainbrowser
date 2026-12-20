@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 export function setup({ viewer, controls, host, guide, signal }) {
   controls.innerHTML = `
-    <button type="button" aria-pressed="true">Neurological</button>
-    <button type="button" aria-pressed="false">Radiological</button>`;
+    <button type="button" value="neurological" aria-pressed="true">Neurological</button>
+    <button type="button" value="radiological" aria-pressed="false">Radiological</button>`;
   for (const button of controls.children) {
     button.onclick = () => {
-      viewer.setDisplay({ convention: button.textContent.toLowerCase() });
+      viewer.setDisplay({ convention: button.value });
       for (const item of controls.children) item.setAttribute("aria-pressed", item === button);
     };
   }

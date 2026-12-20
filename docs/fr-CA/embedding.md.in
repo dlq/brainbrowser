@@ -1,0 +1,187 @@
+# Intégrer la visionneuse dans un sous-répertoire
+
+L’exemple public permet de fermer une visionneuse tout en laissant l’autre
+ouverte. L’exemple en HTML simple ci-dessous ouvre un fichier local `.nii`
+non compressé dans deux vues axiales dont les conventions d’affichage
+diffèrent. L’application hôte fournit le sélecteur de fichiers et ferme
+les deux visionneuses ensemble.
+
+Les [mesures enregistrées portables](../../src/viewer/README.md#portable-findings)
+permettent de transmettre d’une application hôte à l’autre un voxel vérifié,
+l’image sélectionnée, les paramètres d’affichage et une note.
+
+## Installer le paquet privé
+
+[Installez l’archive de la visionneuse](installation.md#install-in-your-app)
+dans votre application hôte. Le [paquet de la visionneuse](../../src/viewer/README.md)
+comprend les modules de géométrie et les fichiers nécessaires à une application
+qui regroupe ses modules ou à une page HTML simple.
+
+Un regroupeur de modules peut importer `createViewer` de `@brainbrowser/viewer`.
+En HTML simple, publiez le contenu de `node_modules/@brainbrowser/viewer/dist/`
+dans le répertoire `vendor/` de l’application hôte. Gardez `vendor/viewer/` et
+`vendor/geometry/` côte à côte et servez les fichiers `.mjs` avec le type
+`text/javascript`. Conservez les avis du paquet lors du déploiement.
+
+## Servir la page
+
+Pour une page à l’adresse `/portal/tools/scan/`, placez `index.html`,
+`host.mjs` et `vendor/` dans ce répertoire. Cet exemple utilise un module
+externe et des URL relatives. Vous pouvez utiliser l’en-tête de réponse
+HTTP suivant.
+
+<!-- code -->
+
+Cette politique autorise les modules, les icônes et les données de même
+origine et empêche l’intégration de la page dans un cadre. Si l’application
+hôte utilise des cadres, elle doit préciser quels ancêtres sont fiables.
+La visionneuse de coupes fonctionne sans processus de travail Web, feuille
+de style externe ni réseau de diffusion de contenu.
+
+Enregistrez ce qui suit dans `index.html`.
+
+<!-- code -->
+
+Enregistrez ce module dans `host.mjs`. Chaque visionneuse a son propre état
+de navigation. Grâce au signal commun, l’application hôte peut annuler les
+deux lectures à la fermeture de l’image ou au choix d’un autre fichier.
+
+<!-- code -->
+
+Utilisez la touche Tab pour atteindre une coupe, puis les touches fléchées
+pour déplacer le réticule. Cliquez ou touchez l’écran pour choisir un voxel.
+En l’absence de transformation ou en cas d’ambiguïté, les vignettes montrent
+les axes de stockage. La convention d’affichage ne permet alors pas de
+distinguer la gauche et la droite anatomiques. L’accès paginé exige une
+source non compressée et assez de mémoire pour une image. Pour gzip,
+utilisez le chargement séquentiel.
+
+Chaque visionneuse dispose d’une zone d’état qui annonce les sélections
+au clavier sans interrompre la lecture en cours. L’exemple attribue
+`aria-live="off"` aux sorties de l’application hôte pour éviter une deuxième
+annonce lors d’un changement de valeur ou une annonce par image pendant la
+lecture. Gardez un nom accessible stable pour chaque section de l’application
+hôte. Le panneau 3D facultatif permet aussi la [sélection au clavier](../../src/viewer/README.md#keyboard-controls).
+Si un changement de mode masque la coupe active, le focus passe au volume.
+La désactivation de la 3D ou la perte du contexte graphique ramène le focus
+sur une coupe visible. Une commande de l’application hôte située hors de la
+visionneuse garde le focus lors d’un changement de mode.
+
+Un événement de saisie déplace le curseur natif avant le rendu de l’image.
+Mettez à jour sa valeur et son texte accessible à l’événement `selection`.
+Si `setFrame` échoue, ramenez le curseur à `viewer.selection.frame` en
+respectant la numérotation de l’application hôte, puis effacez l’avertissement
+dès qu’un nouvel essai réussit. Ignorez les requêtes remplacées (`AbortError`).
+Si la reprise échoue, la visionneuse signale une erreur de chargement et
+efface l’image. Désactivez aussi le curseur et effacez les valeurs affichées
+par l’application hôte.
+
+Si plusieurs canevas 2D signalent une perte de contexte, la visionneuse
+attend le rétablissement du dernier panneau avant de redessiner la grille.
+L’[exportation en PNG](../../test/verify-playback.mjs) échoue tant qu’un
+panneau reste vide. Depuis la version dev.41, toute modification d’image ou
+de couche nécessitant un panneau indisponible échoue et conserve la sélection
+précédente. Réessayez après le rétablissement. Avec dev.40, une modification
+pendant la reprise peut aussi effacer l’image. Depuis dev.42, une
+[sélection 3D liée](../../test/verify-embedding.mjs) nécessitant un panneau
+indisponible conserve la sélection courante et invite à réessayer dans la
+zone d’état 3D. Les appels directs à `setPosition` lèvent toujours une
+exception. Depuis dev.43, l’exportation détecte aussi l’effacement de la
+matrice de pixels d’une coupe même si le navigateur n’a signalé aucune
+perte de contexte. Redessinez avec `viewer.setDisplay({})` et examinez la
+grille avant de réessayer. En cas d’erreur `load`, rechargez d’abord l’image.
+
+## Dimensionner le panneau 3D
+
+Lorsque vous activez une vue 3D, fixez les limites du panneau dans la feuille
+de style de l’application hôte. La visionneuse ajuste le canevas au panneau
+et utilise la même zone pour la sélection au pointeur et au clavier. Cette
+règle donne à une instance un panneau carré d’une largeur maximale de 36 rem.
+
+<!-- code -->
+
+Si vous indiquez uniquement la largeur, le panneau adopte un rapport de 2:1.
+Évitez d’imposer une autre taille à son canevas avec `!important`.
+
+## Vérifier le paquet dans un navigateur
+
+Le [test d’intégration](../../test/verify-embedding.mjs) crée une archive de
+la visionneuse courante dans une arborescence temporaire et l’installe
+hors ligne. Le gestionnaire de requêtes local de Playwright sert uniquement
+les modules installés et un jeu de données synthétiques. Le test vérifie le
+focus au clavier, les gestes tactiles, les échelles d’affichage 1× et 2×,
+la réduction des animations, deux palettes de couleurs, la lecture simultanée,
+l’annulation et le remontage pendant qu’une ancienne lecture reste en attente.
+Une rampe de 5 × 5 × 3 voxels donne au centre la valeur 122 à l’image d’indice
+zéro et 3122 à l’image d’indice trois.
+
+Les tests vérifient les régions nommées, le focus au clavier et la valeur
+du voxel sélectionné dans les trois moteurs de Playwright. Dans Chromium,
+ils interrogent aussi l’[arbre d’accessibilité du navigateur](../../test/verify-accessibility.mjs)
+pour vérifier les noms et descriptions calculés, les raccourcis, le focus,
+les propriétés des régions dynamiques, les limites du curseur et le texte
+des annonces. Ces vérifications couvrent aussi le remontage de la mosaïque
+et le retrait final des commandes de l’application hôte.
+
+Sous macOS, le [test facultatif d’accessibilité native](../../test/accessibility/README.md)
+examine la visionneuse installée au moyen des API du système dans une
+WKWebView distincte. Il couvre le focus des panneaux, les valeurs après
+recalage, les notifications du curseur et la libération des ressources
+pendant que la fenêtre hôte est inactive. Il exige une autorisation
+d’accessibilité déjà accordée et laisse les réglages du système intacts.
+
+Pour l’[essai manuel avec un lecteur d’écran](../../test/accessibility/README.md#manual-screen-reader-trial),
+exécutez `npm run review` après la configuration et ouvrez la
+[démonstration de la visionneuse](http://127.0.0.1:8011/viewer/).
+L’essai indique les valeurs attendues et fournit une fiche pour consigner
+les annonces entendues, le focus au clavier et les raccourcis interceptés
+par les technologies d’assistance.
+
+Exécutez les [tests de navigateur](../../test/README.md#command-line) pour
+Chromium, Firefox ou WebKit. Pour vérifier un navigateur et une carte graphique
+précis sans WebDriver, exécutez cette commande à la racine de votre copie
+locale après la configuration.
+
+<!-- code -->
+
+Ouvrez l’URL locale affichée dans le navigateur cible dans les deux minutes
+qui suivent. La page exécute le test synthétique et renvoie le résultat
+au processus local. Vous pouvez ensuite la fermer. Aucune autorisation
+d’automatisation du navigateur n’est nécessaire. Comparez l’empreinte de
+l’archive de la visionneuse à celle de la [version privée](../../PLANS.md#current-phase--stabilize-the-private-build).
+Conservez les renseignements sur le navigateur, les valeurs des pixels et
+des sélections ainsi que les détails du système, du processeur graphique et
+du pilote. Ce mode exige WebGL2. Le rayon traversant cinq voxels devrait
+donner RVB (253, 253, 253) à une unité près. Une perte simulée du contexte
+d’une coupe devrait conserver la valeur 122. Après le rétablissement, la
+même sélection donne 102.
+
+Pour un essai automatisé de Safari sur un Mac déjà configuré pour WebDriver,
+utilisez la commande par défaut.
+
+<!-- code -->
+
+Le [flux de travail des tests de navigateur](../../.github/workflows/browser-tests.yml)
+applique la [configuration WebDriver d’Apple](https://developer.apple.com/documentation/safari-developer-tools/macos-enabling-webdriver)
+uniquement dans sa machine virtuelle macOS temporaire hébergée par GitHub.
+La commande locale exige une autorisation préalable.
+
+La commande de test de Safari démarre son propre pilote local et sert
+uniquement un cas synthétique sur un port temporaire de l’interface de
+bouclage. Elle vérifie les étiquettes recalées, les sélections en miroir,
+les valeurs obtenues au clavier et avec le curseur, les pixels PNG, la
+restauration d’une session simple et la libération des ressources. Elle
+transfère une mesure enregistrée en mode paginé entre deux instances et
+vérifie qu’une valeur modifiée ne peut pas entraîner l’affichage de la
+mauvaise image. Un rayon connu de cinq voxels vérifie WebGL2 si ce dernier
+est disponible. Si l’initialisation du volume échoue, un canevas distinct
+doit lui aussi être privé de contexte WebGL2 ou échouer à compiler un
+nuanceur minimal. Le test exige alors le retour aux coupes et indique que
+la 3D reste à vérifier. Les préférences d’automatisation restent intactes.
+Pour valider la 3D sur le matériel cible avant une publication, exécutez
+`BB_REQUIRE_WEBGL2=1 node test/safari.mjs`. Ce test échoue si Safari ne
+peut afficher que des coupes. Le code de sortie 2 indique que Safari ou
+une session était indisponible. Considérez ce cas comme non testé. Une
+réussite sous WebKit constitue un résultat distinct. Avant le déploiement,
+vérifiez séparément les autorisations de l’application hôte cible, l’ordre
+de navigation et le lecteur d’écran.

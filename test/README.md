@@ -45,8 +45,10 @@ to combine the results for a specific revision.
 
 After setup and Chromium installation, `npm run test:pages` builds and
 checks the [public site](../docs/design/pages.md) under a project path.
-It checks the published files, followable links, both API searches and
-the gallery and the examples. Use `node test/pages.mjs https://dlq.ca/brainbrowser/`
+It checks the published files, links, both API searches, the gallery and
+the examples. The [language tests](locales.mjs) pair every Canadian English
+page with its Canadian French translation, compare bookmarks, code and
+signatures, and exercise keyboard navigation, search and sample handoffs. Use `node test/pages.mjs https://dlq.ca/brainbrowser/`
 to repeat the browser checks against the deployed fork. Set `BROWSER_ENGINE`
 to `firefox` or `webkit` to check the same build in those engines. The
 [accessibility checks](consumer-access.mjs) cover contrast, keyboard focus

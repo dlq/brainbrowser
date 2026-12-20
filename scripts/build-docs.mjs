@@ -10,6 +10,7 @@ import { Marked, Renderer } from "marked";
 import { writeReference } from "./api-reference.mjs";
 import { writeClassicReference } from "./classic-api.mjs";
 import { scans } from "../examples/consumer/scans.mjs";
+import { frenchGuide, label, languageLink, localize, localizeReference, localizeScript } from "./docs/locales.mjs";
 import { buildSearch } from "./docs/search.mjs";
 import { starterSource } from "./starters.mjs";
 import { exampleCode } from "./docs/example-code.mjs";
@@ -22,13 +23,16 @@ const publishing = process.argv.includes("--pages");
 const outDir = publishing ? "build/pages" : "build/docs";
 const output = join(root, outDir);
 const read = path => readFileSync(join(root, path), "utf8");
-const assets = ["api.html", "classic-api.html"];
+const references = ["api.html", "classic-api.html"];
+const assets = [];
 const files = new Map();
 function write(file, data) {
-  if (file === "docs.css" || file === "examples/examples.css") {
+  if (file.endsWith("docs.css") || file === "examples/examples.css") {
     data += read("examples/consumer/signal.css") + read("scripts/docs/example-code.css");
   }
-  if (/^examples\/\w+\.(mjs|css)$/.test(file)) files.set(file.slice(9), data);
+  if (/^examples\/\w+\.(mjs|css)$/.test(file)) {
+    files.set(file.slice(9), data);
+  }
   writeFileSync(join(output, file), data);
   assets.push(file);
 }
@@ -59,14 +63,14 @@ const groups = {
     classic: "Classic viewers", "classic-api": "Classic API", migration: "Migration"
   },
   Project: {
-    credits: "Citation and contributors", support: "API support and license", project: "Contributing"
+    credits: "Citation and contributors", support: "API support and licence", project: "Contributing"
   }
 };
 const formats = ["progressive", "nifti-codec", "nifti-affine", "mgh", "dicom"];
 const pages = new Map();
 for (const group of Object.values(groups)) {
   for (const [key, title] of Object.entries(group)) {
-    if (assets.includes(key + ".html")) continue;
+    if (references.includes(key + ".html")) continue;
     const source = ["viewer", "geometry"].includes(key) ? `src/${key}/README.md` :
       `docs/${formats.includes(key) ? "formats" : "guides"}/${key === "index" ? "overview" : key}.md`;
     pages.set(source, { key, title });
@@ -141,16 +145,6 @@ export async function load(bytes, id) {
     for (const path of samples.filter(path => !path.endsWith(".html"))) {
       write("examples/" + path, read("examples/consumer/" + path));
     }
-    for (const path of samples.filter(path => path.endsWith(".html"))) {
-      const source = read("examples/consumer/" + path)
-        .replace('<html lang="en">', publishing ? '<html lang="en" data-mri>' : '<html lang="en">')
-        .replace("<strong>BrainBrowser</strong>", '<a href="../index.html"><span>Brain</span>Browser Docs</a>')
-        .replace('<a href="./sample.mjs">Sample source</a>', '<a href="../examples.html#scan-sources">Scan sources</a>')
-        .replace("</footer>", ' · <a href="../support.html#source-and-license">Source and license</a></footer>');
-      const demo = path === "review.html" ? "qc" : path.split(".")[0];
-      const code = exampleCode(demo, source, files, escape, true);
-      write("examples/" + path, source.replace("</main>", () => code + "\n</main>"));
-    }
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
@@ -189,18 +183,19 @@ function highlight(text, lang) {
     });
 }
 
-const index = [];
-function render(source, page) {
+function render(source, page, { fr, index, files, emit }) {
   const main = page.key === "index" || page.key === "examples";
-  const preview = !publishing ? "" : main ? read("scripts/docs/preview.html") : guidePreview(page.key);
-  const markdown = read(source);
+  const preview = localize(!publishing ? "" : main ? read("scripts/docs/preview.html") : guidePreview(page.key), fr);
+  const markdown = fr ? frenchGuide(page.key, read(source), read("docs/fr-CA/" + page.key + ".md.in")) : read(source);
+  const idsByPosition = fr ? [...page.headings] : [];
+  if (!fr) page.headings = [];
   const marker = "<!-- MRI preview -->";
   const headings = [];
   const ids = new Set();
   const renderer = new Renderer();
   renderer.link = function(token) {
     if (!publishing && page.key === "index" && token.href === "installation.md#get-the-viewer-archive") {
-      return `<a download href="./${packages[0].file}">Download the viewer</a>`;
+      return `<a download href="./${packages[0].file}">${label("Download the viewer", fr)}</a>`;
     }
     const href = target(source, token.href);
     if (token.href === "../../scripts/starters.mjs") {
@@ -213,7 +208,7 @@ function render(source, page) {
   };
   renderer.html = ({ text }) => {
     if (text.trim() === marker) return preview;
-    if (page.key === "examples" && text.trim() === "<!-- Example gallery -->") return gallery(publishing);
+    if (page.key === "examples" && text.trim() === "<!-- Example gallery -->") return localize(gallery(publishing), fr);
     return escape(text);
   };
   renderer.paragraph = function(token) {
@@ -227,6 +222,11 @@ function render(source, page) {
     const base = title.toLowerCase().replace(/[^\p{L}\p{N}_ -]/gu, "").replaceAll(" ", "-");
     let id = base;
     for (let n = 1; ids.has(id); n++) id = base + "-" + n;
+    if (fr) {
+      const original = idsByPosition.shift();
+      if (original?.depth !== depth) throw Error("Heading mismatch in " + page.key + ": " + text);
+      id = original.id;
+    } else page.headings.push({ id, depth });
     ids.add(id);
     if (depth === 2) headings.push({ title, id });
     const label = tokens.map(token => {
@@ -241,9 +241,11 @@ function render(source, page) {
     const type = lang?.split(/\s/)[0];
     const code = highlight(text, type);
     return `<div class="snippet"><pre><code class="${type === "sh" ? "shell" : "source"}">${code}</code></pre>` +
-      '<button type="button" aria-label="Copy code" title="Copy code"></button></div>';
+      `<button type="button" aria-label="${label("Copy code", fr)}" title="${label("Copy code", fr)}"></button></div>`;
   };
   let article = new Marked({ renderer }).parse(markdown);
+  if (!fr && source.startsWith("src/")) article = localize(article, false);
+  if (idsByPosition.length) throw Error("Missing French heading in " + page.key);
   if (preview && !markdown.includes(marker)) {
     const after = page.key === "nifti-codec" ? "</button></div>" :
       page.key === "support" ? "</table>" : "</h1>";
@@ -253,12 +255,12 @@ function render(source, page) {
     const match = section.match(/^<h[123] id="([^"]*)">(.*?)<\/h[123]>/);
     if (!match) continue;
     const plain = html => html.replaceAll(wordmark, "BrainBrowser").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
-    index.push([page.key + ".html#" + match[1], page.title, plain(match[2]), plain(section).toLowerCase()]);
+    index.push([page.key + ".html#" + match[1], label(page.title, fr), plain(match[2]), plain(section).toLowerCase()]);
   }
   // Exclude the source listing from the guide search and table of contents.
   if (preview) {
     const demo = main ? "preview" : preview.match(/data-demo="(\w+)"/)[1];
-    article = article.replace(preview, () => preview + exampleCode(demo, preview, files, escape));
+    article = article.replace(preview, () => preview + localize(exampleCode(demo, preview, files, escape), fr));
   }
   const navigation = Object.entries(groups).map(([name, links]) => `<h2>${headingText(escape(name))}</h2>` +
     Object.entries(links).map(([key, label]) =>
@@ -268,11 +270,11 @@ function render(source, page) {
     const label = id + " " + version.replace("0.0.0-", "");
     return publishing ? label : `<a download href="./${file}">${label}</a>`;
   }).join(" · ");
-  write(page.key + ".html", `<!doctype html>
-<html lang="en"${preview ? " data-mri" : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${page.title} · BrainBrowser Docs</title>
+  emit(page.key + ".html", localize(`<!doctype html>
+<html lang="${fr ? "fr-CA" : "en-CA"}"${preview ? " data-mri" : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${label(page.title, fr)} · BrainBrowser Docs</title>
 <link rel="stylesheet" href="docs.css">
-<script defer src="search.js"></script><script defer src="docs.js"></script></head>
+<script defer src="language.js"></script><script defer src="search.js"></script><script defer src="docs.js"></script></head>
 <body><a class="skip" href="#content">Skip to content</a>
 <header>
   <a class="brand" href="index.html">${wordmark} <span class="docs-label">Docs</span></a>
@@ -281,29 +283,70 @@ function render(source, page) {
     <input id="query" type="search" autocomplete="off" aria-label="Search the docs" placeholder="Search guides and API…" aria-controls="matches">
     <kbd>/</kbd><div id="matches" hidden></div>
   </div>
-  <div class="links"><a href="api.html">API reference</a><a href="${repository}">GitHub ↗</a></div>
+  <div class="links"><a href="api.html">API reference</a>${languageLink(page.key + ".html", fr)}<a href="${repository}">GitHub ↗</a></div>
 </header>
 <div class="layout">
   <nav id="navigation" aria-label="Documentation">${navigation}</nav>
-  <main id="content" tabindex="-1"><article data-page="${page.key}">${article}</article>
+  <main id="content" tabindex="-1"><article data-page="${page.key}"><!-- guide --></article>
   <footer><strong>${publishing ? "Development preview" : "Private packages"}</strong> · ${versions}<br>
-  <a href="credits.html">Citation and contributors</a> · <a href="examples/LICENSE">AGPL-3.0-or-later</a> · <a href="${blobBase}${source}">View source ↗</a></footer></main>
+  <a href="credits.html">Citation and contributors</a> · <a href="examples/LICENSE">AGPL-3.0-or-later</a> · <a href="${blobBase}${fr ? "docs/fr-CA/" + page.key + ".md.in" : source}">View source ↗</a></footer></main>
   <aside>${toc ? "<h2>On this page</h2>" + toc : ""}</aside>
-</div></body></html>`);
+</div></body></html>`, fr).replace("<!-- guide -->", () => article));
+}
+
+function edition(fr) {
+  const prefix = fr ? "fr/" : "";
+  const folder = join(output, prefix);
+  const index = [];
+  const sources = new Map();
+  mkdirSync(join(folder, "examples"), { recursive: true });
+  function emit(file, data) {
+    // Both editions use the same verified scans, installed modules and archives.
+    if (fr && file.endsWith(".html")) {
+      data = data.replaceAll('src="examples/gallery/', 'src="../examples/gallery/')
+        .replaceAll('href="examples/LICENSE"', 'href="../examples/LICENSE"')
+        .replaceAll('href="examples/starter.mjs"', 'href="../examples/starter.mjs"')
+        .replaceAll('href="./brainbrowser-', 'href="../brainbrowser-');
+    }
+    write(prefix + file, data);
+  }
+  for (const [name, source] of files) {
+    const contents = fr && name.endsWith(".mjs") ? localizeScript(source, true)
+      .replaceAll('"./vendor/', '"../../examples/vendor/')
+      .replaceAll('new URL("./', 'new URL("../../examples/') : source;
+    sources.set(name, contents);
+    if (fr) emit("examples/" + name, contents);
+  }
+  for (const path of samples.filter(path => path.endsWith(".html"))) {
+    const file = "examples/" + path;
+    const source = localize(read("examples/consumer/" + path)
+      .replace('<html lang="en">', '<html lang="' + (fr ? "fr-CA" : "en-CA") + '"' + (publishing ? " data-mri" : "") + '>')
+      .replace("<strong>BrainBrowser</strong>", '<a href="../index.html"><span>Brain</span>Browser Docs</a>')
+      .replace("</nav>", languageLink(file, fr) + "</nav>")
+      .replace("</header>", '</header><script defer src="../language.js"></script>')
+      .replace('<a href="./sample.mjs">Sample source</a>', '<a href="../examples.html#scan-sources">Scan sources</a>')
+      .replace("</footer>", ' · <a href="../support.html#source-and-license">Source and licence</a></footer>'), fr);
+    const demo = path === "review.html" ? "qc" : path.split(".")[0];
+    const code = localize(exampleCode(demo, source, sources, escape, true), fr);
+    emit(file, source.replace("</main>", () => code + "\n</main>"));
+  }
+  writeReference(root, undefined, "./index.html", folder);
+  writeClassicReference(root, folder, blobBase);
+  for (const file of references) emit(file, localizeReference(readFileSync(join(folder, file), "utf8"), file, fr));
+  emit("api.css", read("scripts/docs/api.css"));
+  emit("language.js", read("scripts/docs/language.js"));
+  emit("docs.css", read("scripts/docs/docs.css") + "\n" + read("scripts/docs/gallery.css"));
+  emit("docs.js", localizeScript(read("scripts/docs/docs.js") + "\n" + read("scripts/docs/gallery.js"), fr));
+  for (const [source, page] of pages) render(source, page, { fr, index, files: sources, emit });
+  emit("search.js", buildSearch(folder, index, fr));
 }
 
 if (publishing) rmSync(output, { recursive: true, force: true });
 mkdirSync(output, { recursive: true });
 installExamples();
 write("examples/starter.mjs", starterSource(read));
-writeReference(root, undefined, "./index.html", output);
-writeClassicReference(root, output, blobBase);
-write("api.css", read("scripts/docs/api.css"));
-for (const ext of ["css", "js"]) {
-  write("docs." + ext, read("scripts/docs/docs." + ext) + "\n" + read("scripts/docs/gallery." + ext));
-}
-for (const [source, page] of pages) render(source, page);
-write("search.js", buildSearch(output, index));
+edition(false);
+edition(true);
 if (!publishing) {
   assets.push("examples/LICENSE", ...packages.map(pkg => pkg.file));
   for (const path of readdirSync(join(output, "examples/vendor"), { recursive: true })) {
@@ -313,4 +356,4 @@ if (!publishing) {
   // Keep the dependency-free launcher outside the HTTP routes.
   copyFileSync(join(root, "scripts/docs/serve.mjs"), join(output, "serve.mjs"));
 }
-console.log(`Built ${pages.size} guides, two API references and four examples in ${outDir}`);
+console.log(`Built ${pages.size} guides, two API references and four examples in en-CA and fr-CA in ${outDir}`);

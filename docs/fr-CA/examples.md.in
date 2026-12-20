@@ -1,0 +1,102 @@
+# Exemples
+
+Choisissez un point dans une coupe et repérez-le dans les deux autres.
+Faites glisser le réticule ou utilisez les touches fléchées pour vous
+déplacer d’un voxel à la fois. [Ouvrez votre propre fichier NIfTI](../../examples/consumer/index.html)
+dans cet onglet ou [parcourez la galerie](#example-gallery).
+
+<!-- MRI preview -->
+
+## Galerie d’exemples
+
+Sélectionnez un titre pour essayer l’exemple dans votre [navigateur](formats.md#browser-requirements).
+**Code source** ouvre les fichiers sur la même page que la visionneuse.
+Sur le site public, **Aperçu** change la vue ci-dessus. Le guide hors
+ligne utilise des images synthétiques.
+
+<!-- Example gallery -->
+
+## Première image
+
+[Ouvrez la visionneuse](../../examples/consumer/index.html) et choisissez
+**Ouvrir un fichier NIfTI** pour examiner une image locale. Le fichier
+reste dans votre onglet. Essayez **Comparer les images** avec une deuxième
+image déjà recalée sur la première, ou **Enregistrer en PNG** pour conserver
+une capture. Sur le site public, l’IRM T1 par défaut donne la valeur **48**
+au voxel d’indices de stockage (88, 96, 88). Essayez de
+[faire pivoter le rendu 3D en coupe](cutaway.md) ou de
+[sélectionner un point sur le cortex](surface-link.md).
+
+[Code de la visionneuse](../../examples/consumer/index.mjs) · [Intégrer la visionneuse](integrations.md)
+
+## Lecture
+
+[Ouvrez la page de lecture](../../examples/consumer/playback.html), sélectionnez
+un point et observez sa valeur en déplaçant le curseur. L’exemple public
+présente huit images d’IRMf au repos acquises à deux secondes d’intervalle.
+La lecture est quatre fois plus rapide que l’acquisition. Cliquez sur la
+courbe pour afficher une image. La numérotation commence à 1 sur le curseur
+et à 0 dans l’API.
+
+**Afficher les variations** compare chaque voxel à sa propre moyenne sur les
+huit images. L’exemple public superpose le signal d’IRMf à 3 mm à une image
+T1 de référence à 1 mm après recalage. Le violet et le bleu indiquent une
+baisse, le vert et le jaune une hausse. Les variations de moins de 5 unités
+de signal restent en gris. L’échelle de couleurs sature à ±12 unités.
+Ces seuils d’affichage n’ont aucune signification statistique. Les mouvements,
+les processus physiologiques et le bruit peuvent modifier le signal.
+Désactivez la superposition pour voir les images d’origine. La courbe et
+la valeur affichée pour le voxel correspondent toujours aux données d’origine.
+
+Au voxel de départ, comparez les images 1 et 6. Le signal passe de
+**174.348** à **160.304** pour une moyenne de **170.309**. Dans la page
+de lecture, choisissez **Mesures** pour examiner le même voxel dans la
+même image. Dans l’aperçu public de l’IRMf, choisissez **Ouvrir la
+visionneuse**, puis **Enregistrer une mesure**.
+
+[Code de la page de lecture](../../examples/consumer/playback.mjs) · [Tracer le signal d’un voxel](inspection.md) · [Intervalle entre les images](../../src/viewer/README.md#frame-timing)
+
+## Reproduire une mesure enregistrée
+
+[Enregistrez une mesure](../../examples/consumer/findings.html), choisissez
+un autre point, puis rétablissez la mesure. Développez **JSON enregistré**
+pour examiner la révision de la source, les coordonnées et la valeur mesurée.
+
+[Reproduire une mesure](reproducibility.md) · [Code de la page des mesures](../../examples/consumer/findings.mjs) · [Vérifier les mesures entre applications hôtes](../../src/viewer/README.md#portable-findings)
+
+Pour comparer deux mesures, ouvrez la [démonstration du contrôle de qualité par paires](../../examples/consumer/review.html).
+Comparez des différences connues entre deux images synthétiques, enregistrez
+les deux valeurs, puis [vérifiez le résultat](review.md#compare-two-scans-in-your-browser)
+après avoir changé de vue.
+
+## Provenance des images
+
+Les exemples publics utilisent [des images d’IRM et un maillage cortical sous licence CC0](../../examples/scans/README.md)
+provenant d’une même personne. L’IRM T1 présentée seule et l’IRMf utilisent
+des espaces de coordonnées distincts. La référence T1 de la page de lecture
+partage l’espace de l’IRMf. L’IRM T1, le rendu 3D en coupe et l’IRMf
+s’ouvrent au centre de l’image sélectionnée. La vue de la surface s’ouvre
+sur un point du cortex gauche et affiche la coupe T1 correspondante.
+
+Pour [vérifier les valeurs d’une image synthétique](installation.md#verify-an-installation)
+en ligne, ouvrez la [visionneuse](../../examples/consumer/index.html#synthetic),
+la page de [lecture](../../examples/consumer/playback.html#synthetic) ou celle des
+[mesures](../../examples/consumer/findings.html#synthetic). Au voxel d’indices
+de stockage (24, 24, 24), les valeurs sont **144, 160, 176 et 192**.
+
+## Réutiliser les exemples
+
+Pour créer votre propre visionneuse, [démarrez un projet](integrations.md#start-a-new-project)
+en HTML simple, en TypeScript, en React ou en Vue. Chaque projet de départ
+génère un fichier local `sample.nii` contenant les quatre valeurs de l’image
+synthétique ci-dessus.
+
+### Copier les exemples hors ligne
+
+Après `npm run docs:build`, exécutez `node build/docs/serve.mjs`. Pour
+réutiliser uniquement les exemples hors ligne, copiez `build/docs/examples/`
+avec ses modules générés, `vendor/` et `LICENSE`. Conservez côte à côte les
+dossiers de la visionneuse et de la géométrie dans `vendor/`. Servez les
+fichiers `.mjs` comme du JavaScript. Adaptez les liens de navigation si
+vous omettez les guides. Pour reproduire les exemples publics avec les
+données d’IRM, [générez le site Pages](../design/pages.md#build-and-verify).

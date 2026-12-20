@@ -1,0 +1,302 @@
+# Lire des images NIfTI en limitant la mémoire utilisée
+
+L’exemple public d’IRMf lit un fichier gzip en continu dans [une seule réponse HTTP](#one-http-response).
+La première image peut apparaître rapidement, puis les huit images restent
+en mémoire une fois le chargement terminé. Si l’acquisition complète
+dépasse votre limite, commencez par [lire une seule coupe](#read-just-the-selected-slice).
+
+Les [lecteurs paginé et séquentiel](../../src/geometry/progressive.mts)
+acceptent les mêmes [formats NIfTI-1 et NIfTI-2 en un seul fichier](nifti-codec.md)
+non compressé. Par défaut, ils exigent une transformation spatiale utilisable
+et des unités connues. Avec `allowIndexOnly: true`, vous pouvez examiner
+les indices stockés en l’absence de position physique. La visionneuse typée
+active ce mode et laisse les coordonnées manquantes à la valeur nulle.
+La visionneuse classique a son propre chargeur NIfTI-1.
+
+| Besoin | Fonction | Données conservées en mémoire |
+| --- | --- | --- |
+| Aller à une image ou examiner des coupes d’une grande acquisition | `openNiftiSeries` | Pages brutes demandées jusqu’à une limite fixe |
+| Lire le signal d’un voxel sur une longue série | `series.sampleSignal` | Cache de pages et liste limitée de paires indice-valeur |
+| Afficher un aperçu et terminer un transfert séquentiel | `loadProgressiveNifti` | Tous les octets bruts de l’image à la fin |
+| Lire des octets non compressés de taille totale inconnue | `loadNiftiStream` | Blocs d’image séquentiels et fragments de taille limitée |
+| Accéder à des membres gzip compressés indépendamment | `createIndexedGzipReader` et `openNiftiSeries` | Index des tailles, plage demandée, décodeur et cache de pages |
+| Lire en continu un membre gzip de taille décodée inconnue | `loadGzipNifti` | Blocs d’image séquentiels, tampons de transfert et décodeur de l’application hôte |
+| Échantillonner un fichier déjà en mémoire dans l’application hôte | `decodeNifti` | Vue sans copie sur les octets d’origine |
+
+## Lire uniquement la coupe sélectionnée
+
+Les exemples suivants utilisent la [visionneuse installée](../guides/installation.md)
+et le module de géométrie qu’elle contient.
+
+L’application hôte fournit une version immuable du fichier et sa taille
+exacte en octets. Chaque lecture doit renvoyer un `Uint8Array` de la
+longueur demandée, sans encodage du contenu. Pour un objet File du
+navigateur nommé `file`, ce petit adaptateur suffit.
+
+<!-- code -->
+
+L’ouverture ne lit que l’en-tête. Les indices d’image et de coupe Z stockée
+commencent à zéro. Prévoyez assez de mémoire pour une coupe et un transfert.
+Utilisez `loadFrame(t)` si une image entière tient dans `capacityBytes`.
+Pour annuler un seul accès, passez un signal facultatif à `loadFrame(t, signal)`
+ou à `loadSlice(t, k, signal)`. Les mêmes règles d’annulation que pour le
+[signal d’un voxel](#pin-a-remote-scan-and-read-its-signal) s’appliquent.
+Même si la lecture suivante démarre avant la résolution de la requête
+courante, l’annulation reste possible. L’application hôte peut fournir
+tout motif d’annulation, y compris `null`. Vérifiez `signal.aborted` avant
+de vous fier aux propriétés d’une erreur.
+
+Les requêtes s’exécutent une à la fois. Chaque chargement explicite met
+à jour l’ordre des pages selon leur dernière utilisation. L’échantillonnage
+est synchrone et ne déclenche aucune entrée-sortie. Une page absente ou
+un point extérieur donne `null`. Vérifiez la disponibilité avec
+`isResident(t, k)` avant d’interpréter une lacune. Attendez la fin de
+chaque chargement et utilisez ses valeurs avant de demander d’autres
+pages. Un plan oblique ou une série temporelle peut couvrir plusieurs pages.
+
+Pour une mesure sans charger toute une page, utilisez
+`await series.readVoxel(point, frame, signal)`. La fonction choisit le
+voxel stocké le plus proche. En cas d’absence du cache, elle ne lit que
+les octets de cette valeur sans modifier l’ordre des pages. L’indice
+d’image est obligatoire et le signal facultatif. Une position ou un indice
+hors limites entraîne un rejet. Une mesure non finie donne `null`.
+Dans une série int16 de 5 × 7 × 4 avec un en-tête de 352 octets, le voxel
+stocké (1, 2, 3) de l’image 3 commence à l’octet 1424. Si la page manque
+et que le tampon temporaire contient au moins deux octets, une seule
+requête de deux octets suffit.
+
+Chaque page contient des coupes stockées entières d’une même image.
+`pageBytes` fixe la taille maximale des pages. La dernière page d’une
+image peut être plus courte. Pour une image de 65 537 coupes d’un octet
+chacune, trois lectures de 32 Kio au plus suffisent, dernier octet compris.
+`cachedBytes` compte les octets d’image réellement en mémoire. `maxBytes`
+couvre les tampons des pages, y compris celles en cours de remplissage,
+et une plage en cours de transfert.
+
+Le cache contient au plus 4 096 pages pour limiter la mémoire de l’index.
+Une page peut nécessiter plusieurs transferts. Une image qui tient en
+mémoire avec une plage peut donc se charger au complet. Le remplacement
+d’une page peut évincer plusieurs pages plus courtes. Une lecture partielle
+ne rend jamais une nouvelle page accessible. La libération vide le cache
+et invalide les opérations en attente. Annulez aussi le contrôleur pour
+aviser la couche de transport de l’application hôte. Celle-ci gère
+l’authentification, la stabilité des révisions, les nouvelles tentatives
+et la libération des ressources.
+
+## Fixer la révision d’une image distante et lire son signal
+
+Obtenez de l’application hôte la taille exacte et l’ETag fort d’un fichier
+non compressé auquel vous avez accès. Gardez les guillemets de l’ETag.
+L’[adaptateur HTTP](../../src/geometry/stream.mts) fournit Range et If-Match
+à la fonction de requête de l’application. Il vérifie la réponse 206,
+la valeur exacte de Content-Range, l’ETag, l’encodage du contenu et le
+nombre d’octets reçus. Une réponse non conforme ne passe jamais en cache.
+Pour changer de révision, libérez l’ancienne série et ouvrez-en une autre
+avec les nouvelles métadonnées. Les serveurs d’une autre origine doivent
+autoriser ces en-têtes de requête et exposer les métadonnées de réponse.
+
+<!-- code -->
+
+Ici, `lifetime` est le contrôleur de la série dans l’application hôte.
+Appelez `probe.abort()` pour annuler uniquement la lecture du signal, y
+compris les opérations en attente, sans fermer la série. Une demande
+d’image ou de mesure annulée quitte immédiatement la file. Les autres
+gardent leur ordre. La lecture de la version immuable échoue même si le
+fournisseur n’a pas encore renvoyé les en-têtes. Si une réponse arrive
+plus tard, le lecteur annule la lecture de son corps. Même une lecture
+bloquée libère son verrou à l’annulation.
+
+L’annulation de la série rejette les opérations en cours et en attente
+avec le motif du signal de durée de vie. La fermeture libère le lecteur
+de l’application et le signal. Les appels suivants échouent puisque la
+série est fermée. Pour réessayer, ouvrez une nouvelle série.
+
+Transmettez au transport le signal fourni à `read`. Avec des signaux natifs
+du même environnement d’exécution et `AbortSignal.any`, chaque accès ou
+lecture du signal d’un voxel reçoit un signal combinant les durées de vie
+de l’opération et de la série. L’annulation de la série arrête le transfert
+sans modifier le contrôleur de la mesure. Avec des signaux personnalisés,
+des signaux d’un autre contexte ou d’anciens environnements d’exécution,
+le fournisseur reçoit tel quel le signal de l’opération. L’application
+hôte doit alors le lier à la durée de vie de la série pour que les deux
+types d’annulation arrêtent le transfert.
+
+Les fournisseurs en mémoire peuvent renvoyer des milliers de promesses
+déjà résolues sans laisser passer un événement clavier ou une minuterie
+d’annulation. Si `setTimeout` et `clearTimeout` sont disponibles, le lecteur
+rend la main toutes les 1 024 demandes de plage ou lectures en cache. Le
+corps de la réponse, l’entrée compressée et le flux décodé comptent chacun
+leurs fragments au même intervalle. Ces seuils par lecteur ne garantissent
+aucun délai. Sans minuterie, l’application hôte doit gérer l’ordonnancement
+par le lecteur ou le décodeur.
+
+Le lecteur détermine le centre d’un voxel avant la première requête. Il
+renvoie toutes les images jusqu’à la limite. Au-delà, il répartit les
+échantillons uniformément sur les indices d’origine et arrondit les
+demi-entiers vers le haut. Une limite de un sélectionne l’image zéro.
+Les valeurs non finies deviennent `null`. Un échantillonnage uniforme peut
+manquer les pics brefs. Si les extrêmes comptent, utilisez toutes les
+images et l’[enveloppe temporelle](../guides/inspection.md). Hors cache,
+comptez généralement une plage par valeur et par image sélectionnée.
+Si une seule valeur dépasse la taille de transfert permise, le lecteur
+la reconstitue par plages plus petites. Il refuse un espace de travail
+insuffisant avant d’évincer une page affichée. Prévoyez la mémoire de
+la liste de résultats séparément du cache et tenez compte de la latence.
+
+## Prévisualiser un transfert séquentiel
+
+<!-- code -->
+
+Pour une série, la fonction de rappel reçoit l’image zéro si l’en-tête,
+le remplissage et cette image tiennent dans `maxPreviewBytes`. Les lectures
+suivantes attendent la fin du rappel. Zéro le désactive. Une image unique
+est déjà l’image finale. Le chargeur vérifie la limite totale avant le
+transfert, puis alloue au besoin des blocs bruts de 8 Mio au plus.
+Conserver uniquement l’aperçu retient seulement l’image zéro. Une fois
+l’image complète, tous les voxels sont accessibles de façon synchrone.
+
+La mémoire doit suffire à la lecture de l’en-tête, puis aux données et à
+la plus grande lecture de données. La lecture de l’en-tête commence avec
+352 octets et une plage de 352 octets au plus. Étendre l’en-tête NIfTI-2
+exige 544 + 352 octets. Les limites excluent les allocations de l’application
+hôte, les tampons sous-jacents plus grands, les délais du ramasse-miettes,
+les structures internes de JavaScript et le rendu.
+
+## Lire un flux gzip avec des limites de taille distinctes
+
+Fournissez un itérable asynchrone d’octets compressés et un décodeur
+strict en continu. Cet exemple pour Node 24 utilise le décodeur de la
+plateforme et un flux d’entrée existant nommé `compressed`. L’application
+hôte contrôle le transport et le décodeur, y compris les tampons et
+l’annulation.
+
+<!-- code -->
+
+Le décodeur doit lire jusqu’à la fin, valider la fin du membre gzip et
+émettre des fragments non vides d’au plus `chunkBytes` octets. La bibliothèque
+limite l’entrée compressée, la sortie décodée et la taille déclarée par
+l’en-tête NIfTI. Dans `maxBytes`, elle réserve l’espace d’un fragment de
+sortie du décodeur en plus de la mémoire du lecteur séquentiel. La gestion
+interne de l’application hôte, y compris la lecture anticipée, reste hors
+de cette limite.
+
+Avec un `ReadableStream` natif, les chargeurs de géométrie libèrent le
+lecteur en cas de réussite et annulent toute lecture inachevée en cas
+d’échec ou d’interruption. Cette règle vaut pour l’entrée compressée et
+la sortie du décodeur, même si le fragment suivant n’arrive jamais.
+Pour un itérable asynchrone personnalisé, passez le même signal à son
+transport. Le chargeur appelle `return()` sur l’itérateur, qui peut devoir
+attendre le producteur sous-jacent.
+
+L’aperçu reste provisoire. Effacez-le si l’opération échoue. Pour conclure
+la lecture, il faut la quantité exacte de données, aucun octet décodé de
+plus et une fin de décodage sans erreur. Les [tests de flux](../../test/progressive-stream.test.mjs)
+couvrent les entrées octet par octet, les fins de flux retenues, l’annulation,
+les changements de révision, les plages trop longues et une somme de
+contrôle erronée après l’aperçu. L’accès aléatoire exige toujours une
+version immuable non compressée ou un adaptateur indexé de l’application hôte.
+
+## Une seule réponse HTTP
+
+Dans un navigateur, l’application hôte peut lancer une seule requête fetch
+dans `viewer.load()` ou `readScalarImage()`. Utilisez le signal fourni au
+rappel. La visionneuse pourra ainsi interrompre la requête avant l’arrivée
+des en-têtes, pendant l’aperçu ou après une erreur de décodage. L’application
+choisit l’URL, la politique d’accès et les vérifications d’état. Cet exemple
+suppose que le corps contient encore les octets du fichier gzip.
+
+<!-- code -->
+
+Le signal facultatif de l’appelant régit la durée de vie de l’image.
+Remplacer l’image ou libérer la visionneuse arrête le transfert sans
+annuler le contrôleur de l’appelant. Si l’application dispose déjà d’un
+corps de réponse, elle peut le passer directement. Conservez alors le
+contrôleur de la requête fetch initiale et annulez-le en cas d’interruption.
+Dans Firefox, libérer le lecteur peut laisser la connexion ouverte pendant
+que le serveur attend d’envoyer la suite.
+
+Si les octets arrivent déjà décompressés, omettez `compression`, y compris
+après un décodage HTTP transparent. Au besoin, fixez une [limite de transfert dans l’application hôte](../guides/benchmark-remote.md).
+La visionneuse ne peut limiter la lecture anticipée de l’application ni
+mesurer les octets compressés transmis après décodage transparent. Le corps
+n’est lu qu’une fois et son verrou est libéré même en cas d’échec. Fournissez
+uniquement des corps encore inutilisés. Dans un client sans interface
+graphique, passez un itérable asynchrone de fragments non vides d’au plus
+`chunkBytes` octets à `loadNiftiStream` pour des données brutes ou à
+`loadGzipNifti` pour gzip.
+
+## Accéder à des membres gzip indépendants
+
+Si l’application hôte conserve un fichier NIfTI en blocs complets compressés
+séparément avec gzip, fournissez un index fiable des tailles dans l’ordre
+du stockage. Chaque membre doit pouvoir se décoder indépendamment. La
+concaténation des données décompressées doit donner exactement une image.
+Associez l’index et toutes les plages compressées à la même révision.
+
+<!-- code -->
+
+Chaque entrée contient `{ compressedBytes, decodedBytes }`. Le premier
+compte inclut l’en-tête et la fin du membre gzip. L’adaptateur copie les
+décalages dans deux tables de nombres de 8 octets, chacune limitée à
+1 000 001 entrées. Il vérifie à la création que l’index couvre les données
+encodées. Chaque lecture décode uniquement les membres utiles jusqu’à leur
+fin et vérifie les longueurs de sortie. Les membres non lus restent sans
+vérification. Une erreur dans l’index peut fausser une limite encore non
+lue. Vérifiez la provenance avant l’ouverture. Par défaut, chaque membre
+encodé, membre décodé et plage demandée est limité à 8 Mio, avec des
+fragments de 64 Kio. L’adaptateur du navigateur segmente les écritures
+gzip natives à 4 Kio même si le transport lit davantage. Le décodeur natif
+et les tables d’index occupent de la mémoire en plus de celle de la série.
+Adaptez les limites des membres aux accès prévus pour éviter de répéter
+le travail.
+
+Un fichier `.nii.gz` ordinaire à un seul membre reste séquentiel. Les
+[tests du lecteur](../../test/viewer-input.test.mjs) vérifient un saut
+direct de l’image zéro à l’image trois avec une seule image en mémoire,
+ainsi que l’annulation, les longueurs incohérentes et les lectures
+partielles corrompues.
+
+## Reproduire les mesures
+
+Dans l’[exemple de vérification](../guides/review.md), chargez la même
+image de 1 472 octets à la demande et en mode aperçu. Les 632 premiers
+octets suffisent pour examiner une image de la série. Les [tests des séries](../../test/series.test.mjs)
+vérifient aussi les décalages explicites dans les fichiers anatomiques et
+fonctionnels du dépôt.
+
+<!-- code -->
+
+Un essai local avec Node 24 utilisait un tampon de plage de 1 Mio.
+Le [banc d’essai](../../test/benchmark-progressive.mjs) parcourt chaque
+image, donc chacun des deux essais 4D transfère 251 658 592 octets au total
+et 2 097 504 octets pour la première image. La mémoire résidente du
+processus (RSS) comprend l’environnement d’exécution. Elle varie d’un essai
+à l’autre et se mesure séparément de la limite du lecteur.
+
+| Cas | Données utiles | Image en mémoire à la fin | Pic de RSS du processus |
+| --- | ---: | ---: | ---: |
+| Volume unique de 256³ | 32 Mio | 32 Mio | 77,7 Mio |
+| Lecture séquentielle de 128 × 128 × 64 × 120 | 240 Mio | 240 Mio | 288,8 Mio |
+| Mêmes 120 images à la demande | 240 Mio | 2 Mio | 49,8 Mio |
+
+Le [test de rétention](../../test/benchmark-retention.mjs) exécuté par
+défaut force le passage du ramasse-miettes de Node dans un processus
+distinct. Gardez une référence à la série après avoir libéré l’application
+hôte. Un rappel d’en-tête capture délibérément une source de 32 Mio. Le
+test exige que cette mémoire soit récupérable même si l’objet libéré ou
+annulé reste accessible. La seule taille du cache masquerait cette fuite.
+Sous Node 24, l’aperçu retenait 256 Kio, l’image complète 32 Mio et les
+objets libérés ou annulés aucun octet d’image.
+
+Le test bloque aussi neuf types d’opérations du fournisseur pendant que
+l’application annule la lecture en donnant l’image elle-même comme motif.
+Les plages NIfTI brutes, les en-têtes et corps des versions immuables,
+l’ouverture et la lecture de flux et les lectures par plages de MGH, MGZ,
+NIfTI compressé et gzip indexé doivent libérer la source avant la réponse
+du fournisseur. Une référence faible confirme la récupération indépendamment
+du nombre d’octets.
+
+Le même test bloque un transfert, annule 32 demandes d’images et de signaux
+en attente et vérifie la récupération de leurs motifs d’annulation de
+1 Mio avant la reprise du transfert. Il vérifie aussi que les deux demandes
+restantes lisent les plages prévues dans le bon ordre.

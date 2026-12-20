@@ -8,6 +8,7 @@ import { chromium, firefox, webkit } from "playwright";
 import { thumbnails } from "../scripts/gallery.mjs";
 import { checkWorkspace } from "./workspace.mjs";
 import { checkQC } from "./qc.mjs";
+import { checkEditions, checkLanguage } from "./locales.mjs";
 import { checkExampleCode } from "./example-code.mjs";
 import { checkGallery } from "./gallery.mjs";
 import { scans } from "../examples/consumer/scans.mjs";
@@ -45,12 +46,13 @@ async function preview(page) {
     const path = join(file.parentPath, file.name);
     const name = path.slice(output.length + 1).replaceAll("\\", "/");
     const thumbnail = thumbnails.some(file => name === "examples/gallery/" + file);
-    assert.ok(file.isFile() && (thumbnail || /^(?:[\w-]+\.html|(?:docs|api)\.css|(?:docs|search)\.js|examples\/(?:LICENSE|cortex\.bin|(?:t1|bold|anatomy)\.nii\.gz|\w+\.(?:html|mjs|css)|vendor\/(?:geometry|viewer)\/[\w-]+\.mjs))$/.test(name)),
+    assert.ok(file.isFile() && (thumbnail || /^(?:fr\/)?(?:[\w-]+\.html|(?:docs|api)\.css|(?:docs|search|language)\.js|examples\/(?:LICENSE|cortex\.bin|(?:t1|bold|anatomy)\.nii\.gz|\w+\.(?:html|mjs|css)|vendor\/(?:geometry|viewer)\/[\w-]+\.mjs))$/.test(name)),
       "Unexpected public file " + name);
     if (name.endsWith(".html")) {
       const html = readFileSync(path, "utf8");
-      const safe = name === "integrations.html" ?
-        html.replace('<a class="starter-download" download="starter.mjs" href="examples/starter.mjs">', "") : html;
+      const fr = name.startsWith("fr/");
+      const safe = name === (fr ? "fr/integrations.html" : "integrations.html") ?
+        html.replace(`<a class="starter-download" download="starter.mjs" href="${fr ? "../" : ""}examples/starter.mjs">`, "") : html;
       assert.doesNotMatch(safe, /<a [^>]*(?:\bdownload\b|href="(?:https?:\/\/(?:127\.0\.0\.1|localhost)|\/|[^"]*\.tgz))/i);
     }
     files.set(base + name, path);
@@ -318,7 +320,7 @@ try {
   assert.equal(await firstCommand(), install);
   assert.equal(await page.locator("a[download]").count(), 0);
   await checkGuideLinks(page);
-  await page.getByRole("link", { name: "API support and license", exact: true }).first().click();
+  await page.getByRole("link", { name: "API support and licence", exact: true }).first().click();
   await page.waitForURL(base + "support.html");
   assert.equal(await page.locator('#source-and-license').count(), 1);
   assert.equal(await page.getByRole("link", { name: "Download the source ZIP" }).getAttribute("href"),
@@ -368,6 +370,8 @@ try {
   await checkGuideExamples(page, base, live);
   await checkGallery(page, base, true);
   await checkExampleCode(page, base, true);
+  if (!live) checkEditions(output);
+  await checkLanguage(page, base, true);
   await checkQC(page, base);
   assert.deepEqual(errors, []);
   console.log(engine, "passed Pages links, searches, contrast, reflow, keyboard focus, guide embeds, MRI preview and real and synthetic examples at", base);

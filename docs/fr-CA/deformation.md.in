@@ -1,0 +1,129 @@
+# Champs de déplacement denses
+
+Dans l’exemple public, **Décalage vers la droite** déplace le second réticule
+d’une distance fixe. Les deux vues montrent la même IRM T1 sans déformation.
+
+Pour comparer différentes images, fournissez un recalage calculé par
+l’application hôte ou sa chaîne de traitement. Le module de géométrie
+[inclus dans la visionneuse](installation.md) l’utilise pour transformer
+les coordonnées physiques, reconstruire des coupes et associer des mesures
+par paires. L’application hôte doit établir les conventions de coordonnées,
+le sens et la qualité du recalage.
+
+## Convention de grille et de déplacement
+
+Au point physique d’entrée `p`, en millimètres, correspond le point
+`p + d(inverse(affineMM) × p)`. La transformation affine du champ convertit
+les nœuds de la grille en millimètres dans le repère physique d’entrée.
+La grille peut être plus grossière que celles des deux images, oblique,
+cisaillée ou présenter des axes inversés ou permutés. Chaque vecteur indique
+un déplacement physique en millimètres selon les directions positives RAS,
+indépendamment du pas et de l’orientation de la grille. Avant d’appeler
+la bibliothèque, convertissez les cartes de coordonnées absolues, les
+déplacements en voxels ou les vecteurs LPS ainsi que les conventions de
+grille correspondantes.
+
+`vectorsMM` est un tableau `Float32Array` ou `Float64Array` de composantes
+finies entrelacées. Le nœud `(i, j, k)` commence à `3 * (i + nx * (j + ny * k))`.
+Un tableau `Uint8Array` facultatif nommé `valid` contient un 0 ou un 1 par
+nœud. La construction copie les entrées une fois et conserve 12 ou 24 octets
+par nœud, plus un octet pour le masque éventuel. Réutilisez le champ pour
+tous les points et tous les plans.
+
+<!-- code -->
+
+## Sens du recalage et données manquantes
+
+Fournissez `aToB`, `bToA` ou les deux. Chaque champ peut avoir sa propre
+grille d’entrée. L’inverse exige généralement un calcul distinct. Par exemple,
+`x' = 2x + yz` a pour inverse `x = (x' - yz)/2`. Changer le signe des
+déplacements directs aux mêmes coordonnées de grille donnerait des points
+erronés. La bibliothèque ne calcule ni ne certifie l’inverse.
+
+Le champ utilise toujours une interpolation trilinéaire. Le résultat est
+`null` si le point dépasse les limites de la grille de nœuds
+ou si un nœud masqué contribue avec un poids positif. Aux coordonnées exactes
+de la grille, le calcul tolère une erreur d’arrondi d’inversion de 1e-10
+unité de grille. La comparaison indique `outside-deformation` si le champ
+ne couvre pas le point et `missing-direction` si le sens demandé manque.
+L’échantillon de départ reste disponible si sa position et son indice
+d’image sont valides.
+
+Pour reconstruire une coupe, `from` désigne le repère physique cible du
+plan et vaut `"a"` par défaut. Chaque pixel cible est projeté dans l’image
+à échantillonner. Utilisez le plus proche voisin pour les étiquettes et
+l’interpolation linéaire pour les valeurs scalaires continues. Les pixels
+non couverts portent `valid = 0` et `data = NaN`. Un sens absent provoque
+une exception avant le rééchantillonnage. Les recalages affines et ceux
+dans un repère commun conservent les pas du plan précalculés.
+
+## Transférer une paire de mesures
+
+Attribuez au recalage orienté complet un `id` opaque et stable et une
+`revision` immuable. Changez de version dès qu’une grille, un masque, un
+sens ou un vecteur change. Le recalage enregistré contient seulement
+`{ deformation: { id, revision } }`. L’application hôte doit retrouver ce
+recalage auprès d’une source de confiance indépendante.
+
+`capturePairedFinding` transforme le point d’ancrage ramené au centre du
+voxel et vérifie son voisin le plus proche sur l’autre grille.
+`parsePairedFinding` peut valider la structure décodée, mais la référence
+seule ne suffit pas à établir la correspondance non linéaire. Avant de
+déplacer l’une des visionneuses, appelez `verifyPairedFinding` avec les deux
+images chargées, les versions actuelles des sources et le recalage de
+confiance en mémoire. La vérification compare les indices et les valeurs
+des deux voxels après transformation depuis le côté d’ancrage enregistré.
+Une correspondance exacte à un seul repère ne permet pas d’authentifier
+tout le champ de déplacement.
+
+## Mesurer les distances entre points de repère
+
+Fournissez des observations indépendantes en millimètres RAS dans chaque
+image. Utilisez le même identifiant de protocole des deux côtés. La
+bibliothèque associe les identifiants même si les listes suivent des ordres
+différents. Elle conserve les coordonnées au-delà de la précision du voxel.
+
+<!-- code -->
+
+Vérifiez le nombre de mesures et chaque ligne de `results`. Si un identifiant
+manque d’un côté, si le sens est indisponible, si un point est hors du champ
+ou si la distance n’est pas finie, la ligne indique le motif et une distance
+absente. La moyenne et le maximum portent uniquement sur les paires mesurées
+et restent indéfinis sans mesure. Les identifiants en double et les coordonnées
+mal formées provoquent une exception. Utilisez `from: "b"` pour mesurer
+dans A avec l’inverse fourni. Les distances peuvent varier selon le sens.
+
+Les repères utilisés pour ajuster le champ ne permettent pas de l’évaluer
+indépendamment. Joignez au rapport l’ensemble des points, les versions des
+entrées et de la transformation ainsi que son sens. Déterminez l’écart
+acceptable pour chaque application.
+
+## Vérification numérique indépendante
+
+Le [test de référence](../../test/deformation-reference.test.mjs) utilise un
+[petit champ synthétique](../../test/registration/scipy.json) produit avec
+[NumPy et SciPy](../../test/registration/generate.py). La grille directe
+a des axes obliques de pas 1,25, 2,5 et 4 mm. SciPy interpole les déplacements
+et résout `forward(p) = q` pour les 12 nœuds d’une seconde grille dont les
+axes ont subi une permutation et une réflexion.
+
+À ces nœuds, la composition des transformations retrouve chaque coordonnée
+à 1e-9 mm près. Entre les nœuds, l’inverse est interpolé. Pour six points
+d’un plan oblique, les écarts après aller-retour vont d’environ 0,012 à
+0,016 mm. Le test compare ces distances, les points transformés et les
+intensités des coupes reconstruites aux résultats de SciPy. Ces distances
+valent uniquement pour ce champ synthétique. Vérifiez l’inverse fourni sur
+des repères indépendants répartis dans toute la région d’intérêt.
+
+Les tests par défaut lisent les données du dépôt sans exiger Python.
+Pour les recréer depuis la racine du dépôt, exécutez
+`python test/registration/generate.py` avec NumPy 2.5.5 et SciPy 1.18.1.
+
+La suite par défaut comprend les tests analytiques de [déformation](../../test/deformation.test.mjs),
+de [comparaison](../../test/comparison.test.mjs), de [reconstruction de
+coupes](../../test/reslice.test.mjs) et de [mesures par paires](../../test/paired-finding.test.mjs).
+
+Le [test distinct sur le gabarit MNI](../../test/registration/README.md)
+utilise une grille de déplacement de 97 × 115 × 97 nœuds, compare un plan
+oblique entier aux résultats de SciPy et vérifie 32 paires de points de
+repère relevés indépendamment par des évaluateurs.

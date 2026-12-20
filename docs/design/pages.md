@@ -29,7 +29,7 @@ directory. Each build replaces it.
   public methods, loaders and plugins without executing the library.
   Update the supplemental entries with new untagged APIs.
 - The public examples use JavaScript installed from the packed viewer,
-  its license and [CC0 MRI excerpts](../../examples/scans/README.md).
+  its licence and [CC0 MRI excerpts](../../examples/scans/README.md).
   Allow only `t1.nii.gz`, `bold.nii.gz`, its `anatomy.nii.gz` reference and the left-hemisphere
   mesh `cortex.bin` with their verified hashes. The [guide previews](../../scripts/guide-previews.mjs)
   use the packed viewer and fetch just the data for the selected guide.
@@ -53,11 +53,36 @@ directory. Each build replaces it.
   the integration dependencies installed. Only the source generator
   goes on Pages. Users supply their own viewer archive.
 
+## Maintain both languages
+
+The public site and offline build open in Canadian English. Choose **Français**
+to read the corresponding page in Canadian French and **English** to return.
+The URL selects the language. Shared section IDs keep bookmarks working, and
+no language preference is stored on the device. A language change loads a new
+page. Save your work before leaving a local scan.
+
+1. Edit the English guide and its [French template](../fr-CA) together.
+   Templates use the page key, such as `index.md.in` for the overview.
+   Keep the heading levels, order, explicit anchors, links and preview markers
+   aligned. Write `<!-- code -->` on a line by itself for each fenced block.
+   The builder inserts the tested English source verbatim.
+2. Keep the [French catalogues](../../scripts/docs/fr-CA) in sync. Use `ui.json`
+   for labels and accessible names and `messages.json` for complete JavaScript
+   string literals, including significant spaces. Use stable values for controls.
+   Never derive an API argument from translated text.
+3. For generated references, match the English text between tags with
+   whitespace collapsed. Translate descriptions in `api.json` and
+   `classic-api.json`. Keep identifiers and code unchanged. Include search terms such
+   as `réticule` in the [search index](../../scripts/docs/search.mjs) as needed.
+4. Run `npm run test:pages` and `npm run test:consumer`. These check language
+   links, bookmarks, copied code, example state and search across editions.
+   Review both renderings on a small screen with larger text.
+
 ## Refresh the example gallery
 
 Keep the [gallery entries](../../scripts/gallery.mjs) and
 [thumbnail scenes](../../test/gallery-thumbnails.mjs) together. Link each
-title to its running example and each source link to the module behind it.
+title to its running example and its source link to the example’s `#example-code` panel.
 Only list examples that work without MRI downloads in the offline edition.
 
 After changing a demo, build Pages, then run `node test/gallery-thumbnails.mjs`

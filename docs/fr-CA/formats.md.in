@@ -1,0 +1,61 @@
+# Formats et limites
+
+## Fichiers NIfTI pris en charge
+
+Dans la [visionneuse de fichiers](../../examples/consumer/index.html),
+choisissez **Ouvrir un fichier NIfTI** et sélectionnez un seul fichier `.nii` ou `.nii.gz`.
+La visionneuse le lit dans cet onglet sans l’envoyer à un serveur. Vous
+pouvez ainsi [ouvrir une image](getting-started.md) sur le site public ou
+dans le guide hors ligne. Chaque application qui utilise BrainBrowser
+choisit comment traiter les fichiers.
+
+Le sélecteur accepte les images NIfTI-1 et NIfTI-2 contenues dans un seul
+fichier, avec une valeur numérique par voxel. Explorez les coupes liées
+ou le rendu 3D en coupe. Pour une série 4D, lancez la lecture, déplacez
+le curseur temporel ou consultez le graphique du signal du voxel. Vous
+pouvez aussi [superposer une image recalée](controls.md#compare-scans)
+aux coupes. La visionneuse ne prend en charge ni les paires de fichiers
+d’en-tête et d’image, ni les données en couleur ou les valeurs complexes.
+Consultez la [liste des types de voxels](../formats/nifti-codec.md#supported-inputs).
+
+## Taille limite des fichiers
+
+Le chargeur dispose par défaut de **256 Mio**. Même un petit fichier
+compressé peut dépasser cette limite une fois décodé. Pour une image de
+128 × 128 × 64 voxels à 100 instants et 4 octets par voxel, les valeurs
+seules occupent 400 Mio. Il faut aussi prévoir de la mémoire pour le
+travail du chargeur, le navigateur et l’affichage.
+
+En cas d’échec, essayez **Charger l’exemple**, puis vérifiez que votre fichier
+est complet. Pour une longue série, une application peut
+[charger les images une à une](../formats/progressive.md) à partir d’un
+fichier non compressé. L’exemple lit la série dans l’ordre.
+
+## Configuration du navigateur
+
+Utilisez un navigateur de bureau récent et activez JavaScript. Les
+exemples reposent sur les modules JavaScript modernes, Canvas 2D et
+`AbortSignal.any`. La lecture des fichiers compressés et des exemples
+publics d’IRM nécessite `DecompressionStream`.
+
+Le mode **Coupe 3D** exige aussi WebGL2 et `ResizeObserver`. Si le
+contexte graphique est perdu, continuez d’explorer les coupes liées ou
+choisissez **Réessayer en 3D**. L’exemple de surface corticale liée utilise
+Canvas 2D. Consultez les [environnements testés](support.md#beta-compatibility)
+et le [guide de dépannage](troubleshooting.md#the-viewer-is-blank).
+
+## Autres formats
+
+Pour ouvrir les formats suivants, choisissez une application qui offre
+le chargeur approprié. Le bouton **Ouvrir un fichier NIfTI** accepte uniquement les
+fichiers NIfTI.
+
+- Les fichiers [MGH et MGZ de FreeSurfer](../formats/mgh.md) exigent
+  l’option MGH de la visionneuse et la géométrie du scanner.
+- [MINC](classic.md) utilise le chargeur de volumes classique.
+- Un module expérimental lit les piles régulières d’images monochromes
+  [DICOM](../formats/dicom.md#scope-and-limits). Il ne retire pas les
+  renseignements permettant d’identifier une personne.
+- Les [maillages corticaux](surface-link.md) nécessitent un lecteur de
+  surfaces. Pour lier un maillage à une image, vérifiez aussi la
+  correspondance entre leurs systèmes de coordonnées.

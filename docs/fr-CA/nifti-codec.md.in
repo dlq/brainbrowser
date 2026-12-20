@@ -1,0 +1,98 @@
+# Lire les images scalaires NIfTI-1 et NIfTI-2
+
+Pour examiner un fichier local `.nii` ou `.nii.gz`, choisissez
+**Ouvrir un fichier NIfTI** dans la [visionneuse](../../examples/consumer/index.html).
+La visionneuse décompresse les fichiers gzip avant de les décoder.
+
+Pour une image complète, non compressée et déjà en mémoire dans un seul
+fichier, utilisez `decodeNifti` du module de géométrie
+[inclus dans la visionneuse](../guides/installation.md). Le décodeur lit
+sans copie un `Uint8Array`, qui peut être un Buffer de Node ou une vue
+sur un tampon plus grand. Conservez la mémoire sous-jacente intacte pendant
+l’utilisation de l’image. La conversion de l’ordre des octets et la mise
+à l’échelle se font à la lecture de chaque valeur.
+
+<!-- code -->
+
+Le premier axe stocké varie le plus vite. Les indices des images et des
+centres de voxels commencent à zéro. Les [conventions de coordonnées](nifti-volume.md)
+s’appliquent aux deux versions. Par défaut, le lecteur privilégie une
+sform valide, puis se rabat sur la qform. Pour imposer l’une des deux,
+passez `"sform"` ou `"qform"` en deuxième argument. La qform utilise le
+quaternion stocké, les espacements spatiaux positifs, la translation et
+le signe de qfac sur le troisième axe. Un qfac nul équivaut à +1.
+Examinez les [diagnostics des transformations](nifti-affine.md) avant de
+lier les images. Les valeurs stockées restent accessibles si l’absence
+d’unités ou de transformations rend `location.worldMM` indisponible.
+
+## Temps d’acquisition des images
+
+Consultez `image.timing` dans le lecteur typé, l’adaptateur NIfTI classique
+ou une série paginée. Un axe temporel régulier en quatrième dimension
+fournit `stepSeconds` et `offsetSeconds`. Pour l’image d’indice `t` à
+partir de zéro, calculez `offsetSeconds + t * stepSeconds`. Le fichier
+peut commencer avant le temps zéro. Le lecteur convertit les secondes,
+millisecondes et microsecondes de l’en-tête en secondes selon la
+[convention temporelle NIfTI](https://github.com/NIFTI-Imaging/nifti_clib/blob/master/niftilib/nifti1.h#L1158-L1203).
+
+La valeur temporelle est nulle pour une image 3D, des unités inconnues ou
+de fréquence, ou des données invalides comme un pas nul ou négatif.
+Conservez alors les numéros d’image. La vitesse de lecture agit seulement
+sur la présentation. L’application hôte fournit les temps d’acquisition
+irréguliers, les décalages par rapport aux événements externes et les temps
+propres à chaque coupe. La [référence NiBabel](../../test/nifti-reference/README.md)
+vérifie l’intervalle de 2,5 secondes de l’exemple fonctionnel du dépôt.
+
+## Données prises en charge
+
+Les deux ordres d’octets sont acceptés pour les images scalaires à 3 ou
+4 dimensions. Le décodeur respecte la [définition de l’en-tête NIfTI-1](https://github.com/NIFTI-Imaging/nifti_clib/blob/master/niftilib/nifti1.h)
+et la [disposition des champs NIfTI-2](https://github.com/NIFTI-Imaging/nifti_clib/blob/master/nifti2/nifti2.h).
+Le [comité NIfTI](https://nifti.nimh.nih.gov/nifti-2/) décrit le sens
+commun des champs. La longueur fixe de l’en-tête, les octets de signature,
+la largeur des nombres et la position des champs varient selon le format.
+
+| Valeur scalaire du fichier | Code de type NIfTI |
+| --- | --- |
+| Entier non signé de 8, 16 ou 32 bits | 2, 512, 768 |
+| Entier signé de 8, 16 ou 32 bits | 256, 4, 8 |
+| Nombre à virgule flottante de 32 ou 64 bits | 16, 64 |
+
+Les valeurs sont des nombres JavaScript. Une pente nulle désactive la mise à
+l’échelle et fait ignorer l’ordonnée à l’origine. Sinon, la valeur est
+`raw * scl_slope + scl_inter`. Les paramètres actifs doivent être finis.
+Les entiers non signés de 32 bits gardent toute leur plage. Les valeurs
+flottantes NaN et infinies restent non finies. Avant toute analyse
+quantitative, vérifiez `Number.isFinite(value)`. Une position hors de
+l’image renvoie une valeur nulle. Un indice d’image invalide lève une exception.
+
+Le lecteur rejette les fichiers appariés, les données compressées, les
+couleurs, les nombres complexes, les entiers de 64 bits et les autres types
+de voxels non pris en charge. Il exige un nombre exact d’octets, une
+profondeur en bits cohérente et un début d’image aligné sur 16 octets.
+Il vérifie les dimensions et les décalages NIfTI-2 comme entiers signés de
+64 bits avant de les convertir en entiers représentables exactement en
+JavaScript. Le décalage doit laisser place à l’en-tête fixe et à au moins
+16 octets de plus si des extensions sont signalées. Le lecteur saute les
+extensions et le remplissage sans analyser ni exposer leur contenu.
+
+## Examiner un en-tête ou une page
+
+Pour limiter la quantité de données lues, utilisez les
+[lecteurs progressifs et à la demande](progressive.md). Les applications
+qui gèrent leur propre cache peuvent aussi utiliser le décodeur directement.
+
+<!-- code -->
+
+Le préfixe comprend quatre octets d’indication des extensions et mesure au
+total 352 ou 544 octets. Fournissez séparément la taille exacte du fichier
+non compressé. L’analyseur vérifie les tailles sans allouer l’image déclarée.
+L’échantillonneur accepte une plage non vide de voxels entiers. L’application
+hôte doit la faire commencer sur une limite de voxel par rapport à `offset`.
+L’indice zéro désigne le premier échantillon fourni. Un indice fractionnaire
+ou hors plage lève une exception.
+
+Les [tests synthétiques](../../test/nifti-codec.test.mjs) couvrent les deux
+versions, les deux ordres d’octets, les transformations contradictoires,
+les limites des entiers signés et non signés, les extensions, la mise à
+l’échelle, les pages lues sans copie et les tailles invalides.

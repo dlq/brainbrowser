@@ -1,0 +1,293 @@
+# Rouvrir une mesure et comparer des images recalées
+
+L’exemple intégré compare deux points dans **une seule IRM T1**. Recharger
+la page efface le point enregistré. Pour vérifier une valeur étape par étape,
+consultez [Reproduire une mesure](reproducibility.md).
+
+## Comparer deux images dans votre navigateur
+
+Ouvrez l’[exemple de comparaison par paires](../../examples/consumer/review.html).
+Il utilise des images synthétiques dont les valeurs sont connues. Vous
+n’avez besoin ni d’installation ni de fichiers personnels.
+
+1. Au point initial, A vaut **600** et B vaut **680**. La vue **Différence**
+   indique B − A. Faites passer l’**Indice de l’image** de 0 à 1 et vérifiez
+   que la différence passe de **80** à **100**.
+2. Sous **Image à comparer**, choisissez **Décalage de 6 mm**. Activez
+   **Contours de segmentation**. Comparez les contours en mode **Damier**
+   ou **Alternance**. Les traits roses délimitent les régions étiquetées de A.
+3. Choisissez **Enregistrer la paire**, puis **Réinitialiser la vue** et
+   **Rouvrir la mesure**. Vérifiez que le point, l’indice temporel, le
+   volume et le mode de comparaison sont rétablis.
+4. Développez **JSON enregistré**, modifiez le nombre dans `b.value` et
+   rouvrez la mesure. La visionneuse devrait rejeter la valeur modifiée.
+   Recharger la page efface la mesure.
+
+## Essayer la vérification en local
+
+Pour faire tous les exercices suivants, lancez la [comparaison locale](../../examples/review/)
+depuis une copie du dépôt BrainBrowser. Elle utilise le [paquet expérimental
+de géométrie](../../src/geometry/README.md) avec une image de référence, trois
+images à comparer et une carte d’étiquettes produites en mémoire. La visionneuse
+de volumes existante décode ces images NIfTI-1. L’exercice ne nécessite
+aucun portail, jeu de données ou service externe.
+
+Utilisez Node 24 et npm 11 à la racine du dépôt.
+
+<!-- code -->
+
+1. Ouvrez la [comparaison](http://127.0.0.1:8011/). Au point RAS (34, 0, 0) mm,
+   A stocke la valeur 600 en (130, 96, 4) et B stocke 680 en (62, 96, 4).
+   Le premier axe du fichier B est inversé. Les deux images partagent un
+   repère connu.
+2. Choisissez **Difference**. L’orange indique les hausses dans B et le bleu,
+   les baisses. Au point initial, B − A vaut 80 à l’image d’indice 0 et
+   100 à celle d’indice 1. Sélectionnez l’une des images pour en faire la
+   source d’une mesure.
+3. Choisissez **Shifted 6 mm** et **Segmentation boundaries**. Dans B, Y est
+   le premier axe de stockage et le pas en X vaut 0,5 mm. Les contours roses
+   suivent les étiquettes de référence échantillonnées tous les 2 mm. La
+   structure du haut dans B se déplace de 6 mm dans le sens positif de X.
+   Passez à **Checkerboard** et changez la taille des cases ou utilisez
+   **Flicker** pour alterner les images de droite à la main. **Play** les
+   alterne chaque seconde. La valeur sous B correspond toujours à l’échantillon
+   de l’image à comparer.
+4. Choisissez le zoom 2×, rédigez une note et cliquez sur **Save paired finding**.
+   Changez de cas, puis choisissez **Reopen saved finding**. L’onglet garde
+   une seule mesure en mémoire. **Export** permet de la télécharger. À chaque
+   exportation, vous devez indiquer si vous souhaitez inclure les notes.
+   Gardez le fichier confidentiel s’il contient des données sensibles.
+5. Rechargez la page et choisissez **Open JSON**. Dans une copie, modifiez
+   `b.value` ou `a.state.source.revision`. Chacune de ces modifications devrait
+   bloquer le rétablissement complet. L’alternance reprend toujours en pause.
+6. Désactivez **Link views** pour naviguer séparément. **Save finding**
+   enregistre alors la mesure de l’image active seulement. Les mesures à une
+   seule source importées s’ouvrent aussi séparément. Rétablir la liaison
+   synchronise les deux curseurs et les indices temporels.
+
+Choisissez **Nonlinear shift** pour appliquer un [champ de déplacement
+fourni](deformation.md). Le repère en (34, 0, 0) mm dans A correspond au
+point (40, 0, 0) mm dans B. Dissociez les vues pour voir la grille native.
+Rouvrez la paire enregistrée avec la même version du champ.
+
+Activez une image pour utiliser les flèches. Maj avec la flèche gauche ou
+droite change de coupe. Maj avec la flèche haut ou bas change d’image dans
+la série. L active ou désactive la liaison et C change le mode de comparaison.
+Les touches [ et ] font défiler les images à comparer en gardant A fixe.
+Changer de cas efface la note en cours et arrête la lecture. Alternez entre
+les conventions neurologique et radiologique pour inverser l’affichage sans
+modifier la sélection. Ces raccourcis exigent qu’une image soit active.
+
+### Examiner les mesures sous les images
+
+- Choisissez une image sous **Voxel signal** pour actualiser la vue, les
+  temps, le mouvement, les événements, les directions de diffusion et les
+  mesures des variantes recalées. Ouvrez le signal distinct de 8 193 images
+  pour retrouver un pic et un creux dans le même intervalle. Le
+  [guide d’inspection](inspection.md) décrit les données d’acquisition.
+- Choisissez le sommet 4 sous **Synthetic surface**. Il correspond au point
+  (34, 0, 0) mm dans A. Éloignez le curseur de plus de 5 mm de tous les
+  sommets pour effacer la sélection. Décochez la liaison pour explorer la
+  [surface](surface-link.md) séparément. Choisissez **Folded** et entrez
+  le sommet 81409 pour examiner le même repère sur un maillage synthétique
+  dense. Entrez **81410** et choisissez **Select ID**. Le voxel reste en
+  (130, 96, 4) et la valeur scalaire passe à 0,569. Choisissez **Save surface
+  finding** puis **Go to export**. Rechargez la page, ouvrez le JSON et
+  vérifiez que le sommet 81410 est rétabli. Une nouvelle recherche inverse
+  depuis le centre du voxel donnerait 81409. Chaque enregistrement remplace
+  la mesure précédente dans cet onglet. L’inclusion des notes à l’exportation
+  reste facultative.
+- **Load sample** lance une [lecture progressive NIfTI](../formats/progressive.md)
+  distincte. **On demand** garde une image en cache. Passez à la dernière.
+  Choisissez **Preview and load all** pour changer de colonne pendant l’aperçu
+  ou annuler et recommencer. Les trois dernières images arrivent après un
+  délai. Ouvrez le rapport pour voir la mesure sans paramètres d’affichage
+  ni notes. Exécutez `npm run report --prefix test --silent` à la racine
+  du dépôt pour produire le même rapport dans Node à la colonne 1. Au point
+  (12, 26, 42) mm, la sform donne 321 et 3321 aux images d’indices 0 et 3.
+
+## Rouvrir un voxel dans la visionneuse de volumes
+
+Ouvrez la [visionneuse autonome](http://127.0.0.1:8011/viewer/) sur le même
+serveur. À la première image, entrez le voxel stocké `56, 36, 36`, choisissez
+**Go** et vérifiez que sa valeur est 240. Choisissez **Finding**, ajoutez
+une note si vous le souhaitez et choisissez **Save finding**. Déplacez le
+curseur, puis choisissez le JSON téléchargé avec **Open finding**. La
+[visionneuse](../../src/viewer/README.md#portable-findings) vérifie l’échantillon
+avant d’afficher la note et de revenir aux coupes de base. Un déplacement
+efface la note rétablie si elle est inchangée. Un brouillon modifié reste
+visible jusqu’au remplacement de l’image ou à l’ouverture d’une autre mesure.
+
+Pour un fichier local, ouvrez d’abord exactement le même fichier. La
+démonstration calcule une empreinte au premier enregistrement ou rétablissement.
+Elle lit des blocs successifs de 1 Mio, calcule l’empreinte SHA-256 de chacun
+puis celle de la concaténation de leurs empreintes binaires. La version
+commence par `blocks-v1.` et se termine par le résultat hexadécimal en
+minuscules. Annulez la lecture pour l’arrêter après le bloc en cours.
+Renommer le fichier conserve son identité. Le recompresser la modifie.
+L’exemple possède un identifiant fixe et versionné. Les importations sont
+limitées à 32 Kio et aux niveaux de zoom de cette page.
+
+Le JSON contient la note, la position, la grille, la valeur et un identifiant
+qui permet de faire le lien avec l’image. Il omet les noms de fichiers et
+les données d’imagerie. Gardez-le confidentiel. L’identifiant permet de
+détecter un changement d’octets sans prouver la paternité ni le droit d’accès.
+Une application dotée d’un catalogue de confiance peut utiliser ses propres
+versions opaques sans calculer l’empreinte de tout le fichier. Voir l’[essai
+de transfert de l’éditeur vers Rails](portal.md#reopen-an-editor-finding-in-rails).
+
+## Enregistrer une sélection ou une mesure
+
+Les exemples utilisent le module de géométrie [inclus dans la visionneuse](installation.md).
+
+Utilisez un [volume NIfTI-1 décodé](../formats/nifti-volume.md) et une
+référence de source indépendante fournie par l’application hôte. Un état
+conserve la sélection et l’affichage d’une image. Une mesure y ajoute une
+valeur scalaire finie et une note en texte brut.
+
+<!-- code -->
+
+Ici, `host.resolve` représente le fournisseur de données de l’application.
+Validez la structure du JSON décodé avec `parseViewerState` ou `parseFinding`.
+Vérifiez la source et les fonctionnalités disponibles avant d’appliquer un
+résultat. Ces fonctions renvoient des données immuables sans déplacer la
+sélection dans la visionneuse.
+
+### Contrat de la version 1
+
+- `brainbrowser.viewer-state` conserve l’identifiant et la version de la source,
+  les dimensions, le nombre d’images, la forme retenue et son code, les unités
+  spatiales originales, la transformation affine choisie, le voxel stocké, les
+  coordonnées physiques en millimètres si elles sont disponibles, l’indice de
+  l’image et l’affichage. La capture se place au centre du voxel stocké le
+  plus proche. À mi-chemin, elle choisit l’indice supérieur. Les indices des
+  images et des voxels commencent à zéro.
+- Les grilles issues de `createScalarImage`, `createClassicImage` et `decodeMgh`
+  utilisent `form: "affine"`, `code: null` et `units: "mm"`. Rouvrez-les avec
+  le décodeur correspondant et transmettez l’image décodée directement à
+  `verifyFinding`. Les lecteurs antérieurs à l’option affine rejettent ces
+  mesures. Les sélections NIfTI conservent les noms et les codes des formes
+  antérieures. Attribuez une nouvelle version à la source si les préréglages
+  d’affichage ou la polarité changent.
+- Par défaut, l’affichage utilise trois plans, la convention neurologique,
+  une fenêtre automatique et un zoom de 1. Les autres dispositions possibles
+  sont les coupes axiale, sagittale et coronale. Une fenêtre explicite indique
+  les deux bornes en ordre croissant. L’application hôte peut rejeter les
+  réglages qu’elle ne peut reproduire. L’exemple utilise une vue axiale fixe,
+  un zoom de 1, 2 ou 4 et une fenêtre de [0, 1000].
+- Le rétablissement exige une correspondance exacte de l’identité, de la
+  version, des dimensions, du nombre d’images, de la forme choisie, du code,
+  des unités et des coefficients de la transformation affine. Le point
+  physique également enregistré doit concorder à 10⁻⁶ mm près par axe.
+  En l’absence de transformation physique utilisable, la sélection par indices
+  reste possible et les coordonnées physiques sont absentes.
+- `brainbrowser.finding` ajoute la valeur décodée du plus proche voisin et
+  une note limitée à 2 048 unités de code UTF-16. La vérification exige
+  l’égalité exacte des valeurs finies après la mise à l’échelle au chargement.
+  Zéro est une observation valide. Si d’autres données changent, l’application
+  hôte doit mettre la version à jour.
+- Une mesure [`brainbrowser.surface-finding`](surface-link.md#save-a-surface-finding)
+  lie une mesure volumique à un sommet recalé et à sa valeur scalaire.
+  L’exemple vérifie le maillage, la référence A et la correspondance avant de
+  les rétablir. L’image B reste indépendante.
+- `brainbrowser.paired-finding` regroupe deux mesures à source unique, une
+  note commune, le recalage, la confirmation des unités, le côté d’ancrage et
+  les réglages de comparaison. Une segmentation visible exige ses propres
+  identifiant et version. Aucune mesure ne contient de minuterie, de caméra
+  ni de droit d’accès. Un nouvel échantillonnage ne détecte pas une note
+  modifiée ni une modification cohérente de la mesure. Ces contrôles vérifient
+  la reproduction du résultat. L’application hôte doit assurer l’authenticité
+  et vérifier l’identité de l’auteur.
+
+Utilisez des identifiants opaques de 1 à 128 caractères ASCII. Commencez par
+une lettre ou un chiffre. Pour la suite, vous pouvez aussi utiliser le point,
+le trait de soulignement, le deux-points et le trait d’union. Attribuez un
+identifiant distinct à chaque élément d’une collection. Excluez les chemins
+d’accès, les données d’authentification et les identifiants des participants.
+Le format omet les pixels et les en-têtes bruts. Les notes et les mesures
+peuvent tout de même être sensibles. Affichez les notes en texte brut.
+Limitez la taille des fichiers avant l’analyse (32 Kio dans cet exemple).
+L’application hôte contrôle le partage et la conservation.
+
+## Comparer des mesures
+
+<!-- code -->
+
+Ne déclarez `"same-world"` que pour des images dont le recalage est établi.
+Vous pouvez aussi fournir `registration: { aToB: matrix }` pour convertir les
+millimètres du repère de A en millimètres du repère de B. Utilisez trois ou
+quatre lignes de quatre nombres agissant sur des vecteurs colonnes. Les
+interrogations à partir de B utilisent l’inverse. La fonction transforme
+d’abord le point continu, puis choisit le voxel le plus proche sur chaque
+grille indépendamment. Des dimensions égales ou les mêmes repères d’orientation
+ne suffisent jamais à activer la liaison.
+
+Vérifiez `linked` et `reason` pour la correspondance spatiale. Consultez
+séparément `a.reason` et `b.reason` pour repérer les images ou valeurs scalaires
+indisponibles. La différence signée `difference` vaut toujours B moins A.
+Elle exige deux valeurs finies et une confirmation explicite que les intensités
+sont comparables avec `commonUnits: true`. Sinon, consultez `differenceReason`.
+
+## Enregistrer et vérifier la paire
+
+Capturez d’abord le point d’ancrage. Projetez le **centre du voxel retenu**
+sur l’autre grille. Inversez le sens de transformation si l’observation part
+de B. La bibliothèque permet des indices temporels indépendants. L’exemple
+les synchronise. Conservez le champ `nearestStoredVoxel` du résultat pour
+le second point, même si les images partagent un repère physique. Deux
+positions juste de part et d’autre d’une limite peuvent donner le même point
+physique après arrondi. Les adaptateurs qui appellent `locate` doivent
+transmettre la position originale intacte afin que l’échantillonnage puisse
+départager les deux voxels. Si l’application hôte modifie le point physique
+renvoyé, ce point a priorité.
+
+<!-- code -->
+
+Appliquez `parsePairedFinding` aux données décodées pour vérifier la structure
+et la cohérence des points. Retrouvez les deux sources et toute segmentation
+séparément. Obtenez le recalage attendu et les règles d’unités de l’application
+hôte. La vérification compare exactement les coefficients affines après
+normalisation des matrices de trois à quatre lignes. Pour les transformations
+non linéaires, elle vérifie l’identifiant et la version du champ ainsi que la
+correspondance calculée avec le champ chargé. L’analyse du JSON seule ne peut
+vérifier cette correspondance. Une matrice identité explicite et la déclaration
+d’un repère commun sont distinctes. Vérifiez la prise en charge des paramètres
+enregistrés avant de modifier l’interface. Changez la version des étiquettes
+dès que leurs données ou leur relation spatiale changent.
+
+## Reconstruire une coupe sur un plan commun
+
+<!-- code -->
+
+`origin` est le centre du premier pixel en millimètres dans le repère physique
+cible. Les deux vecteurs de pas peuvent être obliques. Si les repères diffèrent,
+passez `registration: { aToB: matrix }` pour transformer le plan cible dans le
+repère de l’image à échantillonner. Un adaptateur scalaire qui implémente
+`ResliceVolume` peut fournir les dimensions, le nombre d’images,
+`transform.affineMM` et une fonction d’échantillonnage par voxel stocké.
+L’opération accepte jusqu’à 4 194 304 pixels (36 Mio pour un résultat).
+Pour une reconstruction non linéaire, utilisez un [champ de déplacement
+orienté](deformation.md). L’application hôte estime le recalage et la
+bibliothèque l’applique.
+
+Le résultat contient des valeurs Float64 rangées par lignes et un masque de
+validité d’un octet par pixel. Un pixel manquant a un masque de 0 et une
+valeur NaN. Une intensité de zéro est valide. L’interpolation trilinéaire
+exige que tous les voisins participants soient dans les limites et de valeur
+finie. En cas d’égalité, le plus proche voisin prend l’indice supérieur dans
+l’espace de stockage. Utilisez cette méthode pour les étiquettes discrètes.
+Un pixel de contour appartient à une région d’étiquette non nulle et a un
+voisin horizontal ou vertical valide d’étiquette différente. Deux régions
+adjacentes d’étiquettes non nulles contribuent chacune à la limite. Les
+voisins absents et l’extérieur de l’image ne créent pas de contour artificiel.
+
+Assemblez seulement les résultats échantillonnés sur le même plan cible.
+Le damier commence par A en haut à gauche. L’alternance affiche à tour de
+rôle les plans en cache. Le [contrôleur de l’exemple](../../examples/review/review.mjs)
+gère la minuterie et l’arrête lors d’un changement manuel de vue, d’une
+dissociation, d’un changement de cas, d’une sortie du mode, d’un rétablissement
+ou du masquage de la page.
+
+Consultez les [critères d’acceptation](../design/acceptance.md#research-review-priorities)
+pour les extensions et le [guide des tests](../../test/README.md) pour reproduire
+les vérifications.

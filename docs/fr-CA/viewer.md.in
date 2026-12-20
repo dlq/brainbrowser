@@ -1,0 +1,600 @@
+# Visionneuse BrainBrowser
+
+Cette version préliminaire privée est un module ES pour JavaScript et
+TypeScript. Montez une visionneuse sur un élément du DOM, examinez les
+images scalaires, puis libérez la visionneuse à la fermeture de l’application
+hôte. Aucune dépendance à l’exécution, aucun script global, aucun réseau
+de diffusion de contenu ni aucune configuration de workers ne sont requis.
+Votre application gère le choix des fichiers, l’authentification et la
+conservation des données.
+
+## Votre première visionneuse
+
+[Ouvrez les exemples](https://github.com/dlq/brainbrowser/blob/dev/docs/guides/getting-started.md)
+pour essayer une image synthétique. Si vous avez déjà l’archive, installez-la
+depuis le répertoire qui contient le fichier `package.json` de votre application.
+
+<!-- code -->
+
+La visionneuse comprend le module de géométrie. Ouvrez
+`node_modules/@brainbrowser/viewer/dist/api.html` dans un navigateur
+pour chercher dans la référence de la version installée.
+
+## Monter et démonter la visionneuse
+
+Fournissez un élément vide dont le nom accessible reste stable, un fichier
+NIfTI de type `File` et un élément `<output>` distinct pour la valeur.
+La visionneuse trace trois coupes liées. Votre application fournit le
+sélecteur de fichiers et les autres commandes.
+
+<!-- code -->
+
+Utilisez `const close = mount(element, file, output)` et appelez `close()`
+avant de retirer l’élément, même pendant le chargement. La libération
+supprime les abonnements. Consultez les [exemples complets en JavaScript, TypeScript, React et Vue](https://github.com/dlq/brainbrowser/blob/dev/docs/guides/integrations.md)
+et le [guide de dépannage](https://github.com/dlq/brainbrowser/blob/dev/docs/guides/troubleshooting.md).
+Pour essayer la 3D après un chargement réussi, appelez
+`await viewer.setVolume("alongside")` dans votre fonction de montage.
+
+La visionneuse gère un enfant `.brainbrowser-viewer` qui contient
+`.brainbrowser-planes` et `.brainbrowser-volume`. Réglez leurs dimensions
+avec le CSS de l’application hôte. Limitez la largeur directement sur
+`.brainbrowser-volume`. Le canevas remplit le panneau. Si vous spécifiez
+seulement la largeur, le rapport par défaut est de 2:1. L’exemple utilise
+une disposition flexible de 3:1 sur grand écran et empile les panneaux
+sur téléphone. En HTML simple, servez le répertoire `dist` complet avec
+les types MIME JavaScript et importez `./dist/viewer/index.mjs` depuis
+un module externe. Laissez les modules voisins de `geometry` en place.
+Les tests dans le navigateur utilisent un chemin imbriqué et une politique
+CSP de même origine. L’application doit autoriser ces modules, y compris
+les imports dynamiques. Cette version utilise ES2022, AbortSignal.any,
+Canvas 2D et DecompressionStream natif pour gzip. La vue 3D facultative
+exige WebGL2 et ResizeObserver.
+
+### Choisir le centre au chargement et à la réinitialisation
+
+Par défaut, la visionneuse choisit `floor(length / 2)` sur chaque axe
+stocké. Sur un axe inversé de longueur paire, les deux voxels centraux
+échangent leur place. Pour un axe de 32 voxels où X = −32 − 2i mm dans
+le monde, l’indice stocké par défaut 16 correspond à l’indice RAS 15 et
+à X = −64 mm. Si vos commandes utilisent des voxels orientés, vous pouvez
+choisir l’indice RAS 16, soit l’indice stocké 15 et X = −62 mm.
+
+<!-- code -->
+
+Ce choix touche la position initiale et `reset()`. Les positions explicites,
+le rétablissement des sessions, les coordonnées du monde et la convention
+d’affichage gardent leur sens. Sans orientation fiable, la visionneuse
+utilise l’ordre de stockage et renvoie une valeur nulle pour `selection.rasVoxel`.
+
+## Essayer la visionneuse dans ce dépôt
+
+Avec Node 24 et npm 11, exécutez `npm run setup` et `npm run review` à la
+racine du dépôt. Ouvrez l’[exemple](http://127.0.0.1:8011/viewer/).
+Au voxel stocké **56, 36, 36**, la sphère mobile vaut **240** à l’image
+zéro, à la position **16, −12, 0 mm**. Changez la convention d’affichage
+et comparez ce même point. Le menu des coordonnées accepte les indices
+stockés, les indices RAS orientés et les millimètres du monde. Les espaces
+indisponibles sont désactivés. La sélection est arrondie au voxel le plus
+proche. La lecture préserve les saisies en cours. Ouvrez **Voxel signal**
+et cliquez sur le graphique ou utilisez les flèches, Début et Fin.
+L’exemple échantillonne au plus 512 images. Le curseur indique les numéros
+d’origine à partir de 1. L’API compte à partir de zéro. Avancez jusqu’à
+l’image 11. La position reste fixe et l’intensité change.
+
+Ouvrez **Segmentation** et choisissez **Moving sphere** pour suivre une
+étiquette au fil des images. Alternez entre **Fill** et **Outline**, réglez
+l’opacité ou exportez un PNG. Activez **Tint 3D** avec le volume lié et
+choisissez une coupe 3D pour voir l’intérieur. **Open labels** accepte une
+carte d’étiquettes NIfTI, MGH ou MGZ à une seule image après confirmation
+qu’elle partage le repère RAS de l’image de base en millimètres. Cet exemple
+limite les cartes locales à 64 Mio et à 256³ voxels.
+
+## Entrées et responsabilités
+
+- `await viewer.load(input, options)` accepte un Uint8Array sans copie,
+  un Blob, un File, une `ScalarImage` décodée, un corps de réponse, une
+  fonction d’ouverture de flux ou un lecteur de plages de l’application
+  hôte. Gardez les octets fournis sans copie intacts. Remplacer un
+  chargement arrête la lecture, annule ses requêtes, efface l’image
+  précédente et libère ses ressources 3D. Les réglages d’affichage persistent.
+  Le remplacement et la libération invalident l’ancien échantillonneur
+  et la sélection avant de signaler l’annulation au fournisseur. Un signal
+  passé au chargement régit la durée de vie de l’image. Annuler dans un
+  écouteur de chargement ou d’en-tête interrompt les avis aux écouteurs
+  suivants. Transmettez le signal au transport pour interrompre ses propres
+  entrées-sorties. Pour un Blob ou un File, l’annulation libère l’appelant
+  même pendant la détection gzip. Le navigateur peut terminer une lecture
+  en cours. Son résultat sera ignoré.
+- Les octets sont interprétés par défaut comme du NIfTI. Pour MGH et MGZ,
+  passez `{ format: "mgh" }`. Le lecteur séquentiel exige une géométrie
+  explicite du scanner, vérifie l’en-tête et les données et attend la fin
+  de l’entrée pour afficher le volume. Utilisez `compression: "gzip"` pour
+  les flux et lecteurs de plages MGZ. Pour les fichiers locaux et tableaux,
+  la signature gzip suffit à détecter la compression. MGH ne propose ni
+  aperçu progressif, ni mode paginé, ni préférence de transformation NIfTI.
+- Pour des volumes scalaires MINC et DICOM issus des chargeurs classiques,
+  vérifiez les unités spatiales puis passez `createClassicImage(volume, { units: "mm" })`
+  de `@brainbrowser/viewer/geometry`. Les fenêtres et la polarité natives
+  DICOM s’appliquent seulement à l’affichage.
+- La lecture séquentielle NIfTI peut émettre un `preview` de la première
+  image. Le voxel sélectionné est conservé jusqu’à `ready`. Attendez cet
+  état avant d’enregistrer ou de mesurer une série complète. Des données
+  corrompues invalident l’aperçu. Les tableaux d’octets bruts sont décodés
+  directement. La signature permet de détecter gzip en local. Pour un
+  transfert séquentiel unique, fournissez une fonction d’ouverture comme
+  ci-dessous ou passez un `response.body` existant et gérez vous-même la
+  requête réseau. Indiquez `compression: "gzip"` pour des flux ou lecteurs
+  de plages qui livrent des octets gzip. Utilisez `"none"` (par défaut
+  pour les sources distantes) si le navigateur a déjà décodé le contenu
+  HTTP. La visionneuse ne lit le flux qu’une fois, annule les lectures
+  inachevées en cas d’échec et libère le verrou. Avant d’ouvrir le flux
+  ou de verrouiller le corps, elle vérifie les limites de l’aperçu, les
+  préférences de transformation et la place pour l’en-tête initial et
+  les tampons temporaires. Les autres contrôles, dont la taille totale
+  de l’image, dépendent de l’en-tête.
+- `mode: "paged"` lit une image non compressée à la fois depuis une source
+  à accès direct. Un nouveau saut annule la demande de plage remplacée.
+  Sans transformation physique utilisable, la visionneuse permet l’examen
+  par indices et laisse les coordonnées physiques indisponibles à la valeur
+  nulle. Un flux gzip unique reste séquentiel. Pour des blocs compressés
+  séparément, passez `createIndexedGzipReader(source, members)` comme source
+  de plages non compressées. Donnez les nombres exacts d’octets compressés
+  et décodés de chaque membre d’une même révision fiable. L’adaptateur
+  vérifie chaque membre lu jusqu’à sa fin. Par défaut, il limite chaque
+  membre encodé ou décodé à 8 Mio, chaque plage à 8 Mio et les fragments
+  d’entrée à 64 Kio. Si une image ne tient pas en mémoire, utilisez le
+  lecteur de coupes du module de géométrie. Les limites par défaut sont
+  de 256 Mio pour `maxBytes`, 16 Mio pour `maxPreviewBytes`, 256 Kio pour
+  `chunkBytes` et la valeur de `maxBytes` pour `maxCompressedBytes`.
+  Elles encadrent les opérations du chargeur. Le navigateur, les tampons
+  de l’application, la mémoire de travail du décodeur et le rendu s’y ajoutent.
+- Abonnez-vous avec `on("loading" | "header" | "preview" | "ready" | "selection" | "playback" | "error", callback)`.
+  Chaque appel renvoie une fonction de désabonnement. Les identifiants
+  distinguent les chargements successifs. `viewer.selection` donne la
+  dernière sélection immuable publiée sans consulter le décodeur. Si un
+  écouteur déplace le réticule pendant `preview` ou `ready`, les écouteurs
+  suivants et le résultat du chargement voient la dernière sélection.
+  Les flux émettent un `header` indiquant le nombre d’images prévu avant
+  l’aperçu. Le champ `origin` distingue chargement, image, position,
+  réinitialisation, rétablissement et superposition. Les erreurs précisent
+  l’étape et la cause. Traitez les erreurs de l’application comme privées.
+  Gérez les rejets, y compris AbortError lors d’un remplacement. Appelez
+  `dispose()` au retrait, même après un échec de chargement. Les appels
+  répétés sont sans danger.
+
+Pour un nouveau transfert HTTP, transmettez le signal du rappel à `fetch`.
+La visionneuse peut alors annuler la requête avant même l’arrivée des
+en-têtes. Le rappel renvoie un nouveau flux d’octets lisible, directement
+ou par une promesse. `readScalarImage` accepte le même rappel. Pour la
+pagination, utilisez un lecteur de plages.
+
+<!-- code -->
+
+## Commandes au clavier
+
+Tab passe d’un plan à l’autre dans la disposition à trois panneaux.
+La mosaïque n’occupe qu’un arrêt de tabulation. Déplacez le réticule dans
+le plan actif avec les flèches. Page précédente et Page suivante passent
+à la coupe affichée précédente ou suivante. Début et Fin mènent à la
+première et à la dernière. En mosaïque, Entrée ou Espace sélectionne la
+vignette active à la même position dans le plan. Les combinaisons avec
+touches de modification restent disponibles pour l’application.
+
+Le canevas actif décrit son plan, sa coupe, ses directions, le voxel stocké,
+l’indice d’image à partir de zéro et la valeur. Les sélections au clavier
+actualisent une zone d’état annoncée sans interrompre la parole. La lecture
+n’annonce pas chaque image.
+
+En 3D, les flèches font pivoter le volume et les touches plus et moins
+règlent le zoom. Appuyez sur Entrée ou Espace pour afficher un anneau au
+centre. Déplacez-le d’un pixel de rendu avec les flèches ou maintenez Maj
+pour avancer d’environ un dixième du panneau. Début recentre l’anneau.
+Appuyez encore sur Entrée ou Espace pour choisir le voxel qui contribue
+le plus au rayon. Un rayon vide ne change pas la sélection. Échap annule.
+Tab quitte le panneau même pendant la visée. Le canevas actif décrit la
+sélection, la position de la caméra ou de l’anneau et la coupe 3D active.
+
+## Mesurer l’image chargée
+
+`viewer.image` donne un accès synchrone en lecture seule à l’image scalaire
+courante, y compris à un aperçu provisoire. Sa valeur est `null` avant le
+chargement, après un échec ou après la libération. L’échantillonnage ne
+déclenche aucune requête de plage. Un voxel absent de la mémoire donne
+`null`. Utilisez `sampleSeries()` pour lire un signal sur plusieurs pages.
+
+Les métadonnées sont une copie immuable des champs publics au chargement.
+Les décodeurs de l’application peuvent réutiliser les tampons de coordonnées
+et fournir les valeurs en direct. Gardez la grille et les temps d’acquisition
+stables pendant le montage. Si l’un change, chargez une nouvelle révision.
+
+<!-- code -->
+
+Récupérez de nouveau `viewer.image` après le passage de l’aperçu à l’image
+complète ou après un remplacement. Dès la libération de la source, même
+par annulation ou démontage, les méthodes de l’ancienne vue lèvent
+`InvalidStateError`. Copiez le rapport pour le conserver. Pour que deux
+visionneuses aient des durées de vie indépendantes, utilisez
+`readScalarImage()` et fournissez la même image aux deux. L’appel à
+`stop()` ou la libération de la visionneuse supprime l’abonnement même si
+l’application conserve la fonction de nettoyage.
+
+## Temps d’acquisition des images
+
+`viewer.timing` fournit le pas régulier `stepSeconds` et le décalage
+`offsetSeconds` d’un axe temporel NIfTI valide en quatrième dimension.
+`selection.timeSeconds` inclut ce décalage. Les deux valeurs sont nulles
+si les temps sont indisponibles. Pour les séries sous-échantillonnées,
+utilisez l’indice d’image d’origine à partir de zéro. Si l’axe temporel
+est connu, le temps vaut `offsetSeconds + frame * stepSeconds`. La vitesse
+de lecture de l’application ne modifie pas ces mesures.
+
+## Commandes et état
+
+| Opération | Comportement |
+| --- | --- |
+| `setPosition({ space: "storedVoxel", xyz: [1, 2, 3] })` | Accepte aussi `rasVoxel` ou `worldMM` si disponibles. Sélectionne l’échantillon valide le plus proche. Lisez `selection` pour les coordonnées, l’indice temporel, la valeur et le caractère provisoire. |
+| `setDisplay({ layout: "axial", convention: "radiological", zoom: 2 })` | Affiche trois plans, un plan axial, coronal ou sagittal, ou une mosaïque. Utilise les plans natifs et le plus proche voisin. L’orientation suit les transformations disponibles. Les flèches déplacent le réticule de la coupe active. |
+| `setDisplay({ colorMap: "hot", cursor: true, window: [0, 500] })` | Les tons de gris, la palette chaude et une approximation par segments de Viridis s’appliquent aux coupes et à la 3D. Sans fenêtre explicite ou fournie par la source, les coupes utilisent la plage visible et la 3D celle de l’image entière. |
+| `setDisplay({ layout: "lightbox", lightbox: { plane: "axial", first: 0, step: 2, count: 12 } })` | Affiche jusqu’à 24 vignettes dans l’ordre d’affichage. Consultez `sliceCounts` pour les dimensions. Cliquez dans une vignette pour sélectionner son voxel. |
+| `await setFrame(3)`, `play(5)`, `pause()` | Les indices commencent à zéro. La lecture s’arrête à la fin. Une reprise demande l’image zéro au premier battement de l’horloge. Masquer le document suspend la lecture. |
+| `play(5, "every-frame")` | Trace chaque image dans l’ordre. Le mode par défaut `"elapsed"` peut sauter des images pour rattraper le retard. |
+| `await sampleSeries({ maxSamples: 512, signal })` | Renvoie les indices d’origine et les valeurs. La limite par défaut est de 4096. Une nouvelle mesure, un déplacement du réticule, un remplacement ou une libération annule la lecture en attente, minuterie comprise. |
+| `await setVolume("only", { camera: { yaw: 35, pitch: 25, zoom: 1 } })` | Les modes sont off, only et alongside. Indique si la 3D est active. Une image incompatible ou une erreur graphique ramène aux coupes. |
+| `await exportPNG(1024)` | Renvoie un Blob PNG des coupes avec étiquettes et réticules visibles. Le plus grand côté est limité à 2048 pixels. Des coupes doivent être visibles. Les pixels peuvent contenir des renseignements identifiants. |
+| `await exportPNG({ panels: "visible", caption: ["Frame 4"] })` | Capture tous les panneaux affichés ensemble, volume lié ou seul compris. La légende est facultative. |
+| `capture(ref)`, `await restore(ref, state)` | Fournissez une référence opaque `{ id, revision }`. Le JSON version 1 inclut mesure, affichage, mosaïque et, au besoin, caméra et coupe 3D. Le rétablissement vérifie d’abord la source et la géométrie. L’application vérifie les droits d’accès à cette révision. |
+| `captureFinding(ref, note?)`, `await restoreFinding(ref, input, { signal })` | Enregistre et vérifie une valeur finie du voxel de base. Consultez les [mesures enregistrées portables](#portable-findings). |
+| `await reset()` | Arrête la lecture, retire la superposition, libère la 3D, rétablit les réglages du montage et sélectionne le centre à l’image zéro. |
+
+Appuyez sur le bouton principal de la souris dans une coupe pour choisir
+immédiatement un voxel. Faites glisser dans la coupe pour déplacer les
+réticules liés. En dehors de l’image, le dernier voxel valide reste actif.
+Sur écran tactile, la sélection se fait au relâchement pour permettre le
+défilement par balayage. Placez le focus sur une coupe pour avancer avec
+les flèches.
+
+À mi-voxel exactement, les pixels des coupes, les superpositions et les
+sélections au pointeur privilégient l’indice **stocké** supérieur, même
+sur un axe inversé. Si une mosaïque conserve une coupe de départ hors
+de la nouvelle pile au chargement ou à la réinitialisation, elle revient
+à zéro. Une demande explicite hors limites échoue toujours.
+
+Si un changement d’image ou de réticule échoue pendant l’échantillonnage
+d’une coupe, la visionneuse rétablit la mesure et les pixels précédents.
+S’ils sont aussi illisibles, elle efface l’image et signale une erreur de
+chargement. Vous pouvez charger une autre image au même emplacement.
+
+Si un canevas de coupe perd son contexte, les modifications qui nécessitent
+ce panneau échouent. Gardez la sélection précédente et réessayez après
+récupération du dernier panneau. Un changement de disposition peut retirer
+un panneau indisponible. Jusqu’au nouveau tracé de la grille, la visionneuse
+ignore les interactions avec les coupes et refuse l’exportation PNG de la
+grille. Si un choix en 3D nécessite une coupe absente, elle conserve la
+sélection et annonce la possibilité de réessayer. Un échec en cours de
+lecture la suspend.
+
+Si WebGL ne peut afficher une image ou lire une sélection, la visionneuse
+émet une erreur `volume` et revient aux coupes courantes. Un choix manqué
+laisse la sélection intacte. Si le tracé d’un PNG des panneaux visibles
+échoue, l’exportation est rejetée. Réessayez sur les coupes ou réactivez
+la 3D. En quittant la 3D seule avec `setVolume("off")`, un échec de lecture
+des coupes rejette la demande et conserve la vue 3D fonctionnelle. Si le
+processeur graphique et le tracé des coupes échouent tous deux, la
+visionneuse efface l’image, émet une erreur `load` et refuse l’exportation
+jusqu’au prochain chargement.
+
+La 3D utilise une seule texture float32 et l’échantillonnage au plus proche
+voisin. La couleur s’applique à chaque échantillon. L’opacité et la sélection
+dépendent de l’intensité. Changer de palette préserve donc la mesure et
+le choix du rayon. Chaque image est limitée à 128 Mio. Chaque dimension
+doit respecter à la fois la limite de 2048 et celle de l’appareil. Faites
+glisser pour pivoter, faites défiler pour zoomer et cliquez pour sélectionner.
+Le clavier et le pointeur utilisent le même rayon. Le rendu 3D en coupe
+retire un octant par rapport à la sélection. Les composantes positives
+pointent vers la droite, l’avant et le haut. Par défaut,
+`cutawaySpace: "worldMM"` maintient les plans perpendiculaires aux axes
+RAS du monde. Utilisez `cutawaySpace: "rasVoxel"` pour suivre les trois
+plans natifs des images obliques ou cisaillées. L’orientation RAS des voxels
+doit être sans ambiguïté. Les valeurs sur un plan de coupe restent visibles.
+Choisissez `cutaway: null` pour le volume entier ou utilisez `faceOctant`
+de `@brainbrowser/viewer/volume3d` pour orienter la caméra. Les versions
+préliminaires antérieures rejettent les sessions à coupes natives. Les
+mesures quantitatives proviennent du processeur central. La vue sur
+processeur graphique est expérimentale.
+
+### Mesures enregistrées portables
+
+Une [mesure enregistrée de version 1](https://github.com/dlq/brainbrowser/blob/bf16f1b5b5ad79597aa200d6b70195a6d39333cd/docs/guides/review.md#version-1-contract)
+peut circuler entre visionneuses et applications sans interface graphique.
+Utilisez une révision fiable de l’image chargée dont l’accès est autorisé
+indépendamment. Ne tirez jamais cette révision du fichier importé.
+
+<!-- code -->
+
+Attendez l’image complète et une sélection stable avant d’enregistrer.
+Le rétablissement vérifie la référence et la grille avant de demander des
+pages, puis la valeur avant de l’afficher. Il suspend la lecture. Si la
+valeur a changé, la sélection précédente reste visible. Une annulation
+pendant la vérification ou le tracé préserve aussi la vue précédente.
+Une modification plus récente a priorité. Traitez `AbortError` et écartez
+les anciennes notes quand la sélection change. La visionneuse n’affiche
+pas la note et ne l’inclut pas dans les événements de sélection.
+
+Une mesure enregistrée conserve le plan sélectionné, y compris en mosaïque,
+la convention, le zoom et la fenêtre. Elle se rouvre avec un réticule et
+des coupes en tons de gris. Utilisez `capture` et `restore` pour des sessions
+complètes avec superpositions, palettes et 3D. Utilisez un [enregistrement apparié](https://github.com/dlq/brainbrowser/blob/bf16f1b5b5ad79597aa200d6b70195a6d39333cd/docs/guides/review.md#save-and-verify-the-pair)
+pour conserver une comparaison. La vérification porte sur la mesure.
+L’application hôte doit authentifier l’auteur et protéger l’enregistrement.
+
+### Choisir un mode de lecture
+
+Utilisez `viewer.play(5)` pour suivre le temps écoulé. Si une image prend
+600 ms à charger, l’horloge peut sauter des images pour rattraper le retard.
+Pour un examen séquentiel, utilisez `viewer.play(5, "every-frame")` ou
+choisissez **Every frame** dans la démo autonome. La visionneuse attend au
+moins 200 ms après le tracé de chaque image avant de demander la suivante.
+Les lectures lentes prolongent l’examen. Les deux modes s’arrêtent en cas
+d’échec. Un changement de vitesse ou de mode part de la sélection courante
+et conserve un saut manuel en attente.
+
+La fréquence doit être positive et ne pas dépasser 120 images par seconde.
+Elle vaut 5 par défaut. Chaque sélection correspond à un tracé terminé.
+La composition du navigateur ou l’écran peut néanmoins manquer une mise
+à jour. Utilisez `await setFrame(i)` pour contrôler chaque étape. Le mode
+de lecture est propre à chaque appel et reste hors des sessions et des
+mesures enregistrées.
+
+### Synchroniser un bouton de lecture
+
+Lisez `playing` pour connaître l’état actuel. Abonnez-vous à `playback`
+pour suivre les changements, notamment la fin de la série, un échec de
+lecture ou un document masqué. Chaque événement fournit l’identifiant du
+chargement courant et un booléen. Les avis passent par une microtâche pour
+éviter une fausse pause lors d’un remplacement d’horloge ou d’un changement
+de vitesse. Les documents masqués ignorent la commande de lecture.
+L’application peut la proposer de nouveau dès que le document est visible.
+
+<!-- code -->
+
+Associez la commande à une série chargée de plusieurs images. Désactivez-la
+pendant un remplacement et retirez le gestionnaire au démontage. Gardez
+le focus sur le même bouton lorsque son libellé change. Les valeurs des
+images proviennent de `selection`.
+
+Si une horloge personnalisée échoue au démarrage, `play()` lève une exception
+et la lecture s’arrête. Interceptez l’exception dans le gestionnaire du
+bouton. Après un saut en attente ou en cours de lecture, une panne d’horloge
+arrête la lecture et émet un événement `error` à l’étape `playback`.
+Abonnez-vous avant le démarrage. Utilisez `playing` pour actualiser la
+commande, préservez si possible la dernière image tracée et permettez une
+nouvelle tentative. Évitez d’afficher l’exception brute ou de consigner
+les URL des sources.
+
+### Suspendre une série paginée
+
+`pause()` arrête l’horloge et annule sa lecture en cours. Un saut manuel
+continue. Une commande de lecture pendant le saut attend l’image choisie
+avant de lancer l’horloge. L’échec du saut annule la commande en attente.
+Pendant le chargement d’une image de remplacement, la sélection décrit la
+dernière image affichée. Si le cache est petit, il faut parfois recharger
+les pages évincées après une pause ou un saut manqué. Les déplacements du
+réticule attendent une image complète. Pendant cette attente, `sampleSeries()`
+échoue avec `AbortError`. Échantillonnez le point stabilisé au prochain
+événement de sélection. Une demande d’image interrompt la lecture d’une
+valeur scalaire pour qu’un signal bloqué n’empêche ni la navigation ni la
+récupération. Si le point reste le même, la lecture du signal reprend à
+la valeur interrompue une fois le saut terminé. Le lecteur de l’application
+doit pouvoir relire une plage de la même version immuable. Attendez la
+fin de la navigation avant de capturer une session ou un PNG. Si les pages
+manquantes ne peuvent être rétablies, la visionneuse efface l’image et
+signale une erreur de chargement. Un nouveau chargement ou une libération
+annule la récupération.
+
+Si une lecture a évincé une partie de l’image affichée, `setVolume()`
+garde le mode courant et indique si la 3D reste active. La rotation, le
+redimensionnement et la visée préservent la mesure affichée. Une sélection
+au clavier signale que l’image est en attente. La sélection s’actualise
+au chargement. Consultez `viewer.volumeMode` et réessayez après la navigation.
+Si le contexte graphique est perdu en mode 3D seul pendant cette période,
+un message d’attente apparaît. Dès qu’une image complète est disponible,
+le focus revient à sa coupe, sauf si la personne l’a déplacé ailleurs.
+
+### Superposer des images recalées aux coupes
+
+Superposez une segmentation ou une image scalaire à un volume chargé.
+L’application hôte retrouve les fichiers et confirme leur relation spatiale.
+Les deux grilles exigent des transformations physiques en millimètres.
+Des dimensions identiques ne prouvent pas l’alignement. L’étiquette zéro
+reste mesurable.
+
+<!-- code -->
+
+- `readScalarImage` utilise le chargeur séquentiel sans monter de vue.
+  La détection locale de NIfTI et de gzip suit celle de `load`. Indiquez
+  `format: "mgh"` pour MGH ou MGZ. Activez explicitement gzip pour un corps
+  de réponse fetch si le navigateur livre encore des octets compressés.
+  Fixez des limites distinctes par image pour les données décodées et
+  compressées. Les superpositions paginées ne sont pas prises en charge.
+- La base est A et la couche superposée B. Le recalage peut aussi être
+  une transformation affine du monde `{ aToB }` ou un champ de déplacement
+  orienté avec révision opaque. Créez les champs avec le point d’entrée
+  `/geometry` de cette visionneuse.
+- Utilisez `kind: "labels"` pour remplir les étiquettes non nulles ou
+  `"boundaries"` pour tracer leur bord intérieur sur l’image affichée.
+  Les valeurs doivent être des entiers positifs ou nuls. Les deux modes
+  utilisent le plus proche voisin. Pour des valeurs scalaires, essayez
+  `{ kind: "scalar", colorMap: "hot", window: [0, 100], interpolation: "linear" }`.
+  L’interpolation scalaire peut aussi être `"nearest"`. Une valeur sans
+  correspondance laisse la coupe sous-jacente visible. Les données de base
+  absentes ou de remplissage restent sans couleur.
+- Chaque cellule affichée échantillonne B au centre du voxel de base
+  sélectionné. Un indice d’image fixe, compté à partir de zéro, reste
+  indépendant de la lecture. Utilisez `frame: "linked"` uniquement si les
+  deux séries ont autant d’images et qu’elles se correspondent. Lisez
+  séparément `selection.value` et `selection.overlay?.value`. La couche
+  apparaît dans les PNG de coupes et dans la mosaïque. `sampleSeries`
+  échantillonne toujours l’image de base.
+- Gardez la couche fournie sans copie intacte et lisible jusqu’au retrait,
+  à la réinitialisation, au remplacement ou à la libération. Utilisez des
+  identifiants et des jetons de révision opaques. Une session conserve la
+  géométrie, la transformation ou la référence au champ, les réglages et
+  la valeur choisie. L’application doit autoriser et fournir la même couche
+  ou la laisser en place. Un changement de référence, de polarité, de
+  géométrie ou de valeur au point choisi fait échouer la vérification.
+  Vérifier un point ne prouve pas que le reste du fichier est intact.
+  Dev.7 refuse les superpositions et dev.8 le réglage 3D additionnel.
+
+### Colorer un volume
+
+Omettez `volume` pour garder la couche sur les coupes. Choisissez
+`volume: "tint"` pour mélanger la couleur recalée aux échantillons qui
+contribuent au rendu d’un volume WebGL2. Seule la base détermine l’opacité,
+l’occultation et la sélection. Un tissu opaque peut cacher des étiquettes
+plus profondes. Utilisez le rendu 3D en coupe pour les examiner. Les deux
+styles colorent les tissus d’étiquette non nulle dans tout le volume.
+Le contour s’applique aux coupes. Les couches scalaires ont leur propre
+fenêtre, palette et polarité. Incluez le panneau 3D dans un PNG avec
+`exportPNG({ panels: "visible" })`.
+
+Le premier tracé 3D échantillonne toute la couche recalée de façon synchrone.
+Prévoyez une texture supplémentaire, soit 16 Mio pour les étiquettes ou
+64 Mio pour les scalaires à 256³. Chaque vue réutilise un tampon de
+transfert du processeur central d’au plus 4 Mio pour la base, la couche et
+les images suivantes. Les tableaux sources, textures graphiques et allocations
+du navigateur ou du pilote s’ajoutent à ce total. Le moteur réutilise la
+texture lors d’un changement de caméra ou de coupe 3D. Un masque d’étiquettes
+inchangé dans le même repère survit aussi aux modifications de couleur et
+d’opacité. Changer d’image liée exige un nouvel échantillonnage. Si le
+transfert échoue, la visionneuse signale une erreur de volume et revient
+aux coupes.
+
+### Enregistrer une vue
+
+Avec un argument numérique ou par défaut, `exportPNG()` conserve uniquement
+les coupes. Utilisez `panels: "visible"` pour la vue actuelle. Trois plans
+et un volume forment une grille 2 × 2. Le dernier panneau garde ses
+proportions. Un volume seul conserve ses dimensions jusqu’à la limite
+choisie. La visionneuse copie tous les pixels avant de renvoyer la promesse.
+Un saut ultérieur ne peut donc modifier le fichier. Une perte du contexte
+graphique pendant la copie fait échouer l’exportation. Attendez la fin du
+repli avant d’exporter les coupes restantes. Si le navigateur efface une
+coupe sans signaler la perte du contexte, l’exportation échoue à la détection
+de la marge absente. Redessinez la vue avec `viewer.setDisplay({})`, vérifiez
+les panneaux et réessayez.
+
+<!-- code -->
+
+Le côté maximal inclut le pied de page facultatif. Fournissez au plus deux
+lignes de 256 caractères chacune. Chaque ligne est limitée à sa zone de
+texte. Une légende exige de la place pour le pied de page et une largeur
+supérieure à 16 pixels. La visionneuse n’ajoute jamais automatiquement les
+noms de fichiers, les identifiants, les notes ou les commandes de l’application.
+Vérifiez les pixels et la légende avant tout partage. Dans la démo,
+**Save PNG** inclut les réglages, l’image courante et les indices stockés.
+
+## Adaptateur de surfaces facultatif
+
+Passez au point d’entrée des surfaces un module Three.js fourni par
+l’application hôte et les tampons indexés d’origine des triangles ou des
+lignes. L’adaptateur est testé avec r187. Il n’importe pas Three.js et ne
+crée pas de moteur de rendu.
+
+<!-- code -->
+
+Wavefront OBJ peut donner à un sommet partagé des normales différentes
+sur des faces voisines. Si le worker renvoie une forme avec `cornerNormals`,
+passez cet attribut avec ses `indices`. Il contient trois composantes
+Float32 finies par coin de triangle dans l’ordre des indices et a priorité
+sur les normales des sommets. L’adaptateur développe ces triangles pour
+le tracé. Les valeurs scalaires, annotations et sélections utilisent
+toujours les identifiants d’origine.
+
+Pour les lignes MNI OBJ, passez directement les paires d’extrémités d’une
+forme fournies par le worker. Les paires `[2, 0, 0, 1, 3, 4]` relient les
+sommets 2, 0 et 1 sur un même tracé et dessinent un segment distinct
+entre 3 et 4.
+
+<!-- code -->
+
+Utilisez des triplets XYZ Float32 immuables et des indices Uint16, Uint32
+ou Int32 positifs ou nuls. Pour le sommet 65535, utilisez des indices de
+32 bits. Les surfaces acceptent des triplets de normales Float32 facultatifs
+ou les calculent à partir des triangles. Les deux adaptateurs acceptent
+une couleur RVBA linéaire Float32 commune ou une par sommet dans la plage
+0–1. Les mises à jour scalaires remplacent les composantes RVB et gardent
+l’alpha fourni.
+
+La sélection renvoie le sommet d’origine le plus proche en coordonnées
+locales. Pour une ligne, `segment` contient aussi les deux identifiants
+d’origine. Le deuxième argument facultatif de `pick` fixe un seuil pour la
+valeur de `setOpacity` de la forme (0–1, seuil de 0,25 par défaut).
+L’épaisseur des lignes dépend du moteur de rendu. L’application hôte gère
+le moteur, la scène, l’éclairage, la caméra, les transformations ainsi que
+la géométrie et les matériaux des marqueurs. `annotate(index, marker)`
+renvoie une fonction de détachement. Choisir un enfant visible d’un marqueur
+groupé sélectionne son sommet d’ancrage. Les marqueurs masqués ou détachés
+sont ignorés, notamment ceux dont le matériau a `visible` réglé à `false`.
+Chaque adaptateur libère sa géométrie et ses matériaux, y compris le tracé
+filaire des triangles. Conserver une référence libérée ou un rappel de
+détachement ne retient plus les tableaux de sommets, d’indices, de normales
+ou de couleurs ni le marqueur détaché. Un second modèle peut continuer
+à utiliser les mêmes entrées. L’application libère les ressources de ses
+marqueurs après leur dernière utilisation.
+
+Les adaptateurs Three.js personnalisés doivent prendre en charge
+`BufferGeometry.setIndex(null)` et `deleteAttribute(name)`. Three.js r187
+fournit les deux. La visionneuse signale d’abord la libération de la
+géométrie pour que le moteur libère ses tampons GL, puis retire les
+références aux attributs.
+
+Les volumes englobants et la transparence utilisent seulement les sommets
+référencés par chaque forme indexée. D’autres formes peuvent partager les
+tableaux de positions et de couleurs RVBA du fichier sans influer sur
+l’ordre de profondeur de cette forme.
+
+### Vues de la surface entière ou séparée
+
+Utilisez `createSurfaceModel` pour les six orientations classiques face
+à la caméra. Fournissez `{ whole: { vertices, indices } }` ou désignez
+explicitement les deux hémisphères. Ils peuvent avoir leurs propres
+tampons ou indexer le même tableau du fichier.
+
+<!-- code -->
+
+`setView` accepte `superior` (réinitialisation), `inferior`, `anterior`,
+`posterior`, `medial` et `lateral`. Chaque appel réinitialise l’opacité
+et la séparation des formes. Les vues médiale et latérale séparées font
+pivoter chaque moitié autour du centre de ses limites indexées et la
+déplacent vers l’extérieur de 100 unités du fichier, comme dans la
+visionneuse classique. `separateHalves(delta)` ajoute un décalage signé
+par moitié avant la rotation du modèle. L’application gère la caméra et
+les commandes. Placez d’abord la caméra sur l’axe Z positif, dirigée vers
+l’origine, avec Y positif vers le haut. Pour pivoter autour d’un centre
+distinct de l’origine, utilisez `model.setView("inferior", model.center)`
+et visez le même point avec la caméra. Ces transformations d’affichage
+utilisent les coordonnées du fichier. L’application doit établir séparément
+les axes anatomiques et le recalage.
+
+`model.shape(part)` renvoie une référence au maillage nommé ou une valeur
+nulle. Utilisez-la pour la visibilité, le tracé filaire, les scalaires et
+les marqueurs. Avec des tampons de sommets partagés, fournissez une valeur
+scalaire par sommet d’origine. Seuls les sommets indexés par cette partie
+peuvent être interrogés ou annotés par sa référence. `model.pick` reçoit
+les intersections du modèle triées par profondeur et renvoie la partie
+admissible la plus proche et le sommet d’origine. Gardez ces résultats
+dans les coordonnées du fichier pour les lier aux coupes.
+
+Utilisez `@brainbrowser/viewer/geometry` pour les mesures, l’échantillonnage
+et la vérification sans importer une seconde copie du noyau. Le paquet
+distinct `@brainbrowser/geometry` convient aux applications sans interface
+graphique. Ces noms de paquets et versions sont provisoires.
+
+## Code source et licence
+
+Le paquet contient les sources TypeScript et la configuration du compilateur
+dans `dist/source/`. Consultez `LICENSE` pour la licence AGPL-3.0-or-later
+et `NOTICE.txt` pour les crédits, les modifications datées et les instructions
+de recompilation à partir de la révision exacte indiquée dans l’inventaire
+de l’évaluation privée.

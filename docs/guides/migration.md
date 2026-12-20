@@ -3,7 +3,7 @@
 This fork provides private development artifacts. Existing hosts can keep
 their backend selection while trying the viewer on synthetic inputs. Keep
 a record of the previous artifact hash and settings in the host.
-Check [API support and license](support.md) when choosing imports or
+Check [API support and licence](support.md) when choosing imports or
 preparing a deployment.
 
 ## Pick the smallest entry point
@@ -59,7 +59,7 @@ Git tree. Keep generated reports with the archives.
 The [package audit](../../scripts/check-tarball.mjs) builds each archive
 twice, compares SHA-256 digests, installs offline in a fresh directory,
 checks the exact file list and verifies the source maps against the included
-sources. Each package ships the root license. The viewer contains its own
+sources. Each package ships the root licence. The viewer contains its own
 core. Examples, scans, workers, vendored classic scripts and Daikon stay
 outside both tarballs. The [classic build](../../scripts/build-classic.mjs)
 has its own byte-for-byte check and preserved attribution blocks. Pin an
@@ -212,7 +212,7 @@ You can correct the options and reuse an untouched response body.
 
 Viewer dev.34 includes geometry dev.25. The session format is unchanged.
 Paged navigation can cancel an in-flight scalar transfer and retry it
-after the frame settles. Honor the signal for each read and always return
+after the frame settles. Honour the signal for each read and always return
 bytes from the same revision. The new `NiftiSeries.readVoxel` method
 reads a single scalar without replacing a cache page. Structural mocks
 of `NiftiSeries` must implement this method.
@@ -282,7 +282,7 @@ Viewer dev.50 begins mouse selection on press and updates it during a drag.
 A stationary click still produces one selection. Hosts that save a record
 or issue a remote request for every `selection` should use an explicit
 save action or cancel superseded work. Touch taps and keyboard navigation
-retain their existing behavior. Saved data and geometry are unchanged.
+retain their existing behaviour. Saved data and geometry are unchanged.
 
 Viewer dev.51 and geometry dev.36 add repository, documentation and
 reporting links. Update your local archive paths and lockfile together.
@@ -372,7 +372,7 @@ selections from MINC, DICOM or MGH. Never relabel an affine as an sform.
 development builds remain private. No workflow publishes npm packages.
 
 1. Record approval for the viewer scope, repository, build environment,
-   support window and security channel. Confirm the license, notices and
+   support window and security channel. Confirm the licence, notices and
    source offer. Keep standalone geometry private. Assign a reviewer
    independent of the person preparing the release.
 2. On the proposed release revision, review the changelog, compatibility
@@ -406,7 +406,7 @@ development builds remain private. No workflow publishes npm packages.
    GPU and fallback results. Run the [benchmark protocol](../design/acceptance.md#testing-and-benchmarking).
    Confirm actual Safari, target hardware, keyboard and assistive technology.
 2. Have maintainers review the [asset inventory](../research/inventory.md)
-   and unresolved embedded modules and example licenses. Check modified
+   and unresolved embedded modules and example licences. Check modified
    source, notices, source availability and intended network deployments
    with the appropriate reviewers. Avoid shipping historical models with a
    library release.

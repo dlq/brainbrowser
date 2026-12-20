@@ -239,6 +239,11 @@ and installed examples in step with every private build.
   Keep demonstration overlays separate from measured samples. The current
   viewer and docs use the frozen dev.53 archive. These site changes do
   not establish a new package candidate.
+- Keep [Canadian English and French](docs/design/pages.md#maintain-both-languages)
+  aligned for both public and offline guides. Include a francophone reviewer
+  in the usability checks. In a future viewer version, let hosts localize
+  the canvas labels and spoken keyboard instructions that dev.53 supplies
+  in English. Test with screen readers in both languages.
 - **Now** — Require a successful [installed consumer check](test/README.md#library-consumers)
   on Linux, macOS and Windows. Keep framework dependencies in the isolated
   cookbook tests. Preserve a working plain HTML path.

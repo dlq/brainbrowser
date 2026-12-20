@@ -7,7 +7,7 @@ export function setup({ viewer, controls, host, guide, status }) {
       <option value="sagittal">Sagittal</option>
     </select>
     <select aria-label="Colour map">
-      <option value="gray">Grayscale</option><option value="viridis">Viridis</option>
+      <option value="gray">Greyscale</option><option value="viridis">Viridis</option>
       <option value="hot">Hot</option>
     </select>
     <label>Contrast <input type="range" min="30" max="240" step="5" value="150"></label>

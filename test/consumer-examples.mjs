@@ -14,7 +14,7 @@ export async function checkExamples(page, base) {
   const viewport = page.viewportSize();
   const forced = page.context().browser().browserType().name() === "chromium";
   async function checkAccess(lastControl) {
-    const source = page.getByRole("link", { name: "Source and license", exact: true });
+    const source = page.getByRole("link", { name: "Source and licence", exact: true });
     assert.equal(await source.evaluate(link => link.href), base + "support.html#source-and-license");
     assert.equal(await status.getAttribute("role"), "status");
     assert.equal(await readout.getAttribute("aria-live"), "off");
@@ -186,9 +186,9 @@ export async function checkGuideLinks(page) {
       for (const id of bookmarks[path.split("/").pop()] ?? []) {
         if (!doc.getElementById(id)) broken.push(path + "#" + id);
       }
-      for (const link of doc.querySelectorAll("a[href]")) {
+      for (const link of doc.querySelectorAll("a[href]:not([hreflang])")) {
         const target = new URL(link.getAttribute("href"), location.origin + path);
-        if (target.origin !== location.origin || target.pathname.startsWith(examples) || link.hasAttribute("download")) continue;
+        if (target.origin !== location.origin || target.pathname.startsWith(examples) || target.pathname === new URL("../examples/LICENSE", location.href).pathname || link.hasAttribute("download")) continue;
         const destination = docs.get(target.pathname);
         if (!destination || target.hash && !destination.getElementById(decodeURIComponent(target.hash.slice(1)))) {
           broken.push(path + " → " + target.href);

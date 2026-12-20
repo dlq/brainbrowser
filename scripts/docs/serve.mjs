@@ -27,14 +27,14 @@ export async function serveDocs(port = 0) {
     const body = readFileSync(path);
     routes.set("/" + file, { body, headers: {
       "Content-Type": (types[extname(file)] || "text/plain") + (file.endsWith(".tgz") ? "" : "; charset=utf-8"),
-      "Content-Security-Policy": policy(file === "api.html" || file === "classic-api.html" ? body.toString() : null),
+      "Content-Security-Policy": policy(/(^|\/)(classic-)?api\.html$/.test(file) ? body.toString() : null),
       "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"
     } });
   }
   const server = createServer((req, res) => {
     if (!["GET", "HEAD"].includes(req.method)) return res.writeHead(405).end();
     const url = req.url.split("?")[0];
-    if (url === "/examples") return res.writeHead(302, { Location: "/examples/" }).end();
+    if (["/examples", "/fr", "/fr/examples"].includes(url)) return res.writeHead(302, { Location: url + "/" }).end();
     if (url === "/favicon.ico") return res.writeHead(204).end();
     const route = routes.get(url.endsWith("/") ? url + "index.html" : url);
     if (!route) return res.writeHead(404).end();

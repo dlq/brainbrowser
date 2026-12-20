@@ -81,7 +81,7 @@ Keep the archive in the parent folder for future installs and keep
 `package-lock.json` for `npm ci`. If your archive version differs,
 update its filename in `package.json` before running `npm install`.
 Serve only `site/` so the archive stays private. Before distributing
-a build, review the [source and license requirements](support.md#source-and-license).
+a build, review the [source and licence requirements](support.md#source-and-license).
 
 If you’re reading the Markdown in a source checkout, run
 `node /path/to/brainbrowser/scripts/starters.mjs html` from the archive

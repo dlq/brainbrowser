@@ -1,0 +1,215 @@
+# Examiner un sommet et la valeur correspondante dans le volume
+
+Dans l’exemple public, faites glisser le cortex gauche pour le faire pivoter
+ou activez-le et utilisez les flèches. **Vue latérale** et **Vue médiale** rétablissent
+les deux vues usuelles. La rotation conserve le sommet et la coupe sélectionnés.
+Un cercle en pointillé indique qu’une autre partie du cortex masque le sommet.
+
+Cliquez sur un point ou choisissez **Point suivant** pour déplacer le réticule
+dans la coupe sagittale. Déplacez le réticule pour marquer le sommet le plus
+proche dans un rayon de 4 mm. À chaque rotation, le [moteur de rendu de
+l’exemple](../../examples/consumer/surface.mjs) projette le même maillage
+dans une nouvelle vue. Pour choisir un sommet, il utilise le triangle au
+premier plan sous le pointeur.
+
+Utilisez [createSurfaceLink](../../src/geometry/surface-link.mts) quand
+l’application hôte peut établir la correspondance entre un maillage et un
+volume. Pour un sommet du cortex, vous pouvez obtenir l’indice d’origine,
+l’étiquette, la valeur scalaire, la position recalée, le voxel stocké le plus
+proche et sa valeur à l’image choisie. À partir d’un point dans une coupe,
+vous pouvez aussi trouver un sommet recalé à proximité.
+
+L’[adaptateur Three.js facultatif](../../src/viewer/README.md#optional-surface-adapter)
+affiche des triangles indexés. Utilisez `hit.index` pour la liaison et gardez
+les transformations du maillage distinctes du recalage fourni à la liaison.
+La [comparaison des moteurs de rendu](../../test/verify-modern-surface.mjs)
+vérifie les intersections des rayons avec la même géométrie FreeSurfer sous
+r69 et r187.
+
+**Opacité lors de la migration.** Le moteur classique r69 utilise l’opacité
+de la forme et ignore la composante alpha des couleurs des sommets.
+L’adaptateur r187 multiplie l’alpha du sommet par l’opacité de la forme.
+Si les deux valent 0,5, l’opacité affichée est donc de 0,25 sous r187 et
+de 0,5 sous r69. Pour conserver l’opacité classique, fixez l’alpha des
+sommets à 1 et utilisez `setOpacity`.
+
+## Préparer les données
+
+Utilisez le module de géométrie [inclus dans la visionneuse](installation.md).
+Les exemples supposent que vous avez une image décodée, les données du
+maillage et des fonctions de rappel de l’application hôte pour déplacer
+le curseur, marquer les sommets et afficher le résultat.
+
+Conservez l’ordre original des sommets fourni par l’analyseur
+[FreeSurfer ASCII](../../src/brainbrowser/workers/freesurferasc.worker.js)
+ou [GIFTI](../../src/brainbrowser/workers/gifti.worker.js). Fournissez les
+triplets XYZ contigus produits par le processus de traitement du maillage.
+Vous pouvez ajouter une valeur scalaire et une étiquette de texte par sommet,
+fournies respectivement par le processus de traitement des valeurs scalaires
+et par l’application hôte. Si la table d’étiquettes est indexée par région,
+faites-la d’abord correspondre à l’ordre des sommets. Affichez les étiquettes
+en texte brut. Si le maillage affiché a été désindexé, utilisez les identifiants
+d’origine des sommets.
+
+Fournissez une transformation affine vérifiée qui convertit les coordonnées
+**originales** du maillage en millimètres dans le repère physique du volume.
+N’utilisez `"same-world"` que si les deux entrées utilisent déjà ce même
+repère et les mêmes unités. Un sujet, un hémisphère ou un nom de jeu de
+données commun ne suffit pas à établir le recalage. Ni les données produites
+par le processus de traitement ni une faible distance ne prouvent une
+correspondance anatomique. Les coordonnées de surface de FreeSurfer peuvent
+exiger une transformation distincte de celle des coordonnées de l’appareil.
+
+<!-- code -->
+
+Consultez l’[interface NIfTI](../formats/nifti-volume.md) pour charger une
+image. L’application hôte choisit le seuil de distance de l’exemple. Les
+deux sens d’interrogation utilisent par défaut l’image d’indice 0. La liaison
+ne déplace jamais le curseur automatiquement.
+
+## Interpréter les valeurs affichées
+
+- **Du sommet au volume.** Transformez les coordonnées du sommet, lisez le
+  voxel le plus proche et mesurez la distance du sommet recalé au centre du voxel.
+- **Du volume au sommet.** Cherchez le sommet le plus proche de la position
+  continue du curseur dans le volume, en millimètres après recalage. En cas
+  d’égalité, le plus petit identifiant d’origine l’emporte. Lisez le voxel
+  le plus proche du curseur. Si les densités d’échantillonnage diffèrent,
+  le trajet inverse peut mener à un autre sommet.
+- **Limites.** Les deux sens incluent le seuil de distance. Vérifiez `linked`
+  avant d’utiliser le résultat. Sans recalage ou coordonnées physiques,
+  hors du volume ou au-delà du seuil, aucune liaison n’est établie. Même
+  si la liaison réussit, la valeur scalaire et l’étiquette peuvent manquer.
+  L’intensité du volume et la valeur scalaire du sommet peuvent représenter
+  des grandeurs sans rapport.
+- **Coût.** La liaison conserve une copie des coordonnées XYZ recalées et
+  des attributs fournis. L’accès par sommet se fait en temps constant.
+  La recherche inverse utilise un arbre k-d équilibré construit dans le
+  repère physique après recalage. Réutilisez la liaison tant que le maillage,
+  le recalage et le volume restent identiques. La recherche utilise la
+  distance aux sommets, sans interpolation sur les triangles, échantillonnage
+  en profondeur du cortex ni calcul de distances géodésiques.
+
+Le [test](../../test/surface-link.test.mjs) applique les analyseurs de maillage
+et d’intensité FreeSurfer ASCII à trois sommets synthétiques. Le sommet
+étiqueté 1 porte la valeur scalaire −1,25 et correspond au point (1, 24, 34) mm
+dans une image aux axes permutés. Le voxel stocké (2, 3, 1) vaut 34 à
+l’image d’indice 0 et 94 à celle d’indice 1. D’autres tests portent sur un
+recalage erroné, des entrées manquantes, les seuils de distance et les sommets
+équidistants.
+
+## Enregistrer une mesure de surface
+
+Utilisez `createSurfaceReview` pour conserver une mesure après le rechargement
+de la page ou la transférer à une autre application. Fournissez une version
+commune au maillage original, à l’ordre des sommets et aux données scalaires,
+puis une version distincte pour le volume. L’objet de vérification offre
+les mêmes fonctions d’interrogation qu’une liaison et construit un seul index.
+
+<!-- code -->
+
+- Une sélection par sommet conserve l’identifiant d’origine, le point recalé
+  et la valeur scalaire. Une valeur scalaire manquante demeure `null`.
+  La valeur échantillonnée dans le volume doit être finie.
+- Pour partir d’un voxel, passez plutôt `{ position, frame }`. La capture
+  se place au centre du voxel échantillonné **avant** de chercher le sommet
+  le plus proche. Un appel à `probeVolume` en coordonnées continues peut
+  choisir un autre sommet. La transformation en direct et la grille stockée
+  doivent donner le même identifiant, même en cas d’égalité.
+- Les deux sélections acceptent les paramètres facultatifs `display` du
+  volume. Le second argument de `captureFinding` définit la note commune
+  en texte brut. Le champ `volume` contient une mesure ordinaire avec une
+  note vide. L’application hôte conserve les étiquettes du maillage, les
+  données brutes et les réglages de la caméra.
+- L’analyse vérifie la structure et la cohérence des coordonnées. Accédez aux
+  deux sources en respectant les contrôles d’accès de l’application destinataire.
+  Créez son objet de vérification avec la transformation et le seuil validés.
+  Vérifiez le résultat avant de modifier l’interface. La relecture échoue si
+  une version, le nombre de sommets, la transformation, le seuil, le point
+  recalé, la valeur scalaire, la valeur du voxel ou la correspondance dans
+  le sens enregistré a changé. Un nouvel échantillonnage ne peut authentifier
+  l’auteur ni détecter des modifications sans rapport. Suivez les
+  [conseils de confidentialité](review.md) pour les identifiants de source et les notes.
+
+Les [tests de régression](../../test/surface-finding.test.mjs) couvrent deux
+sommets associés à un même voxel, les égalités en recherche inverse et une
+modification de la transformation qui laisse le sommet choisi fixe.
+
+## Essayer la surface synthétique dense
+
+Ce test de charge exige une [copie locale](project.md#set-up-the-fork).
+Exécutez `npm run review` et ouvrez l’adresse indiquée dans le terminal.
+
+Dans l’[exemple de vérification](../../examples/review/index.html), choisissez
+**Folded · 163,330 vertices**. Le [maillage synthétique](../../examples/review/dense-mesh.mjs)
+est un ellipsoïde plissé composé de 326 656 faces triangulaires. Il sert au
+test de charge, sans anatomie de patient ni correspondance déduite. La
+démonstration adapte explicitement l’étendue en Z aux neuf coupes du fantôme.
+Le banc d’essai conserve la forme entière.
+
+- Faites glisser la zone de dessin ou activez-la et utilisez les flèches
+  pour tourner autour du maillage. La rotation modifie seulement la projection.
+  **Reset view** rétablit la caméra initiale.
+- Cliquez sur un triangle visible pour choisir le sommet de plus grand poids
+  barycentrique à ce pixel. Entrez un identifiant d’origine pour choisir un
+  sommet précis, même caché. Un cercle en pointillé indique un point derrière
+  la surface visible.
+- Choisissez l’identifiant **81409** pour examiner le repère de référence à
+  (34, 0, 0) mm. Les commandes liées déplacent la sélection au centre du
+  voxel le plus proche. Plusieurs sommets peuvent partager ce voxel. La
+  démonstration conserve l’identifiant choisi jusqu’à ce que le point de
+  référence ou la liaison change.
+- Déplacez le curseur de référence pour voir le sommet recalé le plus proche
+  dans un rayon de 5 mm. Désactivez **Link to reference A** pour examiner
+  séparément les étiquettes et les valeurs scalaires. La réactivation de la
+  liaison reprend la position de référence courante.
+
+La démonstration utilise un tampon de profondeur logiciel et une projection
+orthographique. Le [test sur le gabarit MNI](../../test/registration/README.md)
+utilise aussi une interface de matière blanche de 354 450 sommets et une
+IRM T1 dans le même repère. Il vérifie la géométrie produite par le processus
+de traitement et les deux sens d’interrogation. Le [test de reconstruction
+individuelle](../../test/registration/README.md#individual-cortical-surfaces)
+utilise les deux hémisphères, les épaisseurs d’origine et la [transformation
+de surface MGH](../formats/mgh.md) correspondante. L’évaluation anatomique
+par des spécialistes reste à faire.
+
+## Coût de l’index et banc d’essai
+
+L’index répartit les identifiants d’origine selon l’axe de plus grande étendue
+après recalage dans chaque intervalle. Il conserve par sommet un identifiant
+Uint32 et un octet pour l’axe de séparation. Les feuilles de 16 sommets ou
+moins permettent un calcul direct des distances. La recherche commence dans
+la partition la plus proche. Elle ignore l’autre seulement si le plan de
+séparation est strictement plus loin que la meilleure distance obtenue. Elle
+préserve ainsi les égalités exactes et la distance minimale, même au-delà du
+seuil. Dans le pire cas, par exemple si toutes les coordonnées coïncident,
+la recherche visite tous les sommets.
+
+Les tableaux typés de l’index occupent 5 octets par sommet, en plus des
+24 octets des coordonnées XYZ recalées, de 8 octets par valeur scalaire
+éventuelle et des références facultatives aux étiquettes. Ce calcul exclut
+les tampons d’entrée, les objets JavaScript, la mémoire temporaire du tri,
+les étiquettes et les ressources de rendu. L’index de la démonstration
+ajoute 816 650 octets. Sa construction est synchrone. Mesurez le coût
+d’initialisation sur les appareils visés avant de traiter de plus grandes surfaces.
+
+Après avoir installé les versions verrouillées des dépendances de test,
+exécutez la commande à la racine du dépôt.
+
+<!-- code -->
+
+Le [banc d’essai](../../test/benchmark-surface.mjs) exécute d’abord chaque
+méthode à vide, puis compare 256 positions de curseur générées à partir
+d’une graine fixe près des plis et dans le volume environnant. Il vérifie
+exactement les identifiants et les décisions liées au seuil, et les distances
+à 10⁻¹² mm près. Le temps de la méthode indexée comprend la transformation
+du volume et la lecture scalaire. Celui de la méthode exhaustive couvre
+seulement la recherche linéaire. Le temps de construction de l’index est
+mesuré séparément, sans la génération du maillage.
+
+Lors d’un essai local sur un Apple M3 avec Node 24.24.0, la création de la
+liaison a pris 81,34 ms. Pour les 256 requêtes, la médiane et le 95ᵉ centile
+étaient de 0,008 et 0,303 ms avec l’index, contre 1,888 et 1,979 ms avec la
+recherche exhaustive. Les deux méthodes ont trouvé 195 points dans un rayon de 5 mm. Ces mesures décrivent un seul cas synthétique.
+Elles ne couvrent ni le rendu du navigateur ni la latence totale des interactions.

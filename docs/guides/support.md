@@ -1,4 +1,6 @@
-# API support and license
+<a id="api-support-and-license"></a>
+
+# API support and licence
 
 For a browser app, install the [private viewer archive](installation.md#get-the-viewer-archive).
 It includes geometry and TypeScript declarations. Pin the exact archive while
@@ -56,14 +58,16 @@ roll back with the previous archive and lockfile. From the first stable
 version, breaking changes to supported APIs, coordinate conventions or saved
 records require a major release. See the [deprecation policy](../design/public-api.md#versioning-and-deprecation).
 
-## Source and license
+<a id="source-and-license"></a>
+
+## Source and licence
 
 [How to cite BrainBrowser](credits.md) includes the original paper and
 the CBRAIN, MCIN and contributor credits.
 
 BrainBrowser uses [AGPL-3.0-or-later](../../LICENSE). You may copy, modify
 and redistribute the software under those terms. It comes without warranty.
-Read the [full license and application instructions](https://spdx.org/licenses/AGPL-3.0-or-later.html).
+Read the [full licence and application instructions](https://spdx.org/licenses/AGPL-3.0-or-later.html).
 
 - Look for `NOTICE.txt` and `LICENSE` in the installed package directory.
   The viewer includes TypeScript sources in `dist/source/`. Standalone
@@ -91,7 +95,7 @@ Read the [full license and application instructions](https://spdx.org/licenses/A
 ## Shipping a host application
 
 Check the files your users actually receive. An app bundler can remove the
-license comments from every output file. Include a visible source and license
+licence comments from every output file. Include a visible source and licence
 link, keep credits and dated modification notices, and provide matching
 source and build instructions. Check lazy chunks as well as the main script.
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { localizeScript } from "./locales.mjs";
 import { wordmark } from "./wordmark.mjs";
 
 // Words people use when they don't know the API name, and messages they can
@@ -45,16 +46,40 @@ const context = {
   "controls.html#compare-scans": "Overlay image B"
 };
 
+const frenchHints = {
+  "getting-started.html#open-a-nifti-file": "ouvrir charger fichier ordinateur local",
+  "getting-started.html#file-privacy": "confidentialité données privé téléversement",
+  "controls.html#adjust-image-contrast": "contraste luminosité fenêtre fenêtrage plage sombre clair couleurs",
+  "controls.html#keyboard-controls": "clavier touches flèches raccourcis",
+  "controls.html#3d-cutaway": "coupe rotation tourner pivoter",
+  "controls.html#follow-a-time-series": "graphique série temporelle signal temps",
+  "controls.html#save-a-png": "capture écran sauvegarder exporter png",
+  "controls.html#resting-state-fmri": "lecture animation irmf fmri repos",
+  "examples.html#example-gallery": "démos démonstrations galerie",
+  "examples.html#example-qc": "damier comparaison contrôle qualité alternance",
+  "nifti-affine.html#locating-points": "coordonnées orientation position millimètres repère réticule",
+  "inspection.html#compare-registered-contrasts": "contrastes recalés échos acquisitions",
+  "integrations.html#start-a-new-project": "projet démarrer créer modèle",
+  "troubleshooting.html#the-viewer-is-blank": "écran noir vide affichage",
+  "troubleshooting.html#ask-for-help": "aide bogue erreur problème"
+};
+const frenchContext = {
+  "controls.html#adjust-image-contrast": "Fenêtre et palette de couleurs",
+  "inspection.html#compare-registered-contrasts": "Temps d’écho et angles de bascule",
+  "viewer.html#controls-and-state": "viewer.setDisplay()",
+  "controls.html#compare-scans": "Superposer l’image B"
+};
+
 // Only adapt the two copies generated for the site. The standalone reference
 // bundled in each private package keeps its own embedded search and stylesheet.
-function addReference(output, file, label, index) {
+function addReference(output, file, label, index, fr) {
   const path = join(output, file);
   const html = readFileSync(path, "utf8");
   const start = html.indexOf("<script>\nconst search =");
   const end = html.indexOf('for (const button of document.querySelectorAll("button"))', start);
   const plain = markup => markup.replaceAll(wordmark, "BrainBrowser").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
   let entries = 0;
-  index.push([file + "#top", label, label + " reference", ""]);
+  index.push([file + "#top", label, fr ? (file === "api.html" ? "Référence de l’API" : "Référence de l’API classique") : label + " reference", ""]);
   for (const [, anchor, section] of html.matchAll(/<section id="([^"]+)">([\s\S]*?)<\/section>/g)) {
     const title = plain(section.match(/<h2>(.*?)<\/h2>/)[1]);
     index.push([file + "#" + anchor, label, title, title.toLowerCase()]);
@@ -70,16 +95,18 @@ function addReference(output, file, label, index) {
   writeFileSync(path, html.slice(0, start) + '<script src="search.js"></script>\n<script>\n' + html.slice(end));
 }
 
-export function buildSearch(output, guides) {
+export function buildSearch(output, guides, fr) {
   const index = guides.map(row => [...row]);
-  addReference(output, "api.html", "API", index);
-  addReference(output, "classic-api.html", "Classic API", index);
+  addReference(output, "api.html", "API", index, fr);
+  addReference(output, "classic-api.html", fr ? "API classique" : "Classic API", index, fr);
   for (const [url, words] of Object.entries(keywords)) {
     const entry = index.find(row => row[0] === url);
     if (!entry) throw Error("Missing search destination " + url);
-    entry.push(words.toLowerCase().split(" "));
-    if (context[url]) entry.push(context[url]);
+    const hints = fr && frenchHints[url] ? words + " " + frenchHints[url] : words;
+    entry.push(hints.toLowerCase().split(" "));
+    const detail = (fr ? frenchContext : context)[url];
+    if (detail) entry.push(detail);
   }
   const script = readFileSync(new URL("./search.js", import.meta.url), "utf8");
-  return script + "\nsearchDocumentation(" + JSON.stringify(index) + ");\n";
+  return localizeScript(script, fr) + "\nsearchDocumentation(" + JSON.stringify(index) + ");\n";
 }

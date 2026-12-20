@@ -1,0 +1,183 @@
+# Intégrer la visionneuse dans une vue Web de VS Code
+
+L’exemple public conserve une mesure enregistrée dans l’onglet du navigateur.
+Pour votre extension, consultez d’abord les [responsabilités de l’application hôte](#host-boundary).
+Vous y verrez comment transmettre les octets d’une image à un panneau et
+rétablir son état après un rechargement.
+
+L’[extension de test](../../test/vscode/tests.cjs) ouvre un panneau vide
+dans un éditeur isolé et utilise une installation hors ligne de l’archive
+de la visionneuse. Elle fonctionne sans espace de travail. BIDS Explorer
+et CBRAIN restent indépendants. Consultez les guides de VS Code sur les
+[tests d’extensions](https://code.visualstudio.com/api/working-with-extensions/testing-extension)
+et les [ressources et la sécurité des vues Web](https://code.visualstudio.com/api/extension-guides/webview).
+
+## Exécuter le test d’intégration
+
+Dans votre copie locale de BrainBrowser, exécutez `npm ci --prefix test --ignore-scripts`,
+puis choisissez l’une des commandes suivantes. En indiquant une version,
+vous téléchargez l’éditeur dans un répertoire temporaire. En indiquant un
+exécutable, vous utilisez l’application de bureau déjà installée.
+
+<!-- code -->
+
+Définissez `BB_EXPLORER_SOURCE` pour l’[essai facultatif d’Explorer](../../test/explorer/README.md#installed-editor-trial).
+L’extension temporaire utilise le gestionnaire d’aperçus, la barre latérale
+Imaging et l’héritage local des métadonnées d’Explorer avec des images
+synthétiques et leurs fichiers JSON annexes. Les [tests de synchronisation](../../test/explorer/README.md#sidecar-timing)
+couvrent les intervalles réguliers et irréguliers entre les images, les
+métadonnées manquantes et les sources ambiguës.
+
+Sous Linux, il faut un affichage. Vous pouvez utiliser `xvfb-run -a npm run test:vscode --prefix test`
+après avoir défini la version dans l’environnement. La [matrice d’intégration continue](../../.github/workflows/webview.yml)
+exécute les deux versions de l’éditeur sous Linux, Windows et macOS. Le test
+réussit uniquement si l’extension consigne les résultats vérifiés et que
+l’éditeur se ferme normalement. Le test supprime ensuite le profil temporaire,
+l’extension de test et l’installation hors ligne. Gardez le bac à sable
+habituel d’Electron activé.
+
+## Exporter une mesure enregistrée sur une image synthétique
+
+À la racine de BrainBrowser, utilisez une copie locale fiable contenant
+[Explorer 10cde4f](https://github.com/dlq/bids-explorer/tree/10cde4f7b747c8ab97c9766cd6238edaafdf1e78).
+Cet exemple utilise VS Code installé sous macOS. Le répertoire de sortie
+doit être nouveau et son parent doit déjà exister.
+
+<!-- code -->
+
+Le [test dans l’éditeur](../../test/explorer/editor.cjs) enregistre une
+mesure sur l’image réfléchie, en vue axiale radiologique, au voxel RAS
+(9, 17, 8). Après la fermeture de l’éditeur, le [script de test](../../test/vscode/run.mjs)
+décode l’image et appelle [`verifyFinding`](../../src/geometry/finding.mts)
+avec la source `phantom-reflected`, révision `v1`. La valeur de
+`explorer.findingVerified` devrait être vraie. Dans la huitième image
+(indice 7), le voxel (22, 17, 8) dans l’ordre de stockage vaut **128**
+aux coordonnées physiques (−76, −7,5, −12) mm.
+
+Si vous définissez `BB_FINDING_DIR`, le script conserve dans ce répertoire
+uniquement le fichier non compressé `scan.nii` et le fichier `finding.json`.
+La mesure enregistrée comprend une note en texte brut et l’image sélectionnée.
+Le temps de 9,25 s indiqué sur le graphique provient du fichier annexe
+d’Explorer, qui reste dans le jeu de données temporaire. Omettez la variable
+pour vérifier les deux fichiers puis les supprimer. Utilisez uniquement des
+données synthétiques et gardez le répertoire privé.
+
+Une fois [CBRAIN d47750c](https://github.com/aces/cbrain/tree/d47750c02b71b5d318296af33ef7c7cf9bb30e15)
+et les [dépendances du test Rails](portal.md#exercise-rails-and-jquery-ujs)
+prêts, réutilisez le même répertoire pour la [simulation du portail](portal.md#reopen-an-editor-finding-in-rails).
+Elle vérifie l’accès à chaque fichier avant d’afficher la mesure enregistrée.
+Les copies locales des deux applications hôtes restent intactes.
+
+<!-- code -->
+
+## Tester un espace de travail distant par bouclage local
+
+Le [script de test à distance](../../test/vscode/remote.mjs) associe
+l’application de bureau VSCodium à un hôte distant d’extensions Code OSS
+de version correspondante. Les deux processus communiquent par une connexion
+WebSocket authentifiée par jeton, liée à `127.0.0.1` sur un port aléatoire.
+Ils utilisent des répertoires temporaires. Seul le [résolveur temporaire de l’interface](../../test/vscode/resolver.cjs)
+utilise l’API de résolution proposée. La visionneuse et l’extension de test
+utilisent l’API habituelle des vues Web.
+
+Sous Linux x64 avec Xvfb, exécutez le même script qu’en intégration continue.
+Il télécharge la [version 1.143.17232](https://github.com/VSCodium/vscodium/releases/tag/1.143.17232)
+et vérifie l’empreinte SHA-256 attendue de chaque archive avant son extraction.
+
+<!-- code -->
+
+Si vous avez déjà extrait les deux archives correspondantes, indiquez
+l’exécutable de bureau et le répertoire du serveur contenant `node` et
+`out/server-main.js`. Les chemins suivants conviennent à macOS arm64 si
+vous avez décompressé le ZIP de l’application de bureau et l’archive
+`vscodium-reh-web-darwin-arm64` de cette version dans des dossiers distincts.
+
+<!-- code -->
+
+L’[extension de l’espace de travail](https://code.visualstudio.com/api/advanced-topics/extension-host)
+doit détecter l’autorité de test et un marqueur d’environnement défini
+uniquement sur le serveur. Les deux URL de scripts converties doivent
+désigner des ressources distantes. Un repli en mode local fait échouer le
+test. Cet essai vérifie les protocoles des extensions et ressources distantes
+sur une seule machine. Dans le déploiement prévu, qu’il utilise Microsoft
+Remote ou un autre service, vérifiez séparément la latence du réseau,
+l’authentification et les politiques de l’espace de travail.
+
+## Charger progressivement une image publique par l’extension
+
+Définissez `BB_VSCODE_HTTPS=1` pour compléter le test hors ligne. Ces
+commandes testent respectivement l’éditeur installé sous macOS et l’environnement
+distant sous Linux. En intégration continue, la tâche à distance active cette
+vérification lors des envois de modifications et des exécutions manuelles.
+Les demandes de tirage utilisent des données synthétiques.
+
+<!-- code -->
+
+L’[extension de l’espace de travail](../../test/vscode/transfer.cjs) récupère
+une [série publique de diffusion à une révision précise](benchmark-remote.md#live-https-transfer)
+par HTTPS sans données d’authentification ni redirections. Seule l’extension
+connaît l’URL. Chaque essai utilise un nouvel identifiant opaque d’instantané.
+Le panneau demande les blocs dans l’ordre, un à la fois, jusqu’à 256 Kio
+par bloc. Avant d’envoyer le dernier bloc, l’extension vérifie la taille
+de la réponse compressée (63 083 964 octets) et son empreinte SHA-256. Elle
+conserve temporairement un bloc et le fragment de transport en cours.
+Cette limite exclut les tampons réseau, les copies des messages et l’image
+décodée. Les [tests hors ligne](../../test/vscode-transfer.test.mjs) couvrent
+les requêtes qui se chevauchent, les réponses tardives et les fins de flux invalides.
+
+Le [panneau](../../test/vscode/stream.mjs) vérifie le premier pixel axial
+et annule le chargement pendant l’aperçu. Il doit retirer la sélection et
+le canevas. Un nouveau chargement doit afficher le pixel provisoire pendant
+le transfert, retrouver le voxel `[47,63,34]` dans l’ordre de stockage et
+sa position physique, reproduire l’empreinte de NiBabel pour les 72 valeurs
+et redessiner 24 images choisies dans l’ordre inverse. Chaque essai doit
+laisser le conteneur vide, sans lecture en attente.
+
+Consignez séparément les temps du panneau (en-tête, aperçu, affichage et
+disponibilité) et ceux de l’extension (réponse et fin du flux). Chaque
+processus utilise sa propre horloge. Les temps d’affichage et d’accès à une
+image comprennent deux rappels d’animation et donnent une approximation
+de la latence d’affichage. Le délai d’annulation se termine quand la
+visionneuse rejette le chargement. L’essai à distance utilise une véritable
+connexion HTTPS depuis l’extension et une liaison de bouclage vers l’interface.
+Avant de planifier la capacité à partir de ces mesures, répétez l’essai sur
+la liaison déployée avec les politiques de l’application hôte.
+
+## Responsabilités de l’application hôte
+
+1. Distribuez toute l’arborescence `dist` de la visionneuse avec l’extension.
+   Conservez les importations relatives entre `viewer` et `geometry`. Dans
+   `localResourceRoots`, autorisez uniquement la distribution et les ressources
+   du panneau. Convertissez les points d’entrée avec `asWebviewUri`. Autorisez
+   l’origine des ressources du panneau et un nouveau nonce de script dans la
+   politique de sécurité du contenu. Le test interdit les requêtes réseau et
+   les processus de travail Web dans le panneau.
+2. Lancez le [module du panneau](../../test/vscode/web.js), enregistrez le
+   récepteur de messages et envoyez un message de disponibilité. Gardez l’API
+   de VS Code privée. Échangez des blocs d’octets de taille limitée ou demandez
+   des plages précises à l’aide d’identifiants opaques d’instantané et de
+   requête. Pour l’image synthétique, l’extension refuse tout instantané
+   inattendu, identifiant hors séquence, décalage hors limites ou demande
+   de plus de 280 octets. Le panneau retire son écouteur de réponse à la fin
+   de l’opération ou à son annulation. Gardez les chemins et les données
+   d’authentification hors du panneau.
+3. Utilisez l’[API de la visionneuse](../../src/viewer/README.md) pour le montage,
+   le chargement, la sélection, le rendu et la capture. Libérez la visionneuse
+   à la destruction de la page. À la fermeture du panneau, annulez les lectures
+   de l’application hôte. Après un rechargement, recréez la vue à partir d’un
+   état validé et de la révision correspondante de l’image. Évitez de conserver
+   les octets de l’image dans l’état de l’éditeur.
+
+Les données d’essai de 1 472 octets permettent d’afficher la première image
+après le transfert d’exactement 632 octets, dont les 352 octets de la zone
+d’en-tête. L’extension vérifie les coordonnées physiques `[4,22,42]` mm,
+les indices de stockage `[1,2,3]`, les indices RAS `[4,1,3]`, les quatre
+valeurs temporelles, les trois panneaux de coupe et un panneau graphique
+facultatif utilisant le processeur graphique. Deux pixels du PNG axial doivent
+donner les niveaux de gris 205 et 217 dans l’ordre radiologique. Avec une
+limite de 768 px, une vue légendée doit mesurer 734 × 768 avec la 3D ou
+768 × 290 en mode de repli sur les coupes. Le remontage rétablit la palette
+de couleurs chaudes. La valeur rétablie doit être 3321, le conteneur libéré
+doit être vide et le nombre de violations de la politique de sécurité du
+contenu doit être nul. Mesurez les transferts plus volumineux dans l’environnement
+de déploiement prévu.

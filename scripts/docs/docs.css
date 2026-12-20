@@ -28,9 +28,10 @@ header { position:sticky; top:0; z-index:3; height:var(--top); padding:0 2%; bac
 .wordmark b { font-weight:800 }
 .brand .docs-label { color:var(--muted); border-left:1px solid #aeb7c1; margin-left:1rem; padding:.2rem 0 .2rem 1.4rem;
   font-size:1.3rem; font-weight:550; letter-spacing:0; vertical-align:.18em }
-.links { font-size:1.02rem; gap:clamp(1rem,3vw,3rem); font-weight:550 }
+.links { font-size:1.02rem; gap:clamp(1rem,2vw,2.3rem); font-weight:550 }
+.links a.language { color:var(--accent); text-decoration:underline; text-underline-offset:.22em }
 .links a:hover,.brand:hover { color:var(--accent) }
-.search { position:relative; width:min(40vw,37rem); color:var(--muted) }
+.search { min-width:0; position:relative; width:min(40vw,37rem); color:var(--muted) }
 .search-status { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden }
 .search:before,.search:after { content:""; position:absolute; pointer-events:none; left:1rem; top:.74rem;
   border:1.8px solid; border-radius:50%; width:.78rem; height:.78rem }
@@ -119,13 +120,19 @@ footer { margin-top:3rem; padding:1.25rem 0; border-top:1px solid var(--line); c
   pre { font-size:.85rem; padding-inline:1rem; white-space:pre-wrap; overflow-wrap:anywhere }
   pre code { display:block; padding-top:1.45rem }
 }
-@container (max-width:22.8125rem) { .links { display:none } }
+@container (max-width:31rem) { .links a:first-child { display:none } }
+@container (max-width:20rem) {
+  header { padding-inline:.65rem; gap:.45rem }
+  .brand { font-size:1.28rem }
+}
 @container (max-width:16rem) {
   body { --top:9.5rem }
-  header { grid-template-columns:minmax(0,1fr); gap:.25rem; padding:.4rem .5rem }
+  header { grid-template-columns:1fr auto; gap:.25rem; padding:.4rem .5rem }
+  header .brand { grid-column:1/-1 }
+  header .links { grid-row:2; grid-column:1 }
   .brand { white-space:normal }
   .brand b { display:inline-block }
-  #menu { grid-column:1; grid-row:2 }
+  #menu { grid-column:2; grid-row:2 }
   .search { grid-row:3 }
   #matches { max-height:calc(100dvh - var(--top) - 1rem) }
 }

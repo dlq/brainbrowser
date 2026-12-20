@@ -1,0 +1,206 @@
+# Chargeur DICOM expérimental
+
+Le [module complémentaire](../../src/plugins/dicom.js) adapte les [travaux DICOM du projet d’origine](https://github.com/aces/brainbrowser/pull/376)
+pour traiter une pile régulière à la fois. Chargez d’abord la
+[visionneuse de volumes classique](../guides/classic.md#embed-a-viewer),
+puis `daikon@1.2.45/release/current/daikon-min.js` et enfin
+`src/plugins/dicom.js` comme scripts classiques. L’installation des tests
+fixe la version de Daikon. Le module et Daikon sont facultatifs et
+distribués séparément de la visionneuse.
+
+Une fois la palette par défaut chargée, passez directement les fichiers
+sélectionnés à la visionneuse.
+
+<!-- code -->
+
+La visionneuse signale les erreurs par l’événement d’erreur de BrainBrowser.
+Pour traiter directement les rejets ou examiner les données sans panneaux,
+utilisez le chargeur seul. L’application hôte peut fournir à `dicom_file`
+des objets locaux File ou Blob, un tableau ou une FileList. Utilisez
+`dicom_source` pour un ArrayBuffer, un tableau de tampons ou une série
+Daikon fiable dont les `images` ont déjà été analysées.
+
+<!-- code -->
+
+Le chargeur regroupe les entrées par étude, série, repère de référence,
+écho et position temporelle. En présence de plusieurs groupes, la fonction
+`chooseInHost` de l’application hôte reçoit un tableau immuable de groupes
+contenant les indices des entrées à partir de zéro. Par exemple, avec
+`[[0, 2], [1, 3]]`, renvoyez `1` directement ou par une promesse pour
+choisir le deuxième groupe. Utilisez les entrées d’origine pour nommer les
+choix dans l’application hôte. Le sélecteur ne reçoit ni identifiant ni
+nom de fichier. Un choix absent ou invalide entraîne un rejet avec
+`DICOM_SERIES`. Le groupe choisi doit réussir toutes les vérifications de
+géométrie et de pixels.
+
+Le regroupement compare la liste ordonnée complète des numéros d’écho et
+une seule position temporelle si elle est fournie. Deux images ayant les
+listes d’échos `1\2` et `1\3` exigent un choix, même si leurs coupes
+s’inscrivent dans une même grille. Un champ absent équivaut à un champ de
+longueur nulle. La valeur zéro reste distincte. Le chargeur rejette les
+valeurs de regroupement mal formées avec `DICOM_SERIES` avant de demander
+un choix. Consultez le [dictionnaire de données DICOM](https://dicom.nema.org/medical/dicom/current/output/chtml/part06/chapter_6.html)
+et le [codage des entiers en chaînes de caractères](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/sect_6.2.html).
+
+Le module lit les attributs de premier niveau de l’image actuelle pour le
+regroupement, la position du patient, la mise à l’échelle, le remplissage
+et le fenêtrage. Une ancienne valeur dans Original Attributes Sequence
+ne remplace jamais un attribut actuel absent. Une coupe dont seule une
+ancienne position est connue échoue avec `DICOM_GEOMETRY`. Cette règle
+s’applique aux fichiers bruts et aux images Daikon lues sans copie.
+
+Pour les entrées conformes à la partie 10, le module vérifie aussi les
+chaînes numériques d’origine pour l’écho, le temps, le nombre d’images,
+la géométrie du patient, le fenêtrage et la mise à l’échelle. Une pente
+mal formée comme `2X` pourrait autrement être lue comme 2 et doubler
+chaque mesure. Les valeurs de la série retenue doivent être valides.
+Si l’application hôte fournit des images déjà analysées, elle doit
+vérifier le codage d’origine.
+
+Appelez `controller.abort()` pour interrompre la lecture des fichiers
+locaux, une sélection en attente ou la conversion des pixels. La promesse
+est rejetée avec `AbortError` et le code `DICOM_ABORTED`. Avec
+`viewer.loadVolume`, utilisez la fonction de rappel `onError` de la
+description pour réessayer. En cas d’échec, le chargeur libère sa place
+avant ce rappel. L’annulation supprime les rappels de réussite et d’erreur
+ainsi que l’événement d’erreur. Une analyse synchrone Daikon en cours ne
+peut être interrompue. En présence d’un signal, le traitement rend la
+main entre les lots de 32 entrées et après 524 288 échantillons.
+
+## Coordonnées et échantillons
+
+Les indices commencent à zéro dans l’ordre colonne, ligne, coupe. L’indice
+de coupe augmente dans le sens de la normale issue de Image Orientation
+(Patient). Le chargeur trie les coupes selon la projection de Image Position
+(Patient), indépendamment des noms et de Instance Number. La première
+coupe physique détermine l’orientation et l’espacement dans le plan. Les
+petits écarts d’arrondi des autres coupes ne rendent donc pas la transformation
+du patient tributaire de l’ordre des fichiers. La position de cette première
+coupe donne directement l’origine du monde après conversion de LPS à RAS.
+La reconstruire à partir des distances projetées pourrait changer
+l’échantillon choisi à mi-chemin entre deux voxels d’une image oblique.
+
+Le décalage linéaire vaut `i + columns * (j + rows * k)`. Pixel Spacing
+donne d’abord l’espacement des lignes. Les positions du monde sont en
+millimètres RAS après conversion de l’origine et des vecteurs de direction
+depuis le repère LPS de DICOM. Un pas négatif inverse le réticule et les
+pixels affichés sans changer l’ordre des échantillons. Pour une seule
+coupe, l’espacement entre les coupes, l’épaisseur ou à défaut 1 mm fixe
+uniquement la profondeur d’affichage. Ce repli vaut pour les champs
+absents. Une profondeur nulle ou mal formée entraîne `DICOM_GEOMETRY`.
+
+Le chargeur masque les bits inutilisés, étend le signe des données signées
+et vérifie la [plage inclusive de remplissage des pixels](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.7.5.html)
+avant d’appliquer une seule fois la transformation linéaire de chaque coupe.
+En VR implicite, Daikon 1.2.45 lit les attributs de remplissage comme des
+mots signés. Le module rétablit les valeurs de 32768 à 65535 si Pixel
+Representation est non signé et Bits Stored vaut 16. La sortie contient
+les valeurs de la modalité, en Float64 pour les images mises à l’échelle
+ou avec remplissage. Le remplissage donne `NaN` dans les coupes et
+échantillons classiques. Il est transparent au rendu et exclu de la plage
+d’intensité. Le chargeur rejette une pile entièrement remplie. Conservez
+les fichiers d’origine si vous avez besoin des mots stockés.
+
+Pour comparer des images ou générer de nouvelles coupes, passez au module
+la fonction de création du paquet de géométrie. L’échantillonneur renvoyé
+pour une seule image partage la mémoire des voxels. Une position sans
+données, un pixel de remplissage ou un numéro d’image invalide donne `null`.
+
+<!-- code -->
+
+## Visionneuse typée
+
+Après avoir sélectionné une série, passez directement un volume décodé
+aux API typées.
+
+<!-- code -->
+
+L’adaptateur utilise sans copie le tableau décodé des valeurs de la
+modalité. Il reprend l’interprétation photométrique du module et la
+fenêtre LINEAR commune ou la plage sans remplissage. Une fenêtre explicite
+de la visionneuse a priorité. Remettez-la à la valeur nulle pour rétablir
+le réglage initial. La polarité MONOCHROME1 s’applique dans les deux cas.
+Pour une largeur de un, le seuil retient avant inversion les valeurs
+strictement supérieures au centre moins 0,5.
+
+Le remplissage donne une mesure nulle au sens d’une donnée absente. Il
+est transparent dans les coupes et les rayons du volume l’ignorent. Une
+page indisponible empêche toujours le transfert en 3D. Des [pixels et rayons synthétiques](../../test/dicom/pilot.cjs)
+vérifient cette distinction. Confiez à l’application hôte le choix des
+sources, la lecture des fichiers et la politique de dépersonnalisation.
+
+## Affichage
+
+Quand toutes les coupes ont la même première [fenêtre LINEAR](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.11.2.html),
+celle-ci détermine `volume.intensity_min` et `volume.intensity_max`.
+Les paires suivantes peuvent différer. Des centres et largeurs non appariés
+ou une paire invalide entraînent `DICOM_PIXELS`. Une largeur de un établit
+un seuil au centre moins 0,5, même pour un centre fractionnaire. Si la
+première fenêtre manque ou varie entre les coupes, l’affichage utilise
+toute la plage hors remplissage. Le réglage initial et la polarité sont
+accessibles dans `volume.dicom.window` et `volume.dicom.photometric`.
+La fonction `volume.displayValue(modalityValue)` renvoie un niveau
+normalisé de 0 à 1 ou `null` pour le remplissage. MONOCHROME1 inverse ces
+niveaux avant l’application de la palette. L’échantillonneur renvoie
+toujours la valeur quantitative, quels que soient la fenêtre et la polarité.
+
+La visionneuse classique utilise la valeur absolue de l’espacement des
+pixels pour les dimensions de l’image matricielle. À espacement égal, des
+axes inversés ou positifs donnent des images de même taille. Au zoom natif,
+même un espacement fractionnaire comme 0,72 mm préserve le dernier
+échantillon. Chargez le module avec la version correspondante de la
+visionneuse classique.
+
+## Portée et limites
+
+- Utilisez des fichiers conformes à la partie 10, non compressés, en ordre
+  petit-boutiste avec VR implicite ou explicite, et des images classiques
+  MONOCHROME1 ou MONOCHROME2 à une seule trame de sujets bipèdes. Il faut
+  une polarité uniforme, 8 ou 16 bits alloués, des échantillons alignés à
+  droite et une géométrie du patient complète.
+- Le chargeur rejette les orientations incohérentes, les positions répétées,
+  l’inclinaison, l’espacement irrégulier et les écarts par rapport à Spacing
+  Between Slices. Sans espacement déclaré, une série où il manque des coupes
+  à intervalles réguliers peut encore paraître régulière.
+- Le chargeur vérifie la syntaxe de transfert avant l’analyse pour exclure
+  les données compressées. Il ne prend en charge ni les images couleur,
+  enrichies ou multitrames, ni les mosaïques, les fenêtres non linéaires ou
+  les séquences de tables de correspondance de modalité, de VOI ou de présentation.
+- Les limites par défaut sont de 4 096 fichiers et de 512 Mio. La limite
+  d’octets s’applique séparément à l’ensemble des entrées, aux données
+  décodées et à chaque tampon d’affichage. Le chargeur vérifie le total
+  avant la lecture séquentielle et conserve les entrées analysées jusqu’au
+  choix de la série. Les images déjà analysées par l’application hôte
+  échappent aux contrôles de syntaxe et de taille des fichiers d’entrée.
+  L’analyse, les coupes en cache et les copies du navigateur peuvent
+  augmenter le pic de mémoire.
+
+## Confidentialité et vérification
+
+Le module renvoie des codes et des messages d’erreur fixes, omet les
+identifiants et les attributs privés des métadonnées du volume et de
+l’échantillonneur et refuse le mode détaillé de Daikon. Utilisez des
+sources fiables. Le module ne dépersonnalise pas les fichiers. Le texte
+incrusté peut rester visible dans les coupes, les captures d’écran et
+les pixels exportés. L’application hôte gère l’accès aux fichiers, les
+identifiants et les décisions de partage.
+
+Les [tests dans le navigateur](../../test/dicom/pilot.cjs) exécutés par
+défaut utilisent deux petits [fichiers produits avec pydicom](../../test/dicom/generate.py)
+qui contiennent des identifiants témoins fictifs. Ils vérifient les deux
+codages VR, les valeurs échantillonnées et affichées, l’annulation, les
+limites de mémoire et la divulgation de données par la console, les
+événements, les erreurs et les métadonnées exportées. Les [tests de repères](../../test/dicom/verify.cjs)
+et la [comparaison initiale](../../test/dicom/README.md) couvrent les
+régressions spatiales.
+
+Un [contrôle facultatif des appareils](../../test/dicom/scanner/README.md)
+compare quatre séries acquises sur des fantômes physiques avec SimpleITK
+et GDCM. Il vérifie 16 842 752 échantillons et pixels affichés, 676 points
+physiques et 83 origines de coupe. Deux acquisitions axiales couvrent
+l’IRM Siemens, la tomodensitométrie GE, l’ordre inversé des instances et
+le remplissage en tomodensitométrie. Une IRM coronale oblique et une IRM
+sagittale ajoutent des axes de coupe inversés et une permutation des deux
+axes du plan. Ces deux dernières séries proviennent d’exports à une seule
+trame. Elles ne testent pas le décodage multitrames. La validation clinique
+et les essais sur un éventail plus large d’appareils restent à faire.

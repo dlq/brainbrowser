@@ -58,7 +58,7 @@ requests locally and rejects any unexpected URL.
    uses `ajax_element` to POST for two panels. The test clicks their links
    in place of the [default partial's inline script](https://github.com/aces/cbrain/blob/d47750c02b71b5d318296af33ef7c7cf9bb30e15/BrainPortal/app/views/userfiles/_default_qc_panel.html.erb).
    The portal's handlers request and insert each viewer. Verify the landmark
-   value, a grayscale pixel, independent navigation and hide/show recovery.
+   value, a greyscale pixel, independent navigation and hide/show recovery.
 2. The [userfile selector](https://github.com/aces/cbrain/blob/d47750c02b71b5d318296af33ef7c7cf9bb30e15/BrainPortal/app/views/userfiles/show.html.erb#L256-L273)
    uses `request_on_change` and `#userfile_viewer`. Select a third viewer
    and switch back to a summary without disturbing either QC panel.
@@ -198,7 +198,7 @@ independently of the JSON. It calls `restoreFinding` before attaching either
 canvas and inserts the note as plain text. The
 [browser check](../../test/portal/rails/review-check.mjs) verifies the
 reflected landmark at stored voxel (22, 17, 8), RAS voxel (9, 17, 8) and
-world position (−76, −7.5, −12) mm. On frame 7 the axial pixel is gray
+world position (−76, −7.5, −12) mm. On frame 7 the axial pixel is grey
 128. Moving the comparison viewer one voxel gives 129 while
 `captureFinding` on the first viewer reproduces the editor record exactly.
 

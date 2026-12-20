@@ -1,0 +1,84 @@
+# Volumes FreeSurfer et coordonnées corticales
+
+[Lecteur de valeurs scalaires](../../src/geometry/mgh.mts) · [Lier des surfaces](../guides/surface-link.md) · [Vérifier la reconstruction](../../test/registration/README.md#individual-cortical-surfaces)
+
+L’exemple public utilise [un maillage et un volume NIfTI préparés](../../examples/scans/README.md).
+Pour ouvrir votre propre fichier `.mgh` ou `.mgz`, transmettez-le à la
+[visionneuse installée](../guides/installation.md#install-in-your-app)
+avec l’option `format: "mgh"`. La signature gzip seule ne suffit pas à
+identifier le format de l’image.
+
+<!-- code -->
+
+Pour des octets non compressés, la fonction `decodeMgh(bytes)` du paquet de
+géométrie renvoie aussi un objet `MghImage`. Utilisez les sommets exprimés
+dans le repère **RAS de surface** de la reconstruction correspondante.
+Il faut une autre transformation pour un maillage gonflé à des fins
+d’affichage, des coordonnées du scanner, la surface d’une autre personne
+ou un maillage déjà transformé par l’application hôte. Conservez ensemble
+les identifiants d’origine des sommets et les valeurs d’épaisseur. Chaque
+hémisphère a sa propre numérotation. Plusieurs points de la surface peuvent
+correspondre au même voxel.
+
+## Interpréter les matrices
+
+Le [guide des coordonnées de FreeSurfer](https://surfer.nmr.mgh.harvard.edu/fswiki/CoordinateSystems)
+distingue le repère physique du scanner du repère centré des points de
+surface. Pour un voxel représenté par le vecteur colonne `p`, un volume
+de dimensions `n`, un espacement `d`, une matrice de direction `M` et un
+centre `c` dans le repère du scanner, le point dans le monde est
+`c + M diag(d) (p - n/2)`. Employer `(n-1)/2` décalerait la grille d’un
+demi-voxel. Le centre indiqué dans l’en-tête peut être loin de l’origine
+du scanner.
+
+- `image.transform.affineMM` convertit les centres des voxels stockés en
+  coordonnées RAS du scanner, en mm.
+- `image.surfaceToWorld` passe du repère RAS de surface au repère RAS du
+  scanner, tous deux en mm. Cette matrice vaut `vox2ras × inverse(vox2ras_tkr)`.
+  Les colonnes de sa partie linéaire sont, dans l’ordre, l’opposée de la
+  première colonne de `M`, la troisième et l’opposée de la deuxième.
+  La translation vaut `c`. L’espacement s’annule entre les deux transformations.
+- Le [test asymétrique](../../test/mgh.test.mjs) utilise les dimensions
+  (3, 4, 5), un espacement de (2, 3, 4) mm et un centre de (11, −7, 10) mm.
+  Le voxel stocké (1, 3, 2) correspond au point (1, −2, −3) mm sur la surface
+  et au point (9, −8, 7) mm dans le repère du scanner. À l’indice temporel
+  1, sa valeur est 34.
+
+## Contraintes sur les données
+
+La [description du format MGH](https://surfer.nmr.mgh.harvard.edu/fswiki/FsTutorial/MghFormat)
+définit un en-tête de 284 octets et des renseignements facultatifs sur
+l’acquisition en fin de fichier. Le lecteur typé accepte la version 1 en
+ordre gros-boutiste. Il exige une géométrie du scanner explicite et
+inversible ainsi qu’un espacement positif. Il rejette les types non pris
+en charge et les données incomplètes. Les intervalles de temps ne sont
+pas précisés. Plusieurs images peuvent représenter différentes composantes
+scalaires.
+
+| Type | Représentation |
+| --- | --- |
+| 0 | Entier non signé de 8 bits |
+| 1 | Entier signé de 32 bits |
+| 3 | Float32 |
+| 4 | Entier signé de 16 bits |
+
+`decodeMgh` utilise sans copie une vue sur les octets, tient compte de son
+décalage et lit les valeurs à la demande. Gardez les octets intacts tant
+que l’image sert. Pour un fichier MGZ, le décodeur de l’application hôte
+doit limiter la décompression et vérifier la fin du flux gzip avant de
+transmettre les données à `decodeMgh`. Le lecteur séquentiel de la
+visionneuse décompresse les fichiers MGZ locaux. Le chargeur classique
+conserve son mode de repli en l’absence de géométrie. Il préserve les
+axes spatiaux de longueur 1 et interprète un nombre nul d’images comme
+un seul volume pour les anciens fichiers. Le lecteur typé exige un nombre
+strictement positif d’images.
+
+Pour les flux, les objets Blob et les lecteurs par plages, prévoyez dans
+`maxBytes` l’en-tête, les données et un bloc temporaire de `chunkBytes`.
+Le total des octets décodés, même ceux écartés en fin de fichier, doit
+aussi respecter `maxBytes`. Le champ `totalBytes` de l’événement d’en-tête
+ne compte que l’en-tête et les valeurs. Fixez `maxCompressedBytes` séparément
+pour MGZ. Le lecteur conserve toutes les valeurs par blocs à mesure qu’elles
+arrivent et vérifie la fin du flux gzip avant l’affichage. Pour des données
+distantes compressées, indiquez `compression: "gzip"`. Utilisez le mode
+séquentiel et omettez les options de transformation et d’aperçu propres à NIfTI.
