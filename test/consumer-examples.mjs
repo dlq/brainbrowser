@@ -167,7 +167,14 @@ export async function checkGuideLinks(page) {
       docs.set(link.pathname, doc);
     }
     const broken = [];
+    const bookmarks = {
+      "index.html": ["brainbrowser-for-developers", "install-the-viewer", "show-a-scan"],
+      "getting-started.html": ["run-the-examples", "get-the-viewer-archive", "install-in-your-app", "choose-a-recipe"]
+    };
     for (const [path, doc] of docs) {
+      for (const id of bookmarks[path.split("/").pop()] ?? []) {
+        if (!doc.getElementById(id)) broken.push(path + "#" + id);
+      }
       for (const link of doc.querySelectorAll("a[href]")) {
         const target = new URL(link.getAttribute("href"), location.origin + path);
         if (target.origin !== location.origin || target.pathname.startsWith(examples) || link.hasAttribute("download")) continue;

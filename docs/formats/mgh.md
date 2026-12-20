@@ -2,9 +2,10 @@
 
 [Scalar reader](../../src/geometry/mgh.mts) · [Linking surfaces](../guides/surface-link.md) · [Reconstruction check](../../test/registration/README.md#individual-cortical-surfaces)
 
-Use a local file in the [viewer](../../src/viewer/README.md) or supply an
-already decompressed MGH byte array to the headless reader. The viewer uses
-an explicit format because a gzip signature alone cannot identify the image.
+The public example uses a [prepared mesh and NIfTI volume](../../examples/scans/README.md).
+To open your own `.mgh` or `.mgz`, pass the file to the
+[installed viewer](../guides/installation.md#install-in-your-app) with
+`format: "mgh"`. A gzip signature alone cannot identify the image.
 
 ```ts
 import { createViewer, readScalarImage } from "@brainbrowser/viewer";

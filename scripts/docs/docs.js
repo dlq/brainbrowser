@@ -3,13 +3,16 @@ const menu = document.querySelector("#menu");
 const navigation = document.querySelector("#navigation");
 const query = document.querySelector("#query");
 const results = document.querySelector("#matches");
+const currentPage = navigation.querySelector('[aria-current="page"]');
+if (currentPage) navigation.scrollTop = currentPage.offsetTop - navigation.clientHeight / 2;
+
 function toggle(open) {
   menu.setAttribute("aria-expanded", String(open));
   navigation.classList.toggle("open", open);
 }
 menu.onclick = () => {
   toggle(!navigation.classList.contains("open"));
-  if (navigation.classList.contains("open")) navigation.querySelector("a").focus();
+  if (navigation.classList.contains("open")) currentPage?.focus();
 };
 
 function search() {
@@ -17,13 +20,23 @@ function search() {
   results.hidden = !input;
   results.replaceChildren();
   if (!input) return;
-  const words = input.split(/\s+/);
-  const matches = guideIndex.map(([url, guide, heading, text]) => {
-    const title = (guide + " " + heading).toLowerCase();
-    const score = words.reduce((s, word) => s + Number(title.includes(word)), 0);
-    return words.every(word => text.includes(word) || title.includes(word)) && { url, guide, heading, score };
-  }).filter(Boolean).sort((a, b) => b.score - a.score).slice(0, 9);
-  for (const { url, guide, heading } of matches) {
+  const terms = input.split(/\s+/);
+  const keywords = terms.filter(word => !/^(a|an|can|do|how|i|my|the|to|your)$/.test(word));
+  const words = keywords.length ? keywords : terms;
+  const matches = [];
+  for (const [url, guide, heading, text] of guideIndex) {
+    const title = heading.toLowerCase(), section = guide.toLowerCase();
+    if (!words.every(word => text.includes(word) || section.includes(word))) continue;
+    // Prefer a matching task heading to a passing mention in another guide.
+    let score = title === input ? 100 : 0;
+    for (const word of words) {
+      if (title.includes(word)) score += 4;
+      if (section.includes(word)) score += 2;
+    }
+    matches.push({ url, guide, heading, score });
+  }
+  matches.sort((a, b) => b.score - a.score);
+  for (const { url, guide, heading } of matches.slice(0, 9)) {
     const link = document.createElement("a");
     const label = document.createElement("small");
     link.href = url;

@@ -1,8 +1,8 @@
 # Experimental DICOM loader
 
 The [plugin](../../src/plugins/dicom.js) adapts the [upstream DICOM work](https://github.com/aces/brainbrowser/pull/376)
-for one regular stack at a time. Serve the volume viewer, the standalone browser
-script from `daikon@1.2.45/release/current/daikon-min.js`, then
+for one regular stack at a time. Load the [classic Volume Viewer](../guides/classic.md#embed-a-viewer)
+first, then `daikon@1.2.45/release/current/daikon-min.js` and finally
 `src/plugins/dicom.js` as classic scripts. The test install pins Daikon.
 The plugin and Daikon are optional and stay outside the viewer bundle.
 

@@ -1,17 +1,18 @@
 # Embed the viewer under a nested path
 
-The [viewer package](../../src/viewer/README.md) contains both the DOM viewer
-and its geometry modules. This example uses two independent 2D mounts and
-one local file. The host chooses the file, owns the controls and closes the
-mounts. No application-specific API is required.
+The public example lets you close one viewer while the other stays open.
+The plain HTML recipe below opens a local uncompressed `.nii` file in
+two axial views with different display conventions. The host supplies the
+file picker and closes both viewers together.
 
 Use [portable findings](../../src/viewer/README.md#portable-findings) to
 exchange a verified voxel, frame, display settings and note between hosts.
 
 ## Install the private package
 
-[Install the viewer archive](getting-started.md#install-in-your-app) in
-your host application. The package includes the files needed for both
+[Install the viewer archive](installation.md#install-in-your-app) in
+your host application. The [viewer package](../../src/viewer/README.md)
+includes its geometry modules and the files needed for both
 a bundled app and a plain HTML page.
 
 Bundlers can import `createViewer` from `@brainbrowser/viewer`. For plain

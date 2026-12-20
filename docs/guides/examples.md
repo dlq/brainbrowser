@@ -1,7 +1,8 @@
 # Examples
 
-Drag the crosshair in any slice or use the arrow keys. The three views
-follow the same point. Page Up and Page Down step through slices.
+Drag the crosshair or use the arrow keys to move through the scan.
+[Open your own NIfTI](../../examples/consumer/index.html) to view a file in this tab
+without uploading it. The public site offers four views of the example data.
 
 <!-- MRI preview -->
 
@@ -45,7 +46,7 @@ At the starting voxel, compare frames 1 and 6. The signal falls from
 point, then restore the finding. Expand **Saved JSON** to
 inspect the source revision, coordinates and measured value.
 
-[Findings source](../../examples/consumer/findings.mjs) · [Verify measurements across hosts](../../src/viewer/README.md#portable-findings)
+[Reproduce a finding](reproducibility.md) · [Findings source](../../examples/consumer/findings.mjs) · [Verify measurements across hosts](../../src/viewer/README.md#portable-findings)
 
 ## Scan sources
 
@@ -55,7 +56,7 @@ coordinate spaces. T1 MRI, the cutaway and fMRI start at the centre of
 the selected scan. The surface view starts at a point on the left cortex
 and shows the matching T1 slice.
 
-For a [synthetic check](getting-started.md#run-the-examples) online, open
+For a [synthetic check](installation.md#verify-an-installation) online, open
 [the viewer](../../examples/consumer/index.html#synthetic),
 [playback](../../examples/consumer/playback.html#synthetic) or
 [findings](../../examples/consumer/findings.html#synthetic).

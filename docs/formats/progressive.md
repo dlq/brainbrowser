@@ -1,6 +1,11 @@
 # Reading NIfTI images within a memory budget
 
-Both [readers](../../src/geometry/progressive.mts) accept the same uncompressed
+The public fMRI example streams a gzip file in [one HTTP response](#one-http-response).
+It can show frame one early but keeps all eight frames once loading
+finishes. If the full scan will exceed your budget, start with
+[reading a selected slice](#read-just-the-selected-slice).
+
+The [paged and sequential readers](../../src/geometry/progressive.mts) accept the same uncompressed
 [single-file NIfTI-1 and NIfTI-2 encodings](nifti-codec.md). By default they require a
 usable spatial transform with known units. Set `allowIndexOnly: true`
 for stored-index inspection when a physical location is unavailable.

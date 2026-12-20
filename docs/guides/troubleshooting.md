@@ -1,10 +1,12 @@
 # Troubleshooting
 
-First try the [synthetic scan](../../examples/consumer/index.html#synthetic). The
-centre value should be **144**. If it works, try the same input in your
-app before investigating a specific file. The example's
-[`sample()`](../../examples/consumer/sample.mjs) returns bytes you can
-pass to `viewer.load`.
+If your scan won’t open, try **Load sample** in the [file viewer](../../examples/consumer/index.html)
+and check [formats, size limits and browser requirements](formats.md).
+The public T1 sample starts at **48**. The offline sample starts at **144**.
+
+For a repeatable check in your own app, pass the bytes returned by
+[`sample()`](../../examples/consumer/sample.mjs) to `viewer.load`.
+Compare the centre value with the [synthetic scan](../../examples/consumer/index.html#synthetic).
 
 ## Choose a supported input
 
@@ -20,7 +22,7 @@ pass to `viewer.load`.
 A blank screen can mean the app failed to import the viewer or the
 browser could not display the image. Check the browser console first.
 
-- **Cannot find module.** Install the [local archive](getting-started.md#install-in-your-app)
+- **Cannot find module.** Install the [local archive](installation.md#install-in-your-app)
   in the application that imports it. An offline install also needs any
   other dependencies of your app to be available locally.
 - **Module blocked.** Use an HTTP server. Check that the browser receives

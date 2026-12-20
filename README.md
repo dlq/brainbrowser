@@ -25,7 +25,7 @@ Start with the [first image guide](docs/guides/getting-started.md) or
 linked canvases and keyboard navigation. Your application chooses the
 file and controls. You can also [measure a scan without a browser](src/geometry/README.md).
 
-[Get the private viewer archive](docs/guides/getting-started.md#get-the-viewer-archive)
+[Get the private viewer archive](docs/guides/installation.md#get-the-viewer-archive)
 and put it beside your app’s `package.json`. Run this command in that folder.
 
 ```sh
@@ -33,10 +33,10 @@ npm install ./brainbrowser-viewer-0.0.0-dev.53.tgz
 ```
 
 Import `createViewer` from `@brainbrowser/viewer`. TypeScript declarations
-and geometry are included. See [offline installation and npm usage](docs/guides/getting-started.md#install-in-your-app).
+and geometry are included. See [offline installation and npm usage](docs/guides/installation.md#install-in-your-app).
 
-Choose a [JavaScript, TypeScript, React or Vue recipe](docs/guides/integrations.md),
-check [formats and troubleshooting](docs/guides/troubleshooting.md) or
+Build a [first viewer](docs/guides/first-viewer.md), choose a [JavaScript, TypeScript, React or Vue recipe](docs/guides/integrations.md),
+check [formats and limits](docs/guides/formats.md) or
 follow the [plain HTML example](docs/guides/embedding.md).
 
 ## Run the development demos

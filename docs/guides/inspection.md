@@ -1,8 +1,13 @@
 # Inspect quantitative data across time and acquisitions
 
-These experimental [geometry modules](../../src/geometry/) work in Node and in a
-browser without a renderer. They use zero-based frame indices. Hosts supply the
-signals, timing, registration, acquisition parameters and gradient conventions.
+The public [fMRI example](examples.md#playback) plots one voxel across
+eight frames. Its slider starts at 1. The first code example below uses
+a longer synthetic signal so you can verify the exact frame of a spike.
+
+The experimental [geometry package](../../src/geometry/README.md) works in
+Node and in a browser without a renderer. It uses zero-based frame indices.
+Hosts supply signals, timing, registration, acquisition parameters and
+gradient conventions.
 The library has no dependency on dataset discovery, sidecar inheritance or a
 particular portal.
 

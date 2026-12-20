@@ -1,7 +1,12 @@
 # Reopen a measurement and compare registered scans
 
-The [review example](../../examples/review/) exercises the experimental
-[geometry package](../../src/geometry/README.md). It runs locally with a
+The public example compares two points in **one T1 scan**. Reloading
+clears the saved point. To check a value step by step, see
+[Reproduce a finding](reproducibility.md).
+
+For **multiple scans**, run the [local comparison](../../examples/review/)
+from a BrainBrowser checkout. It uses the experimental
+[geometry package](../../src/geometry/README.md) with a
 reference scan, three candidate scans and a label map generated in memory.
 The existing volume viewer bundle decodes these NIfTI-1 images.
 It requires no portal, dataset or external services.

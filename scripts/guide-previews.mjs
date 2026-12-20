@@ -2,6 +2,9 @@
 // These are public examples. Keep the offline kit independent of the MRI data.
 const guides = {
   "getting-started": ["display", "Move the crosshair with the mouse or arrow keys. Reset returns to the centre of this T1 MRI."],
+  controls: ["display", "Focus a slice and press the arrow keys. Changing the contrast keeps the same voxel and value."],
+  "first-viewer": ["display", "The code below creates these linked slices. The layout, colour and contrast controls here belong to the demo."],
+  reproducibility: ["review", "Save the current point, move the crosshair and restore the finding. Open Findings below to see the saved JSON."],
   integrations: ["display", "Try a single slice, three linked views or a lightbox in the same container."],
   troubleshooting: ["display", "Test the controls here. Change the contrast, then reset the view to recover the original image."],
   viewer: ["display", "Switch layouts, adjust contrast or try a different colour map. Page Up and Page Down move between slices."],

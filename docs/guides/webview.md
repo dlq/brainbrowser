@@ -1,5 +1,9 @@
 # Embedding in a VS Code webview
 
+The public example keeps a finding in the browser tab. For your own
+extension, start with [Host boundary](#host-boundary) to see how to
+pass image bytes to a panel and restore its state after a reload.
+
 The [test extension](../../test/vscode/tests.cjs) opens an empty panel in
 an isolated editor and uses an offline installation of the viewer tarball.
 It has no workspace dependency. BIDS Explorer and CBRAIN stay independent.
@@ -8,7 +12,8 @@ and [webview resources and security](https://code.visualstudio.com/api/extension
 
 ## Run the integration check
 
-After `npm ci --prefix test --ignore-scripts`, select one of these commands.
+From the BrainBrowser checkout, run `npm ci --prefix test --ignore-scripts`,
+then select one of these commands.
 The version selector downloads the editor into temporary storage. The
 executable selector uses an installed desktop binary.
 

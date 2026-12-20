@@ -1,5 +1,11 @@
 # Experimental voxel geometry and NIfTI transform selection
 
+Select a point in the public example and switch between **Neurological**
+and **Radiological**. The axial and coronal views flip left to right
+while the stored indices and world coordinates stay fixed.
+The code below uses a synthetic grid to show how axis order affects
+those indices.
+
 The experimental [selector](../../src/geometry/nifti-affine.mts) works on decoded matrices, before conversion to MINC-style axis order. It has no dependency on a DOM or rendering engine. For a loaded NIfTI-1 image, [createNiftiGeometry](nifti-volume.md) uses both transforms decoded by the loader.
 
 Build from the repository root with `npm ci --prefix test --ignore-scripts` and `npm run build:geometry --prefix test`. The [strict TypeScript configuration](../../src/geometry/tsconfig.json) emits browser-compatible ES modules, source maps and declarations into the local `build/geometry/` directory. It leaves the classic scripts and versioned bundles untouched.

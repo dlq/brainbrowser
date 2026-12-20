@@ -1,5 +1,10 @@
 # Replace viewer panels in a CBRAIN page
 
+The public example opens two views of one T1 scan. To implement panel
+replacement in your own portal, start with [Ownership](#ownership).
+The [offline replay](#offline-replay) needs local BrainBrowser and CBRAIN
+checkouts and runs without a live portal.
+
 The [portal check](../../test/portal/check.mjs) exercises an installed viewer
 with the original [CBRAIN browser script](https://github.com/aces/cbrain/blob/d47750c02b71b5d318296af33ef7c7cf9bb30e15/BrainPortal/app/assets/javascripts/cbrain.js).
 It can replay synthetic fragments or render the pinned portal's QC responses

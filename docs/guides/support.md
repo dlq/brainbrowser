@@ -1,6 +1,6 @@
 # API support and license
 
-For a browser app, install the [private viewer archive](getting-started.md#get-the-viewer-archive).
+For a browser app, install the [private viewer archive](installation.md#get-the-viewer-archive).
 It includes geometry and TypeScript declarations. Pin the exact archive while
 the library is in preview. The following decisions describe this fork.
 

@@ -34,20 +34,26 @@ const revision = process.env.GITHUB_SHA ?? "HEAD";
 if (!/^(?:HEAD|[a-f0-9]{40})$/.test(revision)) throw Error("Invalid GITHUB_SHA");
 const blobBase = `${repository}/blob/${revision}/`;
 const groups = {
-  "Get started": {
-    index: "Overview", "getting-started": "Quick start", examples: "Examples",
-    integrations: "Embed in an app", troubleshooting: "Troubleshooting"
+  "Use the viewer": {
+    index: "Overview", "getting-started": "Open a scan", controls: "Controls and shortcuts",
+    examples: "Examples", formats: "Formats and limits", troubleshooting: "Troubleshooting"
   },
-  Guides: {
-    viewer: "Viewer controls", embedding: "Plain HTML and CSP", progressive: "Loading large scans",
-    review: "Findings and comparison", inspection: "Time series", cutaway: "3D cutaways",
+  "Embed BrainBrowser": {
+    installation: "Installation", "first-viewer": "First viewer", integrations: "Integration recipes",
+    embedding: "Plain HTML and CSP", webview: "VS Code webviews", portal: "Research portals"
+  },
+  "Work with images": {
+    "nifti-affine": "Coordinates", inspection: "Time series", cutaway: "3D cutaways",
     "surface-link": "Linked surfaces", deformation: "Displacement fields",
-    webview: "VS Code webviews", portal: "Research portals", classic: "Classic viewers"
+    review: "Findings and comparison", reproducibility: "Reproduce a finding", progressive: "Loading large scans"
   },
   Reference: {
-    api: "API reference", "classic-api": "Classic API", geometry: "Geometry package", "nifti-affine": "Coordinates",
-    "nifti-codec": "NIfTI", mgh: "MGH and FreeSurfer", dicom: "DICOM", migration: "Migration",
-    support: "API support and license", credits: "Citation and contributors"
+    api: "API reference", viewer: "Viewer package", geometry: "Geometry package",
+    "nifti-codec": "NIfTI", mgh: "MGH and FreeSurfer", dicom: "DICOM",
+    classic: "Classic viewers", "classic-api": "Classic API", migration: "Migration"
+  },
+  Project: {
+    credits: "Citation and contributors", support: "API support and license", project: "Contributing"
   }
 };
 const formats = ["progressive", "nifti-codec", "nifti-affine", "mgh", "dicom"];
@@ -134,7 +140,10 @@ function target(page, href) {
   const path = posix.join(posix.dirname(page), relative);
   const suffix = anchor ? "#" + anchor : "";
   if (pages.has(path)) return pages.get(path).key + ".html" + suffix;
-  if (path.startsWith("examples/consumer/")) return path.replace("examples/consumer/", "examples/") + suffix;
+  if (path.startsWith("examples/consumer/")) {
+    const file = path.slice("examples/consumer/".length);
+    if (assets.includes("examples/" + file)) return "examples/" + file + suffix;
+  }
   if (path === "LICENSE") return "examples/LICENSE";
   return blobBase + path + suffix;
 }
@@ -154,11 +163,13 @@ const index = [];
 function render(source, page) {
   const main = page.key === "index" || page.key === "examples";
   const preview = !publishing ? "" : main ? read("scripts/docs/preview.html") : guidePreview(page.key);
+  const markdown = read(source);
+  const marker = "<!-- MRI preview -->";
   const headings = [];
   const ids = new Set();
   const renderer = new Renderer();
   renderer.link = function(token) {
-    if (!publishing && token.href === "getting-started.md#get-the-viewer-archive") {
+    if (!publishing && page.key === "index" && token.href === "installation.md#get-the-viewer-archive") {
       return `<a download href="./${packages[0].file}">Download the viewer</a>`;
     }
     const href = target(source, token.href);
@@ -168,10 +179,14 @@ function render(source, page) {
     return Renderer.prototype.link.call(this, { ...token, href });
   };
   renderer.html = ({ text }) => {
-    if (page.key === "examples" && text.trim() === "<!-- MRI preview -->") {
-      return preview;
-    }
+    if (text.trim() === marker) return preview;
     return escape(text);
+  };
+  renderer.paragraph = function(token) {
+    // Preserve published bookmarks when a section moves. Keep other raw HTML escaped.
+    const anchor = token.text.match(/^<a id="([a-z0-9-]+)"><\/a>$/);
+    if (anchor) return `<div id="${anchor[1]}"></div>\n`;
+    return Renderer.prototype.paragraph.call(this, token);
   };
   renderer.heading = function({ tokens, text, depth }) {
     const title = text.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replaceAll("`", "");
@@ -192,10 +207,8 @@ function render(source, page) {
     return `<div class="snippet"><pre><code class="${type === "sh" ? "shell" : "source"}">${code}</code></pre>` +
       '<button type="button" aria-label="Copy code" title="Copy code"></button></div>';
   };
-  let article = new Marked({ renderer }).parse(read(source));
-  if (page.key === "index") article = article.replace(/<p>(<a [^>]+>Open the viewer →.*)<\/p>/,
-    (_, links) => preview || '<p class="actions">' + links.replace(" · ", " ") + "</p>");
-  if (preview && !main) {
+  let article = new Marked({ renderer }).parse(markdown);
+  if (preview && !markdown.includes(marker)) {
     const after = page.key === "nifti-codec" ? "</button></div>" :
       page.key === "support" ? "</table>" : "</h1>";
     article = article.replace(after, () => after + "\n" + preview);
@@ -206,7 +219,7 @@ function render(source, page) {
     const plain = html => html.replaceAll(wordmark, "BrainBrowser").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
     index.push([page.key + ".html#" + match[1], page.title, plain(match[2]), plain(section).toLowerCase()]);
   }
-  const navigation = Object.entries(groups).map(([name, links]) => `<h2>${name}</h2>` +
+  const navigation = Object.entries(groups).map(([name, links]) => `<h2>${headingText(escape(name))}</h2>` +
     Object.entries(links).map(([key, label]) =>
       `<a href="${key}.html"${key === page.key ? ' aria-current="page"' : ""}>${label}</a>`).join("")).join("");
   const toc = headings.map(({ title, id }) => `<a href="#${id}">${escape(title)}</a>`).join("");
@@ -231,7 +244,7 @@ function render(source, page) {
 </header>
 <div class="layout">
   <nav id="navigation" aria-label="Documentation">${navigation}</nav>
-  <main id="content" tabindex="-1"><article>${article}</article>
+  <main id="content" tabindex="-1"><article data-page="${page.key}">${article}</article>
   <footer><strong>${publishing ? "Development preview" : "Private packages"}</strong> · ${versions}<br>
   <a href="credits.html">Citation and contributors</a> · <a href="examples/LICENSE">AGPL-3.0-or-later</a> · <a href="${blobBase}${source}">View source ↗</a></footer></main>
   <aside>${toc ? "<h2>On this page</h2>" + toc : ""}</aside>

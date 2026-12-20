@@ -1,45 +1,48 @@
-# BrainBrowser for developers
+<a id="brainbrowser-for-developers"></a>
 
-Embed a brain scan in a web app with JavaScript or TypeScript.
+# Explore brain scans in your browser
+
+BrainBrowser is an open-source library for viewing brain scans and cortical
+surfaces. Try a sample here or add the viewer to your app with JavaScript
+or TypeScript.
+
+- [Open your own NIfTI](../../examples/consumer/index.html)
+- [Embed BrainBrowser in your app](installation.md)
+
+<!-- MRI preview -->
+
+## Open a scan
+
+Choose **Open NIfTI** in the [file viewer](../../examples/consumer/index.html)
+to open a `.nii` or `.nii.gz` file. The viewer reads your file in this tab
+without uploading it. No account or installation is required.
+
 Drag the crosshair or use the arrow keys to explore three linked slices.
+See [controls and shortcuts](controls.md), check [formats and limits](formats.md)
+or [try the examples](examples.md).
 
-[Open the viewer →](../../examples/consumer/index.html) · [Browse examples](examples.md)
+<a id="install-the-viewer"></a>
 
-## Install the viewer
+## Embed the viewer
 
-The viewer is a private preview. [Get the viewer archive](getting-started.md#get-the-viewer-archive)
-and save it beside your app’s `package.json`. Run this command in that folder.
+The modern viewer is a private preview. [Get the viewer archive](installation.md#get-the-viewer-archive)
+and put it beside your app’s `package.json` before installing it with npm.
 
 ```sh
 npm install ./brainbrowser-viewer-0.0.0-dev.53.tgz
 ```
 
-The package includes TypeScript declarations and geometry.
-[Install offline](getting-started.md#install-in-your-app) or
-[measure a scan without a browser](../../src/geometry/README.md).
+<a id="show-a-scan"></a>
 
-## Show a scan
+BrainBrowser draws the images and handles navigation. Your app provides
+the file picker and toolbar. [Build your first viewer](first-viewer.md)
+or choose a [JavaScript, TypeScript, React or Vue recipe](integrations.md).
 
-Give the viewer an empty element and a local NIfTI file. The first view
-shows three linked slices. Your app supplies the file and controls.
-[Browse the examples](examples.md) to try playback and save a finding.
+## Reproduce a finding
 
-```js
-import { createViewer } from "@brainbrowser/viewer";
-
-export function showScan(element, file) {
-  const viewer = createViewer(element);
-  return {
-    ready: viewer.load(file),
-    close: () => viewer.dispose()
-  };
-}
-```
-
-Handle a rejected `ready` promise and call `close()` whenever the panel
-goes away, even during loading. See the complete [JavaScript, TypeScript,
-React and Vue recipes](integrations.md) or [troubleshoot a failed load](troubleshooting.md).
+[Save and restore a measurement](reproducibility.md) with the scan revision,
+voxel and frame. See the [example data and processing steps](examples.md#scan-sources)
+and [how to cite BrainBrowser](credits.md).
 
 BrainBrowser is part of [CBRAIN](https://github.com/aces/cbrain) at the
 [McGill Centre for Integrative Neuroscience (MCIN)](https://mcin.ca/about-mcin/).
-See [Citation and contributors](credits.md).

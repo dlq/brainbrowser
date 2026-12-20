@@ -1,5 +1,9 @@
 # Read scalar NIfTI-1 and NIfTI-2
 
+To inspect a local `.nii` or `.nii.gz` file, choose **Open NIfTI** in
+[the viewer](../../examples/consumer/index.html). The viewer handles
+gzip decompression before decoding.
+
 Use `decodeNifti` from the [experimental geometry package](../../src/geometry/README.md)
 for a complete, uncompressed single-file image already in memory. The codec
 borrows a `Uint8Array`, including a Node Buffer or a view into a larger buffer.

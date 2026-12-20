@@ -15,7 +15,11 @@ directory. Each build replaces it.
 
 - Edit the [guides](../guides/overview.md) and the navigation in the
   [site builder](../../scripts/build-docs.mjs). Guide links resolve locally.
-  Other source links point at the GitHub Actions commit.
+  Other source links point at the GitHub Actions commit. The sidebar
+  separates using the viewer, embedding it, working with images, reference
+  material and project information. Use task names that work as search terms.
+  Keep old section URLs working with an empty `<a id="previous-heading"></a>`
+  on its own line before the replacement section.
 - Update [typed descriptions](../../scripts/api-guide.mjs) with changes
   to exports. The [generator](../../scripts/api-reference.mjs) reads the
   emitted TypeScript declarations and package manifests. Tests compare the
@@ -29,6 +33,10 @@ directory. Each build replaces it.
   Allow only `t1.nii.gz`, `bold.nii.gz` and the matching left-hemisphere
   mesh `cortex.bin` with their verified hashes. The [guide previews](../../scripts/guide-previews.mjs)
   use the packed viewer and fetch just the data for the selected guide.
+  Use `<!-- MRI preview -->` on its own line to position an example next
+  to the relevant instructions. A guide with no marker gets its configured
+  demo after the title unless the builder specifies a different position.
+  The offline edition omits these embeds and offers the synthetic examples.
   Keep private archives, other scans and server code out of Pages.
   Files selected by the user stay in the browser.
 - Append `#synthetic` to any standalone example URL to load the generated

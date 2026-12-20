@@ -23,7 +23,7 @@ function code(source, lang) {
 async function checkSite(page, url) {
   await page.goto(url);
   assert.equal(await page.title(), "Overview · BrainBrowser Docs");
-  assert.equal(await page.locator("h1").textContent(), "BrainBrowser for developers");
+  assert.equal(await page.locator("h1").textContent(), "Explore brain scans in your browser");
   assert.equal((await fetch(url + "package.json")).status, 404);
   for (const name of ["t1.nii.gz", "bold.nii.gz", "cortex.bin"]) {
     assert.equal((await fetch(url + "examples/" + name)).status, 404);
@@ -34,7 +34,7 @@ async function checkSite(page, url) {
   assert.equal(await page.locator(".snippet code").first().textContent(), "npm install " + download);
   await page.getByRole("button", { name: "Copy code" }).first().click();
   await page.locator(".snippet [data-message]").waitFor();
-  for (const [phrase, target] of [["download viewer", "index.html#install-the-viewer"],
+  for (const [phrase, target] of [["download viewer", "index.html#embed-the-viewer"],
     ["blank screen", "troubleshooting.html#the-viewer-is-blank"],
     ["cannot find module", "troubleshooting.html#the-viewer-is-blank"]]) {
     await page.locator("#query").fill(phrase);
@@ -53,7 +53,7 @@ async function checkSite(page, url) {
   await page.setViewportSize({ width: 375, height: 810 });
   await page.goto(url);
   await page.locator("#menu").click();
-  await page.locator("#navigation").getByRole("link", { name: "Quick start" }).click();
+  await page.locator("#navigation").getByRole("link", { name: "Open a scan", exact: true }).click();
   await page.waitForURL(url + "getting-started.html");
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -70,10 +70,10 @@ async function install(page, dir) {
     files.push("./" + name);
   }
   assert.equal(files.length, 2);
-  for (const source of [read("README.md"), guide("overview"), guide("getting-started")]) {
+  for (const source of [read("README.md"), guide("overview"), guide("installation")]) {
     assert.equal(code(source, "sh"), "npm install " + files[0]);
   }
-  assert.ok(guide("getting-started").includes("npm install --offline --ignore-scripts " + files[0]));
+  assert.ok(guide("installation").includes("npm install --offline --ignore-scripts " + files[0]));
   const run = (...args) => execFileSync(process.execPath, args, { cwd: dir, encoding: "utf8" });
   writeFileSync(join(dir, "package.json"), '{"private":true,"type":"module"}');
   run(process.env.npm_execpath, "install", "--offline", "--ignore-scripts", files[0]);
@@ -106,12 +106,13 @@ async function checkRecipes(page, url, dir) {
   const pair = guide("embedding");
   const assets = {
     "scan.js": code(recipes, "js"), "main.js": code(recipes, "javascript"),
-    "overview.js": code(guide("overview"), "js"), "viewer.js": read(join(dir, "viewer.mjs")),
+    "viewer.js": read(join(dir, "viewer.mjs")),
     "typed.js": read(join(dir, "typed.mjs")), "host.mjs": code(pair, "js")
   };
   const imports = '{"imports":{"@brainbrowser/viewer":"./vendor/viewer/index.mjs"}}';
   await page.route(url + "examples/*", route => {
     const file = route.request().url().split("/").at(-1);
+    if (file === "first.html") return route.fulfill({ contentType: "text/html", body: code(guide("first-viewer"), "html") });
     if (file === "pair.html") return route.fulfill({ contentType: "text/html", body: code(pair, "html"),
       headers: { "Content-Security-Policy": policy } });
     if (file === "app.html") return route.fulfill({ contentType: "text/html",
@@ -120,6 +121,23 @@ async function checkRecipes(page, url, dir) {
     return route.continue();
   });
   const file = { name: "example.nii", mimeType: "application/octet-stream", buffer: Buffer.from(sample()) };
+  // Run the complete, unmodified HTML that a reader copies from First viewer.
+  await page.goto(url + "examples/first.html");
+  const picker = page.locator("#file");
+  const message = page.locator("#status");
+  await picker.setInputFiles({ ...file, buffer: Buffer.from("incomplete") });
+  await message.filter({ hasText: "Could not open" }).waitFor();
+  assert.equal(await page.locator("canvas").count(), 0);
+  for (let i = 0; i < 2; i++) {
+    await picker.setInputFiles(file);
+    await message.filter({ hasText: "Scan ready" }).waitFor();
+    assert.equal(await page.locator("canvas").count(), 3);
+  }
+  await page.locator("#close").click();
+  assert.equal(await page.locator("canvas").count(), 0);
+  assert.equal(await message.textContent(), "");
+  assert.ok(await page.locator("#close").isDisabled());
+
   await page.goto(url + "examples/app.html");
   await page.locator("#file").setInputFiles(file);
   await page.locator("canvas").first().waitFor();
@@ -132,9 +150,7 @@ async function checkRecipes(page, url, dir) {
     const file = document.querySelector("#file");
     const { sample } = await import("./sample.mjs");
     const scan = new File([sample()], "sample.nii");
-    const current = (await import("./overview.js")).showScan(host, scan);
-    const values = [(await current.ready).value];
-    current.close();
+    const values = [];
     for (const name of ["viewer", "typed"]) {
       const { mount } = await import("./" + name + ".js");
       const close = name === "viewer" ? mount(host, scan, out) : mount(host, scan, status, out);
@@ -147,7 +163,7 @@ async function checkRecipes(page, url, dir) {
     }
     return values;
   });
-  assert.deepEqual(outputs, [144, "Value 144", "Frame 1 · Value 144"]);
+  assert.deepEqual(outputs, ["Value 144", "Frame 1 · Value 144"]);
   await page.goto(url + "examples/pair.html");
   await page.locator("#file").setInputFiles(file);
   await page.locator("#right output").filter({ hasText: "value 144" }).waitFor();

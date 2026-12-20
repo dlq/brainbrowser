@@ -71,20 +71,36 @@ export async function tabTo(target, reverse = false, results) {
 
 export async function checkSearchAccess(page, base) {
   const viewport = page.viewportSize();
+  await page.goto(base + "first-viewer.html");
+  for (const selector of ["header .brand", "article h1"]) {
+    const mark = page.locator(selector + " .wordmark");
+    assert.equal(await mark.textContent(), "BrainBrowser");
+    assert.equal(await mark.locator("b").textContent(), "Brain");
+    assert.deepEqual(await mark.evaluate(node =>
+      [getComputedStyle(node.firstElementChild).fontWeight, getComputedStyle(node).fontWeight]
+    ), ["800", "400"]);
+  }
   await page.setViewportSize({ width: 320, height: 740 });
   for (const [path, term] of [["", "React"], ["api.html", "viewer.load"], ["classic-api.html", "SurfaceViewer.start"]]) {
     await page.goto(base + path);
     if (!path) {
-      for (const selector of ["header .brand", "article h1"]) {
-        const mark = page.locator(selector + " .wordmark");
-        assert.equal(await mark.textContent(), "BrainBrowser");
-        assert.equal(await mark.locator("b").textContent(), "Brain");
-        assert.deepEqual(await mark.evaluate(node =>
-          [getComputedStyle(node.firstElementChild).fontWeight, getComputedStyle(node).fontWeight]
-        ), ["800", "400"]);
+      for (const [phrase, target] of [
+        ["open my scan", "getting-started.html#open-your-first-scan"],
+        ["open NIfTI", "getting-started.html#open-a-nifti-file"],
+        ["privacy", "getting-started.html#file-privacy"],
+        ["browser requirements", "formats.html#browser-requirements"],
+        ["formats", "formats.html#formats-and-limits"],
+        ["file size", "formats.html#file-size-limits"],
+        ["keyboard controls", "controls.html#keyboard-controls"],
+        ["install", "installation.html#install-the-viewer-with-npm"],
+        ["npm", "installation.html#install-the-viewer-with-npm"],
+        ["first viewer", "first-viewer.html#build-your-first-brainbrowser-viewer"],
+        ["reproduce a finding", "reproducibility.html#reproduce-a-finding"],
+        ["citation", "credits.html#citation-and-contributors"]
+      ]) {
+        await page.getByRole("searchbox").fill(phrase);
+        assert.equal(await page.locator("#matches a").first().getAttribute("href"), target, phrase);
       }
-      await page.getByRole("searchbox").fill("brainbrowser for developers");
-      assert.equal(await page.locator("#matches a").first().getAttribute("href"), "index.html#brainbrowser-for-developers");
     } else if (path === "classic-api.html") {
       assert.equal(await page.locator("#brainbrowser h2 .wordmark").textContent(), "BrainBrowser");
       assert.equal(await page.locator('article[data-name^="BrainBrowser."] h3 .wordmark').count(), 0);

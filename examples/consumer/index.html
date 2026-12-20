@@ -14,16 +14,16 @@
 </header>
 <main>
   <h1>Open a volume</h1>
-  <p>Click or drag in any slice, or use the arrow keys to move the crosshair.</p>
+  <p id="file-help">Choose a scalar .nii or .nii.gz file. This viewer reads it in your tab without uploading it.</p>
   <div class="controls">
-    <label class="primary">Open NIfTI<input id="file" type="file" accept=".nii,.nii.gz"></label>
+    <label class="primary">Open NIfTI<input id="file" type="file" accept=".nii,.nii.gz" aria-describedby="file-help"></label>
     <button id="sample">Load sample</button>
     <button id="close" disabled>Close scan</button>
   </div>
   <p id="status" role="status">Loading the sample…</p>
   <section id="viewer" aria-label="Volume"></section>
   <output id="readout" aria-live="off"></output>
-  <p>Choose a scalar .nii or .nii.gz file to try your own scan. The file stays in this tab.</p>
+  <p>Click or tap a slice, drag with the mouse or use the arrow keys to move the crosshair. A 4D file opens on its first frame.</p>
 </main>
 <footer><a href="./index.mjs">Viewer source</a> · <a href="./sample.mjs">Sample source</a></footer>
 <script type="module" src="./index.mjs"></script>

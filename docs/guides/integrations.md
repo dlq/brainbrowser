@@ -1,7 +1,7 @@
 # Embed a scan in your application
 
 Start with a local NIfTI `File` from a labelled file input and the
-[installed viewer](getting-started.md#install-in-your-app). These recipes
+[installed viewer](installation.md#install-in-your-app). These recipes
 use the same three linked slices. The host chooses the file and renders
 the controls. BrainBrowser adds its own child to an empty element and
 handles drawing and navigation inside it.

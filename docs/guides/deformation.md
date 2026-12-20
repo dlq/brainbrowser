@@ -1,6 +1,10 @@
 # Dense displacement fields
 
-Supply a registration computed by the host or its imaging pipeline. BrainBrowser
+In the public example, **Rightward shift** moves the second crosshair
+by a fixed distance. Both panels show the same unwarped T1 scan.
+
+To compare different scans, supply a registration computed by the host
+or its imaging pipeline. The [geometry package](../../src/geometry/README.md)
 uses it for physical point mapping, reslicing and paired findings. The host
 must establish coordinate conventions, direction and registration quality.
 

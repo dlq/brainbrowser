@@ -7,14 +7,23 @@ Visit the [documentation site](https://dlq.ca/brainbrowser/), try the
 
 See [Citation and contributors](guides/credits.md) for the paper, CBRAIN and MCIN project history and GitHub contributors.
 
-## Use the library
+<a id="use-the-library"></a>
 
-1. [Open your first image](guides/getting-started.md) and verify the
-   centre voxel. [Try playback and finding restoration](guides/examples.md).
-2. [Install the viewer archive with npm](guides/getting-started.md#install-in-your-app)
-   and [embed it](guides/integrations.md) in JavaScript, TypeScript, React
-   or Vue. For a script without a DOM use [geometry](../src/geometry/README.md).
-3. [Check format support, recover from an error or ask for help](guides/troubleshooting.md).
+## Use the viewer
+
+[Open a scan](guides/getting-started.md), learn the [controls and shortcuts](guides/controls.md)
+or [check formats and limits](guides/formats.md). Try the [interactive examples](guides/examples.md)
+and [reproduce a finding](guides/reproducibility.md). For help, see [Troubleshooting](guides/troubleshooting.md).
+
+## Embed BrainBrowser
+
+[Install the viewer archive with npm](guides/installation.md) and
+[build your first viewer](guides/first-viewer.md). The [integration recipes](guides/integrations.md)
+cover JavaScript, TypeScript, React and Vue. For a script without a DOM use [geometry](../src/geometry/README.md).
+
+## Contribute to the project
+
+For reporting issues, setup, tests and submitting changes, see [Contributing](guides/project.md).
 
 After setup, `npm run docs:serve` opens a local server for the
 [searchable guide](http://127.0.0.1:8012/). Use `npm run docs:build`
