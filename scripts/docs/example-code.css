@@ -1,0 +1,23 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+.example-code {
+  margin:.85rem 0 1.5rem; font:1rem/1.5 system-ui,sans-serif; border-block:1px solid var(--line);
+  min-width:0; scroll-margin-top:calc(var(--top, 0rem) + 1rem)
+}
+.preview + .example-code { margin-top:-.8rem }
+.example-code summary { color:var(--accent); font-weight:600; padding:.65rem .15rem; cursor:pointer }
+.example-code summary:hover { text-decoration:underline }
+.example-code p { margin:0 0 .8rem }
+.example-code .file-tools { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem 1rem }
+.example-code label { font-weight:500; min-width:0; max-width:100% }
+.example-code select,.example-code button {
+  padding:.38rem .6rem; border:1px solid #7c879b; border-radius:.35rem; background:white; color:var(--ink, #0c101b);
+  font:inherit; max-width:100%
+}
+.example-code button { margin-left:auto; color:var(--accent); font-weight:600 }
+.example-code button:hover { background:var(--surface) }
+.example-code pre {
+  color:#f4f7ff; background:#171e2d; border-radius:.5rem; overflow:auto; max-height:min(52vh,27rem);
+  margin:.8rem 0 1rem; font:.9rem/1.55 ui-monospace,monospace; padding:1rem; white-space:pre-wrap;
+  overflow-wrap:anywhere; tab-size:2; overscroll-behavior:contain
+}
+.example-code code { padding:0 }

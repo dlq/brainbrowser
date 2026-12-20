@@ -7,25 +7,42 @@ import { wordmark } from "./wordmark.mjs";
 // paste from the viewer. Fail the build if a recommended destination moves.
 const keywords = {
   "getting-started.html#open-your-first-scan": "load",
-  "getting-started.html#open-a-nifti-file": "local files from disk computer load upload image .nii .nii.gz",
+  "getting-started.html#open-a-nifti-file": "local files from disk computer load upload image .nii .nii.gz nii.gz",
   "getting-started.html#file-privacy": "private secure uploaded server leave browser",
-  "controls.html#keyboard-controls": "hotkeys shortcuts arrow keys",
+  "controls.html#adjust-image-contrast": "contrast windowing window width level limits brightness too dark bright change increase decrease adjust image scan colour color map",
+  "controls.html#keyboard-controls": "hotkeys shortcuts arrow keys screen reader",
+  "controls.html#follow-a-time-series": "frame slider change time plot signal",
+  "controls.html#compare-scans": "image B second registered scan segmentation labels",
+  "controls.html#3d-cutaway": "3D rotate zoom cut planes",
   "controls.html#resting-state-fmri": "play movie animation 4D time series BOLD",
   "formats.html#formats-and-limits": "supported file types",
   "formats.html#file-size-limits": "file too big large maximum size 256 MiB",
   "examples.html#example-gallery": "demos",
   "controls.html#save-a-png": "take save screenshot screenshots screen shot snapshot export image PNG",
+  "nifti-affine.html#locating-points": "RAS world coordinates voxel indices orientation millimetres",
+  "inspection.html#compare-registered-contrasts": "contrasts acquisitions echoes echo time flip angle",
+  "viewer.html#controls-and-state": "setDisplay window layout lightbox multiple slices colorMap",
   "viewer.html#registered-slice-overlays": "segmentation mask labels overlay",
+  "integrations.html#start-a-new-project": "starter script template generate project",
   "first-viewer.html#replace-or-close-a-scan": "unmount cleanup dispose teardown",
   "examples.html#example-qc": "QC quality control compare scans checkerboard flicker",
   "review.html#compare-two-scans-in-your-browser": "images registration co-registration",
   "troubleshooting.html#choose-a-supported-input": "unknown input format",
   "troubleshooting.html#the-viewer-is-blank": "black empty screen ERR_MODULE_NOT_FOUND failed to resolve module specifier @brainbrowser/viewer no image loaded canvas 2D unavailable display was lost",
   "troubleshooting.html#a-file-fails-to-load": "could not open the scan sample truncated NIfTI header invalid unsafe size decoded byte limit exceeded exceeds memory budget AbortError",
+  "troubleshooting.html#image-b-is-missing-or-misaligned": "scans alignment misaligned wrong missing",
   "troubleshooting.html#the-point-or-value-looks-wrong": "selection frame outside image",
   "troubleshooting.html#slices-work-but-3d-is-missing": "WebGL2 unavailable not available graphics context lost missing 3D",
   "troubleshooting.html#png-export-fails": "screenshot failed could not save a PNG wait for the current frame before exporting",
   "troubleshooting.html#ask-for-help": "help bug report problems issues"
+};
+
+// Clarify ambiguous results without adding code fragments to the dropdown.
+const context = {
+  "controls.html#adjust-image-contrast": "Window width and colour map",
+  "inspection.html#compare-registered-contrasts": "Echo times and flip angles",
+  "viewer.html#controls-and-state": "viewer.setDisplay()",
+  "controls.html#compare-scans": "Overlay image B"
 };
 
 // Only adapt the two copies generated for the site. The standalone reference
@@ -60,7 +77,8 @@ export function buildSearch(output, guides) {
   for (const [url, words] of Object.entries(keywords)) {
     const entry = index.find(row => row[0] === url);
     if (!entry) throw Error("Missing search destination " + url);
-    entry.push(words.toLowerCase());
+    entry.push(words.toLowerCase().split(" "));
+    if (context[url]) entry.push(context[url]);
   }
   const script = readFileSync(new URL("./search.js", import.meta.url), "utf8");
   return script + "\nsearchDocumentation(" + JSON.stringify(index) + ");\n";

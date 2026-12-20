@@ -1,26 +1,43 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
-.gallery { font-size:1rem }
-.gallery .filters,.gallery li div { display:flex; flex-wrap:wrap; align-items:center; gap:.65rem }
-.gallery :is(button,input,select) {
+.gallery { font-size:1rem; container-type:inline-size }
+.gallery .filters,.gallery li div,.gallery-summary,.starter-choice {
+  display:flex; flex-wrap:wrap; align-items:center; gap:.65rem
+}
+.gallery :is(button,input,select),.starter-choice select {
   min-width:0; max-width:100%; font:inherit; padding:.44rem .7rem;
   color:inherit; background:white; border:1px solid #788395; border-radius:.4rem
 }
 .gallery input { flex:1 1 14rem }
 .gallery input::placeholder { color:var(--muted) }
 .gallery button:hover { color:var(--accent); background:var(--surface) }
-.gallery [role=status] { color:var(--muted); margin:.65rem 0 1rem }
-.gallery ul {
-  display:grid; grid-template-columns:repeat(auto-fit,minmax(min(18rem,100%),1fr));
-  gap:1.65rem 1.25rem; list-style:none; padding:0
-}
-.gallery li { display:flex; flex-direction:column; margin:0; min-width:0 }
+.gallery-summary { justify-content:space-between; margin:.75rem 0; color:var(--muted) }
+.gallery-summary a { font-weight:600 }
+.gallery ul { list-style:none; padding:0 }
+.gallery li { position:relative; margin:0; border-top:1px solid var(--line); padding:1rem 0 }
 .gallery h3 { font-size:1.16rem; margin:0 0 .4rem }
 .gallery h3 a { display:block; text-decoration:none }
 .gallery h3 a:hover { text-decoration:underline }
+.gallery h3 a:focus-visible img { outline:3px solid var(--accent); outline-offset:3px }
 .gallery img {
-  display:block; width:100%; aspect-ratio:2.3; object-fit:contain; background:#060c15;
+  display:block; width:min(100%,15rem); aspect-ratio:2.3; object-fit:contain; background:#060c15;
   margin-bottom:.75rem; border-radius:.5rem
 }
 .gallery li p { margin-bottom:.55rem }
-.gallery li div { margin-top:auto; gap:1rem }
-.gallery li :is(button,div a) { font-size:.95rem; font-weight:550 }
+.gallery li div { gap:1rem }
+.gallery li :is(button,div a) { font-size:.95rem; font-weight:550; padding-block:.4rem }
+@container (min-width:32rem) {
+  .gallery li:has(img) {
+    --thumb:clamp(11rem,32%,15rem);
+    display:flex; flex-direction:column; justify-content:center; min-height:9rem;
+    padding-inline-start:calc(var(--thumb) + 1.3rem)
+  }
+  .gallery img {
+    position:absolute; left:0; top:50%; transform:translateY(-50%); width:var(--thumb); margin:0
+  }
+}
+.starter-download {
+  display:inline-block; padding:.55rem 1rem; border-radius:.4rem; font-weight:600;
+  background:var(--accent); color:white; text-decoration:none
+}
+.starter-download:hover { text-decoration:underline }
+.starter-choice { font-weight:600 }

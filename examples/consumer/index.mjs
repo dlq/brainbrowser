@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createViewer } from "./vendor/viewer/index.mjs";
-import { example, measurement } from "./scans.mjs";
+import { example, loadSample, measurement, sampleRoute } from "./scans.mjs";
 import { attachTools } from "./workspace.mjs";
 
 const byId = id => document.getElementById(id);
 const status = byId("status"), feedback = byId("feedback");
 const host = byId("viewer"), close = byId("close");
-const publicSamples = document.documentElement.hasAttribute("data-mri") && location.hash !== "#synthetic";
+const initial = sampleRoute();
 let lifetime;
 
 function closeScan() {
@@ -16,7 +16,7 @@ function closeScan() {
   byId("tools").hidden = byId("inspector").hidden = close.disabled = true;
 }
 
-async function openScan(file, kind = "t1", selection) {
+async function openScan(file, { kind, selection, cutaway } = {}) {
   closeScan();
   lifetime = new AbortController();
   const { signal } = lifetime;
@@ -26,8 +26,7 @@ async function openScan(file, kind = "t1", selection) {
   status.textContent = file ? "Reading scan…" : "Opening sample…";
   // Local findings live only for this particular load. Never use the filename as an identifier.
   const scan = file ? {
-    title: "Local file", source: { id: "local", revision: crypto.getRandomValues(new Uint32Array(4)).join("-") },
-    load: current => current.load(file), fps: 2
+    title: "Local file", source: { id: "local", revision: crypto.getRandomValues(new Uint32Array(4)).join("-") }, fps: 2
   } : example(kind);
 
   viewer.on("selection", point => {
@@ -42,16 +41,8 @@ async function openScan(file, kind = "t1", selection) {
     feedback.textContent = "First frame ready. Reading the rest of the scan…";
   });
   try {
-    await scan.load(viewer);
-    if (signal.aborted) return;
-    if (selection) {
-      const [i, j, k, frame] = selection;
-      const xyz = [i, j, k];
-      if (frame < viewer.image.frames && xyz.every((v, axis) => v < viewer.image.dimensions[axis])) {
-        viewer.setPosition({ space: "storedVoxel", xyz });
-        await viewer.setFrame(frame);
-      }
-    }
+    if (file) await viewer.load(file);
+    else await loadSample(viewer, scan, selection);
   } catch {
     if (signal.aborted) return;
     closeScan();
@@ -72,7 +63,7 @@ async function openScan(file, kind = "t1", selection) {
       status.textContent = "The display was lost. Reopen the scan or load the sample.";
     }
   });
-  attachTools({ viewer, host, scan, signal, feedback, cutaway: !file && location.hash === "#cutaway" });
+  attachTools({ viewer, host, scan, signal, feedback, cutaway });
 }
 
 byId("file").onchange = event => {
@@ -80,9 +71,11 @@ byId("file").onchange = event => {
   event.target.value = "";
   if (file) openScan(file);
 };
-byId("sample").onclick = () => openScan();
-byId("bold").hidden = !publicSamples;
-byId("bold").onclick = () => openScan(null, "bold");
+byId("sample").onclick = () => openScan(null, {
+  kind: initial.kind === "synthetic" ? "synthetic" : "t1", cutaway: initial.cutaway
+});
+byId("bold").hidden = initial.kind === "synthetic";
+byId("bold").onclick = () => openScan(null, { kind: "bold" });
 close.onclick = () => {
   closeScan();
   status.textContent = "Scan closed. Open a file or load the sample.";
@@ -91,6 +84,4 @@ close.onclick = () => {
 window.addEventListener("pagehide", event => {
   if (!event.persisted) closeScan();
 });
-// Carry the public preview's voxel and zero-based frame into this viewer.
-const preview = publicSamples && /^#(bold|t1)(?:\/(\d{1,3}),(\d{1,3}),(\d{1,3})\/(\d))?$/.exec(location.hash);
-openScan(null, preview ? preview[1] : "t1", preview?.[2] ? preview.slice(2).map(Number) : null);
+openScan(null, initial);

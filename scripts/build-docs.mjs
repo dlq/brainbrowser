@@ -12,6 +12,7 @@ import { writeClassicReference } from "./classic-api.mjs";
 import { scans } from "../examples/consumer/scans.mjs";
 import { buildSearch } from "./docs/search.mjs";
 import { starterSource } from "./starters.mjs";
+import { exampleCode } from "./docs/example-code.mjs";
 import { gallery, thumbnails } from "./gallery.mjs";
 import { guidePreview } from "./guide-previews.mjs";
 import { headingText, wordmark } from "./docs/wordmark.mjs";
@@ -22,10 +23,12 @@ const outDir = publishing ? "build/pages" : "build/docs";
 const output = join(root, outDir);
 const read = path => readFileSync(join(root, path), "utf8");
 const assets = ["api.html", "classic-api.html"];
+const files = new Map();
 function write(file, data) {
   if (file === "docs.css" || file === "examples/examples.css") {
-    data += read("examples/consumer/signal.css");
+    data += read("examples/consumer/signal.css") + read("scripts/docs/example-code.css");
   }
+  if (/^examples\/\w+\.(mjs|css)$/.test(file)) files.set(file.slice(9), data);
   writeFileSync(join(output, file), data);
   assets.push(file);
 }
@@ -134,14 +137,19 @@ export async function load(bytes, id) {
       write("examples/" + file, read("examples/review/" + file).replace("./geometry/", "./vendor/geometry/"));
     }
     copyFileSync(join(viewer, "LICENSE"), join(dir, "LICENSE"));
-    for (const path of samples) {
-      const source = read("examples/consumer/" + path);
-      // The same examples also work standalone, without a parent site.
-      write("examples/" + path, path.endsWith(".html") ?
-        source.replace('<html lang="en">', publishing ? '<html lang="en" data-mri>' : '<html lang="en">')
-          .replace("<strong>BrainBrowser</strong>", '<a href="../index.html"><span>Brain</span>Browser Docs</a>')
-          .replace('<a href="./sample.mjs">Sample source</a>', '<a href="../examples.html#scan-sources">Scan sources</a>')
-          .replace("</footer>", ' · <a href="../support.html#source-and-license">Source and license</a></footer>') : source);
+    write("examples/code.mjs", read("scripts/docs/code.mjs"));
+    for (const path of samples.filter(path => !path.endsWith(".html"))) {
+      write("examples/" + path, read("examples/consumer/" + path));
+    }
+    for (const path of samples.filter(path => path.endsWith(".html"))) {
+      const source = read("examples/consumer/" + path)
+        .replace('<html lang="en">', publishing ? '<html lang="en" data-mri>' : '<html lang="en">')
+        .replace("<strong>BrainBrowser</strong>", '<a href="../index.html"><span>Brain</span>Browser Docs</a>')
+        .replace('<a href="./sample.mjs">Sample source</a>', '<a href="../examples.html#scan-sources">Scan sources</a>')
+        .replace("</footer>", ' · <a href="../support.html#source-and-license">Source and license</a></footer>');
+      const demo = path === "review.html" ? "qc" : path.split(".")[0];
+      const code = exampleCode(demo, source, files, escape, true);
+      write("examples/" + path, source.replace("</main>", () => code + "\n</main>"));
     }
   } finally {
     rmSync(temp, { recursive: true, force: true });
@@ -195,6 +203,9 @@ function render(source, page) {
       return `<a download href="./${packages[0].file}">Download the viewer</a>`;
     }
     const href = target(source, token.href);
+    if (token.href === "../../scripts/starters.mjs") {
+      return `<a class="starter-download" download="starter.mjs" href="${href}">${this.parser.parseInline(token.tokens)}</a>`;
+    }
     if (publishing && href.startsWith("http://127.0.0.1:")) {
       return `${this.parser.parseInline(token.tokens)} (<code>${escape(href)}</code>)`;
     }
@@ -222,7 +233,9 @@ function render(source, page) {
       const html = this.parser.parseInline([token]);
       return token.type === "text" ? headingText(html) : html;
     }).join("");
-    return `<h${depth} id="${id}">${label}</h${depth}>\n`;
+    const heading = page.key === "index" && depth === 1
+      ? label.replace(/^(.*?[.!?]) (.*)$/, "$1 <span>$2</span>") : label;
+    return `<h${depth} id="${id}">${heading}</h${depth}>\n`;
   };
   renderer.code = ({ text, lang }) => {
     const type = lang?.split(/\s/)[0];
@@ -241,6 +254,11 @@ function render(source, page) {
     if (!match) continue;
     const plain = html => html.replaceAll(wordmark, "BrainBrowser").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
     index.push([page.key + ".html#" + match[1], page.title, plain(match[2]), plain(section).toLowerCase()]);
+  }
+  // Exclude the source listing from the guide search and table of contents.
+  if (preview) {
+    const demo = main ? "preview" : preview.match(/data-demo="(\w+)"/)[1];
+    article = article.replace(preview, () => preview + exampleCode(demo, preview, files, escape));
   }
   const navigation = Object.entries(groups).map(([name, links]) => `<h2>${headingText(escape(name))}</h2>` +
     Object.entries(links).map(([key, label]) =>

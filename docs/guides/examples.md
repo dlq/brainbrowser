@@ -1,18 +1,17 @@
 # Examples
 
-Drag the crosshair or use the arrow keys to move through the scan.
-[Open your own NIfTI](../../examples/consumer/index.html) to view a file in this tab
-without uploading it, or [browse the gallery](#example-gallery).
-On the public site, select a voxel in the T1 or fMRI preview and choose
-**Open full viewer** to keep that position and frame.
+Pick a point on one slice and find it on the other two. Drag the
+crosshair or use the arrow keys to move one voxel at a time.
+[Open your own NIfTI](../../examples/consumer/index.html) in this tab
+or [browse the gallery](#example-gallery).
 
 <!-- MRI preview -->
 
 ## Example gallery
 
-Choose a title to open a working example. All run in a [modern browser](formats.md#browser-requirements)
-without installing the library. On the public site, **Preview** switches
-the viewer above. The offline guide includes only the synthetic examples.
+Choose a title to try the example in your [browser](formats.md#browser-requirements).
+**Source code** opens the files beside the running viewer. On the public
+site, **Preview** changes the view above. The offline guide uses synthetic scans.
 
 <!-- Example gallery -->
 
@@ -45,7 +44,9 @@ see the original images. The line and voxel readout always show the
 original values.
 
 At the starting voxel, compare frames 1 and 6. The signal falls from
-**174.348** to **160.304**, against a mean of **170.309**.
+**174.348** to **160.304**, against a mean of **170.309**. Choose
+**Findings** in playback to inspect the same voxel and frame. If you
+start in the public fMRI preview, choose **Open full viewer** first.
 
 [Playback source](../../examples/consumer/playback.mjs) · [Plot a voxel’s signal](inspection.md) · [Frame timing](../../src/viewer/README.md#frame-timing)
 
@@ -77,6 +78,12 @@ For a [synthetic check](installation.md#verify-an-installation) online, open
 At stored voxel (24, 24, 24) the values are **144, 160, 176 and 192**.
 
 ## Reuse the examples
+
+To build your own viewer, [start a project](integrations.md#start-a-new-project)
+with plain HTML, TypeScript, React or Vue. Each starter generates a local
+`sample.nii` with the same four values as the synthetic check above.
+
+### Copy the offline examples
 
 After `npm run docs:build`, run `node build/docs/serve.mjs`. To reuse just
 the offline examples, copy `build/docs/examples/` with its generated modules,

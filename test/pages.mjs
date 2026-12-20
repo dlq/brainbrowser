@@ -8,6 +8,7 @@ import { chromium, firefox, webkit } from "playwright";
 import { thumbnails } from "../scripts/gallery.mjs";
 import { checkWorkspace } from "./workspace.mjs";
 import { checkQC } from "./qc.mjs";
+import { checkExampleCode } from "./example-code.mjs";
 import { checkGallery } from "./gallery.mjs";
 import { scans } from "../examples/consumer/scans.mjs";
 import { checkContrast, enlargedText, checkSearchAccess } from "./consumer-access.mjs";
@@ -47,7 +48,10 @@ async function preview(page) {
     assert.ok(file.isFile() && (thumbnail || /^(?:[\w-]+\.html|(?:docs|api)\.css|(?:docs|search)\.js|examples\/(?:LICENSE|cortex\.bin|(?:t1|bold|anatomy)\.nii\.gz|\w+\.(?:html|mjs|css)|vendor\/(?:geometry|viewer)\/[\w-]+\.mjs))$/.test(name)),
       "Unexpected public file " + name);
     if (name.endsWith(".html")) {
-      assert.doesNotMatch(readFileSync(path, "utf8"), /<a [^>]*(?:\bdownload\b|href="(?:https?:\/\/(?:127\.0\.0\.1|localhost)|\/|[^"]*\.tgz))/i);
+      const html = readFileSync(path, "utf8");
+      const safe = name === "integrations.html" ?
+        html.replace('<a class="starter-download" download="starter.mjs" href="examples/starter.mjs">', "") : html;
+      assert.doesNotMatch(safe, /<a [^>]*(?:\bdownload\b|href="(?:https?:\/\/(?:127\.0\.0\.1|localhost)|\/|[^"]*\.tgz))/i);
     }
     files.set(base + name, path);
   }
@@ -61,6 +65,7 @@ async function preview(page) {
 // Switch from playback through both anatomy demos without leaving the page.
 async function checkAnatomyViews(page) {
   const panel = page.locator(".preview");
+  const openPoint = panel.locator("#open-point");
   const status = panel.locator("#status");
   const readout = panel.locator("#readout");
   async function select(name, href) {
@@ -76,6 +81,7 @@ async function checkAnatomyViews(page) {
   assert.equal(await panel.locator(".signal-plot").count(), 0);
   await panel.locator('canvas[data-plane="axial"]').press("ArrowRight");
   await readout.filter({ hasText: "Voxel 89, 96, 88 · Value 39" }).waitFor();
+  assert.equal(await openPoint.getAttribute("href"), "examples/index.html#cutaway/89,96,88/0");
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
   await select("Linked cortical surfaces", "surface-link.html");
@@ -83,10 +89,12 @@ async function checkAnatomyViews(page) {
   assert.equal(await panel.locator('canvas[aria-label="3D volume"]').count(), 0);
   await panel.getByRole("button", { name: "Next point" }).click();
   await readout.filter({ hasText: "Voxel 33, 130, 112 · Value 77" }).waitFor();
+  assert.equal(await openPoint.getAttribute("href"), "examples/index.html#t1/33,130,112/0");
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
   await select("T1 MRI", "examples/index.html");
   await panel.locator("#reset:enabled").waitFor();
+  assert.ok(await openPoint.isHidden());
   await readout.filter({ hasText: "Voxel 88, 96, 88 · Value 48" }).waitFor();
   assert.equal(await panel.locator("#viewer canvas").count(), 3);
   assert.equal(await panel.locator("canvas.cortex").count(), 0);
@@ -233,7 +241,30 @@ async function checkMRI(page) {
   await seekToEnd();
   await expectValue("Value 173.868");
   await stats.filter({ hasText: "Mean 170.309 · Δ +3.559" }).waitFor();
-  await page.getByRole("link", { name: "Findings", exact: true }).click();
+  await axial.press("ArrowRight");
+  await expectValue(moved);
+  async function follow(name, file) {
+    await page.getByRole("link", { name, exact: true }).click();
+    await page.waitForURL(base + "examples/" + file + ".html#bold/27,32,28/7");
+    await expectValue(moved);
+  }
+  await follow("Findings", "findings");
+  assert.match(await page.locator("#sample").textContent(), /Frame 8 of 8/);
+  await page.locator("#save").click();
+  const saved = JSON.parse(await page.locator("#record").textContent());
+  assert.deepEqual(saved.state.storedVoxel, [27, 32, 28]);
+  assert.equal(saved.state.frame, 7);
+  assert.equal(saved.state.source.revision, scans.bold);
+  await axial.press("ArrowLeft");
+  await expectValue("Value 173.868");
+  await page.locator("#restore").click();
+  await expectValue(moved);
+  await follow("Playback", "playback");
+  assert.equal(await page.locator("#frame").inputValue(), "8");
+  await follow("Viewer", "index");
+  assert.equal(await page.locator("#frame").inputValue(), "8");
+
+  await page.goto(base + "examples/findings.html");
   await expectValue(centre);
   await axial.press("ArrowRight");
   await page.locator("#save").click();
@@ -244,6 +275,10 @@ async function checkMRI(page) {
   await axial.press("ArrowLeft");
   await expectValue(centre);
   await page.locator("#restore").click();
+  await expectValue("Voxel 89, 96, 88 · Value 39");
+  assert.equal(await page.getByRole("link", { name: "Try fMRI playback" }).getAttribute("href"), "./playback.html");
+  await page.getByRole("link", { name: "Viewer", exact: true }).click();
+  await page.waitForURL(base + "examples/index.html#t1/89,96,88/0");
   await expectValue("Voxel 89, 96, 88 · Value 39");
 }
 
@@ -332,6 +367,7 @@ try {
   await checkExamples(page, base);
   await checkGuideExamples(page, base, live);
   await checkGallery(page, base, true);
+  await checkExampleCode(page, base, true);
   await checkQC(page, base);
   assert.deepEqual(errors, []);
   console.log(engine, "passed Pages links, searches, contrast, reflow, keyboard focus, guide embeds, MRI preview and real and synthetic examples at", base);

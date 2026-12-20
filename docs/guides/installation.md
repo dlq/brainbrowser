@@ -1,9 +1,13 @@
 # Install the viewer with npm
 
 You can [open a scan](getting-started.md) without installing anything.
-To embed BrainBrowser, install the modern viewer in your application.
-It includes TypeScript declarations and geometry. For measurements
-without a browser, see the [geometry package](../../src/geometry/README.md).
+To embed BrainBrowser, get the viewer archive below. It includes
+TypeScript declarations and geometry.
+
+- **New project** — [Generate a working app and test scan](integrations.md#start-a-new-project)
+  with plain HTML, TypeScript, React or Vue.
+- **Existing app** — [Install the archive with npm](#install-in-your-app).
+- **Measurements without a browser** — Use the [geometry package](../../src/geometry/README.md).
 
 ## Get the viewer archive
 
@@ -15,10 +19,6 @@ command for `npx` to run.
 - **Using the offline guide?** Download **viewer** from the footer.
 - **Starting from the public site?** [Build the archive from source](#build-the-archive-from-source).
   You can use the source ZIP without Git.
-
-Starting a new app? The [starter projects](integrations.md#start-a-new-project)
-generate a plain HTML, TypeScript, React or Vue app for this archive.
-For an existing app, follow the installation steps below.
 
 ## Install in your app
 
@@ -53,9 +53,10 @@ npm run setup
 npm run pack:local
 ```
 
-Copy the `.tgz` file from `build/viewer/` to your application and
-[install it there](#install-in-your-app). The separate geometry archive
-is in `build/geometry/`. To work on BrainBrowser itself, see
+Copy the `.tgz` file from `build/viewer/` to the folder with
+[the starter script](integrations.md#start-a-new-project) or
+[install it in your app](#install-in-your-app). The separate geometry
+archive is in `build/geometry/`. To work on BrainBrowser itself, see
 [Contributing](project.md).
 
 ## Verify an installation

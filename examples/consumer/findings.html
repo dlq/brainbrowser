@@ -7,9 +7,9 @@
 <header>
   <strong>BrainBrowser</strong>
   <nav aria-label="Examples">
-    <a href="./index.html">First image</a>
-    <a href="./playback.html">Playback</a>
-    <a href="./findings.html" aria-current="page">Findings</a>
+    <a data-follow href="./index.html">Viewer</a>
+    <a data-follow href="./playback.html">Playback</a>
+    <span aria-current="page">Findings</span>
   </nav>
 </header>
 <main>
@@ -19,6 +19,7 @@
     <button id="save" class="primary" disabled>Save finding</button>
     <button id="restore" disabled>Restore finding</button>
   </div>
+  <p id="sample"></p>
   <p id="status" role="status">Loading the sample…</p>
   <section id="viewer" aria-label="Volume"></section>
   <output id="readout" aria-live="off"></output>

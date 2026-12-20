@@ -195,3 +195,42 @@ footer { margin-top:3rem; padding:1.25rem 0; border-top:1px solid var(--line); c
   .preview .cutaway-active .brainbrowser-slices { grid-template-columns:repeat(3,minmax(0,1fr)) !important }
   .preview input[type=range] { min-width:3rem; flex:1 }
 }
+
+/* The scan is the focus. Use the same ink and blue for the question the
+   reader is exploring and the part of the guide that is active. */
+article[data-page=index] h1 { line-height:1.06; font-size:clamp(2.08rem,3.12vw,3.26rem); letter-spacing:-.042em; margin-bottom:.88rem }
+article[data-page=index] h1 span { color:#183b9e }
+article[data-page=index] h1 + p { max-width:68ch; color:#273651; font-size:1.04em; line-height:1.48 }
+article[data-page=index] > ul { gap:.55rem 1.4rem }
+article[data-page=index] > ul li:first-child a {
+  display:inline-block; color:white; background:var(--accent); border-radius:.4rem; padding:.5rem .87rem
+}
+article[data-page=index] > ul li:first-child a:hover { background:#102e9a }
+nav [aria-current] { background:#eef3ff; box-shadow:inset 3px 0 var(--accent); border-radius:0 .33rem .33rem 0 }
+.preview .views { gap:.15rem 1.2rem; align-items:stretch }
+.preview .views [data-scan] {
+  border:0 solid var(--muted); border-radius:0; color:var(--muted); padding:.52rem .05rem; background:white
+}
+.preview .views [data-scan]:hover { color:var(--accent); box-shadow:inset 0 -3px var(--line) }
+.preview .views [data-scan][aria-pressed=true] { color:var(--accent); box-shadow:inset 0 -3px var(--accent) }
+.preview .views #reset { padding:.28rem .66rem; align-self:center; font-size:.94rem }
+.preview .view-tools[hidden] + .scan { margin-top:.48rem }
+.preview .credit { column-gap:.36rem }
+@container (max-width:43rem) {
+  .preview .views { gap:.2rem .75rem; grid-template-columns:auto 1fr auto }
+  .preview .views [data-scan] { text-align:left; padding:.32rem 0 }
+  .preview .views #reset { grid-row:1/3; grid-column:3; padding:.4rem }
+}
+@container (max-width:21rem) {
+  .preview .views { grid-template-columns:auto minmax(0,1fr) }
+  .preview .views #reset { grid-area:auto / 1 / auto / 3 }
+}
+@container (max-width:16rem) {
+  .preview .views { grid-template-columns:minmax(0,1fr) }
+  .preview .views #reset { grid-column:1 }
+}
+@container (max-width:50rem) {
+  article[data-page=index] h1 { font-size:clamp(1.86rem,7.85vw,2.4rem) }
+  article[data-page=index] h1 + p { font-size:1rem }
+  article[data-page=index] > ul { font-size:.94rem; gap:.5rem 1.1rem }
+}

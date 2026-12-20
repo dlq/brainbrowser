@@ -4,7 +4,23 @@
 Click or tap a slice to move the crosshair. Drag with the mouse to follow
 a structure. The three slices meet at the selected point.
 
+## Adjust image contrast
+
+In the public T1 example, pick a voxel and watch its value as you move
+**Contrast**. Slide left to bring out small intensity differences. Slide
+right to show a wider range. Try **Colour map** to see the same point in
+Viridis or Hot. The measured value stays the same.
+
 <!-- MRI preview -->
+
+The slider changes the width of the display window around a fixed level
+of 75. **Reset** returns to the centre voxel and the original range of
+0 to 150. The [file viewer](../../examples/consumer/index.html) sets
+the range automatically. To set your own lower and upper limits in an
+app, see [`viewer.setDisplay`](../../src/viewer/README.md#controls-and-state).
+
+To compare measurements from different acquisitions at the same location,
+see [registered contrasts](inspection.md#compare-registered-contrasts).
 
 ## Keyboard controls
 

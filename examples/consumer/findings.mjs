@@ -1,22 +1,34 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createViewer } from "./vendor/viewer/index.mjs";
-import { example, measurement } from "./scans.mjs";
+import { example, followSample, loadSample, measurement, sampleRoute } from "./scans.mjs";
 
 // The host identifies the exact input. Change the revision if the data changes.
-const { source, load, title } = example("t1");
+const { kind, selection } = sampleRoute();
+const scan = example(kind);
+const { source, title } = scan;
 const viewer = createViewer(document.querySelector("#viewer"));
 const save = document.querySelector("#save");
 const restore = document.querySelector("#restore");
 const record = document.querySelector("#record");
 const status = document.querySelector("#status");
+const sample = document.querySelector("#sample");
+
+// The static T1 and the time series use different grids.
+if (kind === "t1") {
+  const playback = document.querySelector('nav a[href="./playback.html"]');
+  playback.removeAttribute("data-follow");
+  playback.textContent = "Try fMRI playback";
+}
+followSample(viewer, kind);
 
 viewer.on("selection", point => {
-  document.querySelector("#readout").value = measurement(point);
+  document.querySelector("#readout").value = measurement(point, true);
+  sample.textContent = title + (point.frames > 1 ? " · Frame " + (point.frame + 1) + " of " + point.frames : "");
 });
 save.onclick = () => {
   const finding = viewer.captureFinding(source);
   record.textContent = JSON.stringify(finding, null, 2);
-  document.querySelector("details").hidden = false;
+  record.closest("details").hidden = false;
   restore.disabled = false;
   status.textContent = "Saved voxel " + finding.state.storedVoxel.join(", ") + " with value " + finding.value + ".";
 };
@@ -34,15 +46,18 @@ window.addEventListener("pagehide", event => {
 });
 
 try {
-  await load(viewer);
+  await loadSample(viewer, scan, selection);
   save.disabled = false;
-  status.textContent = title;
+  status.textContent = "";
   viewer.on("error", ({ stage }) => {
     if (stage !== "load") return;
     save.disabled = restore.disabled = true;
+    sample.textContent = "";
     document.querySelector("#readout").value = "";
     status.textContent = "The display was lost. Reload the page to retry.";
   });
 } catch {
+  sample.textContent = "";
+  document.querySelector("#readout").value = "";
   status.textContent = "Could not load the sample. Reload the page to retry.";
 }

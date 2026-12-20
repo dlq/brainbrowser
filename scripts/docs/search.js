@@ -29,25 +29,28 @@ function searchDocumentation(index) {
     const query = name.toLowerCase().replace(/\bcan’?t\b/g, "cannot").replace(/\bcouldn’?t\b/g, "could not");
     if (!query) return [];
     const terms = query.split(/\s+/);
-    const keywords = terms.filter(word => !/^(a|an|are|can|do|does|how|i|is|my|the|to|what|which|why|your)$/.test(word));
+    const keywords = terms.filter(word => !/^(a|an|are|can|do|does|for|how|i|in|is|my|of|the|to|what|where|which|why|your)$/.test(word));
     const words = keywords.length ? keywords : terms;
     const matches = [];
-    for (const [url, group, heading, text, hints = ""] of index) {
+    for (const [url, group, heading, text, hints, context] of index) {
       const title = heading.toLowerCase(), section = group.toLowerCase();
-      if (!words.every(word => text.includes(word) || title.includes(word) || section.includes(word) || hints.includes(word))) continue;
+      if (!words.every(word => text.includes(word) || title.includes(word) || section.includes(word) || hints?.includes(word))) continue;
       // A symbol or task heading beats the same word in a description.
       let score = title === query ? 100 : section === query ? 50 : 0;
       // Some functions and types differ only in case (sourceRef and SourceRef).
       if (heading === name && group.includes("API · ")) score += 3;
       if (title.endsWith("." + query) && (query.includes(".") || title.indexOf(".") === title.lastIndexOf("."))) score += 20;
-      if (section === "troubleshooting") score += /error|fail|invalid|truncated|wrong|missing/.test(query) ? 2 : -1;
+      if (section === "troubleshooting") score += /error|fail|invalid|truncated|wrong|missing/.test(query) ? 2 : -2;
       if (reference && url.startsWith(current + "#")) score++;
+      // Whole words outrank substrings such as "ras" inside "contrast".
+      const tokens = title.split(/[^\p{L}\p{N}_]+/u);
       for (const word of words) {
-        if (title.includes(word)) score += 4;
+        if (tokens.includes(word)) score += 6;
+        else if (title.includes(word)) score += 3;
         if (section.includes(word)) score += 2;
-        if (hints && hints.split(" ").includes(word)) score += 5;
+        if (hints?.includes(word)) score += 7;
       }
-      matches.push({ url, group, heading, score });
+      matches.push({ url, group, heading, score, context });
     }
     return matches.sort((a, b) => b.score - a.score);
   }
@@ -63,11 +66,11 @@ function searchDocumentation(index) {
     if (!phrase) return hide();
     const matches = find(phrase);
     const links = document.createDocumentFragment();
-    for (const { url, group, heading } of matches) {
+    for (const { url, group, heading, context } of matches) {
       const link = document.createElement("a");
       const label = document.createElement("small");
       link.href = reference && url.startsWith(current + "#") ? url.slice(current.length) : url;
-      label.textContent = group;
+      label.textContent = context ? group + " · " + context : group;
       link.append(label, heading);
       links.append(link);
     }

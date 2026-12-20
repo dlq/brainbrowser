@@ -2,6 +2,7 @@
 // Generate the same standalone source file for the website and offline guide.
 // No archive bytes, framework code or project dependencies are shipped here.
 import { readFileSync } from "node:fs";
+import { sample } from "../examples/consumer/sample.mjs";
 
 function recipe(markdown, language) {
   const parts = markdown.split("```" + language + "\n");
@@ -149,7 +150,9 @@ async function generate(projects) {
   for (const [file, source] of Object.entries(projects[kind])) {
     writeFileSync(directory + "/" + file, source, { flag: "wx" });
   }
+  writeFileSync(directory + "/sample.nii", sample(), { flag: "wx" });
   console.log("Created " + directory + ". Keep the private viewer archive in its parent folder.");
+  console.log("After building, choose " + directory + "/sample.nii in the viewer to try a synthetic scan.");
 }
 
 function projects(read) {
@@ -167,7 +170,7 @@ function projects(read) {
         dependencies: { "@brainbrowser/viewer": "file:../brainbrowser-viewer-" + version + ".tgz" },
         devDependencies
       }, null, 2) + "\n",
-      ".gitignore": "node_modules/\nsite/\n*.tgz\n",
+      ".gitignore": "node_modules/\nsite/\n*.tgz\n/sample.nii\n",
       "build.mjs": buildFile(kind, entry)
     };
     if (kind === "html") {
@@ -187,8 +190,8 @@ function projects(read) {
 }
 
 export function starterSource(read) {
-  return "// SPDX-License-Identifier: AGPL-3.0-or-later\n" +
-    "// Run with Node 24 in a folder containing your private viewer archive.\n" +
+  return read("examples/consumer/sample.mjs") +
+    "\n// Run with Node 24 in a folder containing your private viewer archive.\n" +
     generate.toString() + "\n\nawait generate(" + JSON.stringify(projects(read), null, 2) + ");\n";
 }
 

@@ -10,6 +10,7 @@ import { serveDocs } from "../build/docs/serve.mjs";
 import { checkExamples, checkGuideLinks } from "./consumer-examples.mjs";
 import { checkSearchAccess } from "./consumer-access.mjs";
 import { checkQC } from "./qc.mjs";
+import { checkExampleCode } from "./example-code.mjs";
 import { checkGallery } from "./gallery.mjs";
 import { checkFormatGuides, checkMeasurementGuides } from "./consumer-guides.mjs";
 import { checkGeometryExamples } from "./consumer-geometry.mjs";
@@ -29,7 +30,7 @@ function code(source, lang) {
 async function checkSite(page, url) {
   await page.goto(url);
   assert.equal(await page.title(), "Overview · BrainBrowser Docs");
-  assert.equal(await page.locator("h1").textContent(), "Explore brain scans in your browser");
+  assert.equal(await page.locator("h1").textContent(), "Explore a scan. Reproduce a finding.");
   assert.equal((await fetch(url + "package.json")).status, 404);
   for (const name of ["t1.nii.gz", "bold.nii.gz", "anatomy.nii.gz", "cortex.bin"]) {
     assert.equal((await fetch(url + "examples/" + name)).status, 404);
@@ -200,6 +201,7 @@ try {
   await install(page, dir);
   await checkSearchAccess(page, url);
   await checkGallery(page, url, false);
+  await checkExampleCode(page, url, false);
   await checkQC(page, url);
   await checkExamples(page, url);
   await checkRecipes(page, url, dir);

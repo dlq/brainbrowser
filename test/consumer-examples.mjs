@@ -122,12 +122,13 @@ export async function checkExamples(page, base) {
   assert.equal(await page.locator(".controls :disabled").count(), 2);
   assert.equal(await page.locator("#counter").textContent(), "");
 
-  await page.goto(base + "examples/findings.html#synthetic");
+  // An out-of-bounds voxel must not apply even the valid part of the selection.
+  await page.goto(base + "examples/findings.html#synthetic/48,24,24/3");
   await waitForValue(centre);
   await checkAccess("#save");
   await axial.press("ArrowRight");
   await page.locator("#save").click();
-  await page.locator("summary").press("Enter");
+  await page.getByText("Saved JSON", { exact: true }).press("Enter");
   await tabTo(page.locator("#record"));
   await checkContrast(page);
   const finding = JSON.parse(await page.locator("#record").textContent());
@@ -150,6 +151,16 @@ export async function checkExamples(page, base) {
   await status.filter({ hasText: "Verified and restored" }).waitFor();
   await failRepaint();
   assert.equal(await page.locator(".controls :disabled").count(), 2);
+
+  await page.goto(base + "examples/playback.html#synthetic/25,24,24/3");
+  const moved = "Voxel 25, 24, 24 · Value 192";
+  await waitForValue(moved);
+  await page.getByRole("link", { name: "Findings", exact: true }).click();
+  await page.waitForURL(base + "examples/findings.html#synthetic/25,24,24/3");
+  await waitForValue(moved);
+  await page.getByRole("link", { name: "Viewer", exact: true }).click();
+  await page.waitForURL(base + "examples/index.html#synthetic/25,24,24/3");
+  await waitForValue(moved);
   await page.emulateMedia({ reducedMotion: null, forcedColors: null });
   await page.setViewportSize(viewport);
 }

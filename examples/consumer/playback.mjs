@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createViewer } from "./vendor/viewer/index.mjs";
-import { example, measurement } from "./scans.mjs";
+import { example, followSample, loadSample, measurement, sampleHash, sampleRoute } from "./scans.mjs";
 
 const host = document.querySelector("#viewer");
 const viewer = createViewer(host);
@@ -14,6 +14,7 @@ const readout = document.querySelector("#readout");
 const reset = document.querySelector("#reset");
 const choices = document.querySelectorAll("[data-scan]");
 const expand = panel?.querySelector("#expand");
+const openPoint = panel?.querySelector("#open-point");
 let active, lifetime, restoreLayer, sampleKind;
 
 // Loading clears the previous volume and overlay, but retains the slice layout.
@@ -26,12 +27,13 @@ viewer.on("selection", point => {
   frame.setAttribute("aria-valuetext", "Frame " + frame.value + " of " + point.frames);
   counter.value = frame.value + " / " + point.frames;
   readout.value = measurement(point, true);
-  // Only the two public scans have portable preview links. No local inputs.
-  if (expand && sampleKind && !point.provisional && point.origin !== "overlay") {
+  if (panel && !point.provisional && point.origin !== "overlay") {
     const moved = point.origin === "position" || point.origin === "frame";
-    const target = moved ? [sampleKind, point.storedVoxel.join(","), point.frame].join("/")
-      : sampleKind === "bold" ? "bold" : "";
-    expand.href = "examples/index.html" + (target ? "#" + target : "");
+    const guide = panel.dataset.demo;
+    const link = guide ? openPoint : expand;
+    link.hidden = false;
+    link.href = "examples/index.html" + (guide || moved ? sampleHash(sampleKind, point)
+      : sampleKind === "bold" ? "#bold" : "");
   }
 });
 viewer.on("preview", point => {
@@ -76,6 +78,7 @@ function clear(message) {
   restoreLayer = undefined;
   play.disabled = frame.disabled = true;
   if (reset) reset.disabled = true;
+  if (openPoint) openPoint.hidden = true;
   frame.value = "1";
   frame.removeAttribute("aria-valuetext");
   counter.value = readout.value = "";
@@ -92,7 +95,7 @@ const guides = {
   surface: { href: "surface-link.html", hint: "Drag the cortex or use the arrow keys to rotate. Click a point to move the slice." }
 };
 
-async function openScan(kind) {
+async function openScan(kind, selection) {
   const guide = guides[kind];
   const scan = example(guide ? "t1" : kind);
   active = scan;
@@ -107,14 +110,15 @@ async function openScan(kind) {
     panel.querySelector(".hint").textContent = guide?.hint ?? "";
     panel.querySelector(".planes").hidden = reset.hidden = !!guide;
     panel.querySelector(".timeline").hidden = kind !== "bold";
-    sampleKind = guide ? undefined : kind;
+    sampleKind = kind === "surface" ? "t1" : kind;
+    openPoint.textContent = kind === "surface" ? "Open T1 at this point" : "Open cutaway at this point";
     expand.href = guide?.href ?? (kind === "bold" ? "examples/index.html#bold" : "examples/index.html");
     expand.textContent = guide ? "Open guide" : "Open full viewer";
   } else {
     document.querySelector("#description").textContent = scan.description;
   }
   try {
-    const { frames } = await scan.load(viewer);
+    const { frames } = await loadSample(viewer, scan, selection);
     if (signal.aborted) return;
     if (guide) {
       status.textContent = kind === "surface" ? "Opening the left cortex…" : "Preparing the cutaway…";
@@ -164,4 +168,10 @@ if (reset) reset.onclick = async () => {
     if (error.name !== "AbortError") status.textContent = "Could not reset the view. Select a scan to retry.";
   }
 };
-openScan(reset ? "t1" : "bold");
+if (panel) {
+  openScan("t1");
+} else {
+  const { kind, selection } = sampleRoute("bold");
+  followSample(viewer, kind);
+  openScan(kind, selection);
+}

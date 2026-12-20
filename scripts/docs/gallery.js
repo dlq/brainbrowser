@@ -49,3 +49,31 @@
     }
   }
 }
+
+// All recipes stay readable in Markdown and without JavaScript. Keep the
+// visible command block intact so its copy button always copies that project.
+{
+  const projects = new Map();
+  const choice = document.createElement("select");
+  for (const code of document.querySelectorAll("#start-a-new-project ~ .snippet .shell")) {
+    const kind = code.textContent.match(/^node starter\.mjs (\w+)\n/)?.[1];
+    const snippet = code.closest(".snippet");
+    const label = snippet.previousElementSibling;
+    if (!kind || !label.matches("p") || !label.querySelector("strong:only-child")) continue;
+    projects.set(kind, snippet);
+    choice.add(new Option(label.textContent, kind));
+    label.hidden = true;
+  }
+  if (projects.size) {
+    const control = document.createElement("label");
+    control.className = "starter-choice";
+    control.append("Project", choice);
+    projects.values().next().value.before(control);
+    function showProject() {
+      for (const [kind, snippet] of projects) snippet.hidden = kind !== choice.value;
+    }
+    choice.addEventListener("change", showProject);
+    window.addEventListener("pageshow", showProject);
+    showProject();
+  }
+}

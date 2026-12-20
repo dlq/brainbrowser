@@ -36,6 +36,8 @@ export async function checkWorkspace(page, base) {
   await page.locator(".signal-caption").filter({ hasText: "T1 reference unavailable" }).waitFor();
   await frame.press("Home");
   await expectValue("Voxel 26, 32, 28 · Value 174.348");
+  const links = () => page.locator("nav a").evaluateAll(items => items.map(link => link.href));
+  const before = await links();
   page.on("request", collect);
   try {
     await page.locator("#file").setInputFiles(file("bold"));
@@ -134,6 +136,8 @@ export async function checkWorkspace(page, base) {
     await axial.press("ArrowRight");
     const next = "Voxel 89, 96, 88 · Value 39";
     await expectValue(next + " · B 39");
+    assert.equal(page.url(), base + "examples/index.html");
+    assert.deepEqual(await links(), before, "Local scans must not change navigation links");
     await page.locator("#remove").click();
     assert.equal(await readout.textContent(), next);
     assert.ok(await second.isDisabled());

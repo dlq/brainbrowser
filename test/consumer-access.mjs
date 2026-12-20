@@ -90,6 +90,10 @@ export async function checkSearchAccess(page, base) {
     for (const [phrase, target] of [
       ["local files", "getting-started.html#open-a-nifti-file"],
       ["how do I take a screenshot?", "controls.html#save-a-png"],
+      ["contrast", "controls.html#adjust-image-contrast"],
+      ["registered contrasts", "inspection.html#compare-registered-contrasts"],
+      ["inspectContrasts", "api.html#inspectContrasts"],
+      ["viewer.setDisplay({ window: [0, 150] })", "api.html#viewer-setDisplay"],
       ["viewer.load(file)", "api.html#viewer-load"],
       ["SourceRef", "api.html#SourceRef"],
       ["sourceRef", "api.html#sourceRef"],
@@ -100,7 +104,9 @@ export async function checkSearchAccess(page, base) {
       await input.fill(phrase);
       const link = results.locator("a").first();
       assert.equal(await link.evaluate(a => a.href), base + target, phrase);
-      assert.ok(await link.locator("small").textContent());
+      const label = await link.locator("small").textContent();
+      assert.ok(label);
+      if (phrase === "contrast") assert.match(label, /Window width/);
     }
     await input.press("ArrowDown");
     assert.ok(await results.locator("a").first().evaluate(a => document.activeElement === a));
@@ -111,6 +117,18 @@ export async function checkSearchAccess(page, base) {
       for (const [phrase, target] of [
         ["open my scan", "getting-started.html#open-your-first-scan"],
         ["open NIfTI", "getting-started.html#open-a-nifti-file"],
+        ["nii.gz", "getting-started.html#open-a-nifti-file"],
+        ["how do I change the contrast of my scan?", "controls.html#adjust-image-contrast"],
+        ["why is my image too dark?", "controls.html#adjust-image-contrast"],
+        ["windowing", "controls.html#adjust-image-contrast"],
+        ["color map", "controls.html#adjust-image-contrast"],
+        ["image B", "controls.html#compare-scans"],
+        ["image B is missing", "troubleshooting.html#image-b-is-missing-or-misaligned"],
+        ["change frame", "controls.html#follow-a-time-series"],
+        ["zoom", "controls.html#3d-cutaway"],
+        ["RAS", "nifti-affine.html#locating-points"],
+        ["starter", "integrations.html#start-a-new-project"],
+        ["React", "integrations.html#react"],
         ["privacy", "getting-started.html#file-privacy"],
         ["browser requirements", "formats.html#browser-requirements"],
         ["formats", "formats.html#formats-and-limits"],

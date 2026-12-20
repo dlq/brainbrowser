@@ -2,16 +2,13 @@
 
 This example opens a local NIfTI scan in a plain HTML page. Your page
 supplies the file picker, status message and **Close scan** button.
-BrainBrowser draws three linked slices and handles navigation. If your
-app already uses a bundler, see the [integration recipes](integrations.md).
+BrainBrowser draws three linked slices and handles navigation.
+[Generate this page and a test scan](integrations.md#start-a-new-project)
+with the plain HTML starter or [write it yourself](#prepare-the-page).
 
 <!-- MRI preview -->
 
 ## Prepare the page
-
-To generate this page and a local build script automatically, use the
-[HTML starter](integrations.md#start-a-new-project). To set it up manually,
-follow the steps below.
 
 [Install the viewer](installation.md) and copy the contents of
 `node_modules/@brainbrowser/viewer/dist/` into a folder named `vendor/`.
@@ -90,6 +87,7 @@ python3 -m http.server 8000 --bind 127.0.0.1
 Open the [local page](http://127.0.0.1:8000/), select a scalar `.nii` or
 `.nii.gz` file and click a slice. All three views should follow your
 selection. To try it without building a page, [open the file viewer](../../examples/consumer/index.html).
+If your app uses a bundler, see the [integration recipes](integrations.md#javascript).
 
 ## Replace or close a scan
 

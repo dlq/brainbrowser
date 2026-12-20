@@ -46,7 +46,7 @@ export async function checkQC(page, base) {
   fromB.b.value = 150;
   await reference.press("ArrowRight");
   await reference.press("ArrowRight");
-  await page.locator("summary").click();
+  await page.locator("summary", { hasText: "Saved JSON" }).click();
   await record.fill(JSON.stringify(fromB));
   await page.locator("#restore").click();
   assert.match(await page.locator("#status").textContent(), /Could not verify/);

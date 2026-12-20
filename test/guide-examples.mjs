@@ -10,6 +10,11 @@ export async function checkGuideExamples(page, base, live) {
   const axial = panel.locator('canvas[data-plane="axial"]').first();
   const readout = panel.locator("#readout");
   const status = panel.locator("#status");
+  async function checkPoint(fragment) {
+    const link = panel.locator("#expand");
+    assert.ok(await link.isVisible());
+    assert.equal(await link.getAttribute("href"), "examples/index.html#" + fragment);
+  }
   const centre = "Voxel 88, 96, 88 · Value 48";
   const right = "Voxel 89, 96, 88 · Value 39";
   async function open(guide) {
@@ -31,6 +36,7 @@ export async function checkGuideExamples(page, base, live) {
   assert.equal(await slices.count(), 1);
   await axial.press("ArrowRight");
   assert.equal(await readout.textContent(), right);
+  await checkPoint("t1/89,96,88/0");
   await button("Reset").click();
   await readout.filter({ hasText: centre }).waitFor();
   assert.equal(await slices.count(), 3);
@@ -58,6 +64,7 @@ export async function checkGuideExamples(page, base, live) {
   await panel.getByRole("slider").press("Home");
   await axial.press("ArrowRight");
   assert.equal(await status.textContent(), "Mapped voxel 64, 96, 88 · Value 103");
+  await checkPoint("t1/89,96,88/0");
 
   await open("review");
   await button("Save finding").click();
@@ -72,6 +79,7 @@ export async function checkGuideExamples(page, base, live) {
   assert.equal((await plot.locator("polyline").getAttribute("points")).split(" ").length, 8);
   await panel.getByRole("slider").press("End");
   await readout.filter({ hasText: "Value 173.868" }).waitFor();
+  await checkPoint("bold/26,32,28/7");
   assert.equal(await plot.locator("line").getAttribute("x1"), "588");
   await plot.click({ position: { x: 4, y: 50 } });
   await readout.filter({ hasText: "Value 174.348" }).waitFor();
@@ -90,6 +98,7 @@ export async function checkGuideExamples(page, base, live) {
     return () => canvas.toDataURL() === image;
   });
   await selection();
+  await checkPoint("t1/33,130,112/0");
   const lateral = await snapshot();
   await cortex.scrollIntoViewIfNeeded();
   const box = await cortex.boundingBox();
@@ -128,6 +137,7 @@ export async function checkGuideExamples(page, base, live) {
     await button("Cutaway").press("Enter");
     await panel.locator('canvas[aria-description*="No cutaway"]').waitFor();
     await axial.press("ArrowRight");
+    await checkPoint("cutaway/89,96,88/0");
     await button("Reset view").click();
     assert.equal(await readout.textContent(), centre);
     await panel.locator('canvas[aria-description*="cutaway right anterior superior"]').waitFor();
@@ -139,4 +149,8 @@ export async function checkGuideExamples(page, base, live) {
   assert.equal(await slices.count(), 3);
   await axial.press("ArrowRight");
   assert.equal(await readout.textContent(), right);
+  await checkPoint("cutaway/89,96,88/0");
+  await panel.locator("#expand").click();
+  await page.locator("#readout").filter({ hasText: right }).waitFor();
+  await page.locator('#volume[aria-pressed="true"]').waitFor();
 }

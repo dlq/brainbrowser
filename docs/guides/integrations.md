@@ -1,27 +1,28 @@
 # Embed a scan in your application
 
-Start with a local NIfTI `File` from a labelled file input and the
-[installed viewer](installation.md#install-in-your-app). These recipes
-use the same three linked slices. The host chooses the file and renders
-the controls. BrainBrowser adds its own child to an empty element and
-handles drawing and navigation inside it.
-
-Choose [JavaScript](#javascript), [TypeScript](#typescript),
-[React](#react), [Vue](#vue), a [webview](#offline-webviews) or a
-[portal](#replaceable-portal-panels). Mount in the browser once the
-element exists. Each recipe lets you close a panel during a read.
+Your app supplies a file picker and an empty panel. BrainBrowser draws
+three linked slices in the panel. Try a starter below, or add the
+[installed viewer](installation.md#install-in-your-app) to an existing
+[JavaScript](#javascript), [TypeScript](#typescript), [React](#react)
+or [Vue](#vue) app, a [webview](#offline-webviews) or a
+[portal](#replaceable-portal-panels).
 
 ## Start a new project
 
-Save the [starter script](../../scripts/starters.mjs) as `starter.mjs` in
-the same folder as the [private viewer archive](installation.md#get-the-viewer-archive).
-On the website, use **Save link as**. If you have a checkout, you can
-run `node /path/to/brainbrowser/scripts/starters.mjs html` from the
-archive folder instead of downloading the script.
+Build a local viewer and open a synthetic scan with a known centre
+value. You’ll need **Node 24**, **npm 11**, **Python 3** for the local
+server and a [private viewer archive](installation.md#get-the-viewer-archive).
 
-The script generates only source files. It uses Node 24, makes no network
-requests and refuses to overwrite a project. These commands create the
-[first viewer](first-viewer.md) with no bundler. Use npm 11 and Python 3.
+[Download starter.mjs](../../scripts/starters.mjs)
+
+Save the script beside `brainbrowser-viewer-0.0.0-dev.53.tgz`. The
+script creates a new folder on your computer and leaves existing
+projects alone. It makes no network requests. The plain HTML project
+installs offline. The other projects fetch their build tools from npm.
+
+Run the commands for one project in the folder with both files.
+
+**Plain HTML**
 
 ```sh
 node starter.mjs html
@@ -31,11 +32,17 @@ npm run build
 python3 -m http.server 8000 --bind 127.0.0.1 --directory site
 ```
 
-For a framework app, choose `react`, `vue` or `typescript` in place of
-`html` in both the command and the directory name. These projects use
-esbuild to bundle the host code. Their first installation fetches the
-build tools and framework from npm. For example, to try the React component
-below, run these commands from the folder containing the archive.
+**TypeScript**
+
+```sh
+node starter.mjs typescript
+cd brainbrowser-typescript
+npm install --ignore-scripts
+npm run build
+python3 -m http.server 8000 --bind 127.0.0.1 --directory site
+```
+
+**React**
 
 ```sh
 node starter.mjs react
@@ -45,18 +52,41 @@ npm run build
 python3 -m http.server 8000 --bind 127.0.0.1 --directory site
 ```
 
-Open the [local app](http://127.0.0.1:8000/), choose a NIfTI file and
-check that the arrow keys move the crosshair. Select another file, then
-choose **Close scan**. Each starter uses the exact component or page from
-these guides. TypeScript transpilation during a build does not check types.
+**Vue**
 
-Keep the archive in the parent directory for future installs. If your
-archive has a different version, update the filename in `package.json`
-before installing. Keep `package-lock.json` for `npm ci`.
-Rebuild after editing the source. Serve
-only `site/`, keeping private archives out of the server root. These
-projects are for local evaluation. Before distributing a build, review
-the [source and license requirements](support.md#source-and-license).
+```sh
+node starter.mjs vue
+cd brainbrowser-vue
+npm install --ignore-scripts
+npm run build
+python3 -m http.server 8000 --bind 127.0.0.1 --directory site
+```
+
+1. Open the [local app](http://127.0.0.1:8000/). Choose **Open NIfTI**
+   and select `sample.nii` in the new project folder.
+2. Check that three slices appear. The centre voxel (24, 24, 24) has
+   value **144** in the first frame. The [TypeScript starter](#typescript)
+   shows this reading below the slices.
+3. Focus a slice and use the arrow keys. Watch the crosshair move in
+   the other slices. Choose **Close scan** to remove all three.
+
+### Edit the app
+
+Start with [`index.html`](first-viewer.md), [`scan.ts`](#typescript),
+[`Scan.tsx`](#react) or [`Scan.vue`](#vue). Run `npm run build` after
+each edit and reload the page. The bundled projects use esbuild, which
+transpiles TypeScript without checking types.
+
+Keep the archive in the parent folder for future installs and keep
+`package-lock.json` for `npm ci`. If your archive version differs,
+update its filename in `package.json` before running `npm install`.
+Serve only `site/` so the archive stays private. Before distributing
+a build, review the [source and license requirements](support.md#source-and-license).
+
+If you’re reading the Markdown in a source checkout, run
+`node /path/to/brainbrowser/scripts/starters.mjs html` from the archive
+folder for the [HTML starter](first-viewer.md). The downloadable script
+in the built guides is self-contained.
 
 ## JavaScript
 

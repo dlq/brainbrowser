@@ -7,10 +7,47 @@ export const scans = {
   bold: "c025e0b20ac37a28510edd00f198270d63e06d84b9acc8692e30394987d291c8"
 };
 
+// Only built-in samples travel between pages. The fragment holds a stored
+// voxel and a zero-based frame, never a file, URL, finding or overlay.
+export function sampleRoute(defaultKind = "t1") {
+  const match = /^#(bold|t1|synthetic|cutaway)(?:\/(\d{1,3}),(\d{1,3}),(\d{1,3})\/(\d))?$/.exec(location.hash);
+  const cutaway = match?.[1] === "cutaway";
+  const requested = cutaway ? "t1" : match?.[1];
+  const kind = !document.documentElement.hasAttribute("data-mri") || requested === "synthetic"
+    ? "synthetic" : requested === "bold" ? "bold" : defaultKind;
+  const selection = requested === kind && match?.[2] ? match.slice(2).map(Number) : null;
+  return { kind, selection, cutaway };
+}
+
+export function sampleHash(kind, point) {
+  return "#" + kind + (point && !point.provisional ? "/" + point.storedVoxel.join(",") + "/" + point.frame : "");
+}
+
+// Only the sample-only Playback and Findings pages use these navigation links.
+export function followSample(viewer, kind) {
+  const links = document.querySelectorAll("nav a[data-follow]");
+  function update(point) {
+    for (const link of links) link.hash = sampleHash(kind, point);
+  }
+  update();
+  viewer.on("selection", update);
+}
+
+export async function loadSample(viewer, scan, selection) {
+  const result = await scan.load(viewer);
+  if (selection && !viewer.disposed) {
+    const [i, j, k, frame] = selection;
+    const xyz = [i, j, k];
+    if (frame < viewer.image.frames && xyz.every((v, axis) => v < viewer.image.dimensions[axis])) {
+      viewer.setPosition({ space: "storedVoxel", xyz });
+      await viewer.setFrame(frame);
+    }
+  }
+  return result;
+}
+
 export function example(kind) {
-  const standalone = document.querySelector('nav[aria-label="Examples"]');
-  if (!document.documentElement.hasAttribute("data-mri") || (standalone && location.hash === "#synthetic")) {
-    if (standalone) for (const link of standalone.querySelectorAll('a[href^="./"]:not([href="./review.html"])')) link.hash = "synthetic";
+  if (kind === "synthetic") {
     return {
       title: "Synthetic NIfTI", source: { id: "synthetic-spheres", revision: "1" },
       description: "Play the four synthetic frames or drag the slider. The centre value rises from 144 to 192 in steps of 16.",

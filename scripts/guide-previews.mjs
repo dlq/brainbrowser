@@ -30,6 +30,8 @@ const guides = {
 export function guidePreview(key) {
   if (!Object.hasOwn(guides, key)) return "";
   const [demo, hint, scan = "t1"] = guides[key];
+  const open = demo === "surface" ? "Open T1 at this point"
+    : demo === "pair" ? "Open first point in viewer" : "Open full viewer";
   return `<section class="preview" data-guide="${key}" data-demo="${demo}" data-source="${scan}" aria-label="Interactive MRI example">
     <p>${hint}</p>
     <div class="scans" role="group" aria-label="Viewer controls"></div>
@@ -40,7 +42,8 @@ export function guidePreview(key) {
     </div>
     <div class="credit">MRI by <a href="https://doi.org/10.5281/zenodo.22697454">Schaefer et al.</a> ·
       <a href="https://github.com/dfsp-spirit/sub-01-derived#license">CC0</a>
-      <a id="expand" href="examples.html#scan-sources">Scan sources</a>
+      <a href="examples.html#scan-sources">Scan sources</a>
+      <a id="expand" href="examples/index.html" hidden>${open}</a>
     </div>
   </section>
   <script type="module" src="examples/guide.mjs"></script>`;
