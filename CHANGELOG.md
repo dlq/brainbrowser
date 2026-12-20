@@ -19,7 +19,7 @@ when comparing builds. Keep related scripts and workers together.
 ### Consumers
 
 - Explore [T1 MRI and resting-state fMRI](docs/guides/examples.md) directly
-  on the Examples page. The [two CC0 excerpts](examples/scans/README.md)
+  on the overview and Examples pages. The [two CC0 excerpts](examples/scans/README.md)
   ship on Pages. The offline guide and repeatable checks keep using the
   synthetic scan.
 

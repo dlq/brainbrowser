@@ -141,6 +141,8 @@ function highlight(text, lang) {
 
 const index = [];
 function render(source, page) {
+  const preview = publishing && (page.key === "index" || page.key === "examples")
+    ? read("scripts/docs/preview.html") : "";
   const headings = [];
   const ids = new Set();
   const renderer = new Renderer();
@@ -156,7 +158,7 @@ function render(source, page) {
   };
   renderer.html = ({ text }) => {
     if (page.key === "examples" && text.trim() === "<!-- MRI preview -->") {
-      return publishing ? read("scripts/docs/preview.html") : "";
+      return preview;
     }
     return escape(text);
   };
@@ -177,7 +179,7 @@ function render(source, page) {
   };
   let article = new Marked({ renderer }).parse(read(source));
   if (page.key === "index") article = article.replace(/<p>(<a [^>]+>Open the viewer →.*)<\/p>/,
-    (_, links) => '<p class="actions">' + links.replace(" · ", " ") + "</p>");
+    (_, links) => preview || '<p class="actions">' + links.replace(" · ", " ") + "</p>");
   for (const section of article.split(/(?=<h[123] )/)) {
     const match = section.match(/^<h[123] id="([^"]*)">(.*?)<\/h[123]>/);
     if (!match) continue;
@@ -193,7 +195,7 @@ function render(source, page) {
     return publishing ? label : `<a download href="./${file}">${label}</a>`;
   }).join(" · ");
   write(page.key + ".html", `<!doctype html>
-<html lang="en"${publishing && page.key === "examples" ? " data-mri" : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="en"${preview ? " data-mri" : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${page.title} · BrainBrowser Docs</title>
 <link rel="stylesheet" href="docs.css">
 <script defer src="search.js"></script><script defer src="docs.js"></script></head>

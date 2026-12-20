@@ -19,6 +19,9 @@ viewer.on("selection", point => {
   counter.value = frame.value + " / " + point.frames;
   readout.value = measurement(point, true);
 });
+viewer.on("preview", point => {
+  if (point.frames > 1) status.textContent = "First frame ready. Loading the rest for playback…";
+});
 // Playback also stops at the end of the series or when the tab is hidden.
 viewer.on("playback", event => {
   play.textContent = event.playing ? "Pause" : "Play";

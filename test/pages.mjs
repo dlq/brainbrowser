@@ -94,8 +94,9 @@ async function checkMRI(page) {
 
   await select("bold");
   await expectValue(first);
-  const frame = page.locator("#frame");
-  await frame.press("End");
+  // The provisional first frame can arrive while the slider is still disabled.
+  const seekToEnd = () => page.locator("#frame:enabled").press("End");
+  await seekToEnd();
   await expectValue("Value 173.868");
   assert.equal(await page.locator("#counter").textContent(), "8 / 8");
   await page.locator("#play").click();
@@ -107,7 +108,7 @@ async function checkMRI(page) {
   await select("t1");
   await expectValue(centre);
   assert.equal(page.url(), base + "examples.html");
-  assert.ok(await frame.isHidden());
+  assert.ok(await page.locator("#frame").isHidden());
   await page.setViewportSize({ width: 1280, height: 800 });
 
   await page.locator("#expand").click();
@@ -117,7 +118,7 @@ async function checkMRI(page) {
   await expectValue(centre);
   await page.getByRole("link", { name: "Playback", exact: true }).click();
   await expectValue(first);
-  await frame.press("End");
+  await seekToEnd();
   await expectValue("Value 173.868");
   await page.getByRole("link", { name: "Findings", exact: true }).click();
   await expectValue(centre);
@@ -147,6 +148,15 @@ try {
   if (!live) await preview(page);
   await page.goto(base);
   assert.equal(await page.getByRole("link", { name: "BrainBrowser Docs", exact: true }).count(), 1);
+  await page.locator("#reset:enabled").waitFor();
+  assert.equal(await page.locator("#viewer canvas").count(), 3);
+  assert.equal(await page.locator("#readout").textContent(), "Voxel 88, 96, 88 · Value 48");
+  await page.locator('canvas[data-plane="axial"]').press("ArrowRight");
+  assert.equal(await page.locator("#readout").textContent(), "Voxel 89, 96, 88 · Value 39");
+  await page.locator('[data-scan="bold"]').click();
+  await page.locator("#frame:enabled").press("End");
+  await page.locator("#readout").filter({ hasText: "Value 173.868" }).waitFor();
+  assert.equal(page.url(), base);
   assert.equal(await page.locator(".links a").last().getAttribute("href"), repository);
   const { version } = JSON.parse(readFileSync(new URL("../src/viewer/package.json", import.meta.url), "utf8"));
   const install = "npm install ./brainbrowser-viewer-" + version + ".tgz";
@@ -162,7 +172,8 @@ try {
   const license = await page.locator('article a[href="examples/LICENSE"]').evaluate(async link =>
     (await fetch(link.href)).text());
   assert.equal(license, readFileSync(new URL("../LICENSE", import.meta.url), "utf8"));
-  await page.goto(base);
+  await page.goto(base + "index.html");
+  await page.locator("#reset:enabled").waitFor();
   await page.getByRole("link", { name: "Get the viewer archive" }).click();
   await page.waitForURL(base + "getting-started.html#get-the-viewer-archive");
   assert.equal(await firstCommand(), install);

@@ -1,8 +1,7 @@
 # BrainBrowser for developers
 
-Embed a brain scan in a web application with JavaScript or TypeScript.
-BrainBrowser draws linked slices and tracks the selected voxel through
-space and time. Your application supplies the file and controls.
+Embed a brain scan in a web app with JavaScript or TypeScript.
+Drag the crosshair or use the arrow keys to explore three linked slices.
 
 [Open the viewer →](../../examples/consumer/index.html) · [Browse examples](examples.md)
 
@@ -22,7 +21,8 @@ The package includes TypeScript declarations and geometry.
 ## Show a scan
 
 Give the viewer an empty element and a local NIfTI file. The first view
-shows three slices. Click or drag in one plane to update the other two.
+shows three linked slices. Your app supplies the file and controls.
+[Browse the examples](examples.md) to try playback and save a finding.
 
 ```js
 import { createViewer } from "@brainbrowser/viewer";

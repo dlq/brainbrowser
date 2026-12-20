@@ -1,7 +1,7 @@
 # Documentation
 
 Visit the [documentation site](https://dlq.ca/brainbrowser/), try the
-[interactive MRI preview](https://dlq.ca/brainbrowser/examples.html) or search the
+[interactive MRI examples](https://dlq.ca/brainbrowser/examples.html) or search the
 [typed API](https://dlq.ca/brainbrowser/api.html) and
 [classic API](https://dlq.ca/brainbrowser/classic-api.html).
 
