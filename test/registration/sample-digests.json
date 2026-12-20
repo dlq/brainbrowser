@@ -1,0 +1,42 @@
+{
+  "structural.nii": {
+    "source": "0a097ff4f803d39084cdc657d6334be9956213c872a483022e6d14fa549e6c92",
+    "storedVoxel": {"shape": [176, 256, 256, 1], "sha256": "fa70936190565894f8bc945db24d7cade38e6a5a29c6c2be906af5d4d8b8b9df"},
+    "rasVoxel": {"shape": [176, 256, 256, 1], "sha256": "fa70936190565894f8bc945db24d7cade38e6a5a29c6c2be906af5d4d8b8b9df"}
+  },
+  "functional.nii": {
+    "source": "e7a59c11d412818e41d380e474060064363c50714ba688627044bce35b46dd1c",
+    "storedVoxel": {"shape": [64, 64, 36, 137], "sha256": "0993579b7e6a84f62cd65175ebda6f3112c5341743e1f9512e469f34506c197c"},
+    "rasVoxel": {"shape": [64, 64, 36, 137], "sha256": "1de9e7d2d1d88518e019f62faac0ee5a7b76b1adc16e8102cb2ba258e01d80b6"}
+  },
+  "res-01_T1w.nii.gz": {
+    "source": "0eccb9ade99842f6ccb88dfa7a6c9f5df7cb78637757084ec6372c85146e9b84",
+    "storedVoxel": {"shape": [193, 229, 193, 1], "sha256": "459e45c4a6632594b446db95f17b2cef908d996cf1e0443c18ba41d59a358b82"},
+    "rasVoxel": {"shape": [193, 229, 193, 1], "sha256": "459e45c4a6632594b446db95f17b2cef908d996cf1e0443c18ba41d59a358b82"}
+  },
+  "sym.nii.gz": {
+    "source": "03caee44e8007fc4d2a1c9056f111cfc2b123619e3940b259724774b7671f87f",
+    "storedVoxel": {"shape": [193, 229, 193, 1], "sha256": "c69a7ca8053546430d031bbfb28a9b9e9a3b5de7cc5e81998063a30839b06a83"},
+    "rasVoxel": {"shape": [193, 229, 193, 1], "sha256": "c69a7ca8053546430d031bbfb28a9b9e9a3b5de7cc5e81998063a30839b06a83"}
+  },
+  "res-02_T2w.nii.gz": {
+    "source": "fa2c4a3a62384cd20a9cfc280dacaf8d7feec6eeaf87295cda25e9521f232a37",
+    "storedVoxel": {"shape": [97, 115, 97, 1], "sha256": "945213d6eddde9b3c0c61f891585904484112593ac759c8cde2055961a07f607"},
+    "rasVoxel": {"shape": [97, 115, 97, 1], "sha256": "945213d6eddde9b3c0c61f891585904484112593ac759c8cde2055961a07f607"}
+  },
+  "res-01_label-WM_probseg.nii.gz": {
+    "source": "b2f80e29f5a1ef55325215d1716ef611f5b1a3cd97b4a49ef4e9564e9564e945",
+    "storedVoxel": {"shape": [193, 229, 193, 1], "sha256": "eb20c9999104ce3f6025cb5fe379f446653015c67d43f125a9f01da370fc0c9c"},
+    "rasVoxel": {"shape": [193, 229, 193, 1], "sha256": "eb20c9999104ce3f6025cb5fe379f446653015c67d43f125a9f01da370fc0c9c"}
+  },
+  "brain.mgz": {
+    "source": "f5bbb31c2665103f0c1d5b3d5d263a16c05d824409fd11105d94765329c18ca9",
+    "storedVoxel": {"shape": [256, 256, 256, 1], "sha256": "b8754c00a9f7f0f3796e31b0a88b20ddaabc90acde48c42332c5f8fe6f5a01fe"},
+    "rasVoxel": {"shape": [256, 256, 256, 1], "sha256": "7be8b948ff469a2e71e94b8d5730e95f10d8df7831dfc730d1d218c16a938a00"}
+  },
+  "ribbon.mgz": {
+    "source": "320d8403472f20e5b35410bb53084a221b30c7aac8533d2d16d8ece62ccaa13e",
+    "storedVoxel": {"shape": [256, 256, 256, 1], "sha256": "33965e6370e4d3abf17b1e97a8aee1751e2f438d94ef6ff77bf90974a37d74c9"},
+    "rasVoxel": {"shape": [256, 256, 256, 1], "sha256": "9b1505e7f4758786df8752b61cb7b9ab25802ac7940e01848379726041434ba6"}
+  }
+}

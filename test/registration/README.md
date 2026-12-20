@@ -238,11 +238,35 @@ stream reader. It reports counts and maximum absolute errors.
 
 Start with [Reproduce](#reproduce) and [Individual cortical surfaces](#individual-cortical-surfaces)
 using the same scratch directory. Keep the two tracked NIfTI demos in
-`examples/models/`. Once the inputs and geometry build are ready, run offline.
+`examples/models/`. In a clean checkout with the pinned Node and npm versions,
+run `npm run setup` once. Build the private candidates and record the source
+commit and archive digests.
+
+```sh
+npm run test:candidate &&
+node scripts/candidate-inventory.mjs > "$scratch/inventory.json"
+```
+
+To replay a frozen candidate such as dev.53, skip that build and use its
+trusted inventory and viewer archive. Pass the archive path as an optional
+third argument after `--` below. Without it the check uses
+`build/viewer/brainbrowser-viewer-<version>.tgz`. The inventory must come
+from a trusted build of the candidate. A checksum from an untrusted download
+cannot establish the origin of the code you run.
+
+Run the comparison offline.
 
 ```sh
 "$scratch/env/bin/python" -I test/registration/samples.py "$scratch" &&
-node test/registration/check-samples.mjs "$scratch" > "$scratch/verified-samples.json"
+npm run --silent test:samples -- "$scratch" "$scratch/inventory.json" \
+  > "$scratch/verified-samples.json"
+```
+
+On Windows, once `samples.json` is ready, run the same check from PowerShell 7
+using `npm.cmd` so Node can locate the npm CLI. Keep `--silent` for JSON output.
+
+```powershell
+npm.cmd run --silent test:samples -- "$scratch" "$scratch/inventory.json" | Set-Content -Encoding utf8NoBOM "$scratch/verified-samples.json"
 ```
 
 The [NiBabel reference](samples.py) verifies the eight original file hashes
@@ -252,16 +276,25 @@ RAS order uses NiBabel's `as_closest_canonical` without interpolation.
 Both orders vary X fastest and frame last. Compare little-endian binary64
 values exactly, normalizing signed zero and rejecting missing or nonfinite samples.
 
-The [Node check](check-samples.mjs) calls `sample()` for every point in each
-order. Expect `status` to be `verified` and `samplesPerOrder` to be
+The [Node check](check-samples.mjs) compares the fresh reference with the
+[reviewed image digests](sample-digests.json), verifies the viewer archive
+against the inventory and installs those exact bytes in a temporary npm
+project with scripts disabled. It imports `@brainbrowser/viewer/geometry`
+from that installation and calls `sample()` for every point in each order.
+Expect `status` to be `verified` and `samplesPerOrder` to be
 **91,962,338** across two demos (including all 137 functional frames),
 four MNI volumes and two FreeSurfer volumes. A mismatch exits with an
 error. The test checks scalar interpretation and ordering. Anatomical
 correspondence requires [separate review](#reopen-landmarks-in-the-installed-viewer).
 
-Retain `verified-samples.json` alongside the tested Git commit. CI uploads
-only this report as `verified-samples-<commit>` for 30 days. It records
-tool versions, source digests, shapes and the two verified digests per image.
+Retain `verified-samples.json` with the trusted inventory. CI uploads only
+the report as `verified-samples-<commit>` for 30 days. It records the
+candidate commit, viewer version and archive SHA-256, tool versions, source
+digests, shapes and the two verified digests per image. The exported
+`verifySamples(report, inventory)` checks a retained report without access to
+scans or build outputs. Run `node --test test/registration-samples.test.mjs`
+to exercise the failure cases offline. Review any proposed change to the
+pinned digests against independent results before updating them.
 Keep input volumes in place and follow the [source notices](#sources-and-notices)
 and [demo provenance review](../../docs/research/provenance.md).
 
