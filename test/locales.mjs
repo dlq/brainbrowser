@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkGuideLinks } from "./consumer-examples.mjs";
-import { enlargedText } from "./consumer-access.mjs";
+import { enlargedText, tabTo } from "./consumer-access.mjs";
 
 // Check the full publication in both directions, including links in the
 // classic and typed references. A language switch must never change code.
@@ -50,6 +50,12 @@ export async function checkLanguage(page, base, published) {
   if (published) {
     await page.locator("#reset:enabled").waitFor();
     assert.equal(await page.locator("#readout").textContent(), "Voxel 88, 96, 88 · Valeur 48");
+    const axial = page.locator('#viewer canvas[data-plane="axial"]');
+    await axial.focus();
+    await page.keyboard.press("ArrowRight");
+    await page.locator("#readout").filter({ hasText: "Voxel 89, 96, 88 · Valeur 39" }).waitFor();
+    await page.keyboard.press("ArrowLeft");
+    await page.locator("#readout").filter({ hasText: "Voxel 88, 96, 88 · Valeur 48" }).waitFor();
     await page.getByRole("button", { name: "IRMf au repos" }).click();
     await page.locator("#frame:enabled").press("End");
     await page.locator("#readout").filter({ hasText: "Valeur 173.868" }).waitFor();
@@ -73,6 +79,41 @@ export async function checkLanguage(page, base, published) {
   await page.waitForURL(fr + "classic-api.html#surface-viewer-start");
   await toggle.click();
   await page.waitForURL(base + "classic-api.html#surface-viewer-start");
+
+  // Follow the documented keyboard task and restore a saved measurement
+  // in both languages. The neighbouring synthetic voxel shares its value:
+  // checking only intensity would miss a selection regression.
+  for (const [root, valueLabel, indexLabel] of [[base, "Value", "Frame index"], [fr, "Valeur", "Indice de l’image"]]) {
+    await page.goto(root + "examples/index.html#synthetic");
+    const readout = page.locator("#readout");
+    const frame = page.locator("#frame");
+    const expectPoint = (voxel, value) => readout.filter({ hasText: "Voxel " + voxel + " · " + valueLabel + " " + value }).waitFor();
+    await expectPoint("24, 24, 24", 144);
+    await frame.focus();
+    const canvases = page.locator("#viewer canvas");
+    for (const canvas of await canvases.all()) {
+      await tabTo(canvas);
+      if (await canvas.getAttribute("data-plane") === "axial") break;
+    }
+    assert.equal(await page.locator(":focus").getAttribute("data-plane"), "axial");
+    await page.keyboard.press("ArrowRight");
+    await expectPoint("25, 24, 24", 144);
+    await frame.press("End");
+    await expectPoint("25, 24, 24", 192);
+    await page.locator("#save").click();
+    const saved = JSON.parse(await page.locator("#record").textContent());
+    assert.deepEqual(saved.state.storedVoxel, [25, 24, 24]);
+    assert.equal(saved.state.frame, 3);
+    assert.equal(saved.value, 192);
+    await frame.press("Home");
+    await expectPoint("25, 24, 24", 144);
+    await page.locator('canvas[data-plane="axial"]').press("ArrowLeft");
+    await expectPoint("24, 24, 24", 144);
+    await page.locator("#restore").click();
+    await expectPoint("25, 24, 24", 192);
+    assert.equal(await frame.inputValue(), "4");
+    assert.match(await page.locator("#precision").textContent(), new RegExp(indexLabel + " 3"));
+  }
 
   await page.goto(fr + "examples/playback.html#synthetic/25,24,24/3");
   await page.locator("#frame:enabled").waitFor();

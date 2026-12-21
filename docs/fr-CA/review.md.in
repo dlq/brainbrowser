@@ -70,13 +70,13 @@ fourni](deformation.md). Le repère en (34, 0, 0) mm dans A correspond au
 point (40, 0, 0) mm dans B. Dissociez les vues pour voir la grille native.
 Rouvrez la paire enregistrée avec la même version du champ.
 
-Activez une image pour utiliser les flèches. Maj avec la flèche gauche ou
+Placez le focus clavier sur une image pour utiliser les flèches. Maj avec la flèche gauche ou
 droite change de coupe. Maj avec la flèche haut ou bas change d’image dans
 la série. L active ou désactive la liaison et C change le mode de comparaison.
 Les touches [ et ] font défiler les images à comparer en gardant A fixe.
 Changer de cas efface la note en cours et arrête la lecture. Alternez entre
 les conventions neurologique et radiologique pour inverser l’affichage sans
-modifier la sélection. Ces raccourcis exigent qu’une image soit active.
+modifier la sélection. Ces raccourcis exigent qu’une image ait le focus clavier.
 
 ### Examiner les mesures sous les images
 

@@ -10,10 +10,31 @@ const sliceKeys = [
   ["Home or End", "Début ou Fin", ["Home", "End"]]
 ];
 
+// Flag specific misleading terms from the bilingual review, not arbitrary
+// stylistic preferences. Human review must still establish meaning.
+export function checkFrenchTerminology(text, path) {
+  const prose = text.replace(/^ *```[^\n]*\n[\s\S]*?^ *``` *$/gm, "")
+    .replaceAll("**", "").replace(/\s+/g, " ");
+  const terms = [
+    [/coordonnées du monde/i, "use coordonnées physiques"],
+    [/placez le curseur sur une coupe/i, "keyboard focus is not cursor position"],
+    [/activez (?:une coupe|la coupe axiale|le curseur)\b/i, "distinguish keyboard focus from activation"]
+  ];
+  return terms.filter(([pattern]) => pattern.test(prose))
+    .map(([, advice]) => path + " — French terminology: " + advice);
+}
+
 // Check the instructions that describe the current viewer. Historical builds,
 // DICOM limits and example data sizes refer to different things.
 export function checkFacts(guides) {
   const issues = [];
+  for (const name of ["ui", "messages", "classic-api", "api"]) {
+    const path = "scripts/docs/fr-CA/" + name + ".json";
+    const translations = JSON.parse(read(path));
+    for (const [key, value] of Object.entries(translations)) {
+      if (typeof value === "string") issues.push(...checkFrenchTerminology(value, path + " (" + key + ")"));
+    }
+  }
   // The packages do not export these defaults. Read the declarations without
   // executing source, and fail visibly if the declaration changes shape.
   function declaration(path, pattern, name) {
@@ -41,6 +62,7 @@ export function checkFacts(guides) {
 
   for (const { key, source, english, french } of guides) {
     for (const [path, markdown, unit] of [[source, english, "MiB"], [`docs/fr-CA/${key}.md.in`, french, "Mio"]]) {
+      if (unit === "Mio") issues.push(...checkFrenchTerminology(markdown, path));
       const text = markdown.replaceAll("**", "").replace(/\s+/g, " ");
       function expect(name, expected, actual) {
         if (expected && expected !== actual) {

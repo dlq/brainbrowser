@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { checkFacts } from "../scripts/docs/facts.mjs";
+import { checkFacts, checkFrenchTerminology } from "../scripts/docs/facts.mjs";
 
 function check(key, english, french) {
   return checkFacts([{ key, source: `docs/guides/${key}.md`, english, french }]);
@@ -69,4 +69,13 @@ test("install archive names follow each package and allow historical comparisons
     assert.ok(errors[0].includes(file) && errors[0].includes(stale));
     assert.deepEqual(check("migration", stale, stale), []);
   }
+});
+
+test("French focus and physical coordinates must not be described as cursor position or world coordinates", () => {
+  const file = "guide.md.in";
+  assert.deepEqual(checkFrenchTerminology("Placez le focus clavier sur une coupe. Coordonnées physiques.", file), []);
+  assert.equal(checkFrenchTerminology("Placez le curseur sur une coupe avec Tab.", file).length, 1);
+  assert.equal(checkFrenchTerminology("Activez **une coupe** avec Tab.", file).length, 1);
+  assert.equal(checkFrenchTerminology("Les coordonnées du monde restent fixes.", file).length, 1);
+  assert.deepEqual(checkFrenchTerminology("Activer la superposition.\n", file), []);
 });

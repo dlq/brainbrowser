@@ -1,7 +1,7 @@
 # Reproduire une mesure
 
 Une mesure enregistrée associe une valeur à une version précise de l’image,
-à un voxel et à un instant de la série. Essayez de rétablir un point dans
+à un voxel et à une image de la série. Essayez de rétablir un point dans
 l’exemple, puis voyez comment la valeur varie selon le numéro de l’image.
 
 <!-- MRI preview -->
@@ -11,11 +11,11 @@ l’exemple, puis voyez comment la valeur varie selon le numéro de l’image.
 1. Ouvrez [Mesures](../../examples/consumer/findings.html). Sur le site
    public, l’IRM T1 s’ouvre au voxel **(88, 96, 88)** dans l’ordre de
    stockage. Sa valeur est **48**.
-2. Activez la coupe axiale avec Tab et appuyez une fois sur la flèche
-   droite. La visionneuse devrait afficher **(89, 96, 88)** et **39**.
-3. Choisissez **Enregistrer une mesure**. Développez **JSON enregistré** pour examiner
-   la version de la source, les indices du voxel dans le fichier, l’image
-   et la valeur. Les indices des voxels et des images commencent à zéro.
+2. Placez le focus clavier sur la coupe axiale à l’aide de Tab, puis appuyez
+   une fois sur la flèche droite. La visionneuse devrait afficher **(89, 96, 88)** et **39**.
+3. Choisissez **Enregistrer une mesure**. Dépliez la section **JSON enregistré** pour examiner
+   la version de la source, les indices du voxel dans le fichier, l’indice de
+   l’image dans la série et la valeur. Les indices des voxels et des images commencent à zéro.
 4. Cliquez ailleurs, puis choisissez **Rétablir la mesure**. Vérifiez que le réticule
    et la valeur affichée reviennent au point enregistré. La visionneuse
    vérifie la source, la grille et la valeur échantillonnée. Si vous rechargez
@@ -49,7 +49,7 @@ affichée passe de **174.348** à l’image 1 à **160.304** à l’image 6
 reste **160.304**. La couleur correspond à un écart de **−10.005** par
 rapport à la moyenne de **170.309** sur les huit images. Les couleurs
 seules ne permettent pas de conclure à une activation cérébrale. Le fond
-provient d’une IRM T1 distincte de 1 mm dans l’espace de l’IRMf. Toutes les
+provient d’une image IRM T1 distincte, avec des voxels de 1 mm dans l’espace de l’IRMf. Toutes les
 sélections et les valeurs du signal proviennent de l’IRMf de 3 mm. L’IRM T1
 de l’exemple de surfaces utilise le repère de l’appareil. Il faut connaître
 la transformation entre ce repère et celui de l’IRMf pour comparer des points.

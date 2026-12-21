@@ -11,7 +11,7 @@ or creating an account.
 2. Click or tap in a slice. The other two slices follow the crosshair.
    **Voxel** shows the position in the file, counting from zero.
    **Value** shows the intensity at that position.
-3. Focus a slice with **Tab**. Use the arrow keys to move within it
+3. Press **Tab** until the desired slice has keyboard focus. Use the arrow keys to move within it
    or **Page Up** and **Page Down** to step through slices.
 4. For a time series, press **Play** or choose a frame on the plot.
    Choose **Save finding**, move to another point, then choose **Restore
@@ -35,8 +35,8 @@ that embed BrainBrowser decide how they handle your files.
 ## Run the examples
 
 On the public site the T1 MRI starts at **Voxel 88, 96, 88 · Value 48**.
-Focus the axial slice and press **Right Arrow** once. The value should
-change to **39**. Press **Left Arrow** to return to the centre.
+Focus the axial slice and press **Right Arrow** once. The stored voxel should be
+`(89, 96, 88)` and its value should change to **39**. Press **Left Arrow** to return to the centre.
 
 <!-- MRI preview -->
 
@@ -44,7 +44,8 @@ Try [all four views](examples.md), learn the [controls](controls.md) or
 [reproduce a finding](reproducibility.md). If the display stays blank,
 [check the browser and the file](troubleshooting.md#the-viewer-is-blank).
 
-The offline guide uses a synthetic image with a centre value of **144**.
+The offline guide uses a synthetic image with value **144** at stored voxel
+`(24, 24, 24)` on the first frame.
 See [Verify an installation](installation.md#verify-an-installation) for
 the offline checks.
 

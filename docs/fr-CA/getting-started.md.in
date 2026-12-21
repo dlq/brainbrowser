@@ -1,26 +1,28 @@
 # Ouvrir votre première image
 
-[Ouvrez un fichier NIfTI](../../examples/consumer/index.html) ou exercez-vous
-avec l’exemple. La visionneuse publique s’utilise sans installation et
+[Ouvrez un fichier NIfTI](../../examples/consumer/index.html) ou essayez la visionneuse
+avec les données d’exemple. La visionneuse publique s’utilise sans installation et
 sans compte.
 
 ## Ouvrir un fichier NIfTI
 
 1. Dans la [visionneuse](../../examples/consumer/index.html), choisissez
    **Ouvrir un fichier NIfTI** et sélectionnez un seul fichier `.nii` ou `.nii.gz`.
-2. Cliquez dans une coupe ou touchez-la. Les deux autres coupes suivent le
-   réticule. **Voxel** indique la position dans le fichier à partir de zéro.
-   **Valeur** indique l’intensité à cette position.
-3. Avec la touche **Tab**, activez une coupe. Déplacez-vous dans la coupe avec
-   les flèches ou changez de coupe avec **Page préc.** et **Page suiv.**
+2. Cliquez ou appuyez sur un point dans une coupe. Les deux autres coupes
+   suivent le réticule. **Voxel** indique les indices de stockage, numérotés
+   à partir de 0. **Valeur** indique l’intensité au voxel sélectionné.
+3. Appuyez sur **Tab** jusqu’à ce que la coupe souhaitée ait le focus clavier.
+   Utilisez les touches fléchées pour déplacer le réticule dans cette coupe,
+   ou **Page préc.** et **Page suiv.** pour passer d’une coupe à l’autre.
 4. Pour une série temporelle, choisissez **Lecture** ou sélectionnez une image
-   dans le graphique. Choisissez **Enregistrer une mesure**, déplacez le réticule, puis
-   choisissez **Rétablir la mesure** pour revenir au voxel et à l’image enregistrés.
+   de la série sur le graphique. Choisissez **Enregistrer une mesure**,
+   déplacez le réticule, puis choisissez **Rétablir la mesure** pour retrouver
+   le voxel et l’image de la série correspondant à la mesure enregistrée.
 5. Choisissez **Fermer l’image** pour vider la visionneuse ou **Charger
    l’exemple** pour remplacer votre fichier. Ces deux actions effacent la
    mesure enregistrée.
 
-Sur un navigateur compatible avec WebGL2, choisissez **Coupe 3D** pour
+Dans un navigateur compatible avec WebGL2, choisissez **Coupe 3D** pour
 explorer l’intérieur du même volume. Utilisez **Comparer les images** seulement avec
 une [seconde image recalée](controls.md#compare-scans). L’exemple de surfaces
 corticales liées utilise ses propres données. Consultez les
@@ -30,16 +32,18 @@ la limite par défaut de 256 Mio après décodage et les exigences du navigateur
 ## Confidentialité des fichiers
 
 La visionneuse lit votre fichier dans cet onglet sans le transmettre à un
-serveur. La mesure enregistrée reste en mémoire pendant cette consultation.
-Un fichier PNG que vous téléchargez peut contenir des éléments identifiants.
-Les exemples publics téléchargent leurs données sur votre appareil. Les autres
+serveur. La mesure enregistrée reste en mémoire tant que l’image reste ouverte.
+Un fichier PNG que vous téléchargez peut contenir des éléments permettant d’identifier une personne.
+Lorsque vous ouvrez un exemple public, ses données sont téléchargées
+dans votre navigateur. Les autres
 applications qui intègrent BrainBrowser décident du traitement de vos fichiers.
 
 ## Essayer les exemples
 
 Sur le site public, l’IRM T1 s’ouvre à **Voxel 88, 96, 88 · Valeur 48**.
-Activez la coupe axiale et appuyez une fois sur la **flèche droite**.
-La valeur devrait passer à **39**. Appuyez sur la **flèche gauche** pour
+Placez le focus clavier sur la coupe axiale, puis appuyez une fois sur la
+**flèche droite**. Les indices du voxel devraient être `(89, 96, 88)` et
+sa valeur devrait être de **39**. Appuyez sur la **flèche gauche** pour
 revenir au centre.
 
 <!-- MRI preview -->
@@ -48,8 +52,8 @@ Essayez les [quatre vues](examples.md), découvrez les [commandes](controls.md)
 ou [reproduisez une mesure](reproducibility.md). Si rien ne s’affiche,
 [vérifiez le navigateur et le fichier](troubleshooting.md#the-viewer-is-blank).
 
-Le guide hors ligne utilise une image synthétique dont la valeur au centre
-est de **144**. Consultez la section [Vérifier une installation](installation.md#verify-an-installation)
+Le guide hors ligne utilise une image synthétique dont la valeur au voxel central
+`(24, 24, 24)` est de **144** pour la première image de la série. Consultez la section [Vérifier une installation](installation.md#verify-an-installation)
 pour effectuer les vérifications hors ligne.
 
 <a id="get-the-viewer-archive"></a>

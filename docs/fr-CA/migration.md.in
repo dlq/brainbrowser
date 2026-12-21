@@ -257,7 +257,7 @@ Un motif explicite `null` est conservé.
 
 La visionneuse dev.38 comprend la géométrie dev.28. Quand deux grilles
 partagent une origine recalée, un décalage en voxels peut distinguer des
-points arrondis aux mêmes coordonnées du monde. Revérifiez les mesures
+points arrondis aux mêmes coordonnées physiques. Revérifiez les mesures
 appariées à mi-voxel avec les images et le recalage d’origine. Un ancien
 voxel associé du mauvais côté de la limite échoue désormais à la vérification.
 Utilisez le voxel stocké pour rétablir la mesure.

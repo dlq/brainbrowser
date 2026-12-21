@@ -44,7 +44,7 @@ projet de votre choix.
 2. Vérifiez que trois coupes s’affichent. Dans la première image, le voxel
    central (24, 24, 24) vaut **144**. Le [projet TypeScript](#typescript)
    affiche cette valeur sous les coupes.
-3. Activez une coupe et utilisez les touches fléchées. Observez le déplacement
+3. Placez le focus clavier sur une coupe et utilisez les touches fléchées. Observez le déplacement
    du réticule dans les autres coupes. Choisissez **Fermer l’image**
    (**Close scan**) pour retirer les trois coupes.
 

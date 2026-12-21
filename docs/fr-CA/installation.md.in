@@ -67,7 +67,8 @@ image synthétique à quatre temps. Les liens la sélectionnent aussi sur le sit
 1. Dans la [visionneuse de fichiers](../../examples/consumer/index.html#synthetic),
    vérifiez que vous voyez **Voxel 24, 24, 24 · Valeur 144**.
 2. Dans [Lecture](../../examples/consumer/playback.html#synthetic), faites
-   glisser le curseur jusqu’à l’image 4. La valeur au centre devrait être **192**.
+   glisser le curseur jusqu’à l’image 4 (indice 3 dans l’API). La valeur au centre devrait être
+   **192**.
 3. Dans [Mesures](../../examples/consumer/findings.html#synthetic), enregistrez
    une mesure, déplacez le réticule et rétablissez la mesure. Le rechargement
    de la page efface la mesure enregistrée.

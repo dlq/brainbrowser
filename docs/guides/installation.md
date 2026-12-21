@@ -72,7 +72,7 @@ synthetic image. The links also select it on the public site.
 1. In the [file viewer](../../examples/consumer/index.html#synthetic),
    check **Voxel 24, 24, 24 · Value 144**.
 2. In [Playback](../../examples/consumer/playback.html#synthetic), drag
-   the slider to frame 4. The centre value should be **192**.
+   the slider to frame 4 (API index 3). The centre value should be **192**.
 3. In [Findings](../../examples/consumer/findings.html#synthetic), save
    a point, move elsewhere and restore it. Reloading clears the saved example.
 

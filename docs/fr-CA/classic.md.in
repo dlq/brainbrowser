@@ -66,7 +66,7 @@ décodée. Si vous fournissez directement un `HTMLImageElement`, attendez
 d’abord `await image.decode()`. Les dimensions d’affichage ne garantissent
 pas que les pixels sont prêts.
 
-Réglez `viewer.synced = true` pour partager un point du monde entre les
+Réglez `viewer.synced = true` pour partager un point physique entre les
 volumes. Il peut correspondre à des numéros de coupe différents. Faites
 glisser avec Maj pour déplacer la vue ou pincez pour zoomer. La molette
 verticale règle le zoom des deux visionneuses classiques. Le défilement
@@ -80,7 +80,7 @@ images et conserve le voxel sélectionné et le zoom relatif. Les événements
 du curseur utilisent les pixels du canevas. La sélection tient compte de
 l’échelle CSS et désigne l’échantillon affiché à ce pixel par interpolation
 au plus proche voisin. Faites glisser avec Ctrl pour mesurer la distance
-en ligne droite entre les points du monde sélectionnés dans les unités
+en ligne droite entre les points physiques sélectionnés dans les unités
 d’origine. La mesure tient compte du cisaillement et des espacements
 inégaux. Le zoom et le déplacement gardent le premier point fixe.
 
@@ -112,7 +112,7 @@ un tableau de volumes sources sans cases vides. Pendant un zoom en attente,
 la sélection utilise l’échelle de l’image encore à l’écran.
 
 Les superpositions classiques échantillonnent le plan demandé en coordonnées
-du monde. Pour chaque pixel, elles choisissent le voxel source le plus
+physiques. Pour chaque pixel, elles choisissent le voxel source le plus
 proche et appliquent une fois le poids de chaque couche.
 `overlay.getWorldCoords()` conserve le point exact, même entre deux cellules
 de la grille virtuelle. `overlay.getIntensityValue()` échantillonne ce

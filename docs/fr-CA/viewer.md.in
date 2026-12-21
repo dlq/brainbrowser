@@ -63,7 +63,7 @@ choisir l’indice RAS 16, soit l’indice stocké 15 et X = −62 mm.
 <!-- code -->
 
 Ce choix touche la position initiale et `reset()`. Les positions explicites,
-le rétablissement des sessions, les coordonnées du monde et la convention
+le rétablissement des sessions, les coordonnées physiques et la convention
 d’affichage gardent leur sens. Sans orientation fiable, la visionneuse
 utilise l’ordre de stockage et renvoie une valeur nulle pour `selection.rasVoxel`.
 
@@ -178,7 +178,7 @@ La mosaïque n’occupe qu’un arrêt de tabulation. Déplacez le réticule dan
 le plan actif avec les flèches. Page précédente et Page suivante passent
 à la coupe affichée précédente ou suivante. Début et Fin mènent à la
 première et à la dernière. En mosaïque, Entrée ou Espace sélectionne la
-vignette active à la même position dans le plan. Les combinaisons avec
+vignette ayant le focus clavier à la même position dans le plan. Les combinaisons avec
 touches de modification restent disponibles pour l’application.
 
 Le canevas actif décrit son plan, sa coupe, ses directions, le voxel stocké,
@@ -234,7 +234,7 @@ de lecture de l’application ne modifie pas ces mesures.
 | Opération | Comportement |
 | --- | --- |
 | `setPosition({ space: "storedVoxel", xyz: [1, 2, 3] })` | Accepte aussi `rasVoxel` ou `worldMM` si disponibles. Sélectionne l’échantillon valide le plus proche. Lisez `selection` pour les coordonnées, l’indice temporel, la valeur et le caractère provisoire. |
-| `setDisplay({ layout: "axial", convention: "radiological", zoom: 2 })` | Affiche trois plans, un plan axial, coronal ou sagittal, ou une mosaïque. Utilise les plans natifs et le plus proche voisin. L’orientation suit les transformations disponibles. Les flèches déplacent le réticule de la coupe active. |
+| `setDisplay({ layout: "axial", convention: "radiological", zoom: 2 })` | Affiche trois plans, un plan axial, coronal ou sagittal, ou une mosaïque. Utilise les plans natifs et le plus proche voisin. L’orientation suit les transformations disponibles. Les flèches déplacent le réticule de la coupe ayant le focus clavier. |
 | `setDisplay({ colorMap: "hot", cursor: true, window: [0, 500] })` | Les tons de gris, la palette chaude et une approximation par segments de Viridis s’appliquent aux coupes et à la 3D. Sans fenêtre explicite ou fournie par la source, les coupes utilisent la plage visible et la 3D celle de l’image entière. |
 | `setDisplay({ layout: "lightbox", lightbox: { plane: "axial", first: 0, step: 2, count: 12 } })` | Affiche jusqu’à 24 vignettes dans l’ordre d’affichage. Consultez `sliceCounts` pour les dimensions. Cliquez dans une vignette pour sélectionner son voxel. |
 | `await setFrame(3)`, `play(5)`, `pause()` | Les indices commencent à zéro. La lecture s’arrête à la fin. Une reprise demande l’image zéro au premier battement de l’horloge. Masquer le document suspend la lecture. |
