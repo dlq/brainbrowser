@@ -391,6 +391,29 @@ async function surface(page, demo) {
     }
   }, name);
 
+  // Exercise the shared range handler with real jQuery UI, independent of WebGL.
+  const ranges = await page.evaluate(() => {
+    const layer = { min: -10, max: 10, range_min: -5, range_max: 5 };
+    const calls = [];
+    const mock = { setIntensityRange(data, min, max) {
+      calls.push([data === layer, min, max, data.range_min, data.range_max]);
+    }};
+    const slider = $("<div></div>");
+    const minInput = $("<input>").val(-5);
+    const maxInput = $("<input>").val(5);
+    const change = SurfaceDemoUI.rangeSlider(mock, slider, layer, minInput, maxInput,
+      (min, max) => { layer.range_min = min; layer.range_max = max; });
+    slider.slider("option", "slide")(null, { values: [-3, 4] });
+    const fields = [minInput.val(), maxInput.val()];
+    minInput.val("-2.5"); maxInput.val("3.5");
+    change();
+    return { fields, slider: slider.slider("values"), calls };
+  });
+  assert.deepEqual(ranges, {
+    fields: ["-3", "4"], slider: [-2.5, 3.5],
+    calls: [[true, -3, 4, -3, 4], [true, -2.5, 3.5, -3, 4]]
+  });
+
   if (!await page.evaluate(() => BrainBrowser.WEBGL_ENABLED)) return;
   if (demo === "surface") {
     await page.locator("#data-range-multiple .ui-tabs-tab").first().waitFor({ state: "attached" });

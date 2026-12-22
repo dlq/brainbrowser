@@ -76,7 +76,7 @@ function revision(inputs) {
 
 const inputs = ["LICENSE", "license-header.txt", "package.json", "package-lock.json",
   "src/geometry/package-lock.json", "test/package.json", "test/package-lock.json",
-  "scripts/api-reference.mjs", "scripts/api-guide.mjs", "scripts/api-support.mjs",
+  "scripts/api-reference.mjs", "scripts/api-guide.mjs", "scripts/api-support.mjs", "scripts/docs/escape-html.mjs",
   "scripts/build-classic.mjs", "scripts/classic-notices.mjs", "src/geometry/scripts/prepare-dist.mjs", "scripts/prepare-viewer.mjs",
   ...files("src/brainbrowser", true).filter(path => path.endsWith(".js"))];
 

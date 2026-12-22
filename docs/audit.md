@@ -212,3 +212,21 @@ Regression evidence:
   The [classic lifecycle fixture](../test/surface-lifecycle/meshes.js) covers
   the deindex handoff and original data. Browser and GPU testing remain
   separate from the Node checks.
+
+## Simplification audit
+
+Reviewed 22 December 2026 against dev at 7d2e1f1 (private viewer dev.58,
+geometry dev.37). Start with behaviour-preserving work on
+refactor/simplification, without changing the frozen evaluation.
+
+| Priority | Finding and disposition |
+| --- | --- |
+| P1 | The classic [surface](../examples/surface-viewer-demo.js) and [BigBrain](../examples/bigbrain-viewer-demo.js) demos duplicated range sliders, hemisphere visibility and view selection, anaglyph toggles, blend controls and screenshot composition. Consolidate in [SurfaceDemoUI](../examples/surface-viewer-demo-ui.js), retaining model-specific blend, per-layer BigBrain ranges and raw-image download. |
+| P1 | Four documentation generators repeated the same HTML escaping expression. Share [escapeHTML](../scripts/docs/escape-html.mjs) with unchanged escaping order and include it in the candidate input inventory. |
+| Deferred | Broader viewer, geometry and build architecture changes require separate review and regression fixtures; do not rewrite measurement, coordinate, rendering or file-reader paths in this pass. |
+
+Regression coverage includes the shared range handler and separate layers,
+real jQuery UI range controls in the classic browser suite, and the escaping
+contract for text and double-quoted attributes. Keep scientific and Canadian
+French linguistic approvals pending. This is not a public beta or an
+evaluation promotion.

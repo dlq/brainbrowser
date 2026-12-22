@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { escapeHTML as escape } from "./escape-html.mjs";
 import { readFileSync } from "node:fs";
 import { translateScript } from "./script-messages.mjs";
 
@@ -6,7 +7,6 @@ function catalogue(name) {
   return JSON.parse(readFileSync(new URL("./fr-CA/" + name + ".json", import.meta.url), "utf8"));
 }
 const normal = text => text.trim().replace(/\s+/g, " ");
-const escape = text => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 
 // Canadian spelling in prose. Identifiers, examples, source paths, licence
 // file names and existing bookmark IDs stay byte-for-byte compatible.

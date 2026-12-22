@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Compile one set of guides. Only the offline edition ships npm packages
 // and a local server. Pages uses relative paths even for project sites.
+import { escapeHTML as escape } from "./docs/escape-html.mjs";
 import { hash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -107,7 +108,6 @@ function target(page, href, assets) {
   return blobBase + path + suffix;
 }
 
-const escape = text => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 function highlight(text, lang) {
   if (lang === "sh") return text.split("\n").map(line => "<span>" + escape(line) + "</span>").join("\n");
   if (!["ts", "tsx", "js", "javascript"].includes(lang)) return escape(text);

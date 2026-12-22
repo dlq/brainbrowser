@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Generate the offline reference from a package's emitted .d.mts files.
 // No build tools or runtime code from the package are imported.
+import { escapeHTML as escape } from "./docs/escape-html.mjs";
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { viewer, methods, geometry, typeNotes } from "./api-guide.mjs";
 import { supportNote } from "./api-support.mjs";
 
 const read = path => readFileSync(path, "utf8").replaceAll("\r\n", "\n");
-const escape = value => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 const link = (id, label) => `<a href="#${escape(id)}">${escape(label)}</a>`;
 
 // The pinned compiler starts each named declaration or export list at column

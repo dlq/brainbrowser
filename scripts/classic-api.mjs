@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Read the classic Docular tags without running the viewer or its old build.
+import { escapeHTML as escape } from "./docs/escape-html.mjs";
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -194,7 +195,6 @@ export function classicEntries(root) {
   return entries;
 }
 
-const escape = text => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 const link = (id, name, heading = false) =>
   `<a href="#${escape(id)}">${heading ? headingText(escape(name)) : escape(name)}</a>`;
 

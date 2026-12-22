@@ -28,9 +28,9 @@ approval](#human-review) is deferred, not waived.
   Rebuild the [private kit](docs/guides/candidate-inventory.md#assemble-the-dev53-evaluation-kit)
   at `3888a22` and verify the [pinned hashes](test/private-build/references.json).
   Its ZIP SHA-256 is `48b011fcb7ddcc4896e0cb0c128da71a380973eb20510e6fd15f88f43bc4a71d`.
-- **Private development** — Viewer dev.58 is a proposed CodeQL remediation
-  preview based on the combined dev.57 revision, on geometry dev.37.
-  Review the remediation and CI before merging into dev.
+- **Private development** — Viewer dev.58 on geometry dev.37 is the current
+  private development baseline at [7d2e1f1](https://github.com/dlq/brainbrowser/tree/7d2e1f1e8bcf82dca39c5746ec6f477986823117).
+  All 38 applicable dev jobs passed, including Pages and CodeQL.
   Test [viewer languages](src/viewer/README.md#change-the-viewer-language)
   against frozen dev.53 before promoting any new evaluation. Keep the same
   anonymous measurements and findings through each language switch.
@@ -62,7 +62,7 @@ records the exact revision, hashes, results and open reviews. Keep it private.
 
 ### Combined integration
 
-The localization head [0436f37](https://github.com/dlq/brainbrowser/tree/0436f37f456ef1038673288f4d9b6b42a167096e) passed 47 applicable jobs across push and pull request (three intentional skips); the compatibility head [8927b4d](https://github.com/dlq/brainbrowser/tree/8927b4d3d7be4b88dc64dfb527412b3a15d368e8) passed 31 applicable push jobs (two intentional skips). Both descend from dev at f86eae2. The combined preview requires independent CI and maintainer approval before any merge to dev; the frozen evaluation and human approvals are unchanged.
+The localization head [0436f37](https://github.com/dlq/brainbrowser/tree/0436f37f456ef1038673288f4d9b6b42a167096e) passed 47 applicable jobs across push and pull request (three intentional skips); the compatibility head [8927b4d](https://github.com/dlq/brainbrowser/tree/8927b4d3d7be4b88dc64dfb527412b3a15d368e8) passed 31 applicable push jobs (two intentional skips). Both descend from dev at f86eae2. The combined preview passed CI and was fast-forwarded into dev at 47dee62 with maintainer approval; the frozen evaluation and human approvals are unchanged.
 
 ### CodeQL remediation
 
@@ -71,8 +71,16 @@ cache-poisoning warning in the private-build workflow, four in documentation
 processing and one dynamic GIFTI reader URL. Isolate frozen reproduction
 from cached builds, pin its checkout, keep the parser independent of worker
 messages, and improve markup token handling. Run the full applicable CI and
-review CodeQL findings on the branch before any merge. Static-analysis
-findings are not evidence of exploitation. Human reviews remain pending.
+review CodeQL findings on the branch before any merge. The remediation is
+now in dev.58; six alerts were closed and none remained open at 7d2e1f1.
+Static-analysis findings are not evidence of exploitation. Human reviews remain pending.
+
+### Simplification pass
+
+The separate refactor/simplification branch consolidates classic surface demo
+handlers and documentation HTML escaping. See the [audit](docs/audit.md#simplification-audit).
+Keep broader scientific and rendering refactors deferred; require independent
+CI and maintainer approval before integrating.
 
 ### Human review
 
