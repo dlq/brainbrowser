@@ -18,6 +18,9 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Private viewer dev.64 restores the pre-refactor validation order for
+  pending display edits, including reentrant host getters.
+
 - Private viewer dev.63 clarifies internal lifecycle names and the
   contributor code-path map. Geometry remains dev.39.
 

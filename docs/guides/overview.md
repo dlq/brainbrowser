@@ -42,7 +42,7 @@ The modern viewer is a private preview. [Get the viewer archive](installation.md
 and put it beside your app’s `package.json` before installing it with npm.
 
 ```sh
-npm install ./brainbrowser-viewer-0.0.0-dev.63.tgz
+npm install ./brainbrowser-viewer-0.0.0-dev.64.tgz
 ```
 
 <a id="show-a-scan"></a>

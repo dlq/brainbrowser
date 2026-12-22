@@ -338,6 +338,7 @@ without rebuilding the packages.
 | Record validation preview | `0.0.0-dev.61` | `0.0.0-dev.38` |
 | Stream cancellation preview | `0.0.0-dev.62` | `0.0.0-dev.39` |
 | Contributor readability preview | `0.0.0-dev.63` | `0.0.0-dev.39` |
+| Cumulative audit preview | `0.0.0-dev.64` | `0.0.0-dev.39` |
 
 - **Git revisions** identify the checkout. Tests, CI and site-only edits
   can advance the revision without changing either package.

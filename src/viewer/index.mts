@@ -748,7 +748,8 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       const target = seek?.target,
         restoring = panels.pending;
       const staged =
-        target && prepareDisplayUpdate(target.display, update, { image: loaded().image, position: target.position });
+        target &&
+        prepareDisplayUpdate(target.display, update, () => ({ image: loaded().image, position: target.position }));
       // Hidden slices must be ready to draw on a mode switch or WebGL fallback.
       if (current && (panels.mode === "only" || !frameResident())) layoutSlices(current.image, position, next);
       editViewWithRollback(() => {

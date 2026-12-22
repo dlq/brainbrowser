@@ -434,6 +434,46 @@ export async function verifyPlayback(page) {
         node.remove();
       }
     }
+    async function disposeDuringDisplayPreparation() {
+      const node = document.body.appendChild(document.createElement("div"));
+      const viewer = createViewer(node);
+      const started = Promise.withResolvers(), release = Promise.withResolvers();
+      let waiting = false;
+      const source = { size: bytes.length, async read(start, length) {
+        if (waiting && start === 352) {
+          started.resolve();
+          await release.promise;
+        }
+        return bytes.slice(start, start + length);
+      } };
+      try {
+        await viewer.load(source, { mode: "paged", maxBytes: 422, chunkBytes: 70 });
+        await viewer.setFrame(1);
+        waiting = true;
+        const pending = viewer.reset().then(() => null, error => error);
+        await started.promise;
+        let count = 0, failure;
+        try {
+          viewer.setDisplay({
+            get zoom() {
+              if (++count === 2) viewer.dispose();
+              return 2;
+            }
+          });
+        } catch (error) {
+          failure = error;
+        }
+        release.resolve();
+        const cancelled = await pending;
+        if (count !== 2 || failure?.message !== "Viewer disposed" || !cancelled || node.children.length) {
+          throw Error("Pending display validation used a retired image instead of the live viewer");
+        }
+      } finally {
+        release.resolve();
+        viewer.dispose();
+        node.remove();
+      }
+    }
     async function exercise(action) {
       const check = (ok, detail) => { if (!ok) throw Error(action + " " + detail); };
       const node = document.body.appendChild(document.createElement("div"));
@@ -859,6 +899,7 @@ export async function verifyPlayback(page) {
       await timed("reentrant " + action, () => reenter(action));
     }
     await timed("reentrant subscriptions", subscribers);
+    await timed("disposal during pending display preparation", disposeDuringDisplayPreparation);
     await timed("shorter Lightbox stack", shorterStack);
     await timed("decoder failure during navigation", failedDraw);
     for (const outcome of ["resume", "cursor", "recovery", "dispose", "reload"]) {

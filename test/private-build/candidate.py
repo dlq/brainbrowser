@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Create or verify a private dev.63 preview ZIP after npm run test:release."""
+"""Create or verify a private dev.64 preview ZIP after npm run test:release."""
 import argparse
 import hashlib
 import io
@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DOCS = ROOT / "build/docs"
-VERSIONS = {"@brainbrowser/viewer": "0.0.0-dev.63", "@brainbrowser/geometry": "0.0.0-dev.39"}
+VERSIONS = {"@brainbrowser/viewer": "0.0.0-dev.64", "@brainbrowser/geometry": "0.0.0-dev.39"}
 
 
 def digest(data):
@@ -30,7 +30,7 @@ def kit():
     revision = report["source"]["commit"]
     packages = report["packages"]
     if {p["name"]: p["version"] for p in packages if p["private"]} != VERSIONS:
-        raise SystemExit("Expected private viewer dev.63 and geometry dev.39")
+        raise SystemExit("Expected private viewer dev.64 and geometry dev.39")
     # Changes to the guides or test tools can produce a new working ZIP.
     # Never accept new archive bytes under an existing frozen package version.
     frozen = json.loads(Path(__file__).with_name("references.json").read_bytes())["frozen"]

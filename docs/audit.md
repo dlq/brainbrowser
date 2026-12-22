@@ -345,3 +345,35 @@ is an automated contributor rehearsal, not independent human onboarding.
 Private viewer dev.63 retains geometry dev.39. Only archive version
 references changed in the bilingual guides, so the two freshness rows are
 automated consistency updates, not human approval.
+
+### Cumulative audit before integration
+
+Compared the eight-commit simplification branch at 5f3dadf with dev at
+7d2e1f1 (56 files, 1,026 insertions and 528 deletions). Reviewed the
+classic demo handlers, documentation parser and generator dependencies,
+viewer state preparation, surface buffer validation, shared strict record
+checks, input cancellation and lifecycle naming. The classic library and
+bundles, scientific coordinate and sampling algorithms, CI workflows,
+public API baseline and frozen reference hashes are unchanged. Additional
+tests exercise the extracted helpers; existing assertions are retained.
+The existing viewer mount, reader and renderer ownership boundaries remain
+appropriate. Defer larger structural splits until a concrete need and
+independent regression evidence justify them.
+
+One ordering regression was found in pending display preparation.
+The base normalized the update before resolving the live image and
+pending position. The extracted helper received them eagerly, so a host
+getter that disposed the viewer or changed the point during normalization
+could leave validation using a retired image or stale point. The helper
+now accepts a lookup callback and resolves it only after normalization.
+The focused tests check that invalid changes fail before lookup, that a
+disposal error takes precedence over using a retired image, and that
+the latest pending point is validated. A browser regression exercises
+disposal during the second normalization of a stalled reset. The local
+browser cannot run here; the unchanged browser workflow must verify it.
+
+Private viewer dev.64 accounts for the changed source; geometry dev.39
+is unchanged. Bilingual changes are version-only, with corresponding
+freshness records; human scientific and Canadian French linguistic
+approvals remain pending. CI, including macOS, and explicit maintainer
+approval remain prerequisites for integration. No merge or promotion.

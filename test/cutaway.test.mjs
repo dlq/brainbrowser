@@ -76,7 +76,7 @@ test("pending display validation preserves separate live settings and rejects in
   const pending = { ...defaultSliceDisplay, layout: "coronal", zoom: 2 };
   const update = { window: [-10, 50] };
   const visible = prepareDisplayUpdate(defaultSliceDisplay, update);
-  const staged = prepareDisplayUpdate(pending, update, { image: grid, position });
+  const staged = prepareDisplayUpdate(pending, update, () => ({ image: grid, position }));
   assert.equal(visible.layout, "three");
   assert.equal(staged.layout, "coronal");
   assert.equal(staged.zoom, 2);
@@ -85,6 +85,26 @@ test("pending display validation preserves separate live settings and rejects in
   assert.equal(defaultSliceDisplay.window, null);
   assert.throws(() => prepareDisplayUpdate(pending, {
     layout: "lightbox", lightbox: { ...pending.lightbox, first: 99 }
-  }, { image: grid, position }), /First lightbox slice outside the image/);
+  }, () => ({ image: grid, position })), /First lightbox slice outside the image/);
   assert.throws(() => prepareDisplayUpdate(pending, { window: [5, 4] }), /increasing intensity window/);
+});
+
+
+test("pending display preparation resolves the current image and position after normalization", () => {
+  const grid = image([[1,0,0,0], [0,1,0,0], [0,0,1,0]]);
+  const disposed = new Error("Viewer disposed");
+  let live = true;
+  const pending = () => {
+    if (!live) throw disposed;
+    return { image: grid, position };
+  };
+  assert.throws(() => prepareDisplayUpdate(defaultSliceDisplay, {
+    get zoom() { live = false; return 2; }
+  }, pending), error => error === disposed);
+  // Invalid display options fail before any live viewer lookup.
+  assert.throws(() => prepareDisplayUpdate(defaultSliceDisplay, { zoom: 0 }, pending), /Invalid slice display/);
+  let point = position;
+  assert.throws(() => prepareDisplayUpdate(defaultSliceDisplay, {
+    get zoom() { point = { space: "storedVoxel", xyz: [99, 2, 3] }; return 2; }
+  }, () => ({ image: grid, position: point })), /Selection outside the image/);
 });

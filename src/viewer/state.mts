@@ -157,9 +157,13 @@ export function prepareFindingRestore(image: ScalarImage, source: SourceRef, inp
 export function prepareDisplayUpdate(
   display: SliceDisplay,
   update: Partial<SliceDisplay>,
-  pending?: { image: ScalarImage; position: Position }
+  pending?: () => { image: ScalarImage; position: Position }
 ): SliceDisplay {
   const next = normalizeSliceDisplay({ ...display, ...update });
-  if (pending) layoutSlices(pending.image, pending.position, next);
+  if (pending) {
+    // A host getter can change the selection or dispose during normalization.
+    const { image, position } = pending();
+    layoutSlices(image, position, next);
+  }
   return next;
 }
