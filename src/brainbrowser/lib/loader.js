@@ -125,7 +125,8 @@
     *
     * @param {object} options Supply an optional cancellation **signal** and **result_type**,
     *   which can be set to **text** or **arraybuffer** (default is **text**).
-    *   Use **onError** to handle download or decode errors locally.
+    *   Use **onError** to handle download or decode errors locally. Set
+    *   **maxDecodedBytes** to limit binary responses after decompression.
     *
     * @description
     * Fetch data from a URL and pass the results to a callback.
@@ -157,7 +158,9 @@
             return requestFailed(options, status ? "Unable to load URL (HTTP " + status + ")." : "Unable to load URL.");
           }
           try {
-            callback(request.response, filename, options);
+            var response = request.response;
+            if (options.result_type === "arraybuffer") response = decodeFile(response, options.maxDecodedBytes);
+            callback(response, filename, options);
           } catch (error) {
             // Retain the failedToLoad notification used by CBRAIN.
             requestFailed(options, "Unable to process downloaded data.", true);

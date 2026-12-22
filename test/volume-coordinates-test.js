@@ -404,7 +404,7 @@
   });
 
   QUnit.test("Classic scalar loaders agree for files, URLs and cancelled reads", async function(assert) {
-    assert.expect(8);
+    assert.expect(12);
     var nii = niftiFixture([2, 1, 1], [1, 1, 1], 1,
       [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]], function(i) { return 17 - 38 * i; });
     var mgh = new DataView(new ArrayBuffer(288));
@@ -413,7 +413,9 @@
     mgh.setInt16(286, -21);
     async function verify(loader, prefix, bytes) {
       var url = URL.createObjectURL(new Blob([bytes]));
-      var file = new File([pako.gzip(new Uint8Array(bytes))], "test.gz");
+      var compressed = pako.gzip(new Uint8Array(bytes));
+      var zipped = URL.createObjectURL(new Blob([compressed]));
+      var file = new File([compressed], "test.gz");
       var controller = new AbortController();
       function read(kind, input) {
         var options = { signal: controller.signal, maxDecodedBytes: bytes.byteLength };
@@ -425,6 +427,14 @@
         var remote = await read("url", url);
         assert.deepEqual(Array.from(local.data), [17, -21], "gzip FileReader");
         assert.deepEqual(Array.from(remote.data), [17, -21], "XHR");
+        var remoteZip = await read("url", zipped);
+        assert.deepEqual(Array.from(remoteZip.data), [17, -21], "gzip XHR");
+        var error = await new Promise(function(resolve) {
+          var limited = { maxDecodedBytes: bytes.byteLength - 1, onError: resolve };
+          limited[prefix + "url"] = zipped;
+          loader(limited, function() { resolve(null); });
+        });
+        assert.ok(error instanceof Error, "gzip XHR enforces decoded byte limit");
         controller.abort();
         var cancelled = { signal: controller.signal };
         cancelled[prefix + "source"] = bytes;
@@ -436,6 +446,7 @@
         assert.throws(function() { loader(limited); }, RangeError, "direct reads respect the byte limit");
       } finally {
         URL.revokeObjectURL(url);
+        URL.revokeObjectURL(zipped);
       }
     }
     await verify(loaders.nifti1, "nii_", nii);
