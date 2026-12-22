@@ -40,6 +40,10 @@ test("type queries, dynamic imports, re-exports and host code obey the same boun
     ["viewer/a", 'import("../geometry/index.mjs")'],
     ["viewer/a", 'import type { Hidden } from "../geometry/record.mjs"'],
     ["viewer/surface", 'import "./panels.mjs"'],
+    ["viewer/surface", 'import("./surface-input.mjs")'],
+    ["viewer/surface-input", 'import "./panels.mjs"'],
+    ["viewer/surface-input", 'import type { Point } from "../geometry/index.mjs"'],
+    ["viewer/a", 'import "./surface-input.mjs"'],
     ["viewer/panels", 'import "./volume3d.mjs"'],
     ["viewer/a", 'import("./volume3d.mjs")'],
     ["viewer/a", 'import("../../examples/host.mjs")'],
@@ -52,7 +56,7 @@ test("type queries, dynamic imports, re-exports and host code obey the same boun
     ["viewer/a", "globalThis.fetch(url)"]
   ]) {
     const files = new Map(["viewer/panels", "viewer/volume3d", "geometry/index", "geometry/mgh",
-      "geometry/sampling", "geometry/record"].map(name => [name + ".mjs", ""]));
+      "geometry/sampling", "geometry/record", "viewer/surface-input"].map(name => [name + ".mjs", ""]));
     files.set(file + ".mjs", code);
     assert.throws(() => checkModules(files), /cannot depend on/, code);
   }
@@ -68,4 +72,14 @@ test("cycles include type-only and lazy edges, without matching comments or loca
     files.set("viewer/b.mjs", code);
     assert.throws(() => checkModules(files), /viewer\/a.mjs -> viewer\/b.mjs -> viewer\/a.mjs/);
   }
+});
+
+
+test("surface validation is a dependency-free private leaf", () => {
+  const graph = checkModules(new Map([
+    ["viewer/surface.mjs", 'import { validateShapeBuffers } from "./surface-input.mjs"'],
+    ["viewer/surface-input.mjs", "export function validateShapeBuffers() {}"]
+  ]));
+  assert.deepEqual([...graph.get("viewer/surface.mjs")], ["viewer/surface-input.mjs"]);
+  assert.equal(graph.get("viewer/surface-input.mjs").size, 0);
 });

@@ -13,6 +13,10 @@ const { packages, privateGeometry, lazyVolume, hostGlobals } = policy;
 function allowed(file, target, kind) {
   const [from, source] = file.split("/");
   const [to, name] = target.split("/");
+  // The isolated validator is a leaf used only by the surface adapter.
+  // No dependency on the slice viewer, geometry, rendering or host code.
+  if (file === "viewer/surface-input.mjs") return false;
+  if (target === "viewer/surface-input.mjs") return file === "viewer/surface.mjs" && kind !== "dynamic";
   if (from !== to) {
     if (!packages[from].includes(to)) return false;
     if (publicGeometry.has(name)) return name !== "index.mjs" || kind === "type";

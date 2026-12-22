@@ -259,3 +259,21 @@ rows are updated after comparing the paired version-only diffs, not as human
 scientific or linguistic approval. The previous dev.53 evaluation remains
 frozen. macOS P2 Markdown CI was cancelled before execution on two attempts;
 the next branch revision runs the applicable checks again.
+
+### P2 — Surface module boundary review
+
+Extract only the input validation for indexed shapes, normals and segment
+endpoint colours into `src/viewer/surface-input.mts`. This has no renderer
+dependency, validates before allocation, and preserves the original byte
+range for validated signed GIFTI indices. Public interfaces remain in
+`surface.mts`; renderer attribute attachment, scalar edits, picks, annotations,
+model poses and disposal remain together because event re-entrancy and resource
+ownership make a larger split risky without a demonstrated benefit.
+
+Regression tests check borrowed buffer identity, index range and rejected
+inputs before any renderer access; existing Three.js lifetime and picking
+tests remain intact. The architecture check permits precisely this new
+private leaf and rejects all of its imports and unrelated callers.
+Private viewer dev.60 retains geometry dev.37. The
+two updated guide freshness rows reflect only the archive version, not human
+approval. macOS CI on the preceding viewer-state revision remains incomplete.

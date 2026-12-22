@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Point } from "../geometry/voxel-geometry.mjs";
+import { validateShapeBuffers, validateSurfaceNormals, validateSegmentColors } from "./surface-input.mjs";
 
 /** Borrowed, immutable XYZ triples in file order. Indices refer to original vertices. */
 export interface IndexedShape {
@@ -129,41 +130,6 @@ export interface SurfaceModel<G, O> {
   dispose(): void;
 }
 
-function buffers({ vertices, indices, colors }: IndexedShape, size: 2 | 3) {
-  const count = vertices.length / 3;
-  if (
-    !(vertices instanceof Float32Array) ||
-    !Number.isInteger(count) ||
-    count < size ||
-    !vertices.every(Number.isFinite)
-  )
-    throw new RangeError("Expected finite XYZ triples");
-  if (
-    !(indices instanceof Uint16Array || indices instanceof Uint32Array || indices instanceof Int32Array) ||
-    !indices.length ||
-    indices.length % size ||
-    indices.some(index => index < 0 || index >= count)
-  ) {
-    throw new RangeError(size === 2 ? "Expected valid indexed segments" : "Expected valid indexed triangles");
-  }
-  if (indices instanceof Uint16Array && indices.includes(65535)) {
-    throw new RangeError("Use Uint32 indices for WebGL2's reserved restart index");
-  }
-  // GIFTI supplies signed indices. After validating every ID, reuse the
-  // exact byte range as an unsigned WebGL element array without a copy.
-  if (indices instanceof Int32Array) {
-    indices = new Uint32Array(indices.buffer, indices.byteOffset, indices.length);
-  }
-  if (
-    colors !== undefined &&
-    (!(colors instanceof Float32Array) ||
-      (colors.length !== 4 && colors.length !== 4 * count) ||
-      !colors.every(c => c >= 0 && c <= 1))
-  )
-    throw new RangeError("Expected RGBA colours in [0, 1]");
-  return { vertices, indices, colors, count, size };
-}
-
 interface MeshEngine<A extends Attribute, M extends MeshMaterial, O extends Renderable<A>> {
   BufferAttribute: AttributeConstructor<A>;
   MeshPhongMaterial: new () => M;
@@ -175,22 +141,9 @@ export function createSurface<A extends Attribute, M extends MeshMaterial, O ext
   three: MeshEngine<A, M, O>,
   input: IndexedSurface
 ): SurfaceHandle<O> {
-  const data = buffers(input, 3);
+  const data = validateShapeBuffers(input.vertices, input.indices, input.colors, 3);
   const { normals, cornerNormals } = input;
-  if (
-    normals !== undefined &&
-    (!(normals instanceof Float32Array) || normals.length !== data.vertices.length || !normals.every(Number.isFinite))
-  ) {
-    throw new RangeError("Expected one finite normal per vertex");
-  }
-  if (
-    cornerNormals !== undefined &&
-    (!(cornerNormals instanceof Float32Array) ||
-      cornerNormals.length !== data.indices.length * 3 ||
-      !cornerNormals.every(Number.isFinite))
-  ) {
-    throw new RangeError("Expected one finite normal per triangle corner");
-  }
+  validateSurfaceNormals(normals, cornerNormals, data.vertices.length, data.indices.length);
   const fill = new three.MeshPhongMaterial();
   const lines = new three.MeshPhongMaterial();
   lines.wireframe = true;
@@ -430,16 +383,9 @@ export function createLineSegments<A extends Attribute, M extends Material, O ex
     readonly cornerColors?: Float32Array;
   }
 ): ShapeHandle<O> {
-  const data = buffers(input, 2);
+  const data = validateShapeBuffers(input.vertices, input.indices, input.colors, 2);
   const { cornerColors } = input;
-  if (
-    cornerColors !== undefined &&
-    (!(cornerColors instanceof Float32Array) ||
-      cornerColors.length !== data.indices.length * 4 ||
-      !cornerColors.every(c => c >= 0 && c <= 1))
-  ) {
-    throw new RangeError("Expected RGBA colours per segment endpoint in [0, 1]");
-  }
+  validateSegmentColors(cornerColors, data.indices.length);
   const material = new three.LineBasicMaterial();
   const object = new three.LineSegments(undefined, material);
   const { api } = bindShape(three.BufferAttribute, data, object, [material], { cornerColors });
@@ -498,7 +444,7 @@ function copyCorners(
 function attachBuffers<A extends Attribute>(
   BufferAttribute: AttributeConstructor<A>,
   geometry: Geometry<A>,
-  { vertices, indices, colors, count }: ReturnType<typeof buffers>,
+  { vertices, indices, colors, count }: ReturnType<typeof validateShapeBuffers>,
   expanded: boolean,
   cornerColors?: Float32Array
 ) {
@@ -538,7 +484,7 @@ function attachBuffers<A extends Attribute>(
 
 function bindShape<A extends Attribute, O extends Renderable<A>>(
   BufferAttribute: AttributeConstructor<A>,
-  data: ReturnType<typeof buffers>,
+  data: ReturnType<typeof validateShapeBuffers>,
   object: O,
   materials: Material[],
   {

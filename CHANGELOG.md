@@ -18,6 +18,9 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Private viewer dev.60 isolates surface input validation from host renderer
+  allocation. Surface picking, rendering and resource ownership are unchanged.
+
 - Private viewer dev.59 on the simplification branch extracts finding and
   display preparation without changing session records or public APIs. Frozen
   dev.53 and the human reviews remain unchanged.

@@ -334,7 +334,7 @@ Après un saut en attente ou pendant la lecture, écoutez l’événement `error
 à l’étape `playback`. Actualisez le bouton selon `viewer.playing`. Aucun
 changement aux imports ni aux enregistrements n’est requis.
 
-La visionneuse dev.59 est une version de développement privée avec la
+La visionneuse dev.60 est une version de développement privée avec la
 géométrie dev.37. L’anglais canadien reste la langue par défaut. Pour
 passer au français canadien dans une visionneuse déjà ouverte, importez
 `frCA` de `@brainbrowser/viewer/locales` et appelez
@@ -351,7 +351,7 @@ les appels de changement de langue. Réutilisez les messages de l’application
 hôte pour chaque étape (`stage`).
 
 Gardez la visionneuse dev.43 et la géométrie dev.29 comme référence stable.
-Comparez dev.59 à la version d’évaluation figée dev.53 pour isoler les
+Comparez dev.60 à la version d’évaluation figée dev.53 pour isoler les
 changements apportés à la visionneuse.
 
 Après configuration dans une copie complète du dépôt dérivé, comparez la

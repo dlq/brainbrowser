@@ -26,7 +26,7 @@ Place the archive beside your app’s `package.json`. In that folder run
 the following command, adjusting the filename to the version you have.
 
 ```sh
-npm install ./brainbrowser-viewer-0.0.0-dev.59.tgz
+npm install ./brainbrowser-viewer-0.0.0-dev.60.tgz
 ```
 
 [Build your first viewer](first-viewer.md) or [choose a recipe](#choose-a-recipe).
@@ -39,7 +39,7 @@ For an offline install with the app’s other dependencies already cached,
 use the following command.
 
 ```sh
-npm install --offline --ignore-scripts ./brainbrowser-viewer-0.0.0-dev.59.tgz
+npm install --offline --ignore-scripts ./brainbrowser-viewer-0.0.0-dev.60.tgz
 ```
 
 ## Build the archive from source

@@ -330,7 +330,8 @@ without rebuilding the packages.
 | Upstream compatibility preview | `0.0.0-dev.56` | `0.0.0-dev.37` |
 | Combined private preview | `0.0.0-dev.57` | `0.0.0-dev.37` |
 | CodeQL remediation preview | `0.0.0-dev.58` | `0.0.0-dev.37` |
-| Simplification branch preview | `0.0.0-dev.59` | `0.0.0-dev.37` |
+| Viewer-state simplification preview | `0.0.0-dev.59` | `0.0.0-dev.37` |
+| Surface validation preview | `0.0.0-dev.60` | `0.0.0-dev.37` |
 
 - **Git revisions** identify the checkout. Tests, CI and site-only edits
   can advance the revision without changing either package.
