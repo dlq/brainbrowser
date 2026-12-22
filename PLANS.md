@@ -17,8 +17,9 @@ This is the active plan for the fork. See the [changelog](CHANGELOG.md),
 ## Current phase · Stabilize the private build
 
 **Automated preparation passed. The public beta is still on hold.** Keep
-both npm packages private. The next work is [human review](#human-review),
-[hardware testing](#hardware-testing) and [decisions with ACES](#discussion-with-aces).
+both npm packages private. Continue private verification, [hardware testing](#hardware-testing)
+and [decisions with ACES](#discussion-with-aces). [Human scientific and linguistic
+approval](#human-review) is deferred, not waived.
 
 - **Stable reference** — [dev.43 with geometry dev.29](#reproduce-the-stable-reference).
   Use [dev.52](https://github.com/dlq/brainbrowser/tree/18d7e49f19d6e9b8a1c773ad69956cc8dab67ee5)
@@ -59,6 +60,14 @@ records the exact revision, hashes, results and open reviews. Keep it private.
   passed. Host adoption remains with BIDS Explorer and CBRAIN.
 
 ### Human review
+
+**Deferred on 2026-12-21** — Human scientific and Canadian French linguistic
+approval is postponed. The bilingual integration at `94c2869` (viewer dev.55,
+geometry dev.37) passed all 59 applicable CI jobs across push and pull request
+runs; three documentation jobs were intentionally skipped. This is automated
+verification only, not human sign-off. Keep the review items below open and
+resume them before any promotion or public beta. No new evaluation is
+promoted; frozen dev.53 remains the evaluation reference.
 
 - [ ] **Neuroimaging reviewer** — Mark [T1 landmarks](test/registration/README.md#reopen-landmarks-in-the-installed-viewer)
   independently before consulting the reference points. Check left and right,
