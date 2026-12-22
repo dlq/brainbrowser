@@ -1,37 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { waitForInput, ignoreCleanup } from "../geometry/input-wait.mjs";
 import { hostTurns } from "../geometry/viewer.mjs";
 import type { RangeReader } from "../geometry/progressive.mjs";
-
-/** A host may keep its promise pending after cancellation. Reject our wait
- * without letting that promise retain the reader, signal or abort reason.
- * A body arriving after cancellation still needs to be closed. */
-export async function waitForInput<T>(
-  signal: AbortSignal,
-  start: () => T | Promise<T>,
-  releaseLate?: (value: T) => Promise<void>
-): Promise<T> {
-  signal.throwIfAborted();
-  let stop!: () => void;
-  let pending: Promise<T> | undefined;
-  try {
-    const value = await new Promise<T>((resolve, reject) => {
-      stop = () => reject();
-      signal.addEventListener("abort", stop);
-      pending = Promise.resolve(start());
-      pending.then(resolve, reject);
-    });
-    signal.throwIfAborted();
-    return value;
-  } catch (error) {
-    if (signal.aborted && pending && releaseLate) void pending.then(releaseLate).catch(ignoreCleanup);
-    signal.throwIfAborted();
-    throw error;
-  } finally {
-    signal.removeEventListener("abort", stop);
-  }
-}
-
-export function ignoreCleanup() {}
 
 export async function* readerChunks(reader: RangeReader<AbortSignal>, chunkBytes: number, signal: AbortSignal) {
   const { size } = reader;
@@ -88,7 +58,7 @@ export function gzipDecoder(chunkBytes: number) {
     } finally {
       signal.removeEventListener("abort", turns.cancel);
       turns.cancel();
-      void reader.cancel().catch(() => {});
+      void reader.cancel().catch(ignoreCleanup);
       reader.releaseLock();
     }
   };

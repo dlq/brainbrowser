@@ -7,6 +7,7 @@ import {
   type RangeReader
 } from "./progressive.mjs";
 import { hostTurns } from "./host-turn.mjs";
+import { waitForInput, ignoreCleanup } from "./input-wait.mjs";
 
 /** The subset of a fetch Response needed for checking a range before reading its body. */
 export interface SnapshotResponse {
@@ -54,12 +55,11 @@ export function createSnapshotReader<S extends CancellationSignal = Cancellation
       throw new RangeError("Invalid snapshot range");
     if (signal.aborted) throw abortReason(signal);
     const span = offset + "-" + (offset + length - 1);
-    // A provider can abort and then throw before returning a promise.
-    // Give the caller's cancellation the same precedence as for a rejection.
-    const pending = new Promise<SnapshotResponse>(resolve => {
-      resolve(request({ Range: "bytes=" + span, "If-Match": etag }, signal));
-    });
-    const response = await waitForHeaders(pending, signal);
+    const response = await waitForInput(
+      signal,
+      () => request({ Range: "bytes=" + span, "If-Match": etag }, signal),
+      closeLateResponse
+    );
     if (!response.body) throw new Error("Missing snapshot response body");
     const reader = openChunks(response.body);
     function close() {
@@ -104,26 +104,6 @@ export function createSnapshotReader<S extends CancellationSignal = Cancellation
   return Object.freeze({ size, read });
 }
 
-// A stalled header request must not hold the reader and its host callback
-// after abort. If a response arrives late it still owns a body to cancel.
-async function waitForHeaders(pending: Promise<SnapshotResponse>, signal: CancellationSignal) {
-  let stop!: () => void;
-  try {
-    return await new Promise<SnapshotResponse>((resolve, reject) => {
-      stop = () => reject();
-      if (signal.aborted) stop();
-      else signal.addEventListener("abort", stop);
-      pending.then(resolve, reject);
-    });
-  } catch (error) {
-    if (!signal.aborted) throw error;
-    void pending.then(closeLateResponse).catch(ignoreCleanup);
-    throw abortReason(signal);
-  } finally {
-    signal.removeEventListener("abort", stop);
-  }
-}
-
 function closeLateResponse(response: SnapshotResponse) {
   if (response.body) openChunks(response.body).close();
 }
@@ -155,9 +135,6 @@ function validBudget(maxBytes: number, chunkBytes: number, maxDecodedBytes: numb
     maxDecodedBytes >= 352
   );
 }
-
-// A pending cleanup promise must not retain the reader through a closure.
-function ignoreCleanup() {}
 
 function openChunks(source: ByteStream | AsyncIterable<Uint8Array>) {
   const turns = hostTurns();

@@ -18,6 +18,9 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Private viewer dev.62 and geometry dev.39 share cancellation and late
+  input cleanup without changing public interfaces or decoding.
+
 - Private viewer dev.61 and geometry dev.38 share strict record-field
   validation without changing record schemas or diagnostics.
 

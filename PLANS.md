@@ -333,6 +333,7 @@ without rebuilding the packages.
 | Viewer-state simplification preview | `0.0.0-dev.59` | `0.0.0-dev.37` |
 | Surface validation preview | `0.0.0-dev.60` | `0.0.0-dev.37` |
 | Record validation preview | `0.0.0-dev.61` | `0.0.0-dev.38` |
+| Stream cancellation preview | `0.0.0-dev.62` | `0.0.0-dev.39` |
 
 - **Git revisions** identify the checkout. Tests, CI and site-only edits
   can advance the revision without changing either package.

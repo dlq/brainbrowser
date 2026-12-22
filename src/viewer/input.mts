@@ -12,7 +12,8 @@ import {
   type RangeReader
 } from "../geometry/progressive.mjs";
 import { loadGzipNifti, loadNiftiStream } from "../geometry/stream.mjs";
-import { gzipDecoder, ignoreCleanup, readerChunks, waitForInput } from "./byte-stream.mjs";
+import { waitForInput, ignoreCleanup } from "../geometry/input-wait.mjs";
+import { gzipDecoder, readerChunks } from "./byte-stream.mjs";
 import { inputError } from "./errors.mjs";
 
 function invalidOptions(detail: string) {

@@ -293,3 +293,26 @@ remain unchanged. Private viewer dev.61 and geometry dev.38 account for
 changed packaged bytes. Three guide freshness rows reflect version-only
 updates, not human approval. The preceding macOS CI cancellations remain
 unverified; stream cancellation and resource ownership are a separate task.
+
+### P3 — Shared cancellation and late input cleanup
+
+Use a single private, DOM-independent input-wait helper for viewer file,
+range and response-body requests and geometry snapshot headers. A cancelled
+wait rejects independently of a stalled provider. Attach only the existing
+resource-specific late cleanup callback to abandoned provider promises;
+keep the abort reason outside the pending promise race and always detach
+the abort listener. Preserve provider errors when not cancelled and the
+original cancellation reason (including null) when cancelled.
+
+Keep reader/iterator ownership with the existing stream consumers: a
+native body, snapshot reader and gzip iterator have different cleanup and
+end-of-stream contracts. Do not merge these into a generic stream adapter.
+The architecture policy permits only the two viewer input modules to
+import this private helper. Regression fixtures cover reentrant abort,
+settlement before delivery, late rejection, cleanup failure, custom
+signals and listener removal; existing retention tests still apply.
+
+Private viewer dev.62 and geometry dev.39 account for changed packaged
+bytes. The bilingual version references are updated without human review
+approval. The frozen evaluation and recorded checksums remain unchanged.
+macOS runner checks are still outstanding; do not weaken or remove them.

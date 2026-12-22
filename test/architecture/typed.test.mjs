@@ -39,6 +39,7 @@ test("type queries, dynamic imports, re-exports and host code obey the same boun
     ["viewer/a", 'export * from "../geometry/mgh.mjs"'],
     ["viewer/a", 'import("../geometry/index.mjs")'],
     ["viewer/a", 'import type { Hidden } from "../geometry/record.mjs"'],
+    ["viewer/a", 'import "../geometry/input-wait.mjs"'],
     ["viewer/surface", 'import "./panels.mjs"'],
     ["viewer/surface", 'import("./surface-input.mjs")'],
     ["viewer/surface-input", 'import "./panels.mjs"'],
@@ -56,7 +57,7 @@ test("type queries, dynamic imports, re-exports and host code obey the same boun
     ["viewer/a", "globalThis.fetch(url)"]
   ]) {
     const files = new Map(["viewer/panels", "viewer/volume3d", "geometry/index", "geometry/mgh",
-      "geometry/sampling", "geometry/record", "viewer/surface-input"].map(name => [name + ".mjs", ""]));
+      "geometry/sampling", "geometry/record", "geometry/input-wait", "viewer/surface-input"].map(name => [name + ".mjs", ""]));
     files.set(file + ".mjs", code);
     assert.throws(() => checkModules(files), /cannot depend on/, code);
   }
