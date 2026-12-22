@@ -81,3 +81,10 @@ test("localized dates and clock times require an explicit zone and a real instan
   assert.throws(() => fr.dateTime(new Date(NaN), toronto), RangeError);
   assert.throws(() => fr.dateTime("2025-01-01", toronto), TypeError);
 });
+
+test("French spoken indices distinguish frame 4 from zero-based index 3", () => {
+  assert.equal(fr.text("storedVoxel", { coordinates: fr.list([25, 24, 24]), frame: 3, value: 192 }),
+    "Voxel de stockage 25; 24; 24. Indice de l’image 3. Valeur 192.");
+  assert.equal(fr.text("overlayVoxel", { frame: 0, value: 1 }),
+    "Indice de l’image superposée 0. Valeur 1.");
+});

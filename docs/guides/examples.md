@@ -35,8 +35,8 @@ four times that speed. Click the plot to jump to a frame. The slider
 starts at 1 and the API starts at 0.
 
 **Show change** compares each voxel with its own eight-frame mean.
-The public example shows the 3 mm fMRI signal over a registered 1 mm T1
-reference. Purple and blue mark decreases, green and yellow mark increases.
+The public example overlays fMRI signal changes (3 mm voxels) on a T1
+reference (1 mm voxels) already in the fMRI coordinate space. Purple and blue mark decreases, green and yellow mark increases.
 Changes below 5 signal units stay grey. The colour scale saturates at
 ±12 units. These display limits have no statistical meaning. Motion,
 physiology and noise can all affect the signal. Turn off the overlay to

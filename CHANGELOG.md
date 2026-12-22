@@ -18,6 +18,10 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- In private viewer dev.55, distinguish the French spoken frame index from
+  the one-based playback number. Reconcile bilingual guides and regression
+  checks with the dev.54 localization preview. Human approvals remain open.
+
 - In private viewer dev.54, [change languages](src/viewer/README.md#change-the-viewer-language)
   without reopening a scan. Canadian English is the default. Import Canadian
   French on demand or supply your own translations. Format measurements,

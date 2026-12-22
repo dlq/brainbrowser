@@ -41,7 +41,8 @@ and the placement of shared examples. It flags missing section text and
 whole passages copied unchanged from the other language. The [technical
 checks](../../scripts/docs/facts.mjs) compare the guide’s claims with the
 package versions, NIfTI versions, file picker, memory and sample limits,
-and slice navigation keys. Check what each key does in the running example. If the code inside an example changes,
+and slice navigation keys. They also flag known misleading French terms in
+prose and catalogues. Check what each key does in the running example. If the code inside an example changes,
 check the surrounding instructions even when its section stays current.
 Run the [public and offline checks](../../test/README.md#library-consumers)
 and try the changed task in both languages. A passing check establishes
@@ -88,7 +89,7 @@ To change the built-in catalogues, edit [English](../../src/viewer/english.mts)
 and [French](../../src/viewer/french.mts) together and include [error text](errors.md#localized-error-events).
 Run `npm run test:unit` for [catalogue and formatting checks](../../test/viewer-language.test.mjs)
 and `npm run test:browser` for [live switching](../../test/verify-localization.mjs).
-The dev.54 French viewer messages were prepared with AI assistance.
+The dev.55 French viewer messages were prepared with AI assistance.
 
 ## Shared glossary
 
@@ -101,19 +102,24 @@ JSON keys and code in both editions.
 
 | Canadian English | Français canadien | Usage |
 | --- | --- | --- |
-| scan, image | image | Use *acquisition* for the act of scanning. |
+| scan, image | image, volume d’imagerie | Use *acquisition* for the act of scanning. Specify the source dataset when a frame is also discussed. |
 | T1-weighted MRI | IRM pondérée en T1 | The control reads **IRM T1**. |
 | resting-state fMRI | IRMf au repos | Keep both fMRI and IRMf searchable. |
 | slice, linked slices | coupe, coupes liées | Specify axial, sagittal or coronal when it matters. |
 | crosshair | réticule | Use *curseur* for a slider. |
+| keyboard focus, focused slice | focus clavier, coupe ayant le focus clavier | Focus is not activation, pointer position or voxel selection. |
+| focus indicator, selection | indicateur de focus clavier, sélection | Distinguish the focused control from the selected voxel or tile. |
 | voxel, stored indices | voxel, indices de stockage | Indices follow the file’s axis order and start at zero. |
+| RAS-oriented voxel indices | indices de voxel réorientés selon RAS | `rasVoxel` is an index space, not physical millimetres. |
 | world coordinates | coordonnées physiques | Give the space and units, for example RAS in millimetres. |
-| frame, time series | image, série temporelle | The first displayed image is frame index 0 in the API. |
+| frame, time series | image de la série, série temporelle | Use *image* for short controls. Not all 4D series are temporal. |
+| frame number, frame index | numéro de l’image dans la série, indice de l’image dans la série | Playback starts at 1; the API and paired QC frame-index control start at 0. |
 | signal, intensity | signal, intensité | Distinguish a sample from its colour on screen. |
 | finding, saved finding | mesure, mesure enregistrée | The record includes the source revision and selection. |
 | registration, registered images | recalage, images recalées | Matching dimensions alone cannot establish alignment. |
 | displacement field | champ de déplacement | Specify direction and units. |
 | overlay, segmentation boundaries | superposition, contours de segmentation | Identify the layer being measured. |
+| label map, label boundaries, filled labels | carte d’étiquettes, contours des régions, régions remplies | Keep the existing control labels and distinguish categorical labels from scalar intensities. |
 | checkerboard, flicker | damier, alternance | Two modes for comparing images. |
 | quality control | contrôle de qualité | Include QC in search terms. |
 | cortical mesh, vertex | maillage cortical, sommet | Distinguish a mesh vertex from a voxel. |
@@ -148,7 +154,7 @@ of translation tools and review records.
   Check idiom, terminology, numbers, links, search terms, accessible names,
   errors and recovery instructions. Exercise the public and offline editions.
   Record the English-only canvas announcements of frozen dev.53 separately.
-  In dev.54, check the French announcements and verify the spoken order
+  In dev.55, check the French announcements and verify the spoken order
   of coordinates, image numbers and decimal values. Use the [manual accessibility trials](../../test/accessibility/README.md#manual-release-checklist)
   to evaluate actual speech.
 

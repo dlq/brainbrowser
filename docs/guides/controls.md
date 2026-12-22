@@ -28,7 +28,7 @@ see [registered contrasts](inspection.md#compare-registered-contrasts).
 
 ## Keyboard controls
 
-Press **Tab** to focus a slice. **Shift + Tab** moves focus back.
+Press **Tab** until the desired slice has keyboard focus. **Shift + Tab** moves focus back.
 
 | With a slice focused | Action |
 | --- | --- |
@@ -39,16 +39,18 @@ Press **Tab** to focus a slice. **Shift + Tab** moves focus back.
 In a lightbox, Page Up and Page Down move between tiles.
 Press **Enter** or **Space** to select the focused tile.
 
-Screen reader descriptions include the slice orientation, position and
-value. Keyboard selections update a status message. Playback skips
+Screen reader descriptions include the slice orientation, position,
+zero-based frame index and value. Keyboard selections update a status message. Playback skips
 per-frame announcements.
 
 ## Follow a time series
 
 Open a 4D file in the [scan viewer](../../examples/consumer/index.html).
 Press **Play** or use the frame slider. Click the plot to jump to a frame.
-The slider starts at 1. Open **Measurement details** for the zero-based
-index, unrounded intensity and world position in millimetres when available.
+The playback slider numbers frames from 1. The API and **Measurement details**
+use zero-based frame indices: frame 4 on the slider has index 3. Measurement
+details also show the unrounded intensity and world position in millimetres
+when available.
 **Save finding** keeps one point in memory for the current scan.
 **Restore finding** verifies its value and returns to that point and frame
 in the slice view. Reopen **3D cutaway** to explore the restored location.

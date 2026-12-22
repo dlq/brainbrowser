@@ -15,7 +15,7 @@ pour le serveur local et une [archive privée de la visionneuse](installation.md
 
 [Télécharger starter.mjs](../../scripts/starters.mjs)
 
-Enregistrez le script dans le même dossier que `brainbrowser-viewer-0.0.0-dev.54.tgz`.
+Enregistrez le script dans le même dossier que `brainbrowser-viewer-0.0.0-dev.55.tgz`.
 Le script crée un dossier sur votre ordinateur sans toucher aux projets
 existants ni accéder au réseau. Le projet en HTML simple s’installe hors
 ligne. Les autres projets téléchargent leurs outils de compilation depuis npm.
@@ -44,7 +44,7 @@ projet de votre choix.
 2. Vérifiez que trois coupes s’affichent. Dans la première image, le voxel
    central (24, 24, 24) vaut **144**. Le [projet TypeScript](#typescript)
    affiche cette valeur sous les coupes.
-3. Activez une coupe et utilisez les touches fléchées. Observez le déplacement
+3. Placez le focus clavier sur une coupe et utilisez les touches fléchées. Observez le déplacement
    du réticule dans les autres coupes. Choisissez **Fermer l’image**
    (**Close scan**) pour retirer les trois coupes.
 

@@ -257,7 +257,7 @@ Un motif explicite `null` est conservé.
 
 La visionneuse dev.38 comprend la géométrie dev.28. Quand deux grilles
 partagent une origine recalée, un décalage en voxels peut distinguer des
-points arrondis aux mêmes coordonnées du monde. Revérifiez les mesures
+points arrondis aux mêmes coordonnées physiques. Revérifiez les mesures
 appariées à mi-voxel avec les images et le recalage d’origine. Un ancien
 voxel associé du mauvais côté de la limite échoue désormais à la vérification.
 Utilisez le voxel stocké pour rétablir la mesure.
@@ -326,7 +326,7 @@ Après un saut en attente ou pendant la lecture, écoutez l’événement `error
 à l’étape `playback`. Actualisez le bouton selon `viewer.playing`. Aucun
 changement aux imports ni aux enregistrements n’est requis.
 
-La visionneuse dev.54 est une version de développement privée avec la
+La visionneuse dev.55 est une version de développement privée avec la
 géométrie dev.37. L’anglais canadien reste la langue par défaut. Pour
 passer au français canadien dans une visionneuse déjà ouverte, importez
 `frCA` de `@brainbrowser/viewer/locales` et appelez
@@ -343,7 +343,7 @@ les appels de changement de langue. Réutilisez les messages de l’application
 hôte pour chaque étape (`stage`).
 
 Gardez la visionneuse dev.43 et la géométrie dev.29 comme référence stable.
-Comparez dev.54 à la version d’évaluation figée dev.53 pour isoler les
+Comparez dev.55 à la version d’évaluation figée dev.53 pour isoler les
 changements apportés à la visionneuse.
 
 Après configuration dans une copie complète du dépôt dérivé, comparez la

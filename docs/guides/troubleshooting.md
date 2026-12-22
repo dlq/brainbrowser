@@ -82,7 +82,9 @@ at the centre. At the end, the button should read **Play** again.
 
 If a frame fails to load or draw, check `viewer.selection`. A selection
 means the viewer retained a measurement. Restore the slider from
-`selection.frame` and retry when the image is available. If the selection
+`selection.frame`, accounting for its numbering convention. For the
+example’s one-based slider, use `selection.frame + 1`. Retry when the image
+is available. If the selection
 is null, clear the value, disable playback and reload the scan.
 
 ## My app reports the same failure twice

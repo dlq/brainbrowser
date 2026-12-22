@@ -59,7 +59,7 @@ dans un repère commun conservent les pas du plan précalculés.
 
 ## Transférer une paire de mesures
 
-Attribuez au recalage orienté complet un `id` opaque et stable et une
+Attribuez au recalage complet, avec son ou ses sens de transformation, un `id` opaque et stable et une
 `revision` immuable. Changez de version dès qu’une grille, un masque, un
 sens ou un vecteur change. Le recalage enregistré contient seulement
 `{ deformation: { id, revision } }`. L’application hôte doit retrouver ce
@@ -81,7 +81,7 @@ tout le champ de déplacement.
 Fournissez des observations indépendantes en millimètres RAS dans chaque
 image. Utilisez le même identifiant de protocole des deux côtés. La
 bibliothèque associe les identifiants même si les listes suivent des ordres
-différents. Elle conserve les coordonnées au-delà de la précision du voxel.
+différents. Elle conserve les coordonnées sous-voxel.
 
 <!-- code -->
 

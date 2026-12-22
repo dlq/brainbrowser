@@ -39,8 +39,8 @@ courbe pour afficher une image. La numérotation commence à 1 sur le curseur
 et à 0 dans l’API.
 
 **Afficher les variations** compare chaque voxel à sa propre moyenne sur les
-huit images. L’exemple public superpose le signal d’IRMf à 3 mm à une image
-T1 de référence à 1 mm après recalage. Le violet et le bleu indiquent une
+huit images. L’exemple public superpose les variations du signal d’IRMf (voxels de 3 mm)
+à une image T1 de référence (voxels de 1 mm) déjà dans l’espace de l’IRMf. Le violet et le bleu indiquent une
 baisse, le vert et le jaune une hausse. Les variations de moins de 5 unités
 de signal restent en gris. L’échelle de couleurs sature à ±12 unités.
 Ces seuils d’affichage n’ont aucune signification statistique. Les mouvements,
@@ -59,7 +59,7 @@ visionneuse**, puis **Enregistrer une mesure**.
 ## Reproduire une mesure enregistrée
 
 [Enregistrez une mesure](../../examples/consumer/findings.html), choisissez
-un autre point, puis rétablissez la mesure. Développez **JSON enregistré**
+un autre point, puis rétablissez la mesure. Dépliez la section **JSON enregistré**
 pour examiner la révision de la source, les coordonnées et la valeur mesurée.
 
 [Reproduire une mesure](reproducibility.md) · [Code de la page des mesures](../../examples/consumer/findings.mjs) · [Vérifier les mesures entre applications hôtes](../../src/viewer/README.md#portable-findings)

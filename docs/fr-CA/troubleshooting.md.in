@@ -92,8 +92,10 @@ nouveau indiquer **Lecture**.
 
 En cas d’échec du chargement ou du rendu d’une image, vérifiez
 `viewer.selection`. Si une sélection existe, la visionneuse a conservé une
-mesure. Rétablissez le curseur à partir de `selection.frame` et réessayez
-quand l’image sera disponible. Si la sélection est nulle, effacez la valeur,
+mesure. Rétablissez la position du curseur à partir de `selection.frame`, en tenant
+compte de sa convention de numérotation. Pour le curseur de l’exemple,
+qui commence à 1, utilisez `selection.frame + 1`. Réessayez quand l’image
+sera disponible. Si la sélection est nulle, effacez la valeur,
 désactivez la lecture et rechargez le fichier.
 
 ## Mon application signale la même erreur deux fois
@@ -134,7 +136,7 @@ Le moteur de rendu facultatif exige WebGL2, `ResizeObserver` et un contexte
 graphique fonctionnel. Vérifiez le chargement du module dynamique et
 l’[espace disponible pour le panneau 3D](embedding.md#size-the-3d-panel).
 Dans la feuille de style de l’application hôte, conservez un indicateur de
-focus visible pour la navigation au clavier.
+focus clavier visible pour la navigation au clavier.
 
 ## L’exportation en PNG échoue
 

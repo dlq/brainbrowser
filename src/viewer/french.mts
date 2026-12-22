@@ -18,11 +18,11 @@ export const french = Object.freeze({
   sliceInstructions:
     "Les flèches déplacent le réticule dans la coupe. Page préc. et Page suiv. changent de coupe. Début et Fin affichent la première et la dernière coupe.",
   lightboxInstructions: "Entrée ou Espace sélectionne cette coupe.",
-  storedVoxel: "Voxel de stockage {coordinates}. Image {frame}. Valeur {value}.",
-  overlayVoxel: "Image de superposition {frame}. Valeur {value}.",
+  storedVoxel: "Voxel de stockage {coordinates}. Indice de l’image {frame}. Valeur {value}.",
+  overlayVoxel: "Indice de l’image superposée {frame}. Valeur {value}.",
   outsideImage: "En dehors de l’image.",
   unavailable: "indisponible",
-  waitingForFrame: "En attente de l’image",
+  waitingForFrame: "En attente de l’image de la série",
   volume: "Volume 3D",
   volumeControls:
     "Les flèches font pivoter le volume. Les touches plus et moins règlent le zoom. Entrée ou Espace active la visée.",

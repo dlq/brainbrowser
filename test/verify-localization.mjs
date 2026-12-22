@@ -70,7 +70,7 @@ export async function verifyLocalization(page) {
         "French caption, descriptions and stable keyboard focus");
       now = 500;
       await tick();
-      check(viewer.selection.value === 40.125 && viewer.playing && info(canvas).includes("40,125") &&
+      check(viewer.selection.value === 40.125 && viewer.playing && info(canvas).includes("Indice de l’image 1. Valeur 40,125") &&
         !status.textContent, "Playback keeps numeric data and does not announce each frame");
       viewer.pause();
       press(canvas, "ArrowRight");
@@ -95,7 +95,7 @@ export async function verifyLocalization(page) {
         style: { kind: "labels", color: [255,0,0] },
         source: { id: "mask", revision: "1" }, registration: "same-world" });
       viewer.setLocale("fr-CA", frCA);
-      check(name(canvas).includes("Mosaïque") && info(canvas).includes("superposition") &&
+      check(name(canvas).includes("Mosaïque") && info(canvas).includes("Indice de l’image superposée 0.") &&
         keys(canvas).includes("Enter Space"), "Translated lightbox and registered overlay");
       viewer.setOverlay(null);
 

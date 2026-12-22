@@ -3,7 +3,7 @@
 Sélectionnez un point dans l’exemple public et passez de la convention
 **Neurologique** à la convention **Radiologique**. Les vues axiale et
 coronale s’inversent de gauche à droite. Les indices stockés et les
-coordonnées du monde restent fixes. Le code ci-dessous illustre l’effet
+coordonnées physiques restent fixes. Le code ci-dessous illustre l’effet
 de l’ordre des axes sur les indices à l’aide d’une grille synthétique.
 
 Le [sélecteur expérimental](../../src/geometry/nifti-affine.mts) traite les
@@ -21,7 +21,7 @@ dans Node ou dans une application Web.
 ## Choisir une transformation
 
 Chaque forme facultative a son propre code numérique et une matrice qui
-convertit les **centres des voxels stockés** en coordonnées du monde dans
+convertit les **centres des voxels stockés** en coordonnées physiques dans
 les unités spatiales d’origine. Fournissez la qform sous forme de matrice
 déjà développée qui tient compte de qfac, de l’espacement des voxels et
 des décalages. Les matrices contiennent trois ou quatre lignes de quatre
@@ -56,14 +56,14 @@ inverse, ou deux valeurs nulles et le motif de l’échec. Un pivotage
 partiel distingue les [directions presque parallèles](../../test/nifti-affine.test.mjs)
 des [lignes dépendantes](../../test/nifti-codec.test.mjs). La fonction
 rejette les blocs linéaires singuliers, les nombres de conditionnement
-en norme infinie supérieurs à 10¹² et les inverses non finies. Le seuil
-et les tolérances sont des choix initiaux d’implémentation. Ils ne
+en norme infinie supérieurs à 10¹² et les matrices inverses contenant des
+valeurs non finies. Le seuil et les tolérances sont des choix initiaux d’implémentation. Ils ne
 déterminent pas la validité d’un fichier NIfTI.
 
 Pour des matrices décodées à partir d’autres formats, l’application hôte
 peut appeler `toMillimeters(checked.matrix, units)` du même module après
 `checked = validateAffine(matrix)`. La fonction met à l’échelle les trois
-lignes des coordonnées du monde, translation comprise, puis renvoie un
+lignes des coordonnées physiques, translation comprise, puis renvoie un
 nouveau résultat de validation. Une matrice absente ou des unités non
 prises en charge donnent une valeur nulle.
 
@@ -72,8 +72,8 @@ prises en charge donnent une valeur nulle.
 [createVoxelGeometry](../../src/geometry/voxel-geometry.mts) accepte des
 dimensions entières positives dans l’ordre du fichier et le résultat
 du sélecteur ou un objet `{ affine, units }` fourni par l’application hôte.
-Les axes du monde de la transformation affine doivent pointer vers la
-droite, l’avant et le haut. Convertissez les autres conventions avant
+Les axes physiques de la transformation affine doivent pointer vers la
+droite, l’avant et le haut (RAS). Convertissez les autres conventions avant
 l’appel. La géométrie conserve une copie immuable sans réordonner les
 données de l’image.
 
@@ -85,9 +85,10 @@ données de l’image.
   L’algorithme évalue les six permutations possibles en faisant la somme
   des valeurs absolues des composantes normalisées des axes. Si l’écart
   entre les deux meilleurs scores ou la valeur absolue d’une composante
-  retenue ne dépasse pas 10⁻⁶, il signale `ambiguous-orientation` sans
-  afficher de coordonnées RAS. Cette règle prudente est propre au
-  prototype. Les images obliques conservent leur grille d’origine.
+  retenue ne dépasse pas 10⁻⁶, il signale `ambiguous-orientation` et ne
+  fournit pas d’indices de voxel réorientés selon RAS. Cela ne rend pas
+  nécessairement `worldMM` indisponible. Cette règle prudente est propre
+  au prototype. Les images obliques conservent leur grille d’origine.
 - `worldMM` utilise la transformation affine complète et son inverse.
   L’absence d’unités désactive cet espace. Une transformation absente
   ou invalide laisse uniquement les indices stockés. Les diagnostics

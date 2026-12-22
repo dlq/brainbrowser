@@ -1,6 +1,6 @@
 {
   "name": "@brainbrowser/viewer",
-  "version": "0.0.0-dev.54",
+  "version": "0.0.0-dev.55",
   "description": "Embeddable linked slice and WebGL2 volume viewer",
   "private": true,
   "homepage": "https://dlq.ca/brainbrowser/",

@@ -5,7 +5,7 @@ Cliquez dans une coupe ou touchez-la pour déplacer le réticule. Pour suivre
 une structure, faites glisser le réticule avec la souris. Les trois coupes
 se croisent au point choisi.
 
-Dans les exemples, sélectionnez une coupe au clavier pour entendre
+Dans les exemples, placez le focus clavier sur une coupe pour entendre
 sa position, la valeur du voxel et les commandes en français avec un
 lecteur d’écran. Le changement de langue de cette page recharge l’exemple.
 
@@ -30,10 +30,10 @@ consultez la section [Comparer des contrastes recalés](inspection.md#compare-re
 
 ## Commandes au clavier
 
-Appuyez sur **Tab** pour activer une coupe. **Maj + Tab** vous ramène
-à l’élément précédent.
+Appuyez sur **Tab** jusqu’à ce que la coupe souhaitée ait le focus clavier.
+**Maj + Tab** ramène le focus à l’élément précédent.
 
-| Touche dans la coupe active | Action |
+| Touche lorsque la coupe a le focus clavier | Action |
 | --- | --- |
 | Flèches | Déplacer le réticule d’un voxel dans la direction indiquée à l’écran. |
 | Page préc. ou Page suiv. | Passer à la coupe précédente ou suivante. |
@@ -41,10 +41,11 @@ Appuyez sur **Tab** pour activer une coupe. **Maj + Tab** vous ramène
 
 En mode mosaïque, Page préc. et Page suiv. permettent de passer d’une
 vignette à l’autre. Appuyez sur **Entrée** ou **Espace** pour sélectionner
-la vignette active.
+la vignette qui a le focus clavier.
 
 Les descriptions destinées aux lecteurs d’écran précisent l’orientation
-de la coupe, la position et la valeur. Chaque sélection au clavier met à
+de la coupe, la position, l’indice de l’image (à partir de 0) et la valeur.
+Chaque sélection au clavier met à
 jour un message d’état. Pendant la lecture, les images défilent sans
 annonce individuelle.
 
@@ -52,12 +53,14 @@ annonce individuelle.
 
 Ouvrez un fichier 4D dans la [visionneuse](../../examples/consumer/index.html).
 Choisissez **Lecture**, déplacez le curseur ou cliquez sur le graphique pour
-passer à une image. La numérotation du curseur commence à 1. Ouvrez **Détails
-de la mesure** pour consulter l’indice à partir de zéro, l’intensité exacte
-et, si possible, les coordonnées physiques en millimètres. **Enregistrer une mesure**
+passer à une image de la série. Le curseur de lecture numérote les images
+à partir de 1. Dans l’API et sous **Détails de la mesure**, l’indice de
+l’image commence à 0 : l’image 4 correspond à l’indice 3. Cette section
+indique aussi la valeur d’intensité non arrondie et, si elles sont
+disponibles, les coordonnées physiques en millimètres. **Enregistrer une mesure**
 garde un point en mémoire pour le fichier ouvert. **Rétablir la mesure** vérifie la
-valeur et revient à ce point et à cette image dans les coupes. Rouvrez
-**Coupe 3D** pour explorer la région.
+valeur et revient à ce point et à l’image correspondante de la série dans
+les coupes. Rouvrez **Coupe 3D** pour explorer la région.
 
 La lecture d’un fichier local vise deux images par seconde. Le temps écoulé,
 lorsqu’il est disponible, provient du fichier. Au-delà de 4 096 images,
@@ -76,9 +79,9 @@ les images partagent le même espace, puis choisissez **Ouvrir l’image B**.
 Elle ne calcule aucun recalage.
 
 Essayez **Intensité**, **Contours des régions** ou **Régions remplies** et
-modifiez l’opacité. Une image unique reste fixe. Une série doit compter
-autant d’images que A et suit l’indice de l’image de A. Vérifiez vous-même
-la synchronisation des acquisitions. Seules les coupes affichent la
+modifiez l’opacité. Une image ne contenant qu’un seul volume reste fixe.
+Une série doit compter autant d’images que A et suit l’indice de l’image
+dans la série A. Vérifiez vous-même la synchronisation des acquisitions. Seules les coupes affichent la
 superposition. Le graphique, la mesure enregistrée et la vue 3D utilisent A.
 Choisissez **Retirer B** avant une autre comparaison. Pour essayer le damier,
 l’alternance et la vérification par paires, utilisez les images de référence
@@ -91,7 +94,8 @@ Dans la [visionneuse](../../examples/consumer/index.html), choisissez
 coupe 3D si elle est active. Vérifiez si le fichier contient des éléments
 identifiants avant de le partager. Le PNG exclut le graphique du signal et
 le fond anatomique de 1 mm de l’exemple public d’IRMf. Choisissez
-**Enregistrer une mesure** pour garder la position et l’image de la mesure dans cet onglet.
+**Enregistrer une mesure** pour conserver dans cet onglet la position du voxel
+et l’indice de l’image dans la série.
 
 ## Lire la valeur du voxel
 
@@ -100,8 +104,8 @@ le fond anatomique de 1 mm de l’exemple public d’IRMf. Choisissez
 courante. Le réglage du contraste ne change pas la mesure.
 
 Les repères au bord des coupes indiquent la gauche et la droite (L/R),
-l’avant et l’arrière (A/P), le haut et le bas (S/I). Si vous voyez **i**,
-**j** et **k**, la visionneuse a seulement pu déterminer l’ordre de stockage.
+l’avant et l’arrière (A/P), les directions supérieure et inférieure (S/I).
+Si vous voyez **i**, **j** et **k**, la visionneuse a seulement pu déterminer l’ordre de stockage.
 Vérifiez les [coordonnées de l’image](../formats/nifti-affine.md) avant de
 comparer des positions entre plusieurs images.
 
@@ -119,7 +123,8 @@ coupes et à lire une série.
 ## IRMf au repos
 
 Choisissez un point et lancez la **Lecture**. Pour examiner une image,
-cliquez sur le graphique ou activez le curseur et utilisez les flèches.
+cliquez sur le graphique ou placez le focus clavier sur le curseur et
+utilisez les touches fléchées.
 Les [couleurs](examples.md#playback) indiquent l’écart à la moyenne des
 huit images pour chaque voxel. Désactivez **Afficher les variations** pour
 masquer l’anatomie T1 de 1 mm recalée et retrouver l’image originale de
@@ -134,8 +139,8 @@ zoomer et cliquez ou touchez l’écran pour choisir un point. Déplacez le
 réticule dans une coupe liée pour déplacer les [plans de coupe](cutaway.md).
 **Réinitialiser la vue** rétablit l’angle, la coupe et la sélection de départ.
 
-Quand le volume est actif, les flèches le font pivoter et **+** ou **−**
-règlent le zoom. Appuyez sur **Entrée** pour viser, déplacez le cercle avec
+Lorsque le volume a le focus clavier, les flèches le font pivoter et
+**+** ou **−** règlent le zoom. Appuyez sur **Entrée** pour viser, déplacez le cercle avec
 les flèches et appuyez de nouveau sur **Entrée** pour choisir le point.
 **Échap** annule la visée.
 

@@ -62,7 +62,7 @@ au clavier sans interrompre la lecture en cours. L’exemple attribue
 annonce lors d’un changement de valeur ou une annonce par image pendant la
 lecture. Gardez un nom accessible stable pour chaque section de l’application
 hôte. Le panneau 3D facultatif permet aussi la [sélection au clavier](../../src/viewer/README.md#keyboard-controls).
-Si un changement de mode masque la coupe active, le focus passe au volume.
+Si un changement de mode masque la coupe qui a le focus clavier, celui-ci passe au volume.
 La désactivation de la 3D ou la perte du contexte graphique ramène le focus
 sur une coupe visible. Une commande de l’application hôte située hors de la
 visionneuse garde le focus lors d’un changement de mode.

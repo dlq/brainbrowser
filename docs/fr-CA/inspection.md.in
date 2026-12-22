@@ -19,9 +19,9 @@ portail utilisé.
 
 Chaque intervalle couvre les images de `start` inclus à `end` exclu. Tracez
 les deux extrêmes aux images d’origine. En cas d’égalité, la première image
-l’emporte. Les échantillons de valeur « null » ou non finie sont considérés
+l’emporte. Les échantillons de valeur `null` ou non finie sont considérés
 comme manquants. Si tous les échantillons manquent, les deux extrêmes
-prennent la valeur « null ». Le calcul de l’enveloppe parcourt tous les échantillons
+prennent la valeur `null`. Le calcul de l’enveloppe parcourt tous les échantillons
 et renvoie au plus le nombre d’intervalles demandé. Les coûts de chargement
 et d’échantillonnage de la série restent les mêmes.
 
@@ -43,9 +43,9 @@ Utilisez des [images chargées](../formats/nifti-volume.md) pour `reference`,
 convertit les millimètres du repère de référence en millimètres du repère
 cible. Regroupez le libellé, l’image et les paramètres de chaque écho,
 angle de bascule, temps d’inversion ou variante du traitement. Les identifiants
-uniques conservent leur ordre d’entrée. En cas d’image absente, de recalage
-manquant ou d’indice invalide, la ligne indique une valeur manquante et le
-motif. Affichez ces lignes comme indisponibles. L’échantillonnage utilise
+uniques conservent leur ordre d’entrée. Si une image est absente, si le recalage manque ou si l’indice de l’image
+dans la série est invalide, la ligne contient une valeur `null` et le motif
+correspondant. Affichez ces lignes comme indisponibles. L’échantillonnage utilise
 le voxel le plus proche dans chaque image. Le module ne convertit pas
 automatiquement les intensités ni les unités des paramètres.
 
@@ -54,7 +54,7 @@ automatiquement les intensités ni les unités des paramètres.
 <!-- code -->
 
 Fournissez une ligne par image, les valeurs de b en s/mm² et les gradients
-dans un repère déclaré. Le tableau vérifie les indices et les effectifs.
+dans un repère déclaré. Le tableau vérifie les indices et le nombre d’éléments.
 Une image de référence sans pondération exige un vecteur nul. Pour chaque
 valeur de b positive, la norme du vecteur doit être égale à 1 à 0,0001 près.
 Appliquez la même permutation aux données d’imagerie. Utilisez `sourceFrame`

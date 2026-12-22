@@ -33,8 +33,8 @@ const selected = inspectFrame(series, bin.max.frame);
 ```
 
 Each bin covers frames from `start` inclusive to `end` exclusive. Draw both
-extrema at their original frames. For ties the first frame wins. Null and
-nonfinite samples are missing. A fully missing bin has null extrema. The
+extrema at their original frames. For ties the first frame wins. `null` and
+nonfinite samples are missing. A fully missing bin has `null` extrema. The
 envelope scans all input samples and returns at most the requested number of
 bins. Series loading and sampling costs remain unchanged.
 
@@ -65,7 +65,7 @@ An explicit affine maps reference millimetres into the target image's
 millimetres. Keep the label, frame and parameter list together for each echo,
 flip angle, inversion time or pipeline variant. Each unique ID retains its
 input order. A missing image, absent registration or invalid frame yields a
-row with a null value and a reason. Display these rows as unavailable.
+row with a `null` value and a reason. Display these rows as unavailable.
 Sampling uses the nearest voxel in each image. The module performs no
 automatic intensity or parameter unit conversion.
 

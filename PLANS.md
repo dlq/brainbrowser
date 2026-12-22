@@ -27,7 +27,8 @@ both npm packages private. The next work is [human review](#human-review),
   Rebuild the [private kit](docs/guides/candidate-inventory.md#assemble-the-dev53-evaluation-kit)
   at `3888a22` and verify the [pinned hashes](test/private-build/references.json).
   Its ZIP SHA-256 is `48b011fcb7ddcc4896e0cb0c128da71a380973eb20510e6fd15f88f43bc4a71d`.
-- **Private development** — Viewer dev.54 builds on geometry dev.37.
+- **Private development** — Viewer dev.55 reconciles the dev.54 localization
+  preview and bilingual documentation audit on geometry dev.37.
   Test [viewer languages](src/viewer/README.md#change-the-viewer-language)
   against frozen dev.53 before promoting any new evaluation. Keep the same
   anonymous measurements and findings through each language switch.
@@ -246,12 +247,12 @@ and installed examples in step with every private build.
   [the public site and installed recipes](test/README.md#library-consumers)
   when changing examples, the search index, API documentation or starters.
   Keep demonstration overlays separate from measured samples. Record
-  whether a trial uses the frozen dev.53 examples or the dev.54 preview.
+  whether a trial uses the frozen dev.53 examples or the dev.55 preview.
 - Keep [Canadian English and French](docs/design/pages.md#maintain-both-languages)
   aligned with the [shared glossary](docs/design/localization.md#shared-glossary)
   and review changed sections before updating the translation baseline.
   Include a francophone participant in the usability checks.
-  In dev.54 verify localized canvas labels, keyboard instructions,
+  In dev.55 verify localized canvas labels, keyboard instructions,
   recovery messages, decimal separators, durations and timestamps with
   screen readers in both languages. Review a right-to-left catalogue with
   a fluent speaker and check orientation on an asymmetric scan.
@@ -292,7 +293,8 @@ without rebuilding the packages.
 | Stable private reference | `0.0.0-dev.43` | `0.0.0-dev.29` |
 | Historical comparison | `0.0.0-dev.52` | `0.0.0-dev.37` |
 | Frozen private evaluation | `0.0.0-dev.53` | `0.0.0-dev.37` |
-| Private development | `0.0.0-dev.54` | `0.0.0-dev.37` |
+| Previous localization preview | `0.0.0-dev.54` | `0.0.0-dev.37` |
+| Private development | `0.0.0-dev.55` | `0.0.0-dev.37` |
 
 - **Git revisions** identify the checkout. Tests, CI and site-only edits
   can advance the revision without changing either package.

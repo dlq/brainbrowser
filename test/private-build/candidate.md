@@ -1,4 +1,4 @@
-# BrainBrowser private development preview · viewer dev.54
+# BrainBrowser private development preview · viewer dev.55
 
 Keep this kit private. It includes geometry dev.37, bilingual documentation
 and four synthetic examples. It includes no scans or classic viewer binaries.
@@ -8,7 +8,8 @@ Keep the stable build and the frozen evaluation available for rollback.
 | --- | --- | --- | --- |
 | Stable reference | dev.43 | dev.29 | `7b02c3b6d4fa727818a26e9236eb9269eb69973a` |
 | Frozen evaluation | dev.53 | dev.37 | `3888a226a79d40d6482b5cde644ae32f7650822b` |
-| This preview | dev.54 | dev.37 | `@REVISION@` |
+| Previous localization preview | dev.54 | dev.37 | `289e39f4f68e4fcfa366e7f95cac0514e1001870` |
+| This preview | dev.55 | dev.37 | `@REVISION@` |
 
 ## Try it offline
 
@@ -40,13 +41,44 @@ For an embedding trial start with the [local quick start](http://127.0.0.1:8012/
 In an isolated project, substitute the absolute path to this kit.
 
 ```sh
-npm install --offline --ignore-scripts --no-audit --no-fund /path/to/kit/docs/brainbrowser-viewer-0.0.0-dev.54.tgz
+npm install --offline --ignore-scripts --no-audit --no-fund /path/to/kit/docs/brainbrowser-viewer-0.0.0-dev.55.tgz
 ```
 
 Use `@brainbrowser/viewer/geometry` with this viewer. For a separate
 headless project install `docs/brainbrowser-geometry-0.0.0-dev.37.tgz`
 instead. Record where you needed help to install, open an image, inspect
 a voxel and dispose of the viewer.
+
+## Bilingual review protocol
+
+Use the same fixture in both languages. Review the French procedure first,
+without consulting the English result. Record the public-site UI revision
+separately from this private preview; do not treat a published dev.53
+screen-reader message as evidence for dev.55.
+
+| Task / tâche | Expected / résultat attendu |
+| --- | --- |
+| Public T1: centre, right arrow, left arrow / centre, flèche droite, flèche gauche | (88, 96, 88): 48; (89, 96, 88): 39; (88, 96, 88): 48 |
+| Offline centre, frames 1–4 / centre hors ligne, images 1 à 4 | (24, 24, 24): 144, 160, 176, 192 |
+| Offline axial focus, right arrow / focus clavier sur la coupe axiale, flèche droite | (25, 24, 24): 144; focus stays on the canvas |
+| Seek image 4, save, change position/frame, restore / image 4, enregistrer, déplacer, rétablir | (25, 24, 24), API index 3, value 192; slider 4; French announcement « Indice de l’image 3 » |
+| Change language during playback / changer de langue pendant la lecture | Source, frame, stored voxel, intensity, serialized finding and focus unchanged |
+| Reject a truncated synthetic file / refuser un fichier synthétique tronqué | Localized recovery message, no stale value; reopen sample successfully |
+
+Check laterality, axis order, physical millimetres, stored/RAS index spaces,
+contrast versus intensity, overlay alignment warnings, accessible control
+names and recovery terminology against the actual display. Do not use
+personal scans or identifying output.
+
+| Role / rôle | Reviewer, date, revision / personne, date, révision | Decision / décision | Evidence / preuve |
+| --- | --- | --- | --- |
+| Scientific / scientifique | | Pending / en attente | |
+| Canadian French linguistic / linguistique (fr-CA) | | Pending / en attente | |
+
+For each task record the browser, OS, input method, expected and actual
+result, pass/fail/untested, and correction or retest owner. The AI-assisted
+audit and automated checks are not human approval. See
+`docs/design/localization.md` for the complete review record.
 
 ## Rebuild from matching source
 
@@ -73,7 +105,7 @@ python3 -I test/private-build/candidate.py --verify /path/to/kit.zip
 
 Keep the same device, fixtures and settings between runs. Use the Git
 revisions above in separate checkouts. Start with the same task on dev.53,
-compare dev.54 and check any differences against dev.43. Follow these
+compare dev.55 and check any differences against dev.43. Follow these
 protocols in the preview checkout.
 
 - [ ] **Anatomy.** Have an independent reviewer inspect T1 landmarks,

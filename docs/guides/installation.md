@@ -26,7 +26,7 @@ Place the archive beside your app’s `package.json`. In that folder run
 the following command, adjusting the filename to the version you have.
 
 ```sh
-npm install ./brainbrowser-viewer-0.0.0-dev.54.tgz
+npm install ./brainbrowser-viewer-0.0.0-dev.55.tgz
 ```
 
 [Build your first viewer](first-viewer.md) or [choose a recipe](#choose-a-recipe).
@@ -39,7 +39,7 @@ For an offline install with the app’s other dependencies already cached,
 use the following command.
 
 ```sh
-npm install --offline --ignore-scripts ./brainbrowser-viewer-0.0.0-dev.54.tgz
+npm install --offline --ignore-scripts ./brainbrowser-viewer-0.0.0-dev.55.tgz
 ```
 
 ## Build the archive from source
@@ -70,9 +70,9 @@ Node 24 and open the printed address. These checks use the four-frame
 synthetic image. The links also select it on the public site.
 
 1. In the [file viewer](../../examples/consumer/index.html#synthetic),
-   check **Voxel 24, 24, 24 · Value 144**.
+   check that voxel `(24, 24, 24)` has value **144**.
 2. In [Playback](../../examples/consumer/playback.html#synthetic), drag
-   the slider to frame 4. The centre value should be **192**.
+   the slider to frame 4 (API index 3). The centre value should be **192**.
 3. In [Findings](../../examples/consumer/findings.html#synthetic), save
    a point, move elsewhere and restore it. Reloading clears the saved example.
 
