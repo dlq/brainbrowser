@@ -19,7 +19,7 @@ avant de choisir vos imports ou de préparer un déploiement.
 | Chargement de fichiers MINC, PNG et de surfaces | [Scripts et workers classiques](classic.md) | Déployez la visionneuse et le répertoire de workers correspondant ensemble. Gardez les originaux et comparez les sélections par identifiant de sommet. La visionneuse typée accepte aussi les volumes MINC scalaires décodés. |
 | Série DICOM locale | [Module pilote facultatif](../formats/dicom.md) | Vérifiez les limites d’entrée, la régularité, la syntaxe de transfert et les règles de traitement des pixels. Utilisez des données synthétiques jusqu’à l’examen de la confidentialité par l’équipe de l’application hôte. |
 
-Dans dev.57, les appels existants à `createLineSegments` restent compatibles.
+Dans dev.58, les appels existants à `createLineSegments` restent compatibles.
 Pour attribuer des couleurs distinctes à un sommet commun à plusieurs segments
 MNI OBJ, l’application hôte peut fournir `cornerColors` (RVBA dans l’ordre
 des indices). Conservez les tableaux de sommets et d’indices du fichier et
@@ -334,7 +334,7 @@ Après un saut en attente ou pendant la lecture, écoutez l’événement `error
 à l’étape `playback`. Actualisez le bouton selon `viewer.playing`. Aucun
 changement aux imports ni aux enregistrements n’est requis.
 
-La visionneuse dev.57 est une version de développement privée avec la
+La visionneuse dev.58 est une version de développement privée avec la
 géométrie dev.37. L’anglais canadien reste la langue par défaut. Pour
 passer au français canadien dans une visionneuse déjà ouverte, importez
 `frCA` de `@brainbrowser/viewer/locales` et appelez
@@ -351,7 +351,7 @@ les appels de changement de langue. Réutilisez les messages de l’application
 hôte pour chaque étape (`stage`).
 
 Gardez la visionneuse dev.43 et la géométrie dev.29 comme référence stable.
-Comparez dev.57 à la version d’évaluation figée dev.53 pour isoler les
+Comparez dev.58 à la version d’évaluation figée dev.53 pour isoler les
 changements apportés à la visionneuse.
 
 Après configuration dans une copie complète du dépôt dérivé, comparez la

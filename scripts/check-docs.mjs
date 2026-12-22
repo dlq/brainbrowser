@@ -25,8 +25,11 @@ function scan(directory) {
 // GitHub section links use the visible heading, with a numeric suffix for
 // collisions. Preserve repeated spaces, Unicode letters and literal underscores.
 function addHeading(anchors, heading) {
-  const base = heading.trim().toLowerCase()
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/<[^>]*>/g, "")
+  // Collect visible heading tokens, not sanitized HTML. The result is
+  // reduced to an anchor identifier below and is never rendered as markup.
+  const visible = [...heading.trim().toLowerCase().matchAll(/\[([^\]]+)\]\([^)]*\)|<[^>]*>|([^<\[]+|[<\[])/g)]
+    .map(match => match[1] ?? match[2] ?? "").join("");
+  const base = visible
     .replace(/(?<!\w)(_+)(.+?)\1(?!\w)/g, "$2")
     .replace(/[^\p{L}\p{M}\p{N}_ -]/gu, "").replaceAll(" ", "-");
   let id = base;

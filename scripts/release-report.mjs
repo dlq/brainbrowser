@@ -16,7 +16,7 @@ const matrix = (name, values) => values.map(value => name + " (" + value + ")");
 // Keep the expected matrix independent of the jobs returned by GitHub. An
 // empty or reduced matrix must not silently remove a release check.
 export const requiredJobs = {
-  "private-build": [...matrix("reproduce", systems), ...matrix("candidate", systems), "compare-kits"],
+  "private-build": [...matrix("reproduce", systems), ...matrix("candidate", systems), "frozen", "compare-kits"],
   atlas: ["atlas"],
   pages: ["build", "publish"],
   "geometry-package": ["advisories", "minc-converters", "compare-builds",
@@ -79,7 +79,7 @@ export function releaseReport(inventory, samples, runs = [], frozenSamples) {
   const linux = "candidate (ubuntu-24.04)";
   step("sourceControls", "private-build", linux, "Reject invalid source archives");
   step("sourceDownload", "private-build", linux, "Rebuild the packages from the public source download");
-  step("frozenKit", "private-build", linux, "Reproduce the frozen evaluation ZIP");
+  step("frozenKit", "private-build", "frozen", "Reproduce the frozen evaluation ZIP");
   step("matchingKits", "private-build", "compare-kits", "Require identical evaluation ZIPs on all three platforms");
   step("accessibility", "pages", "build", "Test guides and examples in Chromium, Firefox and WebKit");
   step("installedViewer", "atlas", "atlas", "Verify every scalar in stored and closest RAS order through the installed viewer");

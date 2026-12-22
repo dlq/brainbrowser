@@ -13,7 +13,7 @@ to try a synthetic scan. If you already have the archive, install it
 from the directory containing your application's `package.json`.
 
 ```sh
-npm install --offline --ignore-scripts ./brainbrowser-viewer-0.0.0-dev.57.tgz
+npm install --offline --ignore-scripts ./brainbrowser-viewer-0.0.0-dev.58.tgz
 ```
 
 The viewer includes geometry. Open `node_modules/@brainbrowser/viewer/dist/api.html`

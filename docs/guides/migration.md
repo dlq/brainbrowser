@@ -19,7 +19,7 @@ preparing a deployment.
 | MINC, PNG and surface file loading | [Classic scripts and workers](classic.md) | Deploy the viewer and matching worker directory together. Preserve the original files and compare picks by vertex ID. Decoded scalar MINC volumes can also use the typed viewer. |
 | Local DICOM series | [Optional pilot](../formats/dicom.md) | Check input limits, regularity, transfer syntax and pixel policy. Use synthetic data until the host has reviewed privacy. |
 
-For dev.57, existing `createLineSegments` calls remain compatible. Hosts
+For dev.58, existing `createLineSegments` calls remain compatible. Hosts
 that need distinct colours at a shared MNI OBJ line endpoint can pass
 `cornerColors` (RGBA in index order). Keep the file-wide vertex and index
 buffers; compare picks and scalar updates by the original vertex IDs.
@@ -304,7 +304,7 @@ Viewer dev.53 keeps geometry dev.37. If a custom clock throws at startup,
 during playback, listen for an `error` with stage `playback`. Refresh the
 button from `viewer.playing`. No import or saved record changes are needed.
 
-Viewer dev.57 is a private development preview with geometry dev.37.
+Viewer dev.58 is a private development preview with geometry dev.37.
 Canadian English remains the default. To switch an existing viewer to
 Canadian French, import `frCA` from `@brainbrowser/viewer/locales` and call
 `viewer.setLocale("fr-CA", frCA)`. Return to English with
@@ -317,7 +317,7 @@ private. When rolling back to dev.53, remove the locale import and calls,
 and use the host’s existing messages for each `stage`.
 
 Keep viewer dev.43 with geometry dev.29 as the stable reference. Compare
-dev.57 with the frozen dev.53 evaluation to isolate the viewer changes.
+dev.58 with the frozen dev.53 evaluation to isolate the viewer changes.
 
 After setup in a full checkout of the fork, compare the candidate with
 all 46 previous builds from [dev.8](https://github.com/dlq/brainbrowser/commit/a06348b7ee3b5ed5a4733d52389d0fa8536b15d7)
@@ -338,7 +338,7 @@ Run both commands below again using dev.53 as the first argument.
 ```sh
 node test/verify-rollback.mjs \
   build/viewer/brainbrowser-viewer-0.0.0-dev.43.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.57.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.58.tgz
 ```
 
 The check installs each archive offline, runs three isolated pages in
@@ -368,7 +368,7 @@ read individual modules from each archive.
 ```sh
 node test/verify-raster.mjs \
   build/viewer/brainbrowser-viewer-0.0.0-dev.43.tgz \
-  build/viewer/brainbrowser-viewer-0.0.0-dev.57.tgz
+  build/viewer/brainbrowser-viewer-0.0.0-dev.58.tgz
 ```
 
 Each build uses its own geometry and slice renderer in the same browser

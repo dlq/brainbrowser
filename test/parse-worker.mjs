@@ -34,7 +34,7 @@ async function run(build, format, data, options) {
     atob, ReadableStream, DecompressionStream,
     addEventListener(name, callback) { assert.equal(name, "message"); receive = callback; },
     importScripts(path) {
-      assert.equal(path, "workers/gifti-reader.js");
+      assert.equal(path, "gifti-reader.js");
       build.reader.runInContext(port);
     },
     postMessage(message, transfer = []) {
@@ -46,7 +46,7 @@ async function run(build, format, data, options) {
   build[format].runInContext(port);
   // The second worker receives the parsed model directly and transfers
   // its buffers back. Each build must own an independent copy.
-  await receive({ data: format === "deindex" ? structuredClone(data) : { data, options, url: "workers/" } });
+  await receive({ data: format === "deindex" ? structuredClone(data) : { data, options, url: "https://untrusted.invalid/" } });
   assert.ok(result);
   return result;
 }

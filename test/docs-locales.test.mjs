@@ -60,3 +60,11 @@ test("Canadian spelling and French text leave paths, examples and source templat
   assert.equal(site.localize(html, false), html.replace("Gray color", "Grey colour"));
   assert.equal(site.localize(html, true), html.replace("Gray color", "Couleur grise"));
 });
+
+
+test("reference script closing tags with HTML whitespace preserve and translate scripts", () => {
+  const html = '<article id="sample" data-name="sample"><h3>sample</h3></article>' +
+    '<script>status.textContent = "Open";</SCRIPT >';
+  const site = fixture({ messages: { Open: "Ouvrir" } });
+  assert.equal(site.localizeReference(html, "api.html", true), html.replace('"Open"', '"Ouvrir"'));
+});

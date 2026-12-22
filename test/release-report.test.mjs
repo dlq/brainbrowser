@@ -24,7 +24,8 @@ function fixtures() {
     let jobs = requiredJobs[name].map(title => job(title));
     if (name === "private-build") jobs = [
       job("candidate (ubuntu-24.04)", "Rehearse npm installs on loopback", "Reject invalid source archives",
-        "Rebuild the packages from the public source download", "Reproduce the frozen evaluation ZIP"),
+        "Rebuild the packages from the public source download"),
+      job("frozen", "Reproduce the frozen evaluation ZIP"),
       job("candidate (macos-15)", "Rehearse npm installs on loopback"),
       job("candidate (windows-2025)", "Rehearse npm installs on loopback"),
       ...["ubuntu-24.04", "macos-15", "windows-2025"].map(os =>
@@ -44,7 +45,7 @@ test("report separates successful automation from release approval and distingui
   assert.equal(releaseReport(inventory, undefined, fixtures(), report.frozenReplay).automated, "incomplete");
   assert.equal(releaseReport(inventory, samples, fixtures(), samples).automated, "failed");
   assert.equal(report.automated, "passed");
-  assert.equal(report.jobCount, 33);
+  assert.equal(report.jobCount, 34);
   assert.equal(releaseReport(inventory, samples, fixtures(), null).automated, "failed");
   assert.notEqual(report.references.frozen.commit, report.tested.commit);
   assert(report.tested.packages[0].matchesFrozen);
@@ -92,4 +93,16 @@ test("mismatched scientific evidence is withheld and changed packages cannot reu
   assert.equal(res.science, undefined);
   assert.throws(() => releaseReport({ ...inventory, packages: [{ ...viewer, private: true, sha256: "0".repeat(64) }] }),
     /Frozen archive changed/);
+});
+
+test("the separated frozen reproduction must succeed independently", () => {
+  const runs = fixtures();
+  const frozenJob = runs[0].jobs.find(job => job.name === "frozen");
+  frozenJob.steps[0].conclusion = "failure";
+  assert.equal(releaseReport(inventory, samples, runs).checks.frozenKit, "failure");
+  assert.equal(releaseReport(inventory, samples, runs).automated, "failed");
+  runs[0].jobs = runs[0].jobs.filter(job => job !== frozenJob);
+  const missing = releaseReport(inventory, samples, runs);
+  assert.equal(missing.checks.frozenKit, "missing");
+  assert.deepEqual(missing.ci[0].missingJobs, ["frozen"]);
 });

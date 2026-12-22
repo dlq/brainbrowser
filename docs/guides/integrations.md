@@ -15,7 +15,7 @@ server and a [private viewer archive](installation.md#get-the-viewer-archive).
 
 [Download starter.mjs](../../scripts/starters.mjs)
 
-Save the script beside `brainbrowser-viewer-0.0.0-dev.57.tgz`. The
+Save the script beside `brainbrowser-viewer-0.0.0-dev.58.tgz`. The
 script creates a new folder on your computer and leaves existing
 projects alone. It makes no network requests. The plain HTML project
 installs offline. The other projects fetch their build tools from npm.

@@ -120,3 +120,12 @@ test("missing translations, misplaced examples and broken fences cannot be appro
     assert.equal(read(), original);
   }
 });
+
+
+test("comments, bookmarks and inline code do not join neighbouring prose", t => {
+  const original = { ...guide,
+    english: "# Viewer\nOpen<!-- note\nmore -->a file. <a id=\"x\"></A >",
+    french: "# Visionneuse\nOpen a file."
+  };
+  assert.throws(() => fixture(t, [original]), /missing or identical section text/);
+});

@@ -55,7 +55,9 @@ function sections(markdown, path, french) {
 
 function prose(section) {
   return section.lines.slice(section.body).join("\n")
-    .replace(/<!--.*?-->|<a id="[^"]+"><\/a>|`[^`]+`/g, "")
+    // Prose comparison only, not HTML sanitization. Separate omitted tokens
+    // so neighbouring text cannot form a new markup token.
+    .replace(/<!--[\s\S]*?-->|<a id="[^"]+"><\/a\s*>|`[^`]+`/gi, " ")
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/\s+/g, " ").trim();
 }
 

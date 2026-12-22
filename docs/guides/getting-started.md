@@ -35,7 +35,7 @@ that embed BrainBrowser decide how they handle your files.
 ## Run the examples
 
 In the public T1 MRI example, the initial stored voxel is
-`(88, 96, 88)` and its value is **48**. In the dev.57 preview, French
+`(88, 96, 88)` and its value is **48**. In the dev.58 preview, French
 readouts separate indices with semicolons.
 Focus the axial slice and press **Right Arrow** once. The stored voxel should be
 `(89, 96, 88)` and its value should change to **39**. Press **Left Arrow** to return to the centre.

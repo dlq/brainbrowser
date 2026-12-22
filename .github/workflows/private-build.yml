@@ -82,24 +82,40 @@ jobs:
             --max-time 150 --retry 2 --output "$RUNNER_TEMP/source.zip" \
             "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/archive/$GITHUB_SHA.zip"
           python -I test/private-build/source.py "$RUNNER_TEMP/source.zip"
+  # Never execute the frozen checkout in the candidate's cache-bearing job.
+  frozen:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: test/private-build
       - name: Read the frozen evaluation pin
-        if: runner.os == 'Linux'
         id: frozen
         run: |
           node -e 'const pin = require("./test/private-build/references.json").frozen;
-            console.log("commit=" + pin.commit); console.log("digest=" + pin.kitSha256)' >> "$GITHUB_OUTPUT"
+            if (pin.commit !== "3888a226a79d40d6482b5cde644ae32f7650822b" ||
+                !/^[a-f0-9]{64}$/.test(pin.kitSha256)) process.exit(1);
+            console.log("digest=" + pin.kitSha256)' >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
-        if: runner.os == 'Linux'
         with:
           persist-credentials: false
-          ref: ${{ steps.frozen.outputs.commit }}
+          ref: 3888a226a79d40d6482b5cde644ae32f7650822b
           path: frozen
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: frozen/.nvmrc
+          package-manager-cache: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
       - name: Reproduce the frozen evaluation ZIP
-        if: runner.os == 'Linux'
         working-directory: frozen
         env:
           FROZEN_SHA256: ${{ steps.frozen.outputs.digest }}
         run: |
+          npm install --global npm@11.21.3
           npm run setup
           npm run test:release
           python -I test/private-build/candidate.py "$RUNNER_TEMP/frozen.zip"

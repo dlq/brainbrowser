@@ -272,6 +272,24 @@
     assert.strictEqual(workers[0].stops, 1);
   });
 
+  QUnit.test("inline GIFTI workers load the fixed reader from the host asset directory", async function(assert) {
+    var blobs = [];
+    BrainBrowser.config.set("worker_dir", "/assets/workers");
+    URL.createObjectURL = function(blob) {
+      blobs.push(blob);
+      return "blob:owned-" + blobs.length;
+    };
+    URL.revokeObjectURL = function() {};
+    var v = mount({});
+    requests.splice(0).forEach(function(request) { respond(request, "fixture"); });
+    var source = await Promise.all(blobs.map(function(blob) { return blob.text(); }));
+    var reader = "importScripts(" + JSON.stringify(new URL("/assets/workers/gifti-reader.js", document.baseURI).href) + ");";
+    assert.strictEqual(source.filter(function(text) { return text.startsWith(reader); }).length, 2,
+      "GIFTI shape and intensity worker bootstrap the same configured parser");
+    assert.ok(v.worker_urls.gifti_model.startsWith("blob:"));
+    assert.ok(v.worker_urls.gifti_intensity.startsWith("blob:"));
+  });
+
   QUnit.test("worker setup can be interrupted without losing another viewer's URLs", function(assert) {
     var ready = 0, created = 0;
     URL.createObjectURL = function() { return "blob:owned-" + ++created; };

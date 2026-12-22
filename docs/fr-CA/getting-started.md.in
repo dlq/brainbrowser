@@ -42,7 +42,7 @@ applications qui intègrent BrainBrowser décident du traitement de vos fichiers
 
 Dans l’exemple public d’IRM T1, la position initiale est le voxel
 `(88, 96, 88)` et sa valeur est de **48**. Les indices affichés dans la
-version dev.57 sont séparés par des points-virgules.
+version dev.58 sont séparés par des points-virgules.
 Placez le focus clavier sur la coupe axiale, puis appuyez une fois sur la
 **flèche droite**. Les indices du voxel devraient être `(89, 96, 88)` et
 sa valeur devrait être de **39**. Appuyez sur la **flèche gauche** pour

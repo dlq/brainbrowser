@@ -44,6 +44,7 @@ test("classic dependencies cannot cross viewer, host, plugin or worker boundarie
     [src + "lib/loader.js", "require('../examples/demo')"],
     [src + "workers/deindex.worker.js", "importScripts('gifti-reader.js')"],
     [gifti, "importScripts(input.url + 'other.js')"],
+    [gifti, "importScripts(input.url + 'gifti-reader.js')"],
     [gifti, "importScripts('other/' + 'gifti-reader.js')"],
     [gifti, "self.BrainBrowser"],
     [gifti, "document.body"]

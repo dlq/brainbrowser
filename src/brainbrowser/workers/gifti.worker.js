@@ -47,7 +47,7 @@
   self.addEventListener("message", async function(e) {
     var input = e.data;
     try {
-      if (!self.sax) importScripts(input.url + "gifti-reader.js");
+      if (!self.sax) importScripts("gifti-reader.js");
       var result = await parse(input.data, input.options || {});
       var transfer = result.vertices ?
         [result.vertices.buffer, result.shapes[0].indices.buffer] : [result.values.buffer];

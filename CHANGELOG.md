@@ -18,6 +18,10 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Private preview dev.58 addresses initial CodeQL findings in the private
+  build workflow, classic GIFTI worker and bilingual documentation tooling.
+  The frozen dev.53 evaluation and human approvals remain unchanged.
+
 - Combined private preview dev.57 integrates the localization and compatibility
   branches. Both remain independently reviewable; the frozen evaluation is unchanged.
 

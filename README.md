@@ -29,7 +29,7 @@ file and controls. You can also [measure a scan without a browser](src/geometry/
 and put it beside your app’s `package.json`. Run this command in that folder.
 
 ```sh
-npm install ./brainbrowser-viewer-0.0.0-dev.57.tgz
+npm install ./brainbrowser-viewer-0.0.0-dev.58.tgz
 ```
 
 Import `createViewer` from `@brainbrowser/viewer`. TypeScript declarations

@@ -730,7 +730,13 @@
         requests.delete(request);
         if (request.status >= 200 && request.status < 300 || request.status === 304) {
           try {
-            var blob = BrainBrowser.utils.createDataURL(request.response, "application/javascript");
+            var source = request.response;
+            // Blob workers have no relative script base. Resolve the pinned
+            // reader from host configuration, before any worker messages.
+            if (workers[name] === "gifti.worker.js") {
+              source = "importScripts(" + JSON.stringify(new URL("gifti-reader.js", viewer.worker_import_url).href) + ");\n" + source;
+            }
+            var blob = BrainBrowser.utils.createDataURL(source, "application/javascript");
             blobs.push(blob);
             viewer.worker_urls[name] = blob;
           } catch (error) {

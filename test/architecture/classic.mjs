@@ -13,13 +13,12 @@ const browser = ["AbortController", "AbortSignal", "cancelAnimationFrame", "Cust
   "pageYOffset", "performance", "requestAnimationFrame", "WebGLRenderingContext", "Worker", "XMLHttpRequest",
   ...["moz", "ms", "o", "webkit"].map(prefix => prefix + "RequestAnimationFrame")];
 
-// A GIFTI worker can be launched from a blob. Only its private XML parser
-// needs a script URL relative to the worker directory supplied by the host.
+// The GIFTI worker can import only the fixed sibling parser. Blob workers
+// receive the reader from the host's configured asset directory at startup.
 function importsReader(node, parent) {
   if (parent.type !== "CallExpression" || parent.callee !== node || parent.arguments.length !== 1) return false;
   const [url] = parent.arguments;
-  return url.operator === "+" && url.left.object?.name === "input" && url.left.property?.name === "url" &&
-    !url.left.computed && url.right.value === "gifti-reader.js";
+  return url.type === "StringLiteral" && url.value === "gifti-reader.js";
 }
 
 export function checkClassic(file, code, policy) {

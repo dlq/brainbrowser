@@ -120,7 +120,7 @@ export function createLocalizer({ read = catalogue, report = issue => { throw Er
       } else translated = label(key, true, file);
       return translated === key ? text : text.replace(text.trim(), () => escape(translated));
     }
-    return html.replace(/<(script|style|template|pre|code)\b[^>]*>[\s\S]*?<\/\1>|<[^>]+>|[^<]+/g, (chunk, skip) => {
+    return html.replace(/<(script|style|template|pre|code)\b[^>]*>[\s\S]*?<\/\1\s*>|<[^>]+>|[^<]+/gi, (chunk, skip) => {
       if (!chunk.startsWith("<")) return textNode(chunk);
       previous = chunk;
       if (chunk === "<dt>") term = true;
@@ -152,7 +152,8 @@ export function createLocalizer({ read = catalogue, report = issue => { throw Er
       .replace('<html lang="en">', '<html lang="' + (fr ? "fr-CA" : "en-CA") + '">')
       .replace('<header id="top">', () => '<header id="top">' + languageLink(file, fr))
       .replace("</head>", '<script defer src="language.js"></script></head>')
-      .replace(/<script>([\s\S]*?)<\/script>/, (_, js) => "<script>" + localizeScript(js, fr, file) + "</script>");
+      .replace(/(<script>)([\s\S]*?)(<\/script\s*>)/i,
+        (_, open, js, close) => open + localizeScript(js, fr, file) + close);
   }
 
   // Called after both site variants so an offline-only message is never
