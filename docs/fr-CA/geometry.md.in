@@ -55,7 +55,7 @@ Le test exécute npm pack et installe l’archive hors ligne dans une
 application temporaire. Il vérifie le code source, les fichiers de
 correspondance, les déclarations et la licence, puis exécute un exemple
 JavaScript et compile un client TypeScript en mode strict. La dernière
-commande conserve `build/geometry/brainbrowser-geometry-0.0.0-dev.37.tgz`
+commande conserve `build/geometry/brainbrowser-geometry-0.0.0-dev.38.tgz`
 pour usage local. La compilation du paquet écrit dans `src/geometry/dist`.
 La compilation distincte des tests du navigateur peut continuer à
 produire les modules dans `build/geometry`.

@@ -277,3 +277,19 @@ private leaf and rejects all of its imports and unrelated callers.
 Private viewer dev.60 retains geometry dev.37. The
 two updated guide freshness rows reflect only the archive version, not human
 approval. macOS CI on the preceding viewer-state revision remains incomplete.
+
+### P3 — Shared record-field validation
+
+Use the existing private geometry record validator for viewer session and
+nested display records. Preserve the session-specific error text, geometry
+diagnostics, exact own-key checks (including symbol and non-enumerable keys),
+and acceptance of null-prototype records. No data coercion, property reads,
+or scientific calculations are added by the shared validator.
+
+The architecture allowlist admits only the viewer state module as a caller.
+Regression fixtures check invalid fields, getter and proxy behaviour, and
+nested camera records. The existing session and geometry regression tests
+remain unchanged. Private viewer dev.61 and geometry dev.38 account for
+changed packaged bytes. Three guide freshness rows reflect version-only
+updates, not human approval. The preceding macOS CI cancellations remain
+unverified; stream cancellation and resource ownership are a separate task.

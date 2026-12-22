@@ -1,6 +1,6 @@
-# BrainBrowser private development preview · viewer dev.60
+# BrainBrowser private development preview · viewer dev.61
 
-Keep this kit private. It includes geometry dev.37, bilingual documentation
+Keep this kit private. It includes geometry dev.38, bilingual documentation
 and four synthetic examples. It includes no scans or classic viewer binaries.
 Keep the stable build and the frozen evaluation available for rollback.
 
@@ -11,7 +11,7 @@ Keep the stable build and the frozen evaluation available for rollback.
 | Previous localization preview | dev.54 | dev.37 | `289e39f4f68e4fcfa366e7f95cac0514e1001870` |
 | Localization preview | dev.55 | dev.37 | `0436f37f456ef1038673288f4d9b6b42a167096e` |
 | Compatibility preview | dev.56 | dev.37 | `8927b4d3d7be4b88dc64dfb527412b3a15d368e8` |
-| This preview | dev.60 | dev.37 | `@REVISION@` |
+| This preview | dev.61 | dev.38 | `@REVISION@` |
 
 ## Try it offline
 
@@ -43,11 +43,11 @@ For an embedding trial start with the [local quick start](http://127.0.0.1:8012/
 In an isolated project, substitute the absolute path to this kit.
 
 ```sh
-npm install --offline --ignore-scripts --no-audit --no-fund /path/to/kit/docs/brainbrowser-viewer-0.0.0-dev.60.tgz
+npm install --offline --ignore-scripts --no-audit --no-fund /path/to/kit/docs/brainbrowser-viewer-0.0.0-dev.61.tgz
 ```
 
 Use `@brainbrowser/viewer/geometry` with this viewer. For a separate
-headless project install `docs/brainbrowser-geometry-0.0.0-dev.37.tgz`
+headless project install `docs/brainbrowser-geometry-0.0.0-dev.38.tgz`
 instead. Record where you needed help to install, open an image, inspect
 a voxel and dispose of the viewer.
 
@@ -56,7 +56,7 @@ a voxel and dispose of the viewer.
 Use the same fixture in both languages. Review the French procedure first,
 without consulting the English result. Record the public-site UI revision
 separately from this private preview; do not treat a published dev.53
-screen-reader message as evidence for dev.60.
+screen-reader message as evidence for dev.61.
 
 | Task / tâche | Expected / résultat attendu |
 | --- | --- |
@@ -107,7 +107,7 @@ python3 -I test/private-build/candidate.py --verify /path/to/kit.zip
 
 Keep the same device, fixtures and settings between runs. Use the Git
 revisions above in separate checkouts. Start with the same task on dev.53,
-compare dev.60 and check any differences against dev.43. Follow these
+compare dev.61 and check any differences against dev.43. Follow these
 protocols in the preview checkout.
 
 - [ ] **Anatomy.** Have an independent reviewer inspect T1 landmarks,

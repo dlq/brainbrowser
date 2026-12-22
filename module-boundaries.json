@@ -6,7 +6,8 @@
   "privateGeometry": {
     "viewer.mjs": ["*"],
     "mgh.mjs": ["input.mjs"],
-    "sampling.mjs": ["slice-layout.mjs"]
+    "sampling.mjs": ["slice-layout.mjs"],
+    "record.mjs": ["state.mjs"]
   },
   "lazyVolume": {
     "from": "panels.mjs",

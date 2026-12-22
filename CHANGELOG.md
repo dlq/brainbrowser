@@ -18,6 +18,9 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Private viewer dev.61 and geometry dev.38 share strict record-field
+  validation without changing record schemas or diagnostics.
+
 - Private viewer dev.60 isolates surface input validation from host renderer
   allocation. Surface picking, rendering and resource ownership are unchanged.
 

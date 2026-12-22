@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { captureViewerState, restoreViewerState, type ViewerState, type SourceRef } from "../geometry/viewer-state.mjs";
 import { parseFinding } from "../geometry/finding.mjs";
+import { recordFields } from "../geometry/record.mjs";
 import type { Position, ScalarImage } from "../geometry/index.mjs";
 import { layoutSlices, normalizeSliceDisplay, type SliceDisplay } from "./slice-layout.mjs";
 import { restoreOverlay, type OverlaySource, type OverlayState, type PreparedOverlay } from "./overlay.mjs";
@@ -37,17 +38,7 @@ export interface SessionState {
   readonly overlay?: OverlayState;
 }
 
-function exact(value: unknown, keys: string[]) {
-  if (
-    !value ||
-    typeof value !== "object" ||
-    Array.isArray(value) ||
-    Reflect.ownKeys(value).length !== keys.length ||
-    keys.some(key => !Object.hasOwn(value, key))
-  ) {
-    throw new TypeError("Unexpected session fields");
-  }
-}
+const exact = recordFields("session", "Unexpected session fields");
 
 export function normalizeVolumeDisplay(input: VolumeDisplay): VolumeDisplay {
   const fields = ["camera", "window", "cutaway"];

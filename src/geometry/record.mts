@@ -8,7 +8,7 @@ export interface SourceRef {
 }
 
 // Decode only public fields. Never copy unexpected metadata or include it in errors.
-export function recordFields(name: string) {
+export function recordFields(name: string, message = "Invalid " + name + " fields") {
   return (input: unknown, keys: readonly string[]): Record<string, unknown> => {
     if (
       !input ||
@@ -17,7 +17,7 @@ export function recordFields(name: string) {
       Reflect.ownKeys(input).length !== keys.length ||
       !keys.every(key => Object.hasOwn(input, key))
     ) {
-      throw new TypeError("Invalid " + name + " fields");
+      throw new TypeError(message);
     }
     return input as Record<string, unknown>;
   };
