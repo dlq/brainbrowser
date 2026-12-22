@@ -19,6 +19,12 @@ preparing a deployment.
 | MINC, PNG and surface file loading | [Classic scripts and workers](classic.md) | Deploy the viewer and matching worker directory together. Preserve the original files and compare picks by vertex ID. Decoded scalar MINC volumes can also use the typed viewer. |
 | Local DICOM series | [Optional pilot](../formats/dicom.md) | Check input limits, regularity, transfer syntax and pixel policy. Use synthetic data until the host has reviewed privacy. |
 
+For dev.56, existing `createLineSegments` calls remain compatible. Hosts
+that need distinct colours at a shared MNI OBJ line endpoint can pass
+`cornerColors` (RGBA in index order). Keep the file-wide vertex and index
+buffers; compare picks and scalar updates by the original vertex IDs.
+The optional field changes the declaration signature but not existing calls.
+
 ## Ownership and fallback
 
 - The host selects the backend, authorizes data, routes requests and keeps

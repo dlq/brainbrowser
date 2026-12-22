@@ -278,8 +278,9 @@ parser can retain the first of two duplicate attributes.
 
 The [MNI OBJ worker](../../src/brainbrowser/workers/mniobj.worker.js)
 handles triangles and polylines. It validates indices and preserves line
-boundaries. Conflicting per-item colours at a shared vertex cannot be
-represented by a single vertex colour and are rejected. Keep original
+boundaries. Different polyline colours at a shared vertex are expanded for drawing
+without duplicating original vertex IDs. Conflicting per-polygon colours
+at a shared vertex remain unsupported. Keep original
 vertex IDs when [linking to a volume](surface-link.md).
 
 ### Unload per-vertex data

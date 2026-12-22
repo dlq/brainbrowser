@@ -101,6 +101,26 @@
     assert.deepEqual(mesh.userData.original_data.indices, shape.indices);
   });
 
+  QUnit.test("MNI line colours expand without replacing shared endpoint IDs", function(assert) {
+    var v = mount();
+    BrainBrowser.WEBGL_UINT_INDEX_ENABLED = true;
+    v.loadModelFromURL("shared.obj", { format: "mniobj" });
+    respond(requests[0]);
+    var shape = { indices: Uint32Array.of(0,1,1,2),
+      color: Float32Array.of(1,0,0,1, 1,0,0,1, 0,1,0,.5, 0,1,0,.5) };
+    var vertices = Float32Array.of(0,0,0, 1,0,0, 2,0,0);
+    workers[0].onmessage({ data: { type: "line", vertices: vertices,
+      colors: Float32Array.of(.7,.7,.7,1), shapes: [shape] } });
+    assert.strictEqual(workers[1].url, "local/workers/deindex.worker.js");
+    shape.unindexed = { position: Float32Array.of(0,0,0, 1,0,0, 1,0,0, 2,0,0),
+      color: shape.color.slice() };
+    workers[1].onmessage({ data: Object.assign(workers[1].message, { deindexed: true }) });
+    var line = v.model.children[0];
+    assert.deepEqual(line.geometry.attributes.color.array, shape.color);
+    assert.deepEqual(line.userData.original_data.indices, shape.indices);
+    assert.deepEqual(line.userData.original_data.vertices, vertices);
+  });
+
   QUnit.test("Wavefront hard edges retain the file IDs through expansion and recolouring", async function(assert) {
     var v = mount();
     BrainBrowser.WEBGL_UINT_INDEX_ENABLED = true;

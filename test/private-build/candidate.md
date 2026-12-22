@@ -1,6 +1,6 @@
-# BrainBrowser private evaluation · viewer dev.53
+# BrainBrowser private development preview · viewer dev.56
 
-Keep this kit private. It includes geometry dev.37, local documentation and
+Keep this kit private. This preview does not replace the frozen dev.53 evaluation. It includes geometry dev.37, local documentation and
 three synthetic examples. It includes no scans or classic viewer binaries.
 Keep the stable build and the comparison available for rollback.
 
@@ -8,7 +8,8 @@ Keep the stable build and the comparison available for rollback.
 | --- | --- | --- | --- |
 | Stable reference | dev.43 | dev.29 | `7b02c3b6d4fa727818a26e9236eb9269eb69973a` |
 | Comparison | dev.52 | dev.37 | `18d7e49f19d6e9b8a1c773ad69956cc8dab67ee5` |
-| This candidate | dev.53 | dev.37 | `@REVISION@` |
+| Frozen evaluation | dev.53 | dev.37 | `3888a226a79d40d6482b5cde644ae32f7650822b` |
+| This preview | dev.56 | dev.37 | `@REVISION@` |
 
 ## Try it offline
 
@@ -36,7 +37,7 @@ For an embedding trial start with the [local quick start](http://127.0.0.1:8012/
 In an isolated project, substitute the absolute path to this kit.
 
 ```sh
-npm install --offline --ignore-scripts --no-audit --no-fund /path/to/kit/docs/brainbrowser-viewer-0.0.0-dev.53.tgz
+npm install --offline --ignore-scripts --no-audit --no-fund /path/to/kit/docs/brainbrowser-viewer-0.0.0-dev.56.tgz
 ```
 
 Use `@brainbrowser/viewer/geometry` with this viewer. For a separate
@@ -69,7 +70,7 @@ python3 -I test/private-build/candidate.py --verify /path/to/kit.zip
 
 Keep the same device, fixtures and settings between runs. Use the Git
 revisions above in separate checkouts. Start with the same task on dev.52,
-compare dev.53 and check any differences against dev.43. Follow these
+compare dev.56 and check any differences against dev.43. Follow these
 protocols in the candidate checkout. Its review demo uses a different
 synthetic image from the three offline examples.
 

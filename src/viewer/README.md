@@ -13,7 +13,7 @@ to try a synthetic scan. If you already have the archive, install it
 from the directory containing your application's `package.json`.
 
 ```sh
-npm install --offline --ignore-scripts ./brainbrowser-viewer-0.0.0-dev.53.tgz
+npm install --offline --ignore-scripts ./brainbrowser-viewer-0.0.0-dev.56.tgz
 ```
 
 The viewer includes geometry. Open `node_modules/@brainbrowser/viewer/dist/api.html`
@@ -539,7 +539,7 @@ one path and draw a separate segment between 3 and 4.
 
 ```js
 const lines = createLineSegments(THREE, {
-  vertices: model.vertices, indices: model.shapes[0].indices, colors: model.colors
+  vertices: model.vertices, indices: model.shapes[0].indices, colors: model.colors, cornerColors: model.shapes[0].color
 });
 scene.add(lines.object);
 raycaster.params.Line.threshold = 1; // World units
@@ -551,6 +551,9 @@ lines.dispose();
 Use immutable Float32 XYZ triples and Uint16, Uint32 or nonnegative Int32
 indices. Use 32-bit indices when referring to vertex 65535. Surfaces
 accept optional Float32 normal triples or compute them from the triangles.
+When an MNI OBJ line worker supplies a shape-local colour palette, pass it as
+`cornerColors`: one RGBA tuple per endpoint in index order. Only render
+attributes expand; original vertex IDs, scalar values and picks are unchanged.
 Both adapters accept one linear Float32 RGBA colour or one per vertex in
 the range 0–1. Scalar updates replace RGB and keep the supplied alpha.
 

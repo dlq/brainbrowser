@@ -18,6 +18,12 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Compatibility preview dev.56 restores bounded gzip decoding for classic
+  binary URL loads and supports differing colours at shared MNI OBJ line
+  endpoints without changing vertex IDs. Geometry remains dev.37.
+  See the [upstream audit](docs/audit.md#upstream-dev-divergence-audit).
+  The frozen dev.53 candidate remains unchanged.
+
 - Explore [T1 MRI and resting-state fMRI](docs/guides/examples.md) directly
   on the overview and Examples pages. Try [3D cutaways](docs/guides/cutaway.md),
   [linked cortex](docs/guides/surface-link.md) and [voxel plots](docs/guides/inspection.md)

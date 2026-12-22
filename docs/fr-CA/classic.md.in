@@ -288,9 +288,10 @@ peut par exemple garder le premier de deux attributs en double.
 
 Le [worker MNI OBJ](../../src/brainbrowser/workers/mniobj.worker.js) lit
 les triangles et les polylignes. Il valide les indices et préserve les
-limites des lignes. Une seule couleur par sommet ne peut représenter des
-couleurs contradictoires attribuées à un sommet partagé. Ces données sont
-rejetées. Gardez les identifiants d’origine pour [lier la surface à un volume](surface-link.md).
+limites des lignes. Les couleurs distinctes des polylignes à un sommet partagé sont développées
+pour l’affichage sans dupliquer les identifiants d’origine des sommets. Les
+couleurs contradictoires des polygones à un sommet partagé ne sont toujours
+pas prises en charge. Gardez les identifiants d’origine pour [lier la surface à un volume](surface-link.md).
 
 ### Retirer les données par sommet
 

@@ -163,3 +163,52 @@ upstream branch using its classic QUnit and source scripts.
 The [contribution sequence](../PLANS.md#upstream-contributions) covers
 other open PRs. Keep generated changes, new API proposals and the fork's
 roadmap outside targeted upstream fixes.
+
+## Upstream dev divergence audit
+
+Reviewed 21 December 2026 against fork [f86eae2](https://github.com/dlq/brainbrowser/tree/f86eae2422836b46ae3dde995368a80d425baebf).
+The fork is 508 commits ahead and 13 behind ACES dev at
+[a2c5e9e](https://github.com/aces/brainbrowser/tree/a2c5e9e0e1741061f2262938bc6c8a7677f71d2c);
+the common ancestor is fe0ce114. Review the
+[13 commits and 34 files](https://github.com/aces/brainbrowser/compare/fe0ce114c6cd8e317a6bdd9b7ef97cbf1c38309d...a2c5e9e0e1741061f2262938bc6c8a7677f71d2c)
+individually, not as a wholesale merge. The archive/upstream-dev-2025
+branch preserves the upstream revision.
+
+| Upstream commit | Disposition |
+| --- | --- |
+| [342c533](https://github.com/aces/brainbrowser/commit/342c533041e7bc0ce296e81c7517de313ad7f47e) | Per-line MNI OBJ colours: port behaviour, not vertex duplication. |
+| [f5e980c](https://github.com/aces/brainbrowser/commit/f5e980cf765f44b779059919f59e2e01b61ea52c) | Merge of #326; same change. |
+| [877afd4](https://github.com/aces/brainbrowser/commit/877afd420a947e2f8ea7dabad7691ad43fc87589) | In-memory models, intensities and colour maps: typed adapter covers core use case; classic wrappers deferred. |
+| [101f22d](https://github.com/aces/brainbrowser/commit/101f22dea2fcc4063f10733f43aa0cccfab28929) | Static API documentation follow-up; same disposition. |
+| [83766ea](https://github.com/aces/brainbrowser/commit/83766ea72004bf847841f1553c923257d629d5b6) | Historical releases and HDF5 padding/address fixes superseded by current reader and MINC tests. |
+| [1fb53a7](https://github.com/aces/brainbrowser/commit/1fb53a7bc24bd3d95826db0f73026a802e1180ba) | Merge includes #326; no additional port. |
+| [3fb6a72](https://github.com/aces/brainbrowser/commit/3fb6a723a17368c99dfda7d43e374713295e8243) | Neuro-choropleth CSV/atlas example; evaluate as separate host application later. |
+| [8a94cf7](https://github.com/aces/brainbrowser/commit/8a94cf748cba691b677176809a02c38eb5871960) | Merge of #352; same example. |
+| [57d6285](https://github.com/aces/brainbrowser/commit/57d62856cc2f560ea6fc038c6ad97616c3939d04) | Merge of #343; static API wrappers deferred. |
+| [b624cec](https://github.com/aces/brainbrowser/commit/b624cec60f21c4d8297b58425ee4db2757cfbcf2) | Binary URL gzip: reuse bounded decoder; reject corrupt data rather than falling back to compressed bytes. |
+| [253fc24](https://github.com/aces/brainbrowser/commit/253fc24003073731f41e22761afa2ebba816c495) | DICOM loader and Bower update superseded; retain [pilot and prior source review](../test/dicom/review.md). |
+| [f14e7ce](https://github.com/aces/brainbrowser/commit/f14e7ce3ce01f2e80378cca87eb00d9ccda74323) | Synchronization merge; no separate port. |
+| [a2c5e9e](https://github.com/aces/brainbrowser/commit/a2c5e9e0e1741061f2262938bc6c8a7677f71d2c) | Merge of #363; same binary URL change. |
+
+The compatibility branch starts from dev, not the bilingual integration.
+Its private viewer version is dev.56 (geometry dev.37); dev.54 and dev.55
+were used for localization work. This is not a new frozen evaluation.
+No hashes or frozen evaluation pins have changed. Human scientific and
+Canadian French linguistic approvals remain pending.
+
+Regression evidence:
+
+- [Classic URL test](../test/classic-url-gzip.test.mjs): source and checked-in
+  bundle with simulated XHR, raw and gzip NIfTI/MGH values 17 and -21, exact
+  decoded limit, corrupt and truncated streams, and one safe error per failure.
+  Browser [coordinate tests](../test/volume-coordinates-test.js) also exercise
+  Blob URL gzip and the decoded byte limit.
+- [Worker tests](../test/worker-formats.test.mjs): source and bundled MNI OBJ
+  worker and deindexer preserve coordinates, IDs, distinct corner RGBA and
+  disconnected paths. Per-polygon colour conflicts still reject.
+- [Typed surface tests](../test/surface-retention.test.mjs): Three.js line
+  adapter expands render attributes, retains original endpoints for picks
+  and scalar updates, preserves corner alpha and rejects malformed palettes.
+  The [classic lifecycle fixture](../test/surface-lifecycle/meshes.js) covers
+  the deindex handoff and original data. Browser and GPU testing remain
+  separate from the Node checks.

@@ -263,7 +263,7 @@ viewer/surface SurfacePart 7eae5345c8842cd9 type viewer/surface
 viewer/surface SurfaceVertex 8b9f49d8977c5725 type viewer/surface
 viewer/surface SurfaceView 5b3f162a380cc0c1 type viewer/surface
 viewer/surface Vector d7c2baca2fb402fe support
-viewer/surface createLineSegments 43a4773e238e6eb2 function viewer/surface
+viewer/surface createLineSegments 52ca230cc3d03048 function viewer/surface
 viewer/surface createSurface fccb377231ca7368 function viewer/surface
 viewer/surface createSurfaceModel ad28422aff387fa5 function viewer/surface
 viewer/volume3d createVolumeView d532a809becf8bab function viewer/volume3d

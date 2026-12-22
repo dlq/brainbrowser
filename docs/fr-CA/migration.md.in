@@ -19,6 +19,14 @@ avant de choisir vos imports ou de préparer un déploiement.
 | Chargement de fichiers MINC, PNG et de surfaces | [Scripts et workers classiques](classic.md) | Déployez la visionneuse et le répertoire de workers correspondant ensemble. Gardez les originaux et comparez les sélections par identifiant de sommet. La visionneuse typée accepte aussi les volumes MINC scalaires décodés. |
 | Série DICOM locale | [Module pilote facultatif](../formats/dicom.md) | Vérifiez les limites d’entrée, la régularité, la syntaxe de transfert et les règles de traitement des pixels. Utilisez des données synthétiques jusqu’à l’examen de la confidentialité par l’équipe de l’application hôte. |
 
+Dans dev.56, les appels existants à `createLineSegments` restent compatibles.
+Pour attribuer des couleurs distinctes à un sommet commun à plusieurs segments
+MNI OBJ, l’application hôte peut fournir `cornerColors` (RGBA dans l’ordre
+des indices). Conservez les tableaux de sommets et d’indices du fichier et
+comparez les sélections et les mises à jour des valeurs scalaires à partir des
+identifiants de sommets d’origine. Ce champ facultatif modifie la signature
+de la déclaration, mais pas les appels existants.
+
 ## Responsabilités et solutions de repli
 
 - L’application hôte choisit le moteur, autorise l’accès aux données et

@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 import * as THREE from "three";
+import { parse } from "./parse-worker.mjs";
 import { createLineSegments, createSurface, createSurfaceModel } from "../build/viewer/surface.mjs";
 
 // A host can keep an inactive handle or an entire cleanup stack for the
@@ -229,3 +230,34 @@ if (process.argv[2] === "--probe") {
     for (const asset of resources) assert.equal(disposed.filter(item => item === asset).length, 1);
   });
 }
+
+test("shared MNI line endpoints retain authored RGBA, original picks and scalar IDs", async () => {
+  const model = await parse("mniobj", "L 1 3 0 0 0 1 0 0 2 0 0 2 1 1 0 0 1 0 1 0 0.5 2 4 0 1 1 2");
+  const group = model.shapes[0];
+  const input = { vertices: model.vertices, indices: group.indices, colors: model.colors, cornerColors: group.color };
+  for (const cornerColors of [new Float32Array(4), new Float32Array(16).fill(NaN), new Float32Array(16).fill(2)]) {
+    assert.throws(() => createLineSegments(THREE, { ...input, cornerColors }), /segment endpoint/);
+  }
+  const path = createLineSegments(THREE, input);
+  try {
+    const { geometry, material } = path.object;
+    const rgba = [1,0,0,1, 1,0,0,1, 0,1,0,.5, 0,1,0,.5];
+    assert.equal(geometry.index, null);
+    assert.deepEqual([...geometry.attributes.position.array], [0,0,0, 1,0,0, 1,0,0, 2,0,0]);
+    assert.deepEqual([...geometry.attributes.color.array], rgba);
+    assert.equal(material.transparent, true);
+    assert.equal(material.depthWrite, false);
+    const pick = x => path.pick(new THREE.Raycaster(new THREE.Vector3(x,0,1), new THREE.Vector3(0,0,-1), 0, 2)
+      .intersectObject(path.object).filter(hit => hit.index === (x < 1 ? 0 : 2)));
+    assert.deepEqual(pick(.75).segment, [0,1]);
+    assert.deepEqual(pick(1.25).segment, [1,2]);
+    assert.equal(pick(.75).index, 1);
+    assert.equal(pick(1.25).index, 1);
+    path.setScalars([10,20,30], value => [value / 40, 0, 0]);
+    assert.equal(path.vertex(1).scalar, 20);
+    assert.deepEqual([...geometry.attributes.color.array], [.25,0,0,1, .5,0,0,1, .5,0,0,.5, .75,0,0,.5]);
+    assert.deepEqual([...group.color], rgba, "original palette is immutable");
+  } finally {
+    path.dispose();
+  }
+});
