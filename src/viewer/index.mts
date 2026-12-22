@@ -17,9 +17,17 @@ import {
   type OverlaySource,
   type OverlaySample
 } from "./overlay.mjs";
-import { restoreViewerState, type SourceRef } from "../geometry/viewer-state.mjs";
-import { captureFinding, parseFinding, verifyFinding, type Finding } from "../geometry/finding.mjs";
-import { captureSelection, captureSession, restoreSession, type VolumeDisplay, type VolumeMode } from "./state.mjs";
+import type { SourceRef } from "../geometry/viewer-state.mjs";
+import { captureFinding, verifyFinding, type Finding } from "../geometry/finding.mjs";
+import {
+  captureSelection,
+  captureSession,
+  restoreSession,
+  prepareFindingRestore,
+  prepareDisplayUpdate,
+  type VolumeDisplay,
+  type VolumeMode
+} from "./state.mjs";
 export type { Finding, SourceRef };
 export { createViewerLanguage, type ViewerMessages, type ViewerErrorCode };
 export type { ViewerLanguage } from "./language.mjs";
@@ -670,12 +678,8 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     ): Promise<Finding> {
       signal?.throwIfAborted();
       const item = completeImage("restoring");
-      const saved = parseFinding(input);
       // Reject a wrong revision or grid before any remote frame requests.
-      const state = restoreViewerState(item.image, source, saved.state);
-      const point = { space: "storedVoxel" as const, xyz: state.storedVoxel };
-      const settings = normalizeSliceDisplay(state.display);
-      layoutSlices(item.image, point, settings);
+      const { saved, point, settings, frame: requestedFrame } = prepareFindingRestore(item.image, source, input);
       const next: PendingView = {
         origin: "restore",
         position: point,
@@ -688,7 +692,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
           verifyFinding(item.image, source, saved);
         }
       };
-      const token = await navigate(state.frame, next, signal);
+      const token = await navigate(requestedFrame, next, signal);
       if (token !== navigation || item !== current || position !== point || display !== settings || layer)
         throw cancelled();
       return saved;
@@ -733,14 +737,14 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     },
     setDisplay(update: Partial<SliceDisplay>) {
       assertLive();
-      const next = normalizeSliceDisplay({ ...display, ...update });
+      const next = prepareDisplayUpdate(display, update);
       layer?.prepare(pendingPosition ?? position, next, frame);
       // Apply only the edited fields to a pending reset or restore. The live
       // view keeps the same edits if the new frame fails to load.
       const target = seek?.target,
         restoring = panels.pending;
-      const staged = target && normalizeSliceDisplay({ ...target.display, ...update });
-      if (target && staged) layoutSlices(loaded().image, target.position, staged);
+      const staged =
+        target && prepareDisplayUpdate(target.display, update, { image: loaded().image, position: target.position });
       // Hidden slices must be ready to draw on a mode switch or WebGL fallback.
       if (current && (panels.mode === "only" || !frameResident())) layoutSlices(current.image, position, next);
       editView(() => {

@@ -18,6 +18,10 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Private viewer dev.59 on the simplification branch extracts finding and
+  display preparation without changing session records or public APIs. Frozen
+  dev.53 and the human reviews remain unchanged.
+
 - Private preview dev.58 addresses initial CodeQL findings in the private
   build workflow, classic GIFTI worker and bilingual documentation tooling.
   The frozen dev.53 evaluation and human approvals remain unchanged.

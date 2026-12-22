@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from "node:assert/strict";
 import test from "node:test";
+import { captureFinding, verifyFinding } from "../build/geometry/finding.mjs";
 import { decodeNifti } from "../build/geometry/index.mjs";
-import { captureSession, restoreSession, normalizeVolumeDisplay } from "../build/viewer/state.mjs";
+import { captureSession, restoreSession, normalizeVolumeDisplay, captureSelection, prepareFindingRestore, prepareDisplayUpdate } from "../build/viewer/state.mjs";
 import { defaultSliceDisplay } from "../build/viewer/slice-layout.mjs";
 import { defaultVolumeDisplay } from "../build/viewer/volume3d.mjs";
 import niftiFixture from "./nifti1-fixture.js";
@@ -55,4 +56,35 @@ test("session restore rejects invalid displays without echoing private fields", 
       e => (e instanceof TypeError || e instanceof RangeError) && !e.message.includes(privatePath));
   }
   assert.deepEqual(restoreSession(grid, source, state).scene.settings, settings);
+});
+
+test("finding preparation validates the recorded location before reading the frame", () => {
+  const grid = image([[1,0,0,0], [0,1,0,0], [0,0,1,0]]);
+  const finding = captureFinding(grid, source, captureSelection(grid, source, position, 0, defaultSliceDisplay));
+  const noSamples = { ...grid, sample() { assert.fail("read before frame seek"); } };
+  const prepared = prepareFindingRestore(noSamples, source, finding);
+  assert.deepEqual(prepared.saved, finding);
+  assert.deepEqual(prepared.point, position);
+  assert.deepEqual(prepared.settings, defaultSliceDisplay);
+  assert.equal(prepared.frame, 0);
+  assert.deepEqual(verifyFinding(grid, source, prepared.saved), finding);
+  assert.throws(() => prepareFindingRestore(noSamples, { ...source, revision: "2" }, finding), /source or revision/i);
+});
+
+test("pending display validation preserves separate live settings and rejects invalid lightbox bounds", () => {
+  const grid = image([[1,0,0,0], [0,1,0,0], [0,0,1,0]]);
+  const pending = { ...defaultSliceDisplay, layout: "coronal", zoom: 2 };
+  const update = { window: [-10, 50] };
+  const visible = prepareDisplayUpdate(defaultSliceDisplay, update);
+  const staged = prepareDisplayUpdate(pending, update, { image: grid, position });
+  assert.equal(visible.layout, "three");
+  assert.equal(staged.layout, "coronal");
+  assert.equal(staged.zoom, 2);
+  assert.deepEqual(staged.window, visible.window);
+  assert.equal(pending.window, null);
+  assert.equal(defaultSliceDisplay.window, null);
+  assert.throws(() => prepareDisplayUpdate(pending, {
+    layout: "lightbox", lightbox: { ...pending.lightbox, first: 99 }
+  }, { image: grid, position }), /First lightbox slice outside the image/);
+  assert.throws(() => prepareDisplayUpdate(pending, { window: [5, 4] }), /increasing intensity window/);
 });

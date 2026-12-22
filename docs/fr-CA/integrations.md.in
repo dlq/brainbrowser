@@ -15,7 +15,7 @@ pour le serveur local et une [archive privée de la visionneuse](installation.md
 
 [Télécharger starter.mjs](../../scripts/starters.mjs)
 
-Enregistrez le script dans le même dossier que `brainbrowser-viewer-0.0.0-dev.58.tgz`.
+Enregistrez le script dans le même dossier que `brainbrowser-viewer-0.0.0-dev.59.tgz`.
 Le script crée un dossier sur votre ordinateur sans toucher aux projets
 existants ni accéder au réseau. Le projet en HTML simple s’installe hors
 ligne. Les autres projets téléchargent leurs outils de compilation depuis npm.

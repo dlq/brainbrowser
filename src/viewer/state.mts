@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { captureViewerState, restoreViewerState, type ViewerState, type SourceRef } from "../geometry/viewer-state.mjs";
+import { parseFinding } from "../geometry/finding.mjs";
 import type { Position, ScalarImage } from "../geometry/index.mjs";
 import { layoutSlices, normalizeSliceDisplay, type SliceDisplay } from "./slice-layout.mjs";
 import { restoreOverlay, type OverlaySource, type OverlayState, type PreparedOverlay } from "./overlay.mjs";
@@ -147,4 +148,27 @@ export function restoreSession(image: ScalarImage, source: SourceRef, input: unk
     ? restoreOverlay(image, binding, record.overlay!, state.storedVoxel, state.frame)
     : undefined;
   return { display, position, frame: state.frame, scene, layer };
+}
+
+// Prepare a saved finding before a frame seek. Sampling the finding's value
+// must wait until the requested frame is resident; the caller owns that check.
+export function prepareFindingRestore(image: ScalarImage, source: SourceRef, input: unknown) {
+  const saved = parseFinding(input);
+  const state = restoreViewerState(image, source, saved.state);
+  const point: Position = { space: "storedVoxel", xyz: state.storedVoxel };
+  const settings = normalizeSliceDisplay(state.display);
+  layoutSlices(image, point, settings);
+  return { saved, point, settings, frame: state.frame };
+}
+
+// Stage edits against the pending display, not the visible one. Validate its
+// layout before the caller changes any live panels or navigation state.
+export function prepareDisplayUpdate(
+  display: SliceDisplay,
+  update: Partial<SliceDisplay>,
+  pending?: { image: ScalarImage; position: Position }
+): SliceDisplay {
+  const next = normalizeSliceDisplay({ ...display, ...update });
+  if (pending) layoutSlices(pending.image, pending.position, next);
+  return next;
 }

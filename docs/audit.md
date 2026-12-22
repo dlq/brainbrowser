@@ -243,3 +243,19 @@ IDs, line endings and invalid example fences and slots. The complete bilingual
 Pages output was byte-identical before and after the refactor (local build);
 all 199 reviewed sections remain current, without updating freshness records.
 Viewer/geometry session and stream refactors remain separate.
+
+### P2 — Viewer state preparation
+
+Move finding parsing, grid validation and slice layout preparation to
+`src/viewer/state.mts`. The live viewer retains cancellation, frame seeking,
+sample verification, events, rollback and final identity checks. A shared
+display update helper normalizes the visible and pending display separately
+and validates the pending layout before mutation. The existing hidden-slice
+checks and overlay preparation order remain intact.
+
+The private viewer advances to dev.59; geometry remains dev.37. Only version
+references in the bilingual guides changed; their two affected freshness
+rows are updated after comparing the paired version-only diffs, not as human
+scientific or linguistic approval. The previous dev.53 evaluation remains
+frozen. macOS P2 Markdown CI was cancelled before execution on two attempts;
+the next branch revision runs the applicable checks again.
