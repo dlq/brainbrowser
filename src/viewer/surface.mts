@@ -425,12 +425,24 @@ export function createLineSegments<A extends Attribute, M extends Material, O ex
     LineBasicMaterial: new () => M;
     LineSegments: new (geometry: O["geometry"] | undefined, material: M) => O;
   },
-  input: IndexedShape
+  input: IndexedShape & {
+    /** Linear RGBA per segment endpoint in index order. Overrides vertex colours. */
+    readonly cornerColors?: Float32Array;
+  }
 ): ShapeHandle<O> {
   const data = buffers(input, 2);
+  const { cornerColors } = input;
+  if (
+    cornerColors !== undefined &&
+    (!(cornerColors instanceof Float32Array) ||
+      cornerColors.length !== data.indices.length * 4 ||
+      !cornerColors.every(c => c >= 0 && c <= 1))
+  ) {
+    throw new RangeError("Expected RGBA colours per segment endpoint in [0, 1]");
+  }
   const material = new three.LineBasicMaterial();
   const object = new three.LineSegments(undefined, material);
-  const { api } = bindShape(three.BufferAttribute, data, object, [material]);
+  const { api } = bindShape(three.BufferAttribute, data, object, [material], { cornerColors });
   return api;
 }
 
@@ -487,7 +499,8 @@ function attachBuffers<A extends Attribute>(
   BufferAttribute: AttributeConstructor<A>,
   geometry: Geometry<A>,
   { vertices, indices, colors, count }: ReturnType<typeof buffers>,
-  expanded: boolean
+  expanded: boolean,
+  cornerColors?: Float32Array
 ) {
   // Allocate Three's empty bounds before attaching the file-wide position
   // attribute. Its default bounds scan every vertex, including other shapes,
@@ -502,16 +515,19 @@ function attachBuffers<A extends Attribute>(
     point.y = vertices[3 * id + 1];
     point.z = vertices[3 * id + 2];
     boundingBox?.expandByPoint(point);
-    if (colors && colors[colors.length === 4 ? 3 : 4 * id + 3] < 1) translucent = true;
+    if (!cornerColors && colors && colors[colors.length === 4 ? 3 : 4 * id + 3] < 1) translucent = true;
   }
   if (boundingSphere) boundingBox?.getBoundingSphere(boundingSphere);
   const positions = expanded ? new Float32Array(indices.length * 3) : vertices;
   if (expanded) copyCorners(vertices, indices, 3, positions);
   else geometry.setIndex(new BufferAttribute(indices, 1));
   geometry.setAttribute("position", new BufferAttribute(positions, 3));
-  const channels = colors ? 4 : 3;
+  const channels = colors || cornerColors ? 4 : 3;
   const rgb = new Float32Array((expanded ? indices.length : count) * channels);
-  if (expanded && colors && colors.length > 4) copyCorners(colors, indices, channels, rgb);
+  if (cornerColors) {
+    rgb.set(cornerColors);
+    translucent = cornerColors.some((c, i) => i % 4 === 3 && c < 1);
+  } else if (expanded && colors && colors.length > 4) copyCorners(colors, indices, channels, rgb);
   else if (colors) {
     for (let offset = 0; offset < rgb.length; offset += colors.length) rgb.set(colors, offset);
   } else rgb.fill(1);
@@ -525,16 +541,24 @@ function bindShape<A extends Attribute, O extends Renderable<A>>(
   data: ReturnType<typeof buffers>,
   object: O,
   materials: Material[],
-  { wire, normals, cornerNormals }: Pick<IndexedSurface, "normals" | "cornerNormals"> & { wire?: Node } = {}
+  {
+    wire,
+    normals,
+    cornerNormals,
+    cornerColors
+  }: Pick<IndexedSurface, "normals" | "cornerNormals"> & {
+    wire?: Node;
+    cornerColors?: Float32Array;
+  } = {}
 ) {
   const { size, count } = data;
-  const expanded = !!cornerNormals;
+  const expanded = !!(cornerNormals || cornerColors);
   const geometry = object.geometry;
   const markers = new Map<Node, { index: number; detach(): void }>();
   let attached;
   try {
     if (wire) object.add(wire);
-    attached = attachBuffers(BufferAttribute, geometry, data, expanded);
+    attached = attachBuffers(BufferAttribute, geometry, data, expanded, cornerColors);
     for (const material of materials) {
       material.vertexColors = true;
       material.transparent = attached.translucent;

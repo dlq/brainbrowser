@@ -18,6 +18,15 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Combined private preview dev.57 integrates the localization and compatibility
+  branches. Both remain independently reviewable; the frozen evaluation is unchanged.
+
+- Compatibility preview dev.56 restores bounded gzip decoding for classic
+  binary URL loads and supports differing colours at shared MNI OBJ line
+  endpoints without changing vertex IDs. Geometry remains dev.37.
+  See the [upstream audit](docs/audit.md#upstream-dev-divergence-audit).
+  The frozen dev.53 candidate remains unchanged.
+
 - In private viewer dev.55, distinguish the French spoken frame index from
   the one-based playback number. Reconcile bilingual guides and regression
   checks with the dev.54 localization preview. Human approvals remain open.

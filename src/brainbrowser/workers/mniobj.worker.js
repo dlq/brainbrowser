@@ -121,21 +121,36 @@
     if (start !== count) throw new Error("Incorrect MNI OBJ index count.");
     var indices = new Uint32Array(count);
     for (i = 0; i < count; i++) indices[i] = integer(0, vertexCount - 1);
-    if (flag === 1) colors = vertexColors(colors, ends, indices, vertexCount);
+    var itemColors, cornerColors;
+    if (flag === 1) {
+      itemColors = colors;
+      colors = vertexColors(colors, ends, indices, vertexCount, !polygon);
+    }
 
     if (!polygon) {
       // Emit adjacent pairs inside each line, never across line boundaries.
       var pairs = new Uint32Array(2 * (count - items));
+      // Keep file vertex IDs. Only expand the render palette when two
+      // polylines assign different colours to the same vertex.
+      if (!colors) cornerColors = new Float32Array(pairs.length * 4);
       var out = 0;
       start = 0;
       for (i = 0; i < items; i++) {
         for (j = start + 1; j < ends[i]; j++) {
+          if (cornerColors) {
+            cornerColors.set(itemColors.subarray(i * 4, i * 4 + 4), out * 4);
+            cornerColors.set(itemColors.subarray(i * 4, i * 4 + 4), (out + 1) * 4);
+          }
           pairs[out++] = indices[j - 1];
           pairs[out++] = indices[j];
         }
         start = ends[i];
       }
       indices = pairs;
+      // The classic loader already expands shape-local corner palettes.
+      // A neutral model palette avoids inventing a unique colour for a
+      // vertex that belongs to differently coloured lines.
+      if (cornerColors) colors = new Float32Array([0.7, 0.7, 0.7, 1]);
     }
 
     var split = polygon && !!options.split;
@@ -150,13 +165,13 @@
       shapes: split ? [
         { indices: indices.slice(0, count / 2) },
         { indices: indices.slice(count / 2) }
-      ] : [{ indices: indices }]
+      ] : [cornerColors ? { indices: indices, color: cornerColors } : { indices: indices }]
     };
   }
 
   // Indexed rendering has one colour per vertex. Do not silently overwrite
   // a shared vertex when its incident faces have incompatible colours.
-  function vertexColors(colors, ends, indices, count) {
+  function vertexColors(colors, ends, indices, count, allowCorners) {
     var result = new Float32Array(count * 4);
     var assigned = new Uint8Array(count);
     var cursor = 0;
@@ -167,6 +182,7 @@
           var value = colors[4 * i + c];
           var offset = 4 * vertex + c;
           if (assigned[vertex] && result[offset] !== value) {
+            if (allowCorners) return null;
             throw new Error("Conflicting per-item colours at a shared MNI OBJ vertex.");
           }
           result[offset] = value;

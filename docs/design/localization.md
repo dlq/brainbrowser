@@ -154,7 +154,7 @@ of translation tools and review records.
   Check idiom, terminology, numbers, links, search terms, accessible names,
   errors and recovery instructions. Exercise the public and offline editions.
   Record the English-only canvas announcements of frozen dev.53 separately.
-  In dev.55, check the French announcements and verify the spoken order
+  In dev.57, check the French announcements and verify the spoken order
   of coordinates, image numbers and decimal values. Use the [manual accessibility trials](../../test/accessibility/README.md#manual-release-checklist)
   to evaluate actual speech.
 

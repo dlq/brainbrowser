@@ -562,7 +562,11 @@ entre 3 et 4.
 Utilisez des triplets XYZ Float32 immuables et des indices Uint16, Uint32
 ou Int32 positifs ou nuls. Pour le sommet 65535, utilisez des indices de
 32 bits. Les surfaces acceptent des triplets de normales Float32 facultatifs
-ou les calculent à partir des triangles. Les deux adaptateurs acceptent
+ou les calculent à partir des triangles. Lorsque le worker MNI OBJ fournit une
+palette propre à une forme de ligne, passez-la à `cornerColors` : un quadruplet
+RVBA par extrémité de segment, dans l’ordre des indices. Seuls les attributs
+de rendu sont développés; les identifiants des sommets, les valeurs scalaires
+et les sélections restent inchangés. Les deux adaptateurs acceptent
 une couleur RVBA linéaire Float32 commune ou une par sommet dans la plage
 0–1. Les mises à jour scalaires remplacent les composantes RVB et gardent
 l’alpha fourni.

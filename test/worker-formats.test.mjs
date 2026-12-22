@@ -228,12 +228,25 @@ test("MNI OBJ polyline endpoints keep independent lines disconnected", async () 
   assert.deepEqual([...lines.shapes[0].indices], [2, 0, 0, 1, 3, 0]);
 });
 
-test("MNI OBJ per-item colours map to original vertex IDs or reject an ambiguous assignment", async () => {
+test("MNI OBJ per-line colours preserve original vertex IDs even when colours conflict", async () => {
   const lines = `L 1 4 ${vertices.join(" ")} 2 1 1 0 0 1 0 1 0 1 2 4`;
   const result = await parse("mniobj", lines + " 3 0 1 2");
   assert.deepEqual([...result.shapes[0].indices], [3, 0, 1, 2]);
   assert.deepEqual([...result.colors], [1, 0, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1, 0, 0, 1]);
-  rejected(await parse("mniobj", lines + " 3 0 0 2"));
+  const shared = await parse("mniobj", lines + " 3 0 0 2");
+  const ids = [3, 0, 0, 2];
+  const palette = [1,0,0,1, 1,0,0,1, 0,1,0,1, 0,1,0,1];
+  assert.deepEqual([...shared.vertices], vertices);
+  assert.deepEqual([...shared.shapes[0].indices], ids);
+  assert.deepEqual([...shared.shapes[0].color], palette);
+  const expanded = await parse("deindex", shared);
+  assert.deepEqual([...expanded.shapes[0].indices], ids);
+  assert.deepEqual([...expanded.shapes[0].unindexed.color], palette);
+  assert.deepEqual([...expanded.shapes[0].unindexed.position],
+    ids.flatMap(id => vertices.slice(3 * id, 3 * id + 3)));
+  // Per-polygon conflicts remain rejected: this fix is for polylines.
+  const polygon = `P 0.3 0.3 0.4 10 1 4 ${vertices.join(" ")} ${vertices.join(" ")} 2 1 1 0 0 1 0 1 0 1 3 6 2 0 1 0 3 2`;
+  rejected(await parse("mniobj", polygon));
 });
 
 test("MNI OBJ invalid counts, indices and incomplete records return errors", async () => {

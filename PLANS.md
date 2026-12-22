@@ -28,8 +28,9 @@ approval](#human-review) is deferred, not waived.
   Rebuild the [private kit](docs/guides/candidate-inventory.md#assemble-the-dev53-evaluation-kit)
   at `3888a22` and verify the [pinned hashes](test/private-build/references.json).
   Its ZIP SHA-256 is `48b011fcb7ddcc4896e0cb0c128da71a380973eb20510e6fd15f88f43bc4a71d`.
-- **Private development** — Viewer dev.55 reconciles the dev.54 localization
-  preview and bilingual documentation audit on geometry dev.37.
+- **Private development** — Viewer dev.57 combines the dev.55 localization
+  preview and dev.56 upstream compatibility fixes on geometry dev.37.
+  This integration branch is not yet approved for merging into dev.
   Test [viewer languages](src/viewer/README.md#change-the-viewer-language)
   against frozen dev.53 before promoting any new evaluation. Keep the same
   anonymous measurements and findings through each language switch.
@@ -58,6 +59,10 @@ records the exact revision, hashes, results and open reviews. Keep it private.
   [VS Code fixtures](https://github.com/dlq/brainbrowser/actions/runs/50558596884)
   and [Pages guides and examples](https://github.com/dlq/brainbrowser/actions/runs/50558596840)
   passed. Host adoption remains with BIDS Explorer and CBRAIN.
+
+### Combined integration
+
+The localization head [0436f37](https://github.com/dlq/brainbrowser/tree/0436f37f456ef1038673288f4d9b6b42a167096e) passed 47 applicable jobs across push and pull request (three intentional skips); the compatibility head [8927b4d](https://github.com/dlq/brainbrowser/tree/8927b4d3d7be4b88dc64dfb527412b3a15d368e8) passed 31 applicable push jobs (two intentional skips). Both descend from dev at f86eae2. The combined preview requires independent CI and maintainer approval before any merge to dev; the frozen evaluation and human approvals are unchanged.
 
 ### Human review
 
@@ -256,12 +261,12 @@ and installed examples in step with every private build.
   [the public site and installed recipes](test/README.md#library-consumers)
   when changing examples, the search index, API documentation or starters.
   Keep demonstration overlays separate from measured samples. Record
-  whether a trial uses the frozen dev.53 examples or the dev.55 preview.
+  whether a trial uses the frozen dev.53 examples or the dev.57 preview.
 - Keep [Canadian English and French](docs/design/pages.md#maintain-both-languages)
   aligned with the [shared glossary](docs/design/localization.md#shared-glossary)
   and review changed sections before updating the translation baseline.
   Include a francophone participant in the usability checks.
-  In dev.55 verify localized canvas labels, keyboard instructions,
+  In dev.57 verify localized canvas labels, keyboard instructions,
   recovery messages, decimal separators, durations and timestamps with
   screen readers in both languages. Review a right-to-left catalogue with
   a fluent speaker and check orientation on an asymmetric scan.
@@ -303,7 +308,9 @@ without rebuilding the packages.
 | Historical comparison | `0.0.0-dev.52` | `0.0.0-dev.37` |
 | Frozen private evaluation | `0.0.0-dev.53` | `0.0.0-dev.37` |
 | Previous localization preview | `0.0.0-dev.54` | `0.0.0-dev.37` |
-| Private development | `0.0.0-dev.55` | `0.0.0-dev.37` |
+| Localization preview | `0.0.0-dev.55` | `0.0.0-dev.37` |
+| Upstream compatibility preview | `0.0.0-dev.56` | `0.0.0-dev.37` |
+| Combined private development | `0.0.0-dev.57` | `0.0.0-dev.37` |
 
 - **Git revisions** identify the checkout. Tests, CI and site-only edits
   can advance the revision without changing either package.

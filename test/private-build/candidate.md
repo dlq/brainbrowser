@@ -1,4 +1,4 @@
-# BrainBrowser private development preview · viewer dev.55
+# BrainBrowser private development preview · viewer dev.57
 
 Keep this kit private. It includes geometry dev.37, bilingual documentation
 and four synthetic examples. It includes no scans or classic viewer binaries.
@@ -9,7 +9,9 @@ Keep the stable build and the frozen evaluation available for rollback.
 | Stable reference | dev.43 | dev.29 | `7b02c3b6d4fa727818a26e9236eb9269eb69973a` |
 | Frozen evaluation | dev.53 | dev.37 | `3888a226a79d40d6482b5cde644ae32f7650822b` |
 | Previous localization preview | dev.54 | dev.37 | `289e39f4f68e4fcfa366e7f95cac0514e1001870` |
-| This preview | dev.55 | dev.37 | `@REVISION@` |
+| Localization preview | dev.55 | dev.37 | `0436f37f456ef1038673288f4d9b6b42a167096e` |
+| Compatibility preview | dev.56 | dev.37 | `8927b4d3d7be4b88dc64dfb527412b3a15d368e8` |
+| This preview | dev.57 | dev.37 | `@REVISION@` |
 
 ## Try it offline
 
@@ -41,7 +43,7 @@ For an embedding trial start with the [local quick start](http://127.0.0.1:8012/
 In an isolated project, substitute the absolute path to this kit.
 
 ```sh
-npm install --offline --ignore-scripts --no-audit --no-fund /path/to/kit/docs/brainbrowser-viewer-0.0.0-dev.55.tgz
+npm install --offline --ignore-scripts --no-audit --no-fund /path/to/kit/docs/brainbrowser-viewer-0.0.0-dev.57.tgz
 ```
 
 Use `@brainbrowser/viewer/geometry` with this viewer. For a separate
@@ -54,7 +56,7 @@ a voxel and dispose of the viewer.
 Use the same fixture in both languages. Review the French procedure first,
 without consulting the English result. Record the public-site UI revision
 separately from this private preview; do not treat a published dev.53
-screen-reader message as evidence for dev.55.
+screen-reader message as evidence for dev.57.
 
 | Task / tâche | Expected / résultat attendu |
 | --- | --- |
@@ -105,7 +107,7 @@ python3 -I test/private-build/candidate.py --verify /path/to/kit.zip
 
 Keep the same device, fixtures and settings between runs. Use the Git
 revisions above in separate checkouts. Start with the same task on dev.53,
-compare dev.55 and check any differences against dev.43. Follow these
+compare dev.57 and check any differences against dev.43. Follow these
 protocols in the preview checkout.
 
 - [ ] **Anatomy.** Have an independent reviewer inspect T1 landmarks,
