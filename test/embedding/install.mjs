@@ -15,7 +15,8 @@ export function installViewer(temp) {
     copyFileSync(join(root, file), join(temp, file));
   };
   for (const file of ["LICENSE", "scripts/prepare-viewer.mjs", "scripts/api-reference.mjs",
-    "scripts/api-guide.mjs", "scripts/api-support.mjs", "src/viewer/package.json",
+    "scripts/api-guide.mjs", "scripts/api-support.mjs", "scripts/docs/escape-html.mjs",
+    "src/viewer/package.json",
     "src/viewer/NOTICE.txt", "src/viewer/README.md"]) copy(file);
   for (const dir of ["src/geometry", "src/viewer"]) {
     for (const name of readdirSync(join(root, dir))) {
