@@ -8,6 +8,16 @@ Use strict NodeNext TypeScript in [geometry](src/geometry/) and
 `import type` for types and camelCase for variables and functions. Follow
 the [module boundaries](docs/design/architecture.md#module-boundaries).
 
+Choose private names that describe their responsibility: for example,
+`commitSelection` updates the selected frame and point,
+`redrawAndPublish` draws and publishes the selection, and
+`editViewWithRollback` restores a previous view after a failed edit.
+Use `frame` for a time-series index, `load ID` for event identity and
+`navigationRevision` for the private supersession counter. Do not rename
+public API fields or serialized record keys merely to match a local name.
+Prefer short comments about invariants, ownership or callback ordering
+over comments that repeat the next statement.
+
 Run `npm run lint` and `npm run format:check` from the root. Biome checks
 the top-level `.mts` files in both packages. It uses two spaces, double
 quotes, a 120-column target and no trailing commas. Run `npm run format`

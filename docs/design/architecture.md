@@ -47,7 +47,10 @@ and classic namespaces.
   root for types. The private [viewer interface](../../src/geometry/viewer.mts)
   shares six helpers. Only input reads the MGH implementation directly.
   Only slice layout reads sampling directly, keeping the standalone slice
-  path independent of stream and volume helpers. Hosts use package exports.
+  path independent of stream and volume helpers. The viewer state module
+  shares the private record-field validator; the two viewer input modules
+  share the private [input wait](../../src/geometry/input-wait.mts). Hosts
+  use package exports; they do not import these private helpers.
 - Panels load the 3D controller with `import()`. The renderer and ray
   code stay behind it. The surface adapter takes its scene from the host.
   The [embedding test](../../test/verify-embedding.mjs) checks actual requests.
@@ -59,6 +62,36 @@ and classic namespaces.
 When adding a dependency, check whether the code belongs in the host or
 whether a shared type can move down a layer. If a boundary really changes,
 update the policy and its [tests](../../test/architecture/typed.test.mjs) together.
+
+## Trace a viewer action
+
+Start in [createViewer](../../src/viewer/index.mts), rather than the
+renderer, when following a host request or event.
+
+| Action | Follow these calls | Check the contract |
+| --- | --- | --- |
+| Host loads a scan | `load` → `readImage` in [input.mts](../../src/viewer/input.mts) → a geometry decoder → `show` → `redrawAndPublish` | A preview can publish before the full image is ready; a superseded load cannot publish again. |
+| Host moves to another frame | `setFrame` → `move` → `navigate` → `applyFrame` → `commitSelection` | A paged series must finish loading the requested frame before the selection changes. |
+| Host restores a finding | `restoreFinding` → [prepareFindingRestore](../../src/viewer/state.mts) → `navigate` | Check the source and grid before seeking, then verify the sampled value before publishing. |
+| A draw or callback fails | `editViewWithRollback` / `recover` → `draw` or `failLoad` | Restore the previous view unless a newer host edit has superseded it. |
+| Host unmounts | `dispose` → `clearImage` | Invalidate the load and navigation, release owned readers and panels, and remove mount-owned handlers. |
+
+Three identities prevent stale work from becoming visible:
+
+- The load ID tags events and changes on each new load or disposal.
+- The navigation revision distinguishes requests within a single load.
+  A frame seek, reset or restore can supersede an earlier operation
+  without changing the load ID.
+- The published selection object is the last successful measurement and
+  readout. It can remain visible while a paged seek evicts its buffers.
+
+These are separate from the event subscription lifetime. Abort handlers and
+selection listeners can call the viewer again synchronously, so checking
+only after an `await` is insufficient. Keep the identity checks around
+those callbacks and retain the rollback boundary for display edits.
+For host source failures, see the [input tests](../../test/viewer-input.test.mjs)
+and [snapshot tests](../../test/progressive-stream.test.mjs). For viewer
+lifetimes and selections, use the [browser checks](../../test/verify-viewer.mjs).
 
 ## Coordinate contract
 

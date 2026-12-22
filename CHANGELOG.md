@@ -18,6 +18,9 @@ when comparing builds. Keep related scripts and workers together.
 
 ### Consumers
 
+- Private viewer dev.63 clarifies internal lifecycle names and the
+  contributor code-path map. Geometry remains dev.39.
+
 - Private viewer dev.62 and geometry dev.39 share cancellation and late
   input cleanup without changing public interfaces or decoding.
 

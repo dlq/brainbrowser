@@ -110,12 +110,15 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   let probe: AbortController | undefined;
   const traces = traceReader();
   let seek: { job: AbortController; target?: PendingView } | undefined;
+  // The last published measurement can remain visible while a seek replaces pages.
   let visible: Selection | null = null;
   let pendingPosition: Position | undefined;
   let position: Position;
-  let frame = 0,
-    id = 0,
-    navigation = 0;
+  let frame = 0;
+  // The load ID tags events. The navigation revision invalidates older
+  // seeks and restores within that same load, without changing event IDs.
+  let id = 0;
+  let navigationRevision = 0;
   let layer: PreparedOverlay | undefined;
   const panels = mountPanels(
     element,
@@ -257,14 +260,15 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     // change that removes that panel, with no contextrestored event.
     if (!seek && pendingPosition) setPosition(pendingPosition);
   }
-  function changed(reason: Selection["origin"], slicesOnly = false, verify?: () => void) {
+  // Publish only after a successful redraw and any final request checks.
+  function redrawAndPublish(reason: Selection["origin"], slicesOnly = false, verify?: () => void) {
     const item = current,
       before = visible;
     draw(slicesOnly ? "off" : panels.mode);
     if (current !== item || visible !== before) return;
     const next = snapshot(reason);
-    // The host can cancel during a decoder call. Keep this inside editView
-    // so a cancelled draw restores the prior pixels before reporting failure.
+    // The host can cancel during a decoder call. Keep verification inside
+    // the rollback boundary so a cancelled draw restores the prior pixels.
     verify?.();
     // Keep the previous 3D view until the new slices and readout both work.
     if (slicesOnly) panels.releaseVolume();
@@ -275,7 +279,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   // A borrowed decoder or a canvas can fail after part of a view has
   // changed. Restore pixels, readouts and capture state together, unless
   // a host callback already replaced the scan or published a newer point.
-  function editView(change: () => void) {
+  function editViewWithRollback(change: () => void) {
     const item = current,
       before = visible,
       renderer = panels.volume;
@@ -302,21 +306,21 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       throw cause;
     }
   }
-  function commit(
+  function commitSelection(
     reason: Selection["origin"],
     next: number,
     point: Position,
     target?: PendingView,
     verify?: () => void
   ) {
-    editView(() => {
+    editViewWithRollback(() => {
       frame = next;
       position = point;
       if (target) {
         display = target.display;
         layer = target.layer;
       }
-      changed(reason, !!target, verify);
+      redrawAndPublish(reason, !!target, verify);
     });
   }
   function setPosition(input: Position) {
@@ -335,7 +339,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     }
     pendingPosition = undefined;
     const target = seek?.target;
-    commit("position", frame, next);
+    commitSelection("position", frame, next);
     if (target && position === next) target.position = next;
   }
 
@@ -355,7 +359,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     const point = pendingPosition;
     pendingPosition = undefined;
     try {
-      commit(
+      commitSelection(
         target?.origin ?? (point ? "position" : "frame"),
         next,
         target?.position ?? point ?? position,
@@ -391,25 +395,25 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     }
   }
 
-  async function navigate(next: number, target?: PendingView, run?: AbortSignal) {
+  async function navigate(nextFrame: number, target?: PendingView, operationSignal?: AbortSignal) {
     const item = loaded();
-    if (!Number.isSafeInteger(next) || next < 0 || next >= item.image.frames) {
+    if (!Number.isSafeInteger(nextFrame) || nextFrame < 0 || nextFrame >= item.image.frames) {
       throw new RangeError("Frame outside image");
     }
-    const token = ++navigation;
+    const token = ++navigationRevision;
     panels.pending = target?.scene;
     function verify() {
-      run?.throwIfAborted();
-      if (token !== navigation || item !== current) throw cancelled();
+      operationSignal?.throwIfAborted();
+      if (token !== navigationRevision || item !== current) throw cancelled();
     }
     // A manual seek, reset or restore stops playback. An abort listener can
     // synchronously replace the scan or issue a newer navigation command.
-    if (!run || target) {
+    if (!operationSignal || target) {
       pause();
       verify();
     }
     if (!item.owned) {
-      applyFrame(next, target, verify);
+      applyFrame(nextFrame, target, verify);
       return token;
     }
 
@@ -420,15 +424,15 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     seek = { job, target };
     traces.suspend();
     previous?.job.abort();
-    const stop = requestSignal(job, run);
+    const stop = requestSignal(job, operationSignal);
     let committed = false;
     try {
       // Cancelling the trace or prior seek can synchronously retire the
       // reader. Return the cancellation before touching that reader.
       stop.throwIfAborted();
-      await item.owned.loadFrame(next, stop);
+      await item.owned.loadFrame(nextFrame, stop);
       stop.throwIfAborted();
-      applyFrame(next, target, verify);
+      applyFrame(nextFrame, target, verify);
       committed = true;
       return token;
     } catch (cause) {
@@ -443,14 +447,14 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
         traces.resume();
         // A speed change can abort the old playback read. Resume from
         // the recovered frame. A failed manual seek cancels queued Play.
-        const interrupted = !target && run?.aborted;
+        const interrupted = !target && operationSignal?.aborted;
         timer.seekSettled(committed || interrupted ? frame : null);
       }
     }
   }
 
-  async function move(next: number, run?: AbortSignal) {
-    await navigate(next, undefined, run);
+  async function move(nextFrame: number, operationSignal?: AbortSignal) {
+    await navigate(nextFrame, undefined, operationSignal);
   }
   const timer = playback(
     options.clock ?? {
@@ -474,8 +478,8 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   );
   win.addEventListener("pagehide", pause, { signal: lifetime.signal });
 
-  function clear() {
-    navigation++;
+  function clearImage() {
+    navigationRevision++;
     const closing = current,
       pending = seek,
       sampling = probe,
@@ -515,7 +519,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
   async function load(source: ImageSource, config: LoadOptions = {}) {
     assertLive();
     const ticket = ++id;
-    clear();
+    clearImage();
     const parent = config.signal;
     if (id !== ticket) throw cancelled();
     parent?.throwIfAborted();
@@ -537,7 +541,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       current = { ...item, access: next, provisional: preview };
       position = point;
       display = settings;
-      changed("load");
+      redrawAndPublish("load");
       verify();
       emit(preview ? "preview" : "ready", published());
       verify();
@@ -546,7 +550,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
     signal.addEventListener(
       "abort",
       () => {
-        if (id === ticket) clear();
+        if (id === ticket) clearImage();
       },
       { once: true }
     );
@@ -693,7 +697,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
         }
       };
       const token = await navigate(requestedFrame, next, signal);
-      if (token !== navigation || item !== current || position !== point || display !== settings || layer)
+      if (token !== navigationRevision || item !== current || position !== point || display !== settings || layer)
         throw cancelled();
       return saved;
     },
@@ -708,7 +712,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
         if (next.scene && panels.pending === next.scene) {
           await panels.applyVolume(next.scene.mode, next.scene.settings, next.scene);
         }
-        if (token !== navigation || item !== current) throw cancelled();
+        if (token !== navigationRevision || item !== current) throw cancelled();
         return published();
       } finally {
         if (panels.pending === next.scene) panels.pending = undefined;
@@ -723,11 +727,11 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       if (provisional || !frameResident()) throw new Error("Wait for the current frame before changing overlays");
       const next = input === null ? undefined : prepareOverlay(image, input);
       next?.prepare(position, display, frame);
-      editView(() => {
+      editViewWithRollback(() => {
         // A selection listener can start a different restore with its own layer.
         if (seek?.target) seek.target.layer = next;
         layer = next;
-        changed("overlay");
+        redrawAndPublish("overlay");
       });
     },
     /** Default elapsed playback can skip late frames. Use "every-frame" for sequential review. */
@@ -747,7 +751,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
         target && prepareDisplayUpdate(target.display, update, { image: loaded().image, position: target.position });
       // Hidden slices must be ready to draw on a mode switch or WebGL fallback.
       if (current && (panels.mode === "only" || !frameResident())) layoutSlices(current.image, position, next);
-      editView(() => {
+      editViewWithRollback(() => {
         if (panels.settings && "window" in update) panels.settings = { ...panels.settings, window: next.window };
         display = next;
         draw();
@@ -771,7 +775,7 @@ export function createViewer(element: HTMLElement, options: ViewerOptions = {}) 
       lifetime.abort();
       id++;
       try {
-        clear();
+        clearImage();
       } finally {
         panels.root.remove();
       }

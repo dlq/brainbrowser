@@ -78,7 +78,10 @@ Static-analysis findings are not evidence of exploitation. Human reviews remain 
 ### Simplification pass
 
 The separate refactor/simplification branch consolidates classic surface demo
-handlers and documentation HTML escaping. See the [audit](docs/audit.md#simplification-audit).
+handlers, documentation structure and duplicated validation and input-wait
+logic. The contributor readability pass clarifies the viewer lifecycle and
+adds a [code-path map](docs/design/architecture.md#trace-a-viewer-action).
+See the [audit](docs/audit.md#simplification-audit).
 Keep broader scientific and rendering refactors deferred; require independent
 CI and maintainer approval before integrating.
 
@@ -334,6 +337,7 @@ without rebuilding the packages.
 | Surface validation preview | `0.0.0-dev.60` | `0.0.0-dev.37` |
 | Record validation preview | `0.0.0-dev.61` | `0.0.0-dev.38` |
 | Stream cancellation preview | `0.0.0-dev.62` | `0.0.0-dev.39` |
+| Contributor readability preview | `0.0.0-dev.63` | `0.0.0-dev.39` |
 
 - **Git revisions** identify the checkout. Tests, CI and site-only edits
   can advance the revision without changing either package.

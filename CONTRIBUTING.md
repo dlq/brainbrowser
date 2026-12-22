@@ -17,17 +17,21 @@ git clone --branch dev https://github.com/dlq/brainbrowser.git
 cd brainbrowser
 npm run doctor
 npm run setup
+npm run doctor -- --ready
 npm run report --silent
 ```
 
 Setup installs the build tools, test tools and standalone geometry compiler
-from three lockfiles with lifecycle scripts disabled. Run
-`npm run doctor -- --ready` to verify the installation. If Git checked
+from three lockfiles with lifecycle scripts disabled. Setup needs access to
+the npm registry or a complete local npm cache. The second doctor check
+verifies the installed versions. If Git checked
 out symlinks as text files, use `npm run classic` to serve the classic demos.
 
-The report measures a synthetic scan. Expect **321** at frame zero and
+The report measures a synthetic scan at stored voxel `[1, 2, 3]`
+(world coordinates `[12, 26, 42]` mm). Expect **321** at frame zero and
 **3321** at frame three. No browser or external data is needed for this
-check or the example below.
+check or the first-contribution exercise below. Install the test browser
+separately when you need browser checks.
 
 For interactive work, run `npm run dev` and open the [viewer](http://127.0.0.1:8011/viewer/)
 or [comparison demo](http://127.0.0.1:8011/). Save an edit in
@@ -70,7 +74,10 @@ The new case should fail. Frames 1 and 3 both contain 2, but the extra
 equals sign lets frame 3 replace frame 1. Restore `value < min.value`
 and rerun **both commands**. All cases should pass. Check `git diff` to
 confirm that only the new test remains. This is a practice exercise.
-Check for existing coverage before proposing a similar change.
+Check for existing coverage before proposing a similar change. To finish
+the exercise and discard only the practice test, review the diff and run
+`git restore test/temporal.test.mjs` in the practice branch. Do not run
+that command if the file contains unrelated edits you want to keep.
 
 ## Work in the right layer
 
@@ -83,9 +90,10 @@ Check for existing coverage before proposing a similar change.
 | Guides, example labels or API descriptions | Update [both language editions](docs/design/pages.md#maintain-both-languages). Check terms against the [Canadian English and French glossary](docs/design/localization.md#shared-glossary). |
 | Host applications | Keep [BIDS Explorer and CBRAIN](PLANS.md#compatibility-with-host-applications) read-only here. Use isolated fixtures to reproduce library issues through the public API. Hosts own navigation, deployment and backend selection. |
 
-See the [architecture](docs/design/architecture.md#ownership-and-dependencies)
-and [style guide](STYLE.md). The typed packages use strict NodeNext
-TypeScript with explicit `.mjs` imports. Keep historical distributions
+For a concrete code path, follow [a scan from load to selection](docs/design/architecture.md#trace-a-viewer-action).
+The [architecture](docs/design/architecture.md#ownership-and-dependencies)
+explains the boundaries; the [style guide](STYLE.md) explains naming.
+The typed packages use strict NodeNext TypeScript with explicit `.mjs` imports. Keep historical distributions
 under `release/` intact. Regenerate bundles from source instead of
 editing minified files by hand.
 

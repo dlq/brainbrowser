@@ -316,3 +316,32 @@ Private viewer dev.62 and geometry dev.39 account for changed packaged
 bytes. The bilingual version references are updated without human review
 approval. The frozen evaluation and recorded checksums remain unchanged.
 macOS runner checks are still outstanding; do not weaken or remove them.
+
+### Contributor readability and onboarding
+
+Clarify the private viewer lifecycle names without changing its public
+interface, state schemas or control flow: `redrawAndPublish`,
+`editViewWithRollback`, `commitSelection`, `clearImage` and
+`navigationRevision` explain their distinct roles. The architecture guide
+now traces load, seek, finding restore, rollback and disposal to their
+implementation and tests. It explains the load ID, navigation revision and
+published selection identity independently. Update the contributor and
+test guides with the install verification command, concrete synthetic
+report coordinates, focused compile/test loop and safe exercise cleanup.
+
+The contributor trial used a fresh local clone of the dev.62 branch tree
+at ed6aa74, Node 24.24.0 and npm 11.21.3. An empty-cache offline setup
+failed because a required tarball was absent; registry-backed setup
+then succeeded with all three lockfiles and doctor --ready. The report
+produced stored voxel [1, 2, 3], world [12, 26, 42] mm and samples 321
+(frame 0) and 3321 (frame 3). The documented temporary temporal mutation
+failed the added case with frame 3 instead of frame 1. Restoring the
+comparison passed all five cases; the practice test was then removed.
+The HTTP-only dev-server test passed setup, port, rebuild and failed-edit
+recovery. The local Playwright download was blocked, and system Chromium
+was unavailable; graphical browser checks remain CI requirements. This
+is an automated contributor rehearsal, not independent human onboarding.
+
+Private viewer dev.63 retains geometry dev.39. Only archive version
+references changed in the bilingual guides, so the two freshness rows are
+automated consistency updates, not human approval.

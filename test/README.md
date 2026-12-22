@@ -22,9 +22,17 @@ npm test
 | `npm run test:extended` | Default suite, live reload, Firefox and WebKit checks and [coverage](#runtime-coverage) | Chromium, Firefox and WebKit |
 
 Install all three with `npm run browsers -- chromium firefox webkit`.
-For a shorter loop, run one file after compilation, for example
-`node --test test/minc-loader.test.mjs`. Rebuild after TypeScript changes
-as shown in the [worked example](../CONTRIBUTING.md#your-first-contribution).
+For a shorter loop, run one test file after compiling the relevant package.
+For example, after a geometry-only change:
+
+```sh
+npm run build:geometry --prefix test
+node --test test/temporal.test.mjs
+```
+
+For viewer changes, compile with `npm run build:viewer --prefix test`.
+Recompile after each TypeScript edit; Node tests import emitted modules
+from `build/`, not the source. See the [worked example](../CONTRIBUTING.md#your-first-contribution).
 After a classic edit, run `npm run build:classic` before `npm test` so
 the source and bundle agree. The external reference checks below are
 separate from these commands.
@@ -106,6 +114,7 @@ describes the separate human evaluation.
 | Classic events or loaders | [QUnit runner](run-qunit.cjs), [events](event-model-test.js) and [loader tests](loader-test.js) |
 | Classic volume lifetime | [Page and script order](volume-lifecycle-test.html), [fixtures](volume-lifecycle-test.js), [loading](volume-lifecycle/loading.js), [navigation](volume-lifecycle/navigation.js) and [rendering](volume-lifecycle/rendering.js) |
 | Classic surface lifetime | [Page and script order](surface-lifecycle-test.html), [fixtures](surface-lifecycle-test.js), [interaction](surface-lifecycle/interactions.js), [meshes](surface-lifecycle/meshes.js), [overlays](surface-lifecycle/overlays.js) and [annotations](surface-lifecycle/annotations.js) |
+| Input cancellation and resource lifetime | [Viewer input](viewer-input.test.mjs), [snapshot and stream](progressive-stream.test.mjs), [shared wait](input-wait.test.mjs), [retention benchmark](benchmark-retention.mjs) |
 | Viewer interactions | [Browser checks](verify-viewer.mjs), [synthetic server](review-server.mjs) and [demo](../examples/review/) |
 | Public package | [Typed client](viewer-types.mts), [surface host](surface-types.mts) and [geometry client](../src/geometry/scripts/consumer.mts) |
 | Offline embedding | [Archive installation](embedding/install.mjs), [shared local assets](embedding/assets.mjs) and [two independent mounts](verify-embedding.mjs) |
