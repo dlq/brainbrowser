@@ -13,7 +13,7 @@ import { writeClassicReference } from "./classic-api.mjs";
 import { scans } from "../examples/consumer/scans.mjs";
 import { createLocalizer, frenchGuide, languageLink } from "./docs/locales.mjs";
 import { groups, pages, references } from "./docs/guides.mjs";
-import { headingId } from "./docs/freshness.mjs";
+import { headingId, plainHeading } from "./docs/markdown.mjs";
 import { checkGuides } from "./docs/check-guides.mjs";
 import { buildSearch } from "./docs/search.mjs";
 import { starterSource } from "./starters.mjs";
@@ -154,7 +154,7 @@ function render(source, page, { fr, index, files, emit, publishing, assets, loca
     return Renderer.prototype.paragraph.call(this, token);
   };
   renderer.heading = function({ tokens, text, depth }) {
-    const title = text.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replaceAll("`", "");
+    const title = plainHeading(text);
     let id = headingId(text, ids);
     if (fr) {
       const original = idsByPosition.shift();

@@ -1,52 +1,28 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
+import { guideLines, headingId } from "./markdown.mjs";
 
 const baseline = new URL("../../docs/fr-CA/freshness.json", import.meta.url);
 const digest = text => createHash("sha256").update(text).digest("hex");
 
-// Both editions use the English heading IDs, including duplicate suffixes.
-export function headingId(text, ids) {
-  const title = text.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replaceAll("`", "");
-  const base = title.toLowerCase().replace(/[^\p{L}\p{N}_ -]/gu, "").replaceAll(" ", "-");
-  let id = base;
-  for (let n = 1; ids.has(id); n++) id = base + "-" + n;
-  return id;
-}
-
 function sections(markdown, path, french) {
   if (!markdown?.trim()) throw Error(path + " is missing or empty");
-  const lines = markdown.replace(/\r\n?/g, "\n").split("\n");
   const result = [], ids = new Set();
   let section = { lines: [], markers: [] };
-  for (let i = 0; i < lines.length; i++) {
-    let line = lines[i];
-    // frenchGuide injects these blocks. Never treat a heading or a marker
-    // inside an example as part of the document structure.
-    if (/^ *(?:````|~~~)/.test(line)) {
-      throw Error(path + ":" + (i + 1) + " use triple backticks for shared examples");
-    }
-    if (/^ *```/.test(line)) {
-      const start = path + ":" + (i + 1);
-      if (french) throw Error(start + " use <!-- code --> for the shared example");
-      while (++i < lines.length && !/^ *``` *$/.test(lines[i])) {}
-      if (i === lines.length) throw Error(start + " unclosed code fence");
-      line = "<!-- code -->";
-    } else if (!french && line.trim() === "<!-- code -->") {
-      throw Error(path + ":" + (i + 1) + " unexpected French code slot");
-    }
-    const heading = line.match(/^ {0,3}(#{1,6})[ \t]+(.+?)\s*$/);
-    if (heading) {
+  for (const entry of guideLines(markdown, path, french)) {
+    const line = entry.kind === "code" ? "<!-- code -->" : entry.text;
+    if (entry.kind === "heading") {
       // Keep any legacy bookmarks before the first heading with that section.
       if (result.length) section = { lines: [], markers: [] };
-      section.line = i + 1;
+      section.line = entry.line;
       section.body = section.lines.length + 1;
-      section.depth = heading[1].length;
-      section.id = headingId(heading[2], ids);
+      section.depth = entry.depth;
+      section.id = headingId(entry.title, ids);
       ids.add(section.id);
       result.push(section);
     }
-    if (/^ *<!-- (code|MRI preview|Example gallery) --> *$/.test(line)) section.markers.push(line.trim());
+    if (entry.kind === "code" || entry.kind === "marker") section.markers.push(line.trim());
     section.lines.push(line);
   }
   if (!result.length) throw Error(path + " has no headings");

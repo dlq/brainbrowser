@@ -2,6 +2,7 @@
 import { escapeHTML as escape } from "./escape-html.mjs";
 import { readFileSync } from "node:fs";
 import { translateScript } from "./script-messages.mjs";
+import { guideLines } from "./markdown.mjs";
 
 function catalogue(name) {
   return JSON.parse(readFileSync(new URL("./fr-CA/" + name + ".json", import.meta.url), "utf8"));
@@ -21,9 +22,10 @@ export function canadian(text) {
 }
 
 export function frenchGuide(key, markdown, template) {
-  const blocks = markdown.match(/^ *```[^\n]*\n[\s\S]*?^ *``` *$/gm) ?? [];
+  const blocks = Array.from(guideLines(markdown, key)).filter(entry => entry.kind === "code");
   let i = 0;
-  const translated = template.replace(/^ *<!-- code --> *$/gm, () => blocks[i++]);
+  const translated = Array.from(guideLines(template, key + " (French)", true), entry =>
+    entry.marker === "code" ? blocks[i++]?.text : entry.text).join("\n");
   if (i !== blocks.length) throw Error(key + ": French guide needs " + blocks.length + " code slots, got " + i);
   return translated;
 }

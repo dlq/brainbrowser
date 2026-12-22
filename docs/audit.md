@@ -230,3 +230,16 @@ real jQuery UI range controls in the classic browser suite, and the escaping
 contract for text and double-quoted attributes. Keep scientific and Canadian
 French linguistic approvals pending. This is not a public beta or an
 evaluation promotion.
+
+### P2 — Shared guide structure
+
+The guide freshness checker and French example injection now use the same
+restricted Markdown scanner. Headings and markers inside fenced examples are
+not structural tokens. Generated heading labels and IDs use the same helper
+as the freshness checker. The renderer still uses Marked for HTML rendering.
+
+Regression fixtures cover embedded marker text, heading positions, duplicate
+IDs, line endings and invalid example fences and slots. The complete bilingual
+Pages output was byte-identical before and after the refactor (local build);
+all 199 reviewed sections remain current, without updating freshness records.
+Viewer/geometry session and stream refactors remain separate.
